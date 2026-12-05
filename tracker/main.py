@@ -14,13 +14,6 @@ from tracker.api.v1.system import router as api_v1_system_router
 from tracker.backup import client as backup_client
 from tracker.common import database, manticoresearch, settings
 from tracker.common.logger import logger
-from tracker.common.spa import (
-    SPA_DIR,
-    SPA_INDEX,
-    SpaStaticFiles,
-    check_spa_bundle,
-    router as spa_router,
-)
 
 
 app = FastAPI(
@@ -29,13 +22,6 @@ app = FastAPI(
     version=settings.API_VERSION,
     debug=settings.API_DEBUG,
 )
-
-app.mount(
-    "/static/app-spa",
-    SpaStaticFiles(directory=SPA_DIR, check_dir=False),
-    name="spa",
-)
-check_spa_bundle(SPA_INDEX)
 
 app.include_router(api_v1_materials_router, prefix="/api/v1")
 app.include_router(api_v1_notes_router, prefix="/api/v1")
@@ -186,9 +172,6 @@ async def readiness():
 async def init() -> None:
     await database.create_db()
     await manticoresearch.init()
-
-
-app.include_router(spa_router)
 
 
 if __name__ == "__main__":

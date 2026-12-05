@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# Runs on the VM: applies one component from the files deploy.sh uploaded next to this script.
+set -euo pipefail
+
+# The directory name is the compose project name, and the data volumes are named after it.
+readonly PROJECT_DIR="$HOME/tracker"
+readonly DEPLOY_DIR="$PROJECT_DIR/deploy"
+readonly COMPOSE_FILE="$PROJECT_DIR/docker-compose.yml"
+readonly FRONTEND_ROOT=/srv/tracker/frontend
+readonly RELEASE_URL=https://github.com/kunansy/ReadingTracker/releases/download
+readonly NGINX_DIR=/etc/nginx
+# deploy/nginx mirrors the layout of /etc/nginx.
+readonly NGINX_SOURCE_DIR="$DEPLOY_DIR/nginx"
+# Where the site lived before it moved to conf.d; two files for one server_name conflict.
+readonly NGINX_LEGACY_FILES=(sites-enabled/kunansy.ru sites-available/kunansy.ru)
+readonly KEEP_RELEASES=5
+readonly HEALTH_TIMEOUT_SECONDS=120
+readonly TRACKER_SERVICES=(tracker-app tracker-matview-refresher)
+readonly ALL_SERVICES=(tracker-db tracker-search tracker-backup "${TRACKER_SERVICES[@]}")
+
+die() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+timestamp() {
+    date +%Y%m%d-%H%M%S
+}
+
+compose() {
+    docker compose --project-directory "$PROJECT_DIR" --file "$COMPOSE_FILE" \
+        --env-file "$PROJECT_DIR/.env" --env-file "$DEPLOY_DIR/versions.env" "$@"
+}
+
+install_compose() {
+    local new="$DEPLOY_DIR/docker-compose.yml"
+
+    docker compose --project-directory "$PROJECT_DIR" --file "$new" \
+        --env-file "$PROJECT_DIR/.env" --env-file "$DEPLOY_DIR/versions.env" config --quiet ||
+        die "the uploaded docker-compose.yml is not valid"
+
+    if [[ -f $COMPOSE_FILE ]] && ! cmp -s "$new" "$COMPOSE_FILE"; then
+        cp -p "$COMPOSE_FILE" "$COMPOSE_FILE.bak-$(timestamp)"
+    fi
+    cp "$new" "$COMPOSE_FILE"
+}
+
+container_state() {
+    docker inspect \
+        --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"
+}
+
+# Every service sets container_name equal to its service name.
+wait_healthy() {
+    local container=$1 state=unknown
+    local deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
+
+    while ((SECONDS < deadline)); do
+        state=$(container_state "$container")
+        case $state in
+            healthy | running) return 0 ;;
+        esac
+        sleep 2
+    done
+
+    docker logs --tail 30 "$container" >&2 || true
+    die "$container is '$state' after ${HEALTH_TIMEOUT_SECONDS}s"
+}
+
+deploy_services() {
+    local service
+
+    install_compose
+    compose pull --quiet "$@"
+    compose up --detach --no-build --no-deps "$@"
+    for service in "$@"; do
+        wait_healthy "$service"
+    done
+}
+
+ensure_frontend_root() {
+    if [[ ! -w $FRONTEND_ROOT ]]; then
+        sudo mkdir -p "$FRONTEND_ROOT"
+        sudo chown "$(id -un):$(id -gn)" "$FRONTEND_ROOT"
+    fi
+    mkdir -p "$FRONTEND_ROOT/releases"
+}
+
+download_frontend_release() {
+    local version=$1 release=$2
+    local archive="frontend-$version.tar.gz"
+    local work
+
+    work=$(mktemp -d "$FRONTEND_ROOT/download.XXXXXX")
+    # shellcheck disable=SC2064
+    trap "rm -rf '$work'" EXIT
+
+    curl --fail --silent --show-error --location \
+        --output "$work/$archive" "$RELEASE_URL/$version/$archive" ||
+        die "no frontend bundle is published for version $version"
+    curl --fail --silent --show-error --location \
+        --output "$work/$archive.sha256" "$RELEASE_URL/$version/$archive.sha256"
+    (cd "$work" && sha256sum --check --quiet "$archive.sha256") ||
+        die "checksum mismatch for $archive"
+
+    mkdir "$work/release"
+    tar -xzf "$work/$archive" -C "$work/release"
+    [[ -f $work/release/index.html ]] || die "$archive has no index.html"
+    chmod -R a+rX "$work/release"
+
+    rm -rf "$release"
+    mv "$work/release" "$release"
+    rm -rf "$work"
+    trap - EXIT
+}
+
+prune_frontend_releases() {
+    local active=$1 old
+
+    find "$FRONTEND_ROOT/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' |
+        sort -rn |
+        awk -v keep="$KEEP_RELEASES" 'NR > keep { print $2 }' |
+        while read -r old; do
+            [[ $old == "$active" ]] || rm -rf "${FRONTEND_ROOT:?}/releases/${old:?}"
+        done
+}
+
+deploy_frontend() {
+    local version=$FRONTEND_VERSION
+    local release="$FRONTEND_ROOT/releases/$version"
+
+    ensure_frontend_root
+    if [[ ! -f $release/index.html ]]; then
+        download_frontend_release "$version" "$release"
+    fi
+    touch "$release"
+
+    ln -sfn "releases/$version" "$FRONTEND_ROOT/current.new"
+    mv -T "$FRONTEND_ROOT/current.new" "$FRONTEND_ROOT/current"
+    prune_frontend_releases "$version"
+}
+
+nginx_path_exists() {
+    sudo test -e "$1" || sudo test -L "$1"
+}
+
+restore_nginx() {
+    local backup=$1 path
+    shift
+
+    for path in "$@"; do
+        sudo rm -f "$NGINX_DIR/$path"
+        if nginx_path_exists "$backup/$path"; then
+            sudo cp -a "$backup/$path" "$NGINX_DIR/$path"
+        fi
+    done
+    sudo rm -rf "$backup"
+}
+
+deploy_nginx() {
+    local backup path
+    local -a managed touched
+
+    [[ -f $FRONTEND_ROOT/current/index.html ]] ||
+        die "no frontend release is active, deploy frontend first"
+
+    mapfile -t managed < <(cd "$NGINX_SOURCE_DIR" && find . -type f -printf '%P\n' | sort)
+    [[ ${#managed[@]} -gt 0 ]] || die "no nginx config was uploaded"
+    touched=("${managed[@]}" "${NGINX_LEGACY_FILES[@]}")
+
+    backup=$(sudo mktemp -d)
+    for path in "${touched[@]}"; do
+        if nginx_path_exists "$NGINX_DIR/$path"; then
+            sudo mkdir -p "$backup/$(dirname "$path")"
+            sudo cp -a "$NGINX_DIR/$path" "$backup/$path"
+        fi
+    done
+
+    for path in "${NGINX_LEGACY_FILES[@]}"; do
+        sudo rm -f "$NGINX_DIR/$path"
+    done
+    for path in "${managed[@]}"; do
+        sudo install -D -m 644 "$NGINX_SOURCE_DIR/$path" "$NGINX_DIR/$path"
+    done
+
+    if ! sudo nginx -t; then
+        restore_nginx "$backup" "${touched[@]}"
+        die "nginx rejected the new config, the previous one is restored"
+    fi
+    sudo rm -rf "$backup"
+
+    if systemctl is-active --quiet nginx; then
+        sudo systemctl reload nginx
+    else
+        sudo systemctl start nginx
+    fi
+}
+
+running_version() {
+    local image
+
+    image=$(docker inspect --format '{{.Config.Image}}' "$1" 2>/dev/null) || {
+        echo absent
+        return
+    }
+    echo "${image##*:}"
+}
+
+active_frontend_version() {
+    local target
+
+    target=$(readlink "$FRONTEND_ROOT/current" 2>/dev/null) || {
+        echo absent
+        return
+    }
+    basename "$target"
+}
+
+show_status() {
+    local format='%-26s %-10s %-10s %s\n'
+
+    # shellcheck disable=SC2059
+    {
+        printf "$format" COMPONENT PINNED RUNNING STATE
+        printf "$format" tracker-app "$TRACKER_VERSION" \
+            "$(running_version tracker-app)" "$(container_state tracker-app 2>/dev/null || echo absent)"
+        printf "$format" tracker-matview-refresher "$TRACKER_VERSION" \
+            "$(running_version tracker-matview-refresher)" \
+            "$(container_state tracker-matview-refresher 2>/dev/null || echo absent)"
+        printf "$format" tracker-backup "$BACKUP_VERSION" \
+            "$(running_version tracker-backup)" "$(container_state tracker-backup 2>/dev/null || echo absent)"
+        printf "$format" tracker-search "$SEARCH_VERSION" \
+            "$(running_version tracker-search)" "$(container_state tracker-search 2>/dev/null || echo absent)"
+        printf "$format" frontend "$FRONTEND_VERSION" "$(active_frontend_version)" -
+        printf "$format" nginx - - "$(systemctl is-active nginx || true)"
+    }
+}
+
+[[ $# -eq 1 ]] || die "usage: apply.sh <component>"
+
+# shellcheck source=/dev/null
+. "$DEPLOY_DIR/versions.env"
+
+case $1 in
+    tracker) deploy_services "${TRACKER_SERVICES[@]}" ;;
+    backup) deploy_services tracker-backup ;;
+    search) deploy_services tracker-search ;;
+    frontend) deploy_frontend ;;
+    nginx) deploy_nginx ;;
+    all)
+        deploy_frontend
+        deploy_services "${ALL_SERVICES[@]}"
+        deploy_nginx
+        ;;
+    status) ;;
+    *) die "unknown component '$1'" ;;
+esac
+
+show_status

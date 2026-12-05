@@ -1,13 +1,3 @@
-FROM node:22-alpine AS spa
-
-WORKDIR /app/frontend
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
-
-COPY frontend/ ./
-
-RUN npm run build
-
 FROM python:3.14-slim-bookworm
 
 LABEL maintainer="<k@kunansy.ru>"
@@ -35,7 +25,6 @@ RUN apt-get update \
 USER tracker
 WORKDIR /app
 
-COPY --from=spa /app/static/app-spa ./static/app-spa
 COPY /tracker ./tracker
 COPY VERSION ./VERSION
 COPY alembic.ini ./alembic.ini
