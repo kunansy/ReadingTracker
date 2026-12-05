@@ -31,12 +31,12 @@ def _record(msg: str, *args: object) -> logging.LogRecord:
 @pytest.mark.parametrize(
     ("message", "is_kept"),
     [
-        ('"GET /metrics HTTP/1.1" 200', False),
-        ('"GET /metrics/ HTTP/1.1" 200', False),
-        ('"GET /api/metrics HTTP/1.1" 200', False),
+        ('"GET /readiness HTTP/1.1" 200', False),
+        ('"GET /readiness/ HTTP/1.1" 200', False),
+        ('"GET /api/readiness HTTP/1.1" 200', False),
         ('"GET /materials HTTP/1.1" 200', True),
-        ('"GET /METRICS HTTP/1.1" 200', True),
-        ("metrics", True),
+        ('"GET /READINESS HTTP/1.1" 200', True),
+        ("readiness", True),
         ("", True),
     ],
     ids=[
@@ -50,7 +50,7 @@ def _record(msg: str, *args: object) -> logging.LogRecord:
     ],
 )
 def test_endpoint_filter_drops_records_mentioning_the_path(message, is_kept):
-    log_filter = EndpointLogsFilter(endpoint="/metrics")
+    log_filter = EndpointLogsFilter(endpoint="/readiness")
 
     assert log_filter.filter(_record(message)) is is_kept
 
@@ -69,7 +69,7 @@ def test_endpoint_filter_with_empty_path_drops_everything():
 
 
 def test_endpoint_filter_passes_name_to_base_filter():
-    log_filter = EndpointLogsFilter("/metrics", "gunicorn")
+    log_filter = EndpointLogsFilter("/readiness", "gunicorn")
 
     assert log_filter.name == "gunicorn"
 
@@ -115,7 +115,7 @@ def test_formatter_output():
     assert formatter.datefmt == DATE_FMT == "%d.%m.%Y %H:%M:%S"
 
 
-def test_gunicorn_access_log_skips_metrics_and_readiness():
+def test_gunicorn_access_log_skips_readiness():
     access_logger = logging.getLogger("gunicorn.access")
 
     paths = sorted(
@@ -124,12 +124,12 @@ def test_gunicorn_access_log_skips_metrics_and_readiness():
         if isinstance(log_filter, EndpointLogsFilter)
     )
 
-    assert paths == ["/metrics", "/readiness"]
+    assert paths == ["/readiness"]
 
 
 @pytest.mark.parametrize(
     ("path", "is_logged"),
-    [("/metrics", False), ("/readiness", False), ("/materials", True)],
+    [("/readiness", False), ("/materials", True)],
 )
 def test_gunicorn_access_logger_filters_records(path, is_logged):
     access_logger = logging.getLogger("gunicorn.access")

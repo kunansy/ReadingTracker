@@ -1,14 +1,11 @@
-import asyncio
-import importlib
-import sys
 import uuid
-from types import ModuleType
 
 import pytest
 import sqlalchemy.sql as sa
 
 from migrations.alembic.sql import REPEAT_NOTES_MATVIEW_V2
 from tests.integration import factories, helpers
+from tracker import refresh_view
 from tracker.common import database
 from tracker.materials import db as materials_db
 from tracker.models import enums
@@ -22,49 +19,26 @@ MATVIEW_COLUMNS = (
 )
 
 
-@pytest.fixture
-def refresh_view_module(mocker) -> ModuleType:
-    """kafka.refresh_view without the asyncio.run() it performs at import time."""
-    run = mocker.patch.object(asyncio, "run")
-    sys.modules.pop("kafka.refresh_view", None)
-    try:
-        module = importlib.import_module("kafka.refresh_view")
-        assert run.call_count == 1
-        [coroutine] = run.call_args.args
-        assert coroutine.cr_code is module.refresh_view.__code__
-        coroutine.close()
-        return module
-    finally:
-        sys.modules.pop("kafka.refresh_view", None)
-
-
 async def _matview() -> dict[uuid.UUID, dict]:
     rows = await helpers.fetch_all(f"SELECT {MATVIEW_COLUMNS} FROM mvw_repeat_notes")  # noqa: S608
     return {row.note_id: dict(row._mapping) for row in rows}
 
 
-async def test_import_runs_refresh_view_once(refresh_view_module):
-    assert asyncio.iscoroutinefunction(refresh_view_module.refresh_view)
-    assert str(refresh_view_module.REFRESH_REPEAT_NOTES_STMT) == (
-        "REFRESH MATERIALIZED VIEW mvw_repeat_notes;"
-    )
-
-
-async def test_refresh_view_makes_new_notes_visible(refresh_view_module):
+async def test_refresh_view_makes_new_notes_visible():
     material_id = await factories.insert_material()
     note_id = await factories.insert_note(material_id=material_id)
     await factories.refresh_repeat_notes_matview()
     late_note_id = await factories.insert_note(material_id=material_id)
     stale = await _matview()
 
-    await refresh_view_module.refresh_view()
+    await refresh_view.refresh_view()
 
     assert set(stale) == {note_id}
     assert set(await _matview()) == {note_id, late_note_id}
 
 
-async def test_refresh_view_on_an_empty_database_gives_an_empty_view(refresh_view_module):
-    await refresh_view_module.refresh_view()
+async def test_refresh_view_on_an_empty_database_gives_an_empty_view():
+    await refresh_view.refresh_view()
 
     assert await _matview() == {}
 
@@ -289,11 +263,11 @@ async def test_matview_reflects_a_material_started_after_the_previous_refresh():
     assert (await _matview())[note_id]["material_status"] == "reading"
 
 
-async def test_refresh_view_fails_when_the_view_is_missing(refresh_view_module):
+async def test_refresh_view_fails_when_the_view_is_missing():
     await helpers.execute(sa.text("DROP MATERIALIZED VIEW mvw_repeat_notes"))
     try:
         with pytest.raises(database.DatabaseException, match="mvw_repeat_notes"):
-            await refresh_view_module.refresh_view()
+            await refresh_view.refresh_view()
     finally:
         await helpers.execute(sa.text(REPEAT_NOTES_MATVIEW_V2))
         await factories.refresh_repeat_notes_matview()

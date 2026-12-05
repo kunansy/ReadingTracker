@@ -31,5 +31,4 @@ class EndpointLogsFilter(logging.Filter):
         return record.getMessage().find(self._path) == -1
 
 
-logging.getLogger("gunicorn.access").addFilter(EndpointLogsFilter(endpoint="/metrics"))
 logging.getLogger("gunicorn.access").addFilter(EndpointLogsFilter(endpoint="/readiness"))

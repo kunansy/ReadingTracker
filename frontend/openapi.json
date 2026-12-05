@@ -4340,42 +4340,6 @@
         ]
       }
     },
-    "/api/v1/notes/{note_id}/repeat-queue": {
-      "post": {
-        "operationId": "insert_to_repeat_queue_api_v1_notes__note_id__repeat_queue_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "note_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Note Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Insert To Repeat Queue",
-        "tags": [
-          "notes-api"
-        ]
-      }
-    },
     "/api/v1/notes/{note_id}/restore": {
       "post": {
         "operationId": "restore_note_api_v1_notes__note_id__restore_post",

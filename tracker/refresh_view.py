@@ -17,4 +17,5 @@ async def refresh_view():
     logger.info("View refreshed")
 
 
-asyncio.run(refresh_view())
+if __name__ == "__main__":
+    asyncio.run(refresh_view())

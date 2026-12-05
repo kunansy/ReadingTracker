@@ -4,7 +4,7 @@ from uuid import UUID
 import pytest
 
 from tests.unit.api import factories
-from tracker.common import database, kafka, manticoresearch, pagination
+from tracker.common import database, manticoresearch, pagination
 from tracker.materials import db as materials_db
 from tracker.models import enums
 from tracker.notes import db as notes_db
@@ -1110,37 +1110,3 @@ async def test_deleted_note_is_404_until_restored(client, mocker):
     assert deleted.json() == NOT_FOUND_BODY
     assert (await client.post(f"{NOTE_URL}/restore")).status_code == 204
     assert (await client.get(NOTE_URL)).status_code == 200
-
-
-@pytest.fixture
-def repeat_note(mocker):
-    return mocker.patch.object(kafka, "repeat_note", mocker.AsyncMock())
-
-
-async def test_repeat_queue_sends_an_existing_note(client, get_note, repeat_note):
-    response = await client.post(f"{NOTE_URL}/repeat-queue")
-
-    assert response.status_code == 204
-    get_note.assert_awaited_once_with(note_id=factories.NOTE_ID)
-    repeat_note.assert_awaited_once_with(factories.NOTE_ID)
-
-
-async def test_repeat_queue_does_not_send_a_missing_note(client, get_note, repeat_note):
-    get_note.side_effect = NOT_FOUND
-
-    response = await client.post(f"{NOTE_URL}/repeat-queue")
-
-    assert response.status_code == 404
-    assert response.json() == NOT_FOUND_BODY
-    repeat_note.assert_not_awaited()
-
-
-async def test_repeat_queue_reports_a_broker_failure_as_503(
-    client, get_note, repeat_note
-):
-    repeat_note.side_effect = kafka.KafkaSendError("broker down")
-
-    response = await client.post(f"{NOTE_URL}/repeat-queue")
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "Kafka unavailable"}

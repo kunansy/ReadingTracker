@@ -130,13 +130,7 @@ export function SearchNotesPage() {
     return m;
   }, [grouped, pagination.offset]);
 
-  const {
-    deleteNote,
-    restoreNote,
-    repeatNote,
-    error: actionError,
-    dismissError,
-  } = useNoteActions();
+  const { deleteNote, restoreNote, error: actionError, dismissError } = useNoteActions();
 
   const onNoteContextMenu = useCallback(
     (e: React.MouseEvent, note: {note_id: string, material_id: string, is_deleted?: boolean, has_cards?: boolean, cards_count?: number}) => {
@@ -186,16 +180,10 @@ export function SearchNotesPage() {
             },
           });
         }
-        items.push({
-          label: "Insert to repeat queue",
-          action: () => {
-            repeatNote(note.note_id);
-          },
-        });
         open(e.clientX, e.clientY, items);
       })();
     },
-    [close, deleteNote, open, repeatNote, restoreNote],
+    [close, deleteNote, open, restoreNote],
   );
 
   const hintsQ = useQuery({

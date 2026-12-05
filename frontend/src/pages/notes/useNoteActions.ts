@@ -7,7 +7,6 @@ import { noteKeys } from "../../notes/queries";
 export interface NoteActions {
   deleteNote: (noteId: string) => void;
   restoreNote: (noteId: string) => void;
-  repeatNote: (noteId: string) => void;
   error: string | null;
   dismissError: () => void;
 }
@@ -56,21 +55,9 @@ export function useNoteActions(): NoteActions {
     onSettled: refreshNotes,
   });
 
-  const repeatMut = useMutation({
-    ...common,
-    mutationFn: async (noteId: string) => {
-      await unwrapEmpty(
-        api.POST("/api/v1/notes/{note_id}/repeat-queue", {
-          params: { path: { note_id: noteId } },
-        }),
-      );
-    },
-  });
-
   return {
     deleteNote: deleteMut.mutate,
     restoreNote: restoreMut.mutate,
-    repeatNote: repeatMut.mutate,
     error: failure?.message ?? null,
     dismissError: () => {
       setFailure(null);
