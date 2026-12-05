@@ -1,8 +1,7 @@
-::-webkit-scrollbar {
-  width: 0;
-}
-
 .parse-material-source {
     display: flex;
-    margin: auto auto 2vh;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+    margin: auto auto var(--space-sm);
+    max-width: 100%;
 }

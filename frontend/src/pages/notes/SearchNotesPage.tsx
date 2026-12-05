@@ -4,7 +4,8 @@ import {useNavigate, useSearchParams} from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
 import type { SearchNotesItem } from "../../api/schema";
-import { useContextMenu } from "../../contexts/ContextMenuContext";
+import { ActionsButton } from "../../components/ActionsButton";
+import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import {parseMarkdown} from "../../utils/parseMarkdown.ts";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { ScrollArrows } from "../../components/ScrollArrows";
@@ -64,8 +65,16 @@ function labelsForMaterialType(t: string | undefined) {
   return { pageName: "Page", chapterName: "Chapter" };
 }
 
+interface NoteMenuTarget {
+  note_id: string;
+  material_id: string;
+  is_deleted?: boolean;
+  has_cards?: boolean;
+  cards_count?: number;
+}
+
 export function SearchNotesPage() {
-  const { open, close } = useContextMenu();
+  const { triggers } = useContextMenu();
   const [searchParams, setSearchParams] = useSearchParams();
   const notesRootRef = useRef<HTMLDivElement>(null);
 
@@ -133,12 +142,9 @@ export function SearchNotesPage() {
 
   const { deleteNote, restoreNote, error: actionError, dismissError } = useNoteActions();
 
-  const onNoteContextMenu = useCallback(
-    (e: React.MouseEvent, note: {note_id: string, material_id: string, is_deleted?: boolean, has_cards?: boolean, cards_count?: number}) => {
-      e.preventDefault();
-      close();
-      void (async () => {
-        const items: { label: string; action: () => void | Promise<void> }[] = [
+  const noteMenuItems = useCallback(
+    (note: NoteMenuTarget): MenuItem[] => {
+        const items: MenuItem[] = [
           {
             label: "Open",
             action: () => {
@@ -181,10 +187,9 @@ export function SearchNotesPage() {
             },
           });
         }
-        open(e.clientX, e.clientY, items);
-      })();
+        return items;
     },
-    [close, deleteNote, open, restoreNote],
+    [deleteNote, navigate, restoreNote],
   );
 
   const hintsQ = useQuery({
@@ -463,8 +468,9 @@ export function SearchNotesPage() {
                           key={note.note_id}
                           className="note hover"
                           id={note.note_id}
-                          onContextMenu={(e) => onNoteContextMenu(e, note)}
+                          {...triggers(() => noteMenuItems(note))}
                         >
+                          <ActionsButton getItems={() => noteMenuItems(note)} />
                           <p className="little-text">
                             {" "}
                             {idx} / {notesCount}{" "}

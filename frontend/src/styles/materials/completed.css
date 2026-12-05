@@ -1,15 +1,27 @@
 div.outlined-checkbox {
     display: flex;
     align-items: center;
-    margin: auto auto 2vh;
+    gap: var(--space-sm);
+    min-height: var(--tap-min);
+    margin: auto auto var(--space-sm);
 }
 
-div.outlined-checkbox > input {
-    margin-left: 2vw;
+div.outlined-checkbox label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: var(--tap-min);
+    margin: 0;
+}
+div.outlined-checkbox input {
+    width: 1.25rem;
+    height: 1.25rem;
+    min-height: 0;
+    flex: none;
+    margin: 0;
+    box-shadow: none;
 }
 
 hr {
-    color: black;
-    size: 10px;
+    color: var(--color-inverse);
 }
-

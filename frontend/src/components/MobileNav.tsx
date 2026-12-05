@@ -1,34 +1,39 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 
 import { LogoutButton } from "../auth/LogoutButton";
-
-type LinkItem = { label: string; href: string };
-
-const LINKS: LinkItem[] = [
-  { label: "Materials", href: "/materials" },
-  { label: "Reading log", href: "/reading_logs" },
-  { label: "Notes", href: "/notes" },
-  { label: "Cards", href: "/cards" },
-  { label: "System", href: "/system" },
-];
+import { PRIMARY_LINKS } from "./primaryLinks";
 
 export function MobileNav() {
   const menuId = useId();
   const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const { pathname } = useLocation();
 
   useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        toggleRef.current?.focus();
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [open]);
 
   return (
-    <div className="mobileNav">
+    <nav className="mobileNav" aria-label="Main navigation">
       <div className="mobileNav__bar">
         <div className="mobileNav__brand">Reading tracker</div>
         <button
+          ref={toggleRef}
           type="button"
           className="mobileNav__toggle"
           aria-label={open ? "Close menu" : "Open menu"}
@@ -43,21 +48,19 @@ export function MobileNav() {
       <div
         id={menuId}
         className={`mobileNav__menu ${open ? "mobileNav__menu--open" : ""}`.trim()}
-        role="dialog"
-        aria-label="Navigation menu"
-        aria-modal="true"
-        onClick={(e) => {
-          const target = e.target as HTMLElement | null;
-          if (target?.closest("a")) setOpen(false);
-        }}
       >
-        {LINKS.map((l) => (
-          <a key={l.href} href={l.href} className="mobileNav__link">
-            {l.label}
-          </a>
+        {PRIMARY_LINKS.map(({ label, to }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) => `mobileNav__link${isActive ? " active" : ""}`}
+            onClick={() => setOpen(false)}
+          >
+            {label}
+          </NavLink>
         ))}
         <LogoutButton className="mobileNav__link mobileNav__logout" />
       </div>
-    </div>
+    </nav>
   );
 }

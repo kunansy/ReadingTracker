@@ -33,10 +33,9 @@ export function PageNav({ pagination, nextToken, isBusy = false }: PageNavProps)
 
   return (
     <nav
-      className="form hints"
+      className="form hints page-nav"
       aria-label="Pagination"
       aria-busy={isBusy}
-      style={{ justifyContent: "center", margin: "2vh auto" }}
     >
       {hasPages && (
         <button

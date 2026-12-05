@@ -123,6 +123,22 @@ jobs:
         npm run typecheck
         npm test
 
+    - name: Install Playwright browsers
+      working-directory: frontend
+      run: npx playwright install --with-deps chromium webkit
+
+    - name: Check the layout on phone and desktop viewports
+      working-directory: frontend
+      run: npm run test:e2e
+
+    - name: Upload the Playwright report
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: playwright-report
+        path: frontend/playwright-report/
+        retention-days: 7
+
   nginx:
     runs-on: ubuntu-latest
     permissions:

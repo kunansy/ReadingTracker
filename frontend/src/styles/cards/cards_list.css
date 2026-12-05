@@ -1,77 +1,53 @@
-p.repeated-today {
-    text-align: center;
-    margin: 0;
-}
+p.repeated-today,
 p.total-cards {
     text-align: center;
     margin: 0;
 }
 p.remains-cards {
     text-align: center;
-    margin-bottom: 5vh;
+    margin-bottom: var(--space-lg);
 }
 
 div.card {
     display: flex;
-    border: black .3vh solid;
-    border-radius: 2vh;
-    padding: 7vh;
-    width: 60vw;
-    margin: auto auto 7vh;
+    flex-direction: column;
+    width: var(--content-width-wide);
+    padding: var(--space-xl);
+    margin-bottom: var(--space-xl);
+    border-radius: var(--radius-md);
 }
 .txt {
     text-align: center;
-    font-size: 3.5vh;
+    font-size: var(--text-lg);
     margin: 0;
 }
 p.question {
-    font-size: 3.7vh;
+    font-size: var(--text-xl);
     text-align: center;
-    word-wrap: break-word;
-    margin-bottom: 5vh;
+    margin-bottom: var(--space-lg);
 }
 p.answer {
     text-align: center;
-    font-size: 3vh;
-    word-wrap: break-word;
+    font-size: var(--text-lg);
     margin: 0;
 }
 p.note-answer {
-    margin-top: 4vh;
+    margin-top: var(--space-lg);
 }
 p.material-title {
-    font-size: 2.5vh;
-    margin-top: 3.5vh;
-    word-wrap: break-word;
+    font-size: var(--text-md);
+    margin-top: var(--space-md);
 }
-p.material-page {
-    font-size: 2.5vh;
-}
-p.note-id {
-    font-size: 2.5vh;
-}
+p.material-page,
+p.note-id,
 p.card-id {
-    font-size: 2.7vh;
+    font-size: var(--text-md);
 }
 
-/* Mobile-only fixes (desktop unchanged) */
-@media (max-width: 767px) {
+@media (max-width: 47.9375rem) {
     div.card {
-        width: auto;
-        max-width: 100%;
-        padding: 1.25rem; /* ensure text doesn't touch borders */
-        margin: 0 0 1rem;
-        flex-direction: column;
-    }
-
-    p.question,
-    p.answer,
-    p.material-title {
-        overflow-wrap: anywhere;
-        word-break: break-word;
-    }
-
-    p.remains-cards {
-        margin-bottom: 1.5rem;
+        width: 100%;
+        padding: 1.25rem;
+        margin-bottom: 1rem;
     }
 }

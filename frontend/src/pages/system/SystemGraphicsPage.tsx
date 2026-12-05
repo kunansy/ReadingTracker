@@ -12,12 +12,6 @@ function SvgImg({ b64, title }: { b64: string; title: string }) {
   return (
     <figure>
       <img
-        style={{
-          height: "auto",
-          display: "block",
-          maxWidth: "100%",
-          width: "100%",
-        }}
         className="graphicImage"
         src={`data:image/svg+xml;base64,${b64}`}
         alt={`${title} graphic`}
@@ -190,7 +184,6 @@ export function SystemGraphicsPage() {
                   <p>Total materials completed: {stat.total_materials_completed}</p>
                   <ul
                     className="tab-text"
-                    style={{ flexDirection: "column" }}
                     role="list"
                   >
                     {Object.entries(stat.materials_completed).map(([material_type, count]) => (
@@ -202,7 +195,6 @@ export function SystemGraphicsPage() {
                   <p>Total pages read: {stat.total_pages_read}</p>
                   <ul
                     className="tab-text"
-                    style={{ flexDirection: "column" }}
                     role="list"
                   >
                     {Object.entries(stat.pages_read).map(([material_type, count]) => (

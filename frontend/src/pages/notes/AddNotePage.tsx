@@ -169,11 +169,10 @@ export function AddNotePage() {
               />
 
               <SpellTextarea
-                  className="input"
+                  className="input note-content-input"
                   placeholder="Enter a content"
                   value={formData.content}
                   onChange={(content) => updateFormData({ content })}
-                  style={{ height: "30vh", }}
               />
 
               <ComboboxRoot
