@@ -13,7 +13,7 @@ from starlette.requests import Request
 from tests.conftest import TEST_ENVIRONMENT
 from tests.unit.api import factories
 from tracker import main
-from tracker.common import database, kafka, manticoresearch
+from tracker.common import database, manticoresearch
 from tracker.notes import db as notes_db
 from tracker.system import trends
 
@@ -187,23 +187,6 @@ async def test_unexpected_error_is_500(lenient_client, mocker):
     assert "boom" not in response.text
 
 
-async def test_kafka_error_is_503_and_logged_as_error(client, mocker, tracker_log):
-    mocker.patch.object(notes_db, "get_note", mocker.AsyncMock())
-    mocker.patch.object(
-        kafka,
-        "repeat_note",
-        mocker.AsyncMock(side_effect=kafka.KafkaSendError("broker down")),
-    )
-
-    response = await client.post(f"{NOTE_PATH}/repeat-queue")
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "Kafka unavailable"}
-    errors = tracker_log(logging.ERROR)
-    assert len(errors) == 1
-    assert "broker down" in errors[0].getMessage()
-
-
 async def test_manticore_error_is_500_with_the_message(client, mocker, tracker_log):
     mocker.patch.object(
         manticoresearch,
@@ -360,13 +343,6 @@ async def test_readiness_probe_that_raises_is_500_current_behaviour(
     assert response.text == "Internal Server Error"
 
 
-async def test_metrics_are_exposed(client):
-    response = await client.get("/metrics")
-
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/plain")
-
-
 async def test_init_creates_the_database_before_the_search_index(mocker):
     calls = mocker.Mock()
     calls.attach_mock(
@@ -410,24 +386,4 @@ def test_every_router_is_mounted_under_api_v1(path):
 def test_service_routes_are_hidden_from_the_schema():
     paths = main.app.openapi()["paths"]
 
-    assert not {"/liveness", "/readiness", "/metrics", "/{path}"} & paths.keys()
-
-
-def test_metrics_are_labelled_with_the_hostname():
-    script = (
-        "from tracker.main import app\n"
-        "labels = [m.kwargs['labels'] for m in app.user_middleware if 'labels' in m.kwargs]\n"
-        "print(labels[0]['server_name'])\n"
-    )
-    env = {**TEST_ENVIRONMENT, "HOSTNAME": "tracker-pod-1", "PATH": os.environ["PATH"]}
-
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", script],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=60,
-    )
-
-    assert result.stdout.strip().splitlines()[-1] == "tracker-pod-1"
+    assert not {"/liveness", "/readiness", "/{path}"} & paths.keys()

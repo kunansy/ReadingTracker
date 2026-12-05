@@ -5,7 +5,6 @@ from http import HTTPStatus
 from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.responses import JSONResponse
-from starlette_exporter import PrometheusMiddleware, handle_metrics
 
 from tracker.api.v1.cards import router as api_v1_cards_router
 from tracker.api.v1.materials import router as api_v1_materials_router
@@ -13,7 +12,7 @@ from tracker.api.v1.notes import router as api_v1_notes_router
 from tracker.api.v1.reading_logs import router as api_v1_reading_logs_router
 from tracker.api.v1.system import router as api_v1_system_router
 from tracker.backup import client as backup_client
-from tracker.common import database, kafka, manticoresearch, settings
+from tracker.common import database, manticoresearch, settings
 from tracker.common.logger import logger
 from tracker.common.spa import (
     SPA_DIR,
@@ -30,18 +29,6 @@ app = FastAPI(
     version=settings.API_VERSION,
     debug=settings.API_DEBUG,
 )
-
-app.add_middleware(
-    PrometheusMiddleware,
-    app_name="tracker",
-    prefix="tracker",
-    labels={
-        "server_name": settings.HOSTNAME,  # type: ignore[dict-item]
-    },
-    group_paths=True,
-    skip_paths=["/readiness", "/liveness"],
-)
-app.add_route("/metrics", handle_metrics)
 
 app.mount(
     "/static/app-spa",
@@ -95,16 +82,6 @@ async def database_exception_handler(request: Request, exc: database.DatabaseExc
     return JSONResponse(
         status_code=500,
         content={"detail": f"Database error: {exc}"},
-    )
-
-
-@app.exception_handler(kafka.KafkaSendError)
-async def kafka_exception_handler(request: Request, exc: kafka.KafkaSendError):
-    logger.error("Kafka exception occurred, (%s), %s", request.url, exc, exc_info=exc)
-
-    return JSONResponse(
-        status_code=503,
-        content={"detail": "Kafka unavailable"},
     )
 
 

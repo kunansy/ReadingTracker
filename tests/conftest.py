@@ -27,12 +27,6 @@ TEST_ENVIRONMENT = {
     "BACKUP_PORT": "1",
     "YOUTUBE_API_URL": "https://youtube.test/v3/videos",
     "YOUTUBE_API_KEY": "test-youtube-key",
-    "KAFKA_HOST": "127.0.0.1",
-    "KAFKA_PORT": "1",
-    "KAFKA_REPEAT_NOTES_TOPIC": "repeat-notes-test",
-    "KAFKA_CACHE_NOTES_TOPIC": "cache-notes-test",
-    "KAFKA_CONNECT_TIMEOUT": "1",
-    "EX_ENABLE_KAFKA_TO_NOTIFY": "false",
     "EX_DARKMODE_ENABLE": "15:00:00",
 }
 

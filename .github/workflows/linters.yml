@@ -94,8 +94,6 @@ jobs:
       BACKUP_HOST: localhost
       BACKUP_PORT: 50051
       YOUTUBE_API_KEY: dummy
-      KAFKA_REPEAT_NOTES_TOPIC: repeat
-      KAFKA_CACHE_NOTES_TOPIC: cache
     steps:
     - uses: actions/checkout@v4
     - uses: actions/setup-python@v4

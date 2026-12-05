@@ -40,7 +40,6 @@ describe("useNoteActions", () => {
   it.each([
     ["deleteNote", "/api/v1/notes/{note_id}", "DELETE"],
     ["restoreNote", "/api/v1/notes/{note_id}/restore", "POST"],
-    ["repeatNote", "/api/v1/notes/{note_id}/repeat-queue", "POST"],
   ] as const)("%s calls the API and keeps error empty", async (action, path, method) => {
     unwrapMock.mockResolvedValue(undefined);
     const { result } = setup();
@@ -59,7 +58,7 @@ describe("useNoteActions", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it.each(["deleteNote", "restoreNote", "repeatNote"] as const)(
+  it.each(["deleteNote", "restoreNote"] as const)(
     "%s exposes the API error message",
     async (action) => {
       unwrapMock.mockRejectedValue(new Error("NotFoundError: gone"));
@@ -176,19 +175,5 @@ describe("useNoteActions", () => {
       result.current.dismissError();
     });
     expect(result.current.error).toBeNull();
-  });
-
-  it("repeatNote does not refresh the notes list", async () => {
-    unwrapMock.mockResolvedValue(undefined);
-    const { result, invalidate } = setup();
-
-    act(() => {
-      result.current.repeatNote("n1");
-    });
-    await waitFor(() => {
-      expect(unwrapMock).toHaveBeenCalledTimes(1);
-    });
-
-    expect(invalidate).not.toHaveBeenCalled();
   });
 });

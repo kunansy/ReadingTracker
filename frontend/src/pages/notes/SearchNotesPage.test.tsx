@@ -198,22 +198,20 @@ describe("SearchNotesPage note actions", () => {
     });
   });
 
-  it("shows a repeat queue failure until it is dismissed", async () => {
+  it("shows a delete failure until it is dismissed", async () => {
     const fetchMock = stubFetch({
-      [`POST /${ACTIVE_NOTE_ID}/repeat-queue`]: {
-        status: 503,
-        body: { detail: "Kafka unavailable" },
+      [`DELETE /${ACTIVE_NOTE_ID}`]: {
+        status: 409,
+        body: { detail: "Note is linked from 2 notes" },
       },
     });
     renderPage();
 
-    await pickMenuItem(ACTIVE_NOTE_ID, "Insert to repeat queue");
+    await pickMenuItem(ACTIVE_NOTE_ID, "Delete");
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Kafka unavailable");
-    expect(actionCalls(fetchMock)).toEqual([
-      `POST /api/v1/notes/${ACTIVE_NOTE_ID}/repeat-queue`,
-    ]);
+    expect(alert.textContent).toContain("Note is linked from 2 notes");
+    expect(actionCalls(fetchMock)).toEqual([`DELETE /api/v1/notes/${ACTIVE_NOTE_ID}`]);
 
     fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));
 

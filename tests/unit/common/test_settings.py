@@ -63,11 +63,6 @@ def test_reload_with_test_environment_gives_pinned_values(load_settings):
     assert loaded.BACKUP_TARGET == "127.0.0.1:1"
     assert loaded.YOUTUBE_API_URL == "https://youtube.test/v3/videos"
     assert loaded.YOUTUBE_API_KEY == "test-youtube-key"
-    assert loaded.KAFKA_URL == "127.0.0.1:1"
-    assert loaded.KAFKA_REPEAT_NOTES_TOPIC == "repeat-notes-test"
-    assert loaded.KAFKA_CACHE_NOTES_TOPIC == "cache-notes-test"
-    assert loaded.KAFKA_CONNECT_TIMEOUT == 1
-    assert loaded.EX_ENABLE_KAFKA_TO_NOTIFY is False
     assert loaded.EX_DARKMODE_ENABLE == datetime.time(15)
 
 
@@ -82,10 +77,6 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
             "MANTICORE_MYSQL_PORT",
             "MANTICORE_MYSQL_DB_NAME",
             "YOUTUBE_API_URL",
-            "KAFKA_HOST",
-            "KAFKA_PORT",
-            "KAFKA_CONNECT_TIMEOUT",
-            "EX_ENABLE_KAFKA_TO_NOTIFY",
             "EX_DARKMODE_ENABLE",
         ),
     )
@@ -98,9 +89,6 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
     assert loaded.MANTICORE_MYSQL_PORT == 9306
     assert loaded.MANTICORE_MYSQL_DB_NAME == "Manticore"
     assert loaded.YOUTUBE_API_URL == "https://youtube.googleapis.com/youtube/v3/videos"
-    assert loaded.KAFKA_URL == "localhost:9092"
-    assert loaded.KAFKA_CONNECT_TIMEOUT == 3
-    assert loaded.EX_ENABLE_KAFKA_TO_NOTIFY is False
     assert loaded.EX_DARKMODE_ENABLE == datetime.time(15)
 
 
@@ -111,7 +99,6 @@ def test_values_are_parsed_from_environment(load_settings):
         DB_PASSWORD="p@ss:word/1",
         DB_ISOLATION_LEVEL="SERIALIZABLE",
         LOGGER_LEVEL="WARNING",
-        EX_ENABLE_KAFKA_TO_NOTIFY="1",
         EX_DARKMODE_ENABLE="07:30:15",
     )
 
@@ -119,7 +106,6 @@ def test_values_are_parsed_from_environment(load_settings):
     assert loaded.DB_PORT == 5432
     assert loaded.DB_ISOLATION_LEVEL == "SERIALIZABLE"
     assert loaded.LOGGER_LEVEL == logging.WARNING
-    assert loaded.EX_ENABLE_KAFKA_TO_NOTIFY is True
     assert loaded.EX_DARKMODE_ENABLE == datetime.time(7, 30, 15)
 
 
@@ -129,17 +115,6 @@ def test_db_uri_does_not_escape_the_password_current_behaviour(load_settings):
     assert loaded.DB_URI == (
         "postgresql+asyncpg://tracker:p@ss:word/1@127.0.0.1:1/tracker_unit"
     )
-
-
-def test_hostname_survives_the_environment_clear(load_settings):
-    loaded = load_settings(HOSTNAME="tracker-pod-1")
-
-    assert loaded.HOSTNAME == "tracker-pod-1"
-    assert "HOSTNAME" not in os.environ
-
-
-def test_hostname_is_none_when_not_set(load_settings):
-    assert load_settings().HOSTNAME is None
 
 
 @pytest.mark.parametrize(
@@ -172,8 +147,6 @@ def test_unsupported_isolation_level_is_rejected(load_settings, level):
         "BACKUP_HOST",
         "BACKUP_PORT",
         "YOUTUBE_API_KEY",
-        "KAFKA_REPEAT_NOTES_TOPIC",
-        "KAFKA_CACHE_NOTES_TOPIC",
     ],
 )
 def test_missing_required_variable_is_an_error(load_settings, name):
@@ -189,7 +162,7 @@ def test_missing_required_variable_is_an_error(load_settings, name):
         ("API_DEBUG", "maybe"),
         ("LOGGER_LEVEL", "LOUD"),
         ("EX_DARKMODE_ENABLE", "25:00:00"),
-        ("KAFKA_PORT", ""),
+        ("MANTICORE_MYSQL_PORT", ""),
     ],
     ids=["port", "timeout", "bool", "log-level", "time", "empty-port"],
 )
@@ -224,34 +197,22 @@ def test_existing_data_dir_is_kept(load_settings, tmp_path):
     assert (tmp_path / "data" / "file.txt").read_text() == "kept"
 
 
-def test_environment_is_cleared_except_path_and_metrics_dir(load_settings):
-    load_settings(
-        PATH="/usr/bin:/bin",
-        PROMETHEUS_MULTIPROC_DIR="/tmp/metrics",
-        SOME_SECRET="secret",
-    )
+def test_environment_is_cleared_except_path(load_settings):
+    load_settings(PATH="/usr/bin:/bin", SOME_SECRET="secret")
 
-    assert dict(os.environ) == {
-        "PATH": "/usr/bin:/bin",
-        "PROMETHEUS_MULTIPROC_DIR": "/tmp/metrics",
-    }
+    assert dict(os.environ) == {"PATH": "/usr/bin:/bin"}
 
 
-def test_environment_is_emptied_without_path_and_metrics_dir(load_settings):
+def test_environment_is_emptied_without_path(load_settings):
     load_settings()
 
     assert dict(os.environ) == {}
 
 
-@pytest.mark.parametrize(
-    ("name", "kept"),
-    [("PATH", {"PATH": "/bin"}), ("PROMETHEUS_MULTIPROC_DIR", {})],
-    ids=["only-path", "empty-metrics-dir"],
-)
-def test_empty_path_or_metrics_dir_is_not_restored(load_settings, name, kept):
-    load_settings(**({"PATH": "/bin"} if name == "PATH" else {name: ""}))
+def test_empty_path_is_not_restored(load_settings):
+    load_settings(PATH="")
 
-    assert dict(os.environ) == kept
+    assert dict(os.environ) == {}
 
 
 def test_environment_is_not_cleared_when_loading_fails(load_settings):

@@ -13,7 +13,6 @@ FROM python:3.14-slim-bookworm
 LABEL maintainer="<k@kunansy.ru>"
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONOPTIMIZE=2
-ENV PROMETHEUS_MULTIPROC_DIR=./metrics/
 
 COPY --from=umputun/cronn:v1.0.0 /srv/cronn /srv/cronn
 
@@ -37,7 +36,6 @@ USER tracker
 WORKDIR /app
 
 COPY --from=spa /app/static/app-spa ./static/app-spa
-COPY /kafka ./kafka
 COPY /tracker ./tracker
 COPY VERSION ./VERSION
 COPY alembic.ini ./alembic.ini
