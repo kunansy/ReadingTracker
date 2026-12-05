@@ -1,16 +1,26 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { SpellError } from "../types.ts";
 
+const DEBOUNCE_MS = 750;
+const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
+
+/** Matches `word` only where it is not a part of a longer word, in any alphabet. */
+function wholeWord(word: string): RegExp {
+    const escaped = word.replace(REGEXP_SPECIAL, "\\$&");
+    return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "gu");
+}
+
 export function useSpellChecker(
     content: string,
     setContent: (content: string) => void,
+    isEnabled: boolean,
 ) {
     const [spellErrors, setSpellErrors] = useState<SpellError[]>([]);
     const spellAbortRef = useRef<AbortController | null>(null);
     const debounceRef = useRef<number | null>(null);
 
     const replaceWord = useCallback((error: SpellError, suggestion: string) => {
-        const newContent = content.replaceAll(error.word, suggestion);
+        const newContent = content.replace(wholeWord(error.word), () => suggestion);
         setContent(newContent);
 
         setSpellErrors(prevErrors => prevErrors.filter(e => e.word !== error.word));
@@ -25,7 +35,7 @@ export function useSpellChecker(
         spellAbortRef.current = null;
 
         const text = content.trim();
-        if (!text) {
+        if (!isEnabled || !text) {
             setSpellErrors([]);
             return;
         }
@@ -57,7 +67,7 @@ export function useSpellChecker(
             } finally {
                 if (spellAbortRef.current === controller) spellAbortRef.current = null;
             }
-        }, 750);
+        }, DEBOUNCE_MS);
 
         return () => {
             if (debounceRef.current !== null) {
@@ -66,7 +76,7 @@ export function useSpellChecker(
             }
             spellAbortRef.current?.abort();
         };
-    }, [content, setContent]);
+    }, [content, isEnabled]);
 
     return { spellErrors, replaceWord };
 }

@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 
 import { api, unwrap } from "../api/client";
 import { isUuid } from "../utils/isUuid.ts";
@@ -37,13 +37,17 @@ export function useNotesMeta(materialId = "") {
   });
 }
 
-export function useNote(noteId: string) {
-  return useQuery({
+export function noteQueryOptions(noteId: string) {
+  return queryOptions({
     queryKey: noteKeys.byId(noteId),
     queryFn: noteId
       ? () => unwrap(api.GET("/api/v1/notes/{note_id}", { params: { path: { note_id: noteId } } }))
       : skipToken,
   });
+}
+
+export function useNote(noteId: string) {
+  return useQuery(noteQueryOptions(noteId));
 }
 
 /** An empty `materialId` loads the tags of all materials unless `requireMaterial` is set. */

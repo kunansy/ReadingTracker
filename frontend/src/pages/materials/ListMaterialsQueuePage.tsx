@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {useCallback, useEffect, useRef, useState} from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
@@ -16,11 +16,12 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { materialKeys } from "../../materials/queries";
 
 export function ListMaterialsQueuePage() {
-  const [completeId, setCompleteId] = useState<string | null>(null);
+  const [startId, setStartId] = useState<string | null>(null);
   const [dateStr, setDateStr] = useState("");
   const qc = useQueryClient();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
+  const location = useLocation();
   const { triggers } = useContextMenu();
   const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
   const nextToken = pagination.cursor;
@@ -60,24 +61,10 @@ export function ListMaterialsQueuePage() {
   };
 
   const openStart = (materialId: string) => {
-    setCompleteId(materialId);
+    setStartId(materialId);
     setToday();
     dialogRef.current?.showModal();
   };
-
-  useEffect(() => {
-    const d = dialogRef.current;
-    if (!d) {
-      return;
-    }
-    const onClose = () => {
-      setCompleteId(null);
-    };
-    d.addEventListener("close", onClose);
-    return () => {
-      d.removeEventListener("close", onClose);
-    };
-  }, []);
 
   const materialMenuItems = useCallback(
     (materialId: string): MenuItem[] => [
@@ -90,7 +77,7 @@ export function ListMaterialsQueuePage() {
           },
         },
       ],
-    [navigate],
+    [navigate, location.pathname, location.search],
   );
 
   if (q.isLoading) {
@@ -160,63 +147,6 @@ export function ListMaterialsQueuePage() {
               </button>
             </div>
 
-
-            <dialog
-                ref={dialogRef}
-                id="complete-material-dialog"
-                className="complete-material-dialog"
-            >
-              <p className="complete-material-dialog__title">Completion date</p>
-              <p>
-                <label className="complete-material-dialog__label">
-                  Date{" "}
-                  <input
-                      type="date"
-                      id="complete-material-date"
-                      className="complete-material-dialog__date"
-                      required
-                      value={dateStr}
-                      onChange={(e) => {
-                        setDateStr(e.target.value);
-                      }}
-                  />
-                </label>
-              </p>
-              <div className="complete-material-dialog__actions">
-                <button
-                    type="button"
-                    id="complete-material-cancel"
-                    className="submit-button"
-                    onClick={() => {
-                      dialogRef.current?.close();
-                    }}
-                >
-                  Cancel
-                </button>
-                <CelebrateButton
-                    id="complete-material-confirm"
-                    className="submit-button"
-                    onClick={async () => {
-                      if (!completeId || !dateStr) {
-                        return;
-                      }
-                      try {
-                        await startMut.mutateAsync({
-                          materialId: completeId,
-                          startedAt: dateStr,
-                        });
-                        dialogRef.current?.close();
-                        navigate("/materials/reading#header");
-                      } catch (err) {
-                        window.alert(errorMessage(err));
-                      }
-                    }}
-                >
-                  Start
-                </CelebrateButton>
-              </div>
-            </dialog>
-
           </div>
         );
       })}
@@ -225,6 +155,64 @@ export function ListMaterialsQueuePage() {
         nextToken={data.next_token}
         isBusy={q.isPlaceholderData}
       />
+      <dialog
+          ref={dialogRef}
+          id="start-material-dialog"
+          className="complete-material-dialog"
+          onClose={() => {
+            setStartId(null);
+          }}
+      >
+        <p className="complete-material-dialog__title">Start date</p>
+        <p>
+          <label className="complete-material-dialog__label">
+            Date{" "}
+            <input
+                type="date"
+                id="start-material-date"
+                className="complete-material-dialog__date"
+                required
+                value={dateStr}
+                onChange={(e) => {
+                  setDateStr(e.target.value);
+                }}
+            />
+          </label>
+        </p>
+        <div className="complete-material-dialog__actions">
+          <button
+              type="button"
+              id="start-material-cancel"
+              className="submit-button"
+              onClick={() => {
+                dialogRef.current?.close();
+              }}
+          >
+            Cancel
+          </button>
+          <CelebrateButton
+              id="start-material-confirm"
+              className="submit-button"
+              onClick={async () => {
+                if (!startId || !dateStr) {
+                  return;
+                }
+                try {
+                  await startMut.mutateAsync({
+                    materialId: startId,
+                    startedAt: dateStr,
+                  });
+                  dialogRef.current?.close();
+                  navigate("/materials/reading#header");
+                } catch (err) {
+                  window.alert(errorMessage(err));
+                }
+              }}
+          >
+            Start
+          </CelebrateButton>
+        </div>
+      </dialog>
       <ScrollArrows />
     </>
   );

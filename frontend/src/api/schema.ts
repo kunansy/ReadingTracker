@@ -1600,7 +1600,7 @@ export interface components {
         };
         /** UpdateNoteRequest */
         UpdateNoteRequest: {
-            /** @default 0 */
+            /** @default  */
             chapter: components["schemas"]["Chapter"];
             /** Content */
             content: string;

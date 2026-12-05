@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from "@testing-library/react";
-import { afterEach, describe, it, vi } from "vitest";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   FULL_TAGS,
@@ -9,6 +9,7 @@ import {
   renderPage,
   stubGetRoutes,
 } from "../../test/tagInput";
+import { noteKeys } from "../../notes/queries";
 import { UpdateNotePage } from "./UpdateNotePage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -73,5 +74,31 @@ describe("UpdateNotePage tags", () => {
     await renderNotePage();
 
     await expectNoTagIsCreatedOnceFull();
+  });
+});
+
+describe("UpdateNotePage form", () => {
+  it("keeps the typed text when the note is refetched in the background", async () => {
+    stubNote([]);
+    const queryClient = renderPage(<UpdateNotePage />, `/notes/update?note_id=${NOTE_ID}`);
+    const content = await screen.findByDisplayValue(NOTE.content);
+    fireEvent.change(content, { target: { value: "Typed by the user" } });
+    stubGetRoutes({
+      [`/api/v1/notes/${NOTE_ID}`]: { note: { ...NOTE, content: "Changed on the server" } },
+      "/api/v1/notes/tags": { tags: [] },
+      "/api/v1/notes/possible-links": { items: [] },
+      "/api/v1/materials/titles": { items: { [MATERIAL_ID]: "Title" } },
+    });
+
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      // React Query notifies its observers on the next macrotask
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(queryClient.getQueryData(noteKeys.byId(NOTE_ID))).toMatchObject({
+      note: { content: "Changed on the server" },
+    });
+    expect(screen.getByDisplayValue("Typed by the user")).toBeTruthy();
   });
 });

@@ -2,7 +2,7 @@ import asyncio
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 from tracker.common import database, manticoresearch
@@ -13,6 +13,8 @@ from tracker.notes.listing import build_notes_search_result
 
 
 router = APIRouter(prefix="/notes", tags=["notes-api"])
+
+MAX_AUTOCOMPLETION_LIMIT = 50
 
 
 # TODO: split the request
@@ -146,7 +148,10 @@ async def update_note(note_id: UUID, body: schemas.UpdateNoteRequest):
 
 
 @router.get("/autocompletion", response_model=schemas.AutocompletionResponse)
-async def get_autocompletion(query: str, limit: int = 10):
+async def get_autocompletion(
+    query: str,
+    limit: Annotated[int, Query(ge=1, le=MAX_AUTOCOMPLETION_LIMIT)] = 10,
+):
     autocompletions = await manticoresearch.autocompletion(query=query, limit=limit)
 
     return {"autocompletions": autocompletions}

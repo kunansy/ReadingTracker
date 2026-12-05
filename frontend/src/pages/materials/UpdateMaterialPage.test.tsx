@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,6 +10,7 @@ import {
   renderPage as renderWithClient,
   stubGetRoutes,
 } from "../../test/tagInput";
+import { materialKeys } from "../../materials/queries";
 import { UpdateMaterialPage } from "./UpdateMaterialPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -38,7 +39,7 @@ const MATERIAL = {
   is_outlined: false,
 };
 
-function stubFetch(patchReply: () => Promise<Response>) {
+function stubFetch(patchReply: () => Promise<Response>, material: typeof MATERIAL = MATERIAL) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
     if (request.method === "PATCH") {
@@ -48,7 +49,7 @@ function stubFetch(patchReply: () => Promise<Response>) {
       return json(200, { tags: [] });
     }
     if (path === `/api/v1/materials/${MATERIAL_ID}`) {
-      return json(200, { material: MATERIAL });
+      return json(200, { material });
     }
     return json(404, { detail: `unexpected ${path}` });
   });
@@ -58,7 +59,7 @@ function stubFetch(patchReply: () => Promise<Response>) {
 const PAGE_URL = `/materials/update?material_id=${MATERIAL_ID}`;
 
 function renderPage() {
-  renderWithClient(<UpdateMaterialPage />, PAGE_URL);
+  return renderWithClient(<UpdateMaterialPage />, PAGE_URL);
 }
 
 afterEach(() => {
@@ -102,5 +103,24 @@ describe("UpdateMaterialPage tags", () => {
     await renderLoadedPage();
 
     await expectNoTagIsCreatedOnceFull();
+  });
+
+  it("keeps the typed text when the material is refetched in the background", async () => {
+    stubFetch(() => json(204, null));
+    const queryClient = renderPage();
+    const title = await screen.findByDisplayValue(MATERIAL.title);
+    fireEvent.change(title, { target: { value: "Typed by the user" } });
+    stubFetch(() => json(204, null), { ...MATERIAL, title: "Changed on the server" });
+
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      // React Query notifies its observers on the next macrotask
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(queryClient.getQueryData(materialKeys.byId(MATERIAL_ID))).toMatchObject({
+      material: { title: "Changed on the server" },
+    });
+    expect(screen.getByDisplayValue("Typed by the user")).toBeTruthy();
   });
 });

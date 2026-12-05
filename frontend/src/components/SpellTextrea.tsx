@@ -1,6 +1,7 @@
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import { useAltchHotkeys } from "../hooks/useAltchHotkeys";
 import { useSpellChecker } from "../hooks/useSpellChecker";
+import { useSpellCheckEnabled } from "../lib/spellCheckPreference";
 import { SpellErrorsList } from "./SpellErrorsList";
 
 type SpellTextareaProps = {
@@ -28,9 +29,12 @@ export function SpellTextarea({
 }: SpellTextareaProps) {
   const contentRef = useRef<HTMLTextAreaElement>(null);
 
-  useAltchHotkeys(contentRef, value, onChange, { disabled, readOnly });
+  const [hotkeyError, setHotkeyError] = useState<string | null>(null);
+  const [isSpellCheckEnabled, setIsSpellCheckEnabled] = useSpellCheckEnabled();
 
-  const { spellErrors, replaceWord } = useSpellChecker(value, onChange);
+  useAltchHotkeys(contentRef, value, onChange, { disabled, readOnly, onError: setHotkeyError });
+
+  const { spellErrors, replaceWord } = useSpellChecker(value, onChange, isSpellCheckEnabled);
 
   return (
     <div className="spell-textarea">
@@ -46,6 +50,20 @@ export function SpellTextarea({
         name={name}
         id={id}
       />
+
+      <label className="spell-textarea__toggle">
+        <input
+          type="checkbox"
+          checked={isSpellCheckEnabled}
+          onChange={(e) => setIsSpellCheckEnabled(e.target.checked)}
+        />
+        Check spelling (sends the text to Yandex Speller)
+      </label>
+      {hotkeyError ? (
+        <p className="error" role="alert">
+          {hotkeyError}
+        </p>
+      ) : null}
 
       <SpellErrorsList spellErrors={spellErrors} onReplace={replaceWord} />
     </div>

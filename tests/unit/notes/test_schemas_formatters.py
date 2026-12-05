@@ -43,7 +43,7 @@ def test_replace_quotes_pairs_double_quotes(string, expected):
     ['Hg ff dd"', 'Hg "ff dd', '"Hg ff dd', 'Hg" ff "dd"', 'Hg" "ff" "dd"', '"""', '"'],
 )
 def test_replace_quotes_rejects_unbalanced_quotes(string):
-    with pytest.raises(AssertionError, match="Quotes are not balanced"):
+    with pytest.raises(ValueError, match="Quotes are not balanced"):
         schemas._replace_quotes(string)
 
 

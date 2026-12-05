@@ -2089,7 +2089,7 @@
         "properties": {
           "chapter": {
             "$ref": "#/components/schemas/Chapter",
-            "default": "0"
+            "default": ""
           },
           "content": {
             "title": "Content",
@@ -3862,6 +3862,8 @@
             "required": false,
             "schema": {
               "default": 10,
+              "maximum": 50,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }

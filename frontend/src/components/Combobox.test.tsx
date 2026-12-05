@@ -148,4 +148,114 @@ describe("Combobox", () => {
 
     expect(screen.queryByText("At most 2 items can be selected")).toBeNull();
   });
+
+  describe("single choice", () => {
+    function MaterialField({
+      allowCreate = false,
+      clearOnErase = false,
+    }: {
+      allowCreate?: boolean;
+      clearOnErase?: boolean;
+    }) {
+      const [value, setValue] = useState("");
+      return (
+        <>
+          <ComboboxRoot
+            value={value}
+            onChange={setValue}
+            options={["apple", "apricot", "banana"]}
+            allowCreate={allowCreate}
+            clearOnErase={clearOnErase}
+          >
+            <ComboboxInput placeholder="fruit" aria-label="Fruit" />
+            <ComboboxList />
+          </ComboboxRoot>
+          <output>{value}</output>
+        </>
+      );
+    }
+
+    function typeFruit(value: string) {
+      const input = screen.getByPlaceholderText("fruit") as HTMLInputElement;
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value } });
+      return input;
+    }
+
+    it("passes aria-label to the input", () => {
+      render(<MaterialField />);
+
+      expect(screen.getByLabelText("Fruit")).toBe(screen.getByPlaceholderText("fruit"));
+    });
+
+    it("selects the highlighted option on Enter", () => {
+      render(<MaterialField />);
+      const input = typeFruit("ap");
+
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(screen.getByRole("status").textContent).toBe("apricot");
+    });
+
+    it("highlights the create item first and creates it on Enter", () => {
+      render(<MaterialField allowCreate />);
+      const input = typeFruit("ap");
+
+      expect(screen.getByText('Create: "ap"').getAttribute("data-highlighted")).toBe("true");
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(screen.getByRole("status").textContent).toBe("ap");
+    });
+
+    it("selects the option below the create item after ArrowDown", () => {
+      render(<MaterialField allowCreate />);
+      const input = typeFruit("ap");
+
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(screen.getByRole("status").textContent).toBe("apple");
+    });
+
+    it("selects nothing on Enter when no option matches", () => {
+      render(<MaterialField />);
+      const input = typeFruit("zzz");
+
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(screen.getByRole("status").textContent).toBe("");
+    });
+
+    it("keeps the choice when the text is erased", () => {
+      render(<MaterialField />);
+      const input = typeFruit("ban");
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      fireEvent.change(input, { target: { value: "" } });
+
+      expect(screen.getByRole("status").textContent).toBe("banana");
+    });
+
+    it("clears the choice when the text is erased with clearOnErase", () => {
+      render(<MaterialField clearOnErase />);
+      const input = typeFruit("ban");
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.getByRole("status").textContent).toBe("banana");
+
+      fireEvent.change(input, { target: { value: "" } });
+
+      expect(screen.getByRole("status").textContent).toBe("");
+    });
+
+    it("closes the list on Escape", () => {
+      render(<MaterialField />);
+      const input = typeFruit("ap");
+
+      fireEvent.keyDown(input, { key: "Escape" });
+
+      expect(screen.queryByText("apple")).toBeNull();
+    });
+  });
 });

@@ -40,3 +40,35 @@ h3.header {
     margin: auto;
     text-align: center;
 }
+
+.snapshot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-md);
+    width: min(100%, var(--content-width));
+    margin: var(--space-lg) auto;
+}
+
+.snapshot__confirm {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    padding: var(--space-md);
+    border: var(--border-width) solid var(--color-error-border);
+    border-radius: var(--radius-md);
+    background-color: var(--color-error-surface);
+    color: var(--color-error-text);
+    text-align: center;
+}
+
+.snapshot__confirm > p {
+    margin: 0;
+}
+
+.snapshot__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-sm);
+}

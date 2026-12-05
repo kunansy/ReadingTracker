@@ -67,19 +67,14 @@ export function ListCardsPage() {
                     method="get"
                     onSubmit={(e) => {
                         e.preventDefault();
-                        const fd = new FormData(e.currentTarget);
-                        const next = new URLSearchParams();
-                        const mid = String(fd.get("material_id") ?? "").trim();
-                        if (mid) {
-                            next.set("material_id", mid);
-                        }
-                        setSearchParams(next);
+                        setSearchParams(materialId ? { material_id: materialId } : {});
                     }}
                 >
 
                     <ComboboxRoot
                         options={materialOptions}
                         value={materialId}
+                        clearOnErase
                         onChange={(next: string) => {
                             const p = new URLSearchParams(searchParams);
                             if (next) p.set("material_id", next);

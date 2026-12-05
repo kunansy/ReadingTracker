@@ -71,10 +71,7 @@ export function AddMaterialPage() {
       setParseUrl("");
       setError(null);
 
-      void qc.invalidateQueries({ queryKey: materialKeys.queue });
-      // todo: invalidate if new ones added only
-      void qc.invalidateQueries({ queryKey: materialKeys.tags });
-      void qc.invalidateQueries({ queryKey: materialKeys.authors });
+      void qc.invalidateQueries({ queryKey: materialKeys.all });
     },
     onError: (e: unknown) => {
       setError(errorMessage(e));

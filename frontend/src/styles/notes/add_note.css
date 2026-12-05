@@ -4,6 +4,15 @@
     max-width: 100%;
 }
 
+.spell-textarea__toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-height: var(--tap-min);
+    margin: 0;
+    font-size: var(--text-sm);
+}
+
 .note-content-input {
     height: clamp(10rem, 30dvh, 24rem);
 }

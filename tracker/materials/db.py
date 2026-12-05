@@ -703,15 +703,22 @@ async def estimate_page(
     *,
     start_date: datetime.date,
     params: pagination.PageParams,
+    requested_start_date: datetime.date | None = None,
 ) -> pagination.Page[MaterialEstimate]:
     """Get a page of the queue with estimated time to read.
 
     The first page is estimated from `start_date`, the next ones continue
-    from the date stored in the token.
+    from the date stored in the token. The token is bound to
+    `requested_start_date`, the one the caller asked for, not to the resolved
+    `start_date`: the default is today and would change at midnight mid-walk.
     """
     logger.info("Estimating materials page started")
     step = datetime.timedelta(days=1)
-    request = pagination.page_request(params, default_order=pagination.Order.DESC)
+    request = pagination.page_request(
+        params,
+        default_order=pagination.Order.DESC,
+        start_date=requested_start_date,
+    )
     if request.continue_from is not None:
         start_date = _token_start_date(request.continue_from)
 

@@ -407,3 +407,11 @@ async def test_drop_table_is_idempotent(manticore):
 
     with pytest.raises(manticoresearch.ManticoreException):
         await _stored()
+
+
+async def test_search_returns_more_matches_than_the_manticore_default_limit(manticore):
+    matching = 25
+    for index in range(matching):
+        await _insert(f"dog number {index}")
+
+    assert len(await manticoresearch.search("dog")) == matching

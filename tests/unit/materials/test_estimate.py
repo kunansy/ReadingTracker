@@ -76,7 +76,7 @@ async def test_queue_is_read_in_sort_key_order_by_default_desc(fetch_rows, means
     )
     assert compile_sql(kwargs["key"]) == 'materials.sort_key COLLATE "C"'
     assert kwargs["request"].order == pagination.Order.DESC
-    assert kwargs["request"].params == {"order": "desc", "max_items": "7"}
+    assert kwargs["request"].params == {"order": "desc", "max_items": "7", "start_date": ""}
     assert kwargs["request"].cursor is None
     assert kwargs["to_item"](material) == material
 
@@ -136,14 +136,14 @@ async def test_next_token_carries_cursor_and_the_next_start_date(fetch_rows, mea
 
     assert page.total_count == 5
     assert _decode(page.next_token) == {
-        "params": {"order": "desc", "max_items": "1"},
+        "params": {"order": "desc", "max_items": "1", "start_date": ""},
         "continue_from": {"cursor": "next-cursor", "start_date": "2024-03-16"},
     }
 
 
 async def test_next_page_continues_from_the_date_in_the_token(fetch_rows, means):
     token = pagination.encode_next_token(
-        {"order": "desc", "max_items": "20"},
+        {"order": "desc", "max_items": "20", "start_date": ""},
         {"cursor": "next-cursor", "start_date": "2024-03-16"},
     )
     fetch_rows.return_value = ([make_material(pages=40)], None, 5)
@@ -166,7 +166,7 @@ async def test_next_page_continues_from_the_date_in_the_token(fetch_rows, means)
 )
 async def test_token_without_valid_start_date_is_rejected(fetch_rows, means, continue_from):
     token = pagination.encode_next_token(
-        {"order": "desc", "max_items": "20"},
+        {"order": "desc", "max_items": "20", "start_date": ""},
         continue_from,
     )
 
@@ -181,7 +181,7 @@ async def test_token_without_valid_start_date_is_rejected(fetch_rows, means, con
 
 async def test_token_of_another_page_size_is_rejected(fetch_rows, means):
     token = pagination.encode_next_token(
-        {"order": "desc", "max_items": "20"},
+        {"order": "desc", "max_items": "20", "start_date": ""},
         {"cursor": "c", "start_date": "2024-03-16"},
     )
 
@@ -192,6 +192,38 @@ async def test_token_of_another_page_size_is_rejected(fetch_rows, means):
         )
 
     fetch_rows.assert_not_awaited()
+
+
+async def test_token_of_another_start_date_is_rejected(fetch_rows, means):
+    token = pagination.encode_next_token(
+        {"order": "desc", "max_items": "20", "start_date": "2024-03-01"},
+        {"cursor": "c", "start_date": "2024-03-16"},
+    )
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        await db.estimate_page(
+            start_date=datetime.date(2024, 4, 1),
+            requested_start_date=datetime.date(2024, 4, 1),
+            params=pagination.PageParams(next_token=token),
+        )
+
+    fetch_rows.assert_not_awaited()
+
+
+async def test_token_of_the_same_start_date_is_accepted(fetch_rows, means):
+    token = pagination.encode_next_token(
+        {"order": "desc", "max_items": "20", "start_date": "2024-03-01"},
+        {"cursor": "c", "start_date": "2024-03-16"},
+    )
+    fetch_rows.return_value = ([], None, 0)
+
+    await db.estimate_page(
+        start_date=datetime.date(2024, 3, 1),
+        requested_start_date=datetime.date(2024, 3, 1),
+        params=pagination.PageParams(next_token=token),
+    )
+
+    fetch_rows.assert_awaited_once()
 
 
 async def test_zero_mean_divides_by_zero_current_behaviour(fetch_rows, means):

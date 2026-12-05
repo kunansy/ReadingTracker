@@ -30,6 +30,7 @@ export function UpdateMaterialPage() {
   const [link, setLink] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadedMaterialId, setLoadedMaterialId] = useState<string | null>(null);
 
   const qc = useQueryClient();
   const location = useLocation();
@@ -40,18 +41,20 @@ export function UpdateMaterialPage() {
   const q = useMaterial(materialId);
   const materialTagsQ = useMaterialTags();
 
+  // The form is filled once per material: a background refetch must not overwrite what is typed.
   useEffect(() => {
     const m = q.data?.material;
-    if (!m) {
+    if (!m || q.isFetching || loadedMaterialId === materialId) {
       return;
     }
+    setLoadedMaterialId(materialId);
     setTitle(m.title);
     setAuthors(m.authors);
     setPages(String(m.pages));
     setMaterialType(m.material_type);
     setTags(m.tags);
     setLink(m.link ?? "");
-  }, [q.data, materialId]);
+  }, [q.data, q.isFetching, materialId, loadedMaterialId]);
 
   const updateMut = useMutation({
     mutationFn: async () => {
@@ -108,12 +111,12 @@ export function UpdateMaterialPage() {
     return <p className="error">Missing material_id</p>;
   }
 
-  if (q.isLoading || materialTagsQ.isLoading) {
-    return <p>Loading…</p>;
-  }
   const err = q.error || materialTagsQ.error;
   if (err) {
     return <p className="error">{err.message}</p>;
+  }
+  if (loadedMaterialId !== materialId || materialTagsQ.isLoading) {
+    return <p>Loading…</p>;
   }
 
   const materialTags = materialTagsQ.data?.tags ?? [];

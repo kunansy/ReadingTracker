@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { CelebrateButton } from "../../components/CelebrateButton";
@@ -23,6 +23,7 @@ export function ListReadingMaterialsPage() {
   const [dateStr, setDateStr] = useState("");
   const [withOutline, setWithOutline] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
   const nextToken = pagination.cursor;
 
@@ -93,7 +94,7 @@ export function ListReadingMaterialsPage() {
           },
         },
       ],
-    [navigate],
+    [navigate, location.pathname, location.search],
   );
 
   const setToday = () => {
@@ -106,20 +107,6 @@ export function ListReadingMaterialsPage() {
     setWithOutline(false);
     dialogRef.current?.showModal();
   };
-
-  useEffect(() => {
-    const d = dialogRef.current;
-    if (!d) {
-      return;
-    }
-    const onClose = () => {
-      setCompleteId(null);
-    };
-    d.addEventListener("close", onClose);
-    return () => {
-      d.removeEventListener("close", onClose);
-    };
-  }, []);
 
   if (q.isLoading) {
     return <p>Loading…</p>;
@@ -221,6 +208,9 @@ export function ListReadingMaterialsPage() {
         ref={dialogRef}
         id="complete-material-dialog"
         className="complete-material-dialog"
+        onClose={() => {
+          setCompleteId(null);
+        }}
       >
         <p className="complete-material-dialog__title">Completion date</p>
         <p>
