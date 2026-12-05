@@ -10,6 +10,11 @@ readonly AUTH_LOG=/var/log/nginx/kunansy.auth.log
 # More than the burst of the login zone lets through at once.
 readonly LOGIN_FLOOD_REQUESTS=12
 readonly READY_TIMEOUT_SECONDS=30
+readonly FAIL2BAN_FILTER_DIR=deploy/system/etc/fail2ban/filter.d
+# Source addresses of the IPv6 login checks: the first two share a /64.
+readonly IPV6_FLOODER=2001:db8:0:1::1
+readonly IPV6_SAME_PREFIX=2001:db8:0:1::2
+readonly IPV6_OTHER_PREFIX=2001:db8:0:2::1
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
@@ -51,8 +56,9 @@ start_containers() {
         --volume "$work/frontend:/srv/tracker/frontend/current:ro" \
         "$NGINX_IMAGE" >/dev/null
 
+    # NET_ADMIN: the IPv6 login checks add their source addresses to the shared loopback.
     docker run --detach --name "$upstream_container" --network "container:$nginx_container" \
-        "$UPSTREAM_IMAGE" python3 -c '
+        --cap-add NET_ADMIN "$UPSTREAM_IMAGE" python3 -c '
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 class Handler(BaseHTTPRequestHandler):
@@ -142,6 +148,50 @@ auth_log() {
     docker exec "$nginx_container" cat "$AUTH_LOG"
 }
 
+add_ipv6_sources() {
+    local address
+
+    for address in "$IPV6_FLOODER" "$IPV6_SAME_PREFIX" "$IPV6_OTHER_PREFIX"; do
+        docker exec "$upstream_container" ip -6 addr add "$address/128" dev lo
+    done
+}
+
+ipv6_login_status() {
+    plain_curl --interface "$1" --resolve 'kunansy.ru:443:[::1]' \
+        --output /dev/null --write-out '%{http_code}' --request POST "$LOGIN_URL"
+}
+
+ipv6_login_flood() {
+    local attempt
+
+    for ((attempt = 0; attempt < LOGIN_FLOOD_REQUESTS; attempt++)); do
+        ipv6_login_status "$IPV6_FLOODER"
+        echo
+    done
+}
+
+# Runs the real fail2ban filter over the auth log the checks above wrote.
+fail2ban_summary() {
+    auth_log >"$work/auth.log"
+    docker run --rm \
+        --volume "$work/auth.log:/check/auth.log:ro" \
+        --volume "$repo_root/$FAIL2BAN_FILTER_DIR:/check/filter.d:ro" \
+        "$UPSTREAM_IMAGE" sh -c \
+        'apk add --no-cache --quiet fail2ban && fail2ban-regex /check/auth.log /check/filter.d/tracker-login.conf' |
+        grep '^Lines:'
+}
+
+check_fail2ban_filter() {
+    local refused limited summary
+
+    refused=$(auth_log | grep -c ' 401$' || true)
+    limited=$(auth_log | grep -c ' 429$' || true)
+    ((refused > 0 && limited > 0)) || die "the auth log has no 401 or no 429 line to check fail2ban with"
+    summary=$(fail2ban_summary) || die "fail2ban-regex printed no summary"
+    check "fail2ban matches every refused login" " $refused matched" "$summary"
+    check "fail2ban skips rate limited logins" " $limited missed" "$summary"
+}
+
 run_checks() {
     local csp statuses
 
@@ -160,6 +210,11 @@ run_checks() {
     check "login flood is rate limited" 429 "$statuses"
     check "rate limited login is in the auth log" "] 429" "$(auth_log)"
     check_absent "other api requests stay out of the auth log" "] 200" "$(auth_log)"
+    add_ipv6_sources
+    check "IPv6 login flood is rate limited" 429 "$(ipv6_login_flood)"
+    check "IPv6 login limit covers the whole /64" 429 "$(ipv6_login_status "$IPV6_SAME_PREFIX")"
+    check "IPv6 login limit spares another /64" 401 "$(ipv6_login_status "$IPV6_OTHER_PREFIX")"
+    check_fail2ban_filter
     check "missing asset is 404" 404 "$(status_of https://kunansy.ru/assets/missing.js)"
     check "brotli asset is served as br" "content-encoding: br" "$(asset_headers --header 'Accept-Encoding: br')"
     check "gzip asset is served as gzip" "content-encoding: gzip" "$(asset_headers --header 'Accept-Encoding: gzip')"

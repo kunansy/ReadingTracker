@@ -12,6 +12,7 @@ import { loadWithTtl, saveWithTtl } from "../../lib/ttlStorage.ts";
 import { NoteDraft, parseNoteDraft, resolveNoteDraft } from "./noteDraft.ts";
 import { useMaterial, useMaterialTitles } from "../../materials/queries";
 import { useNoteTags } from "../../notes/queries";
+import { NOTE_DRAFT_KEY } from "../../notes/storage";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 
@@ -22,7 +23,6 @@ type AddNoteForm = NoteDraft & {
   linkId: string;
 };
 
-const NOTE_DRAFT_KEY = "add-note-draft";
 const NOTE_DRAFT_TTL_MS = 12 * 60 * 60 * 1000;
 
 

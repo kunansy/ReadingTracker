@@ -1,3 +1,5 @@
+import functools
+
 from fastapi import HTTPException, Request
 
 from tracker.auth import passwords, tokens
@@ -11,5 +13,6 @@ def current_session(request: Request) -> tokens.Session:
     return session
 
 
+@functools.cache
 def get_hasher() -> passwords.Hasher:
     return passwords.Argon2Hasher()

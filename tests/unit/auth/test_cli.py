@@ -63,11 +63,7 @@ async def test_create_stores_the_hashed_password(add_user, set_password):
     assert prompt.asked == ["Password: ", "Repeat the password: "]
 
 
-async def test_set_password_updates_the_hash_and_reports_the_closed_sessions(
-    add_user, set_password, caplog
-):
-    caplog.set_level(logging.INFO, logger=settings.LOGGER_NAME)
-
+async def test_set_password_updates_the_hash(add_user, set_password):
     code = await _run("set-password", "reader", prompt=_prompt(PASSWORD, PASSWORD))
 
     assert code == 0
@@ -75,7 +71,6 @@ async def test_set_password_updates_the_hash_and_reports_the_closed_sessions(
         username="reader", password_hash=f"hash:{PASSWORD}"
     )
     add_user.assert_not_awaited()
-    assert "Sessions opened with the old password are closed" in caplog.text
 
 
 async def test_password_is_stored_as_typed(add_user):

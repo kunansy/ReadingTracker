@@ -12,6 +12,7 @@ import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useNoteActions } from "./useNoteActions";
 import { noteKeys, useNotesMeta } from "../../notes/queries";
+import { linkRefCacheKey } from "../../notes/storage";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useDebounce } from "../../lib/debounce.ts";
 import { sanitizeTagsQuery } from "../../tags";
@@ -212,7 +213,7 @@ export function SearchNotesPage() {
         continue;
       }
       const onEnter = async () => {
-        const cacheKey = `link-ref-${linkId}`;
+        const cacheKey = linkRefCacheKey(linkId);
         const cached = localStorage.getItem(cacheKey);
         if (cached) {
           el.title = cached;

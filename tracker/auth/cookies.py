@@ -21,23 +21,19 @@ def set_session_cookie(
     ttl: datetime.timedelta,
     is_secure: bool,
 ) -> None:
-    response.set_cookie(
-        session_cookie_name(is_secure=is_secure),
-        token,
-        max_age=int(ttl.total_seconds()),
-        path=_PATH,
-        secure=is_secure,
-        httponly=True,
-        samesite=_SAME_SITE,
-    )
+    _write(response, value=token, max_age=int(ttl.total_seconds()), is_secure=is_secure)
 
 
 def clear_session_cookie(response: Response, *, is_secure: bool) -> None:
     # delete_cookie would stamp Expires from the ambient clock; Max-Age=0 expires it alone
+    _write(response, value="", max_age=0, is_secure=is_secure)
+
+
+def _write(response: Response, *, value: str, max_age: int, is_secure: bool) -> None:
     response.set_cookie(
         session_cookie_name(is_secure=is_secure),
-        "",
-        max_age=0,
+        value,
+        max_age=max_age,
         path=_PATH,
         secure=is_secure,
         httponly=True,

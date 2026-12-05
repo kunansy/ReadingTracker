@@ -4,9 +4,22 @@ from typing import Final, Protocol
 import argon2
 from argon2.exceptions import InvalidHashError, VerificationError
 
+from tracker.common.logger import logger
+
+
+PARAMETERS: Final = argon2.Parameters(
+    type=argon2.Type.ID,
+    version=19,
+    salt_len=16,
+    hash_len=32,
+    time_cost=3,
+    memory_cost=65536,
+    parallelism=4,
+)
 
 # The hash of a random password nobody knows, checked when the user does not exist so
-# that an unknown username costs the same time as a wrong password.
+# that an unknown username costs the same time as a wrong password: it must stay
+# hashed with PARAMETERS.
 DUMMY_HASH: Final[str] = (
     "$argon2id$v=19$m=65536,t=3,p=4$YiIQ43yF+OWLByLs+LaiFg$"
     "girUGk9ctbxQ6nHOzLGmw5AEKr5pcVn9HzyiQ5dOusM"
@@ -60,14 +73,7 @@ class Hasher(Protocol):
 
 class Argon2Hasher:
     def __init__(self) -> None:
-        self._hasher = argon2.PasswordHasher(
-            time_cost=3,
-            memory_cost=65536,
-            parallelism=4,
-            hash_len=32,
-            salt_len=16,
-            type=argon2.Type.ID,
-        )
+        self._hasher = argon2.PasswordHasher.from_parameters(PARAMETERS)
 
     def hash(self, password: str) -> str:
         return self._hasher.hash(password)
@@ -75,11 +81,11 @@ class Argon2Hasher:
     def verify(self, password_hash: str, password: str) -> bool:
         try:
             return self._hasher.verify(password_hash, password)
-        except VerificationError, InvalidHashError:
+        except VerificationError:
             return False
-
-    def needs_rehash(self, password_hash: str) -> bool:
-        return self._hasher.check_needs_rehash(password_hash)
+        except InvalidHashError:
+            logger.error("Stored password hash is invalid")
+            return False
 
 
 _gate = _VerificationGate()

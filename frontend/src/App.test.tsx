@@ -241,8 +241,50 @@ describe("authentication", () => {
 
     fireEvent.click((await screen.findAllByRole("button", { name: "Log out" }))[0]);
 
-    await waitFor(() => expect(callsTo("POST", LOGOUT).length).toBe(1));
+    expect((await screen.findByRole("alert")).textContent).toBe("boom");
+    expect(callsTo("POST", LOGOUT).length).toBe(1);
     await expectLocation("/cards");
     expect(localStorage.getItem("link-ref-1")).toBe("note text");
+  });
+
+  it("forgets the data of an expired session at the next login", async () => {
+    let isLoggedIn = true;
+    stubApi({
+      [`GET ${ME}`]: () => (isLoggedIn ? { status: 200, body: SESSION } : UNAUTHORIZED),
+      [`POST ${LOGIN}`]: () => {
+        isLoggedIn = true;
+        return { status: 200, body: SESSION };
+      },
+      "GET /api/v1/cards/": () => (isLoggedIn ? { status: 200, body: [] } : UNAUTHORIZED),
+    });
+    localStorage.setItem("link-ref-1", "note text");
+    localStorage.setItem("unrelated", "kept");
+    renderAt("/cards");
+    await waitFor(() => expect(callsTo("GET", "/api/v1/cards/").length).toBe(1));
+
+    isLoggedIn = false;
+    await queryClient.refetchQueries({ predicate: (query) => query.queryKey[0] !== "auth" });
+    await expectLocation("/login");
+    await submitLogin("reader", "password");
+
+    await expectLocation("/cards");
+    expect(Object.keys(localStorage)).toEqual(["unrelated"]);
+    await waitFor(() => expect(callsTo("GET", "/api/v1/cards/").length).toBe(3));
+  });
+
+  it("forgets the data cached before a login", async () => {
+    stubApi({
+      [`GET ${ME}`]: UNAUTHORIZED,
+      [`POST ${LOGIN}`]: { status: 200, body: SESSION },
+    });
+    localStorage.setItem("link-ref-1", "note text");
+    renderAt("/login");
+    queryClient.setQueryData(["cards", "stale"], ["previous user"]);
+
+    await submitLogin("reader", "password");
+
+    await expectLocation("/materials/reading");
+    expect(queryClient.getQueryData(["cards", "stale"])).toBeUndefined();
+    expect(localStorage.getItem("link-ref-1")).toBeNull();
   });
 });

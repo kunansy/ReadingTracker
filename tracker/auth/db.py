@@ -85,11 +85,10 @@ async def set_password(*, username: str, password_hash: str) -> None:
 
     database.check_updated_one(result, entity="User", entity_id=username)
 
-    logger.info("Password of user %r changed", username)
+    logger.info("Password of user %r changed, its sessions are closed", username)
 
 
 async def revoke_sessions(*, user_id: UUID, session_version: int) -> None:
-    """Close every session of the user opened at `session_version`."""
     stmt = (
         models.Users.update()
         .where(models.Users.c.user_id == user_id)
