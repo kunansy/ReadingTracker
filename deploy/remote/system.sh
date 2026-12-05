@@ -4,6 +4,7 @@
 
 readonly NGINX_MIN_VERSION=1.31
 readonly FAIL2BAN_READY_SECONDS=30
+readonly FAIL2BAN_LOGIN_LOG=/var/log/nginx/kunansy.auth.log
 readonly KEYRINGS_DIR=/etc/apt/keyrings
 # deploy/system mirrors the layout of /.
 readonly SYSTEM_SOURCE_DIR="$DEPLOY_DIR/system"
@@ -75,6 +76,9 @@ configure_repositories() {
 # The jail reads the nginx logs, so nginx must be installed first.
 configure_fail2ban() {
     apt_get install fail2ban unattended-upgrades
+    # A jail whose log is missing does not start, and nginx creates the file only with the site config.
+    sudo test -e "$FAIL2BAN_LOGIN_LOG" ||
+        sudo install -m 640 -o root -g adm /dev/null "$FAIL2BAN_LOGIN_LOG"
     sudo systemctl enable --quiet --now fail2ban
     # A reload fails until the server that has just started opens its socket.
     local deadline=$((SECONDS + FAIL2BAN_READY_SECONDS))
@@ -118,7 +122,7 @@ purge_removed_packages() {
         apt_get purge "${purgeable[@]}"
         return 0
     fi
-    # The archive holds the basic auth file; only the newest one is kept.
+    # Only the newest archive is kept.
     backup="$SYSTEM_BACKUP_DIR/nginx-$(timestamp).tar.gz"
     sudo install -d -m 700 "$SYSTEM_BACKUP_DIR"
     sudo find "$SYSTEM_BACKUP_DIR" -maxdepth 1 -name 'nginx-*.tar.gz' -delete

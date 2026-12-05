@@ -155,6 +155,7 @@ beautifulsoup4 = "~4.14.0"
 lxml = "~6.0.2"
 aiohttp = "~3.13.0"
 alembic = "~1.16"
+argon2-cffi = "~25.1"
 
 [tool.poetry.group.dev.dependencies]
 mypy = "~2.1.0"

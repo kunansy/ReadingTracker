@@ -7,6 +7,8 @@ from uuid import UUID
 import sqlalchemy.sql as sa
 from sqlalchemy.dialects import postgresql
 
+from tracker.auth import cookies, tokens
+from tracker.common import settings
 from tracker.materials import db as materials_db
 from tracker.models import enums
 from tracker.notes import db as notes_db
@@ -14,6 +16,22 @@ from tracker.notes import db as notes_db
 
 NOW = datetime.datetime(2024, 3, 10, 12, 30, 45)
 TODAY = NOW.date()
+
+
+USERNAME = "reader"
+SESSION = tokens.Session(
+    user_id=UUID(int=0xA11CE),
+    username=USERNAME,
+    issued_at=datetime.datetime(2020, 1, 1),
+    # valid both under the real clock and under the frozen NOW
+    expires_at=datetime.datetime(2999, 1, 1),
+)
+SESSION_COOKIE_NAME = cookies.session_cookie_name(is_secure=settings.AUTH_COOKIE_SECURE)
+
+
+def session_cookies(session: tokens.Session = SESSION) -> dict[str, str]:
+    token = tokens.sign(session, secret=settings.AUTH_SECRET_KEY.encode())
+    return {SESSION_COOKIE_NAME: token}
 
 
 def uid(number: int) -> UUID:

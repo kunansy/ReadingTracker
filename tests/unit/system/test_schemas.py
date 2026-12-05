@@ -161,6 +161,7 @@ COUNTERS = {
     "cards_count": 4,
     "repeats_count": 5,
     "note_repeats_history_count": 0,
+    "users_count": 1,
 }
 
 

@@ -25,6 +25,11 @@ readonly SITE_DOMAIN=kunansy.ru
 # The address the upstream in deploy/nginx/nginx.conf points to.
 readonly NGINX_UPSTREAM=127.0.0.1:8001
 readonly PROBE_TIMEOUT_SECONDS=5
+# A path of the API that only a session opens: 401 proves the backend guards itself.
+readonly GUARDED_API_PATH=/api/v1/auth/me
+readonly MIN_SECRET_KEY_LENGTH=32
+# The basic auth file of the time nginx guarded the site.
+readonly NGINX_LEGACY_AUTH_FILE=/etc/nginx/.htpasswd
 # New connections a container must still be able to open with the firewall loaded:
 # to a neighbour container, to the site by its public address and to the internet.
 readonly FIREWALL_PROBE_CONTAINER=tracker-app
@@ -112,7 +117,19 @@ wait_all_healthy() {
     done
 }
 
+# A tracker container without the key does not start, and the refresher shares its .env.
+require_auth_secret() {
+    grep -Eq "^AUTH_SECRET_KEY=['\"]?[^'\"]{$MIN_SECRET_KEY_LENGTH,}" "$PROJECT_DIR/.env" ||
+        die "AUTH_SECRET_KEY of at least $MIN_SECRET_KEY_LENGTH characters is not in $PROJECT_DIR/.env; add one made with: openssl rand -hex 32"
+}
+
+upstream_status() {
+    curl --silent --max-time "$PROBE_TIMEOUT_SECONDS" --output /dev/null --write-out '%{http_code}' \
+        "http://$NGINX_UPSTREAM$1" || true
+}
+
 deploy_services() {
+    require_auth_secret
     install_compose
     compose pull --quiet "$@"
     compose up --detach --no-build --no-deps "$@"
@@ -222,6 +239,9 @@ deploy_nginx() {
 
     [[ -f $FRONTEND_ROOT/current/index.html ]] ||
         die "no frontend release is active, deploy frontend first"
+    # This config has no basic auth: in front of a tracker without its own it would publish the API.
+    [[ $(upstream_status "$GUARDED_API_PATH") == 401 ]] ||
+        die "tracker-app does not answer 401 for $GUARDED_API_PATH, deploy a tracker with authentication first"
     require_nginx_version
 
     mapfile -t managed < <(cd "$NGINX_SOURCE_DIR" && find . -type f -printf '%P\n' | sort)
@@ -247,6 +267,7 @@ deploy_nginx() {
     else
         sudo systemctl start nginx
     fi
+    sudo rm -f "$NGINX_LEGACY_AUTH_FILE"
     # fail2ban resolves the log path glob when it loads; a new site adds a log file.
     if systemctl is-active --quiet fail2ban; then
         sudo systemctl reload fail2ban
@@ -413,8 +434,9 @@ verify_stand() {
     curl --silent --fail --max-time "$PROBE_TIMEOUT_SECONDS" --output /dev/null "http://$NGINX_UPSTREAM/readiness" ||
         problems+=("tracker-app is not ready on $NGINX_UPSTREAM")
     [[ $(site_status /robots.txt) == 200 ]] || problems+=("nginx does not serve https://$SITE_DOMAIN/robots.txt")
-    # 401: the index is behind basic auth, so nginx reached the frontend bundle.
-    [[ $(site_status /) == 401 ]] || problems+=("nginx does not answer 401 for https://$SITE_DOMAIN/")
+    [[ $(site_status /) == 200 ]] || problems+=("nginx does not serve the frontend at https://$SITE_DOMAIN/")
+    [[ $(site_status "$GUARDED_API_PATH") == 401 ]] ||
+        problems+=("https://$SITE_DOMAIN$GUARDED_API_PATH does not answer 401 without a session")
     if distribution_firewall_is_enabled; then
         problems+=("$DISTRIBUTION_FIREWALL_UNIT is enabled and would flush the tables of Docker")
     fi

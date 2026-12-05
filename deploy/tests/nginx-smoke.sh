@@ -5,8 +5,10 @@ set -euo pipefail
 readonly NGINX_IMAGE=nginx:1.31
 readonly UPSTREAM_IMAGE=python:3.13-alpine
 readonly CURL_IMAGE=curlimages/curl:8.11.1
-readonly AUTH_USER=smoke
-readonly AUTH_PASSWORD=smoke-password
+readonly LOGIN_URL=https://kunansy.ru/api/v1/auth/login
+readonly AUTH_LOG=/var/log/nginx/kunansy.auth.log
+# More than the burst of the login zone lets through at once.
+readonly LOGIN_FLOOD_REQUESTS=12
 readonly READY_TIMEOUT_SECONDS=30
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -31,7 +33,6 @@ prepare_files() {
     mkdir -p "$work/cert" "$work/frontend/assets"
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=kunansy.ru \
         -keyout "$work/cert/privkey.pem" -out "$work/cert/fullchain.pem" 2>/dev/null
-    printf '%s:%s\n' "$AUTH_USER" "$(openssl passwd -apr1 "$AUTH_PASSWORD")" >"$work/htpasswd"
 
     echo '<html>smoke index</html>' >"$work/frontend/index.html"
     echo 'console.log("smoke");' >"$work/frontend/assets/app.js"
@@ -46,7 +47,6 @@ start_containers() {
         --volume "$repo_root/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
         --volume "$repo_root/deploy/nginx/conf.d:/etc/nginx/conf.d:ro" \
         --volume "$repo_root/deploy/nginx/include:/etc/nginx/include:ro" \
-        --volume "$work/htpasswd:/etc/nginx/.htpasswd:ro" \
         --volume "$work/cert:/etc/letsencrypt/live/kunansy.ru:ro" \
         --volume "$work/frontend:/srv/tracker/frontend/current:ro" \
         "$NGINX_IMAGE" >/dev/null
@@ -59,6 +59,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         body = f"upstream {self.path}".encode()
         self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        body = f"upstream POST {self.path}".encode()
+        self.send_response(401)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -115,29 +122,44 @@ check_absent() {
 }
 
 asset_headers() {
-    authed "$@" --dump-header - --output /dev/null https://kunansy.ru/assets/app.js | tr '[:upper:]' '[:lower:]'
-}
-
-authed() {
-    site_curl --user "$AUTH_USER:$AUTH_PASSWORD" "$@"
+    site_curl "$@" --dump-header - --output /dev/null https://kunansy.ru/assets/app.js | tr '[:upper:]' '[:lower:]'
 }
 
 status_of() {
-    authed --output /dev/null --write-out '%{http_code}' "$@"
+    site_curl --output /dev/null --write-out '%{http_code}' "$@"
+}
+
+login_statuses() {
+    local attempt
+
+    for ((attempt = 0; attempt < LOGIN_FLOOD_REQUESTS; attempt++)); do
+        status_of --request POST "$LOGIN_URL"
+        echo
+    done
+}
+
+auth_log() {
+    docker exec "$nginx_container" cat "$AUTH_LOG"
 }
 
 run_checks() {
-    local csp
+    local csp statuses
 
-    check "no credentials is 401" 401 \
-        "$(site_curl --output /dev/null --write-out '%{http_code}' https://kunansy.ru/)"
-    check "robots.txt needs no credentials" "Disallow: /" "$(site_curl https://kunansy.ru/robots.txt)"
-    check "root serves the index" "smoke index" "$(authed https://kunansy.ru/)"
-    check "client route serves the index" "smoke index" "$(authed https://kunansy.ru/notes/1)"
-    check "api is proxied" "upstream /api/v1/x" "$(authed https://kunansy.ru/api/v1/x)"
-    check "docs are proxied" "upstream /docs" "$(authed https://kunansy.ru/docs)"
+    check "nginx asks for no credentials" 200 "$(status_of https://kunansy.ru/)"
+    check "robots.txt is served" "Disallow: /" "$(site_curl https://kunansy.ru/robots.txt)"
+    check "root serves the index" "smoke index" "$(site_curl https://kunansy.ru/)"
+    check "client route serves the index" "smoke index" "$(site_curl https://kunansy.ru/notes/1)"
+    check "api is proxied" "upstream /api/v1/x" "$(site_curl https://kunansy.ru/api/v1/x)"
+    check "docs are proxied" "upstream /docs" "$(site_curl https://kunansy.ru/docs)"
     check "links graph is proxied" "upstream /api/v1/notes/links-network" \
-        "$(authed 'https://kunansy.ru/api/v1/notes/links-network?note_id=1')"
+        "$(site_curl 'https://kunansy.ru/api/v1/notes/links-network?note_id=1')"
+    check "login is proxied" "upstream POST /api/v1/auth/login" "$(site_curl --request POST "$LOGIN_URL")"
+    check "refused login is in the auth log" "] 401" "$(auth_log)"
+    check_absent "auth log has no field of the request" "auth/login" "$(auth_log)"
+    statuses=$(login_statuses)
+    check "login flood is rate limited" 429 "$statuses"
+    check "rate limited login is in the auth log" "] 429" "$(auth_log)"
+    check_absent "other api requests stay out of the auth log" "] 200" "$(auth_log)"
     check "missing asset is 404" 404 "$(status_of https://kunansy.ru/assets/missing.js)"
     check "brotli asset is served as br" "content-encoding: br" "$(asset_headers --header 'Accept-Encoding: br')"
     check "gzip asset is served as gzip" "content-encoding: gzip" "$(asset_headers --header 'Accept-Encoding: gzip')"
@@ -157,10 +179,10 @@ run_checks() {
     check "site answers over IPv6" "Disallow: /" \
         "$(plain_curl --resolve 'kunansy.ru:443:[::1]' https://kunansy.ru/robots.txt)"
 
-    csp=$(authed --dump-header - --output /dev/null https://kunansy.ru/ | grep -i '^content-security-policy:' || true)
+    csp=$(site_curl --dump-header - --output /dev/null https://kunansy.ru/ | grep -i '^content-security-policy:' || true)
     check "index has a CSP" "default-src 'self';" "$csp"
     check "links graph has its own CSP" "default-src 'none'" \
-        "$(authed --dump-header - --output /dev/null 'https://kunansy.ru/api/v1/notes/links-network?note_id=1')"
+        "$(site_curl --dump-header - --output /dev/null 'https://kunansy.ru/api/v1/notes/links-network?note_id=1')"
 }
 
 command -v docker >/dev/null || die "docker is required"

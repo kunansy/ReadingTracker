@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 from environs import Env
-from marshmallow.validate import OneOf
+from marshmallow.validate import Length, OneOf
 
 
 env = Env()
@@ -25,6 +25,14 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 with env.prefixed("API_"):
     API_DEBUG = env.bool("DEBUG", False)
+
+with env.prefixed("AUTH_"):
+    AUTH_SECRET_KEY = env(
+        "SECRET_KEY",
+        validate=Length(min=32, error="the secret key must be at least 32 characters"),
+    )
+    AUTH_SESSION_TTL = env.timedelta("SESSION_TTL", datetime.timedelta(days=30))
+    AUTH_COOKIE_SECURE = env.bool("COOKIE_SECURE", True)
 
 with env.prefixed("DB_"):
     DB_HOST = env("HOST")

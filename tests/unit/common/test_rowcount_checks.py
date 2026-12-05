@@ -5,6 +5,7 @@ from uuid import UUID
 
 import pytest
 
+from tracker.auth import db as auth_db
 from tracker.cards import db as cards_db
 from tracker.common import database
 from tracker.materials import db as materials_db
@@ -78,6 +79,14 @@ INSERTS = {
         lambda: materials_db.repeat_material(material_id=MATERIAL_ID),
         "Repeat",
     ),
+    "user": (
+        lambda: auth_db.add_user(
+            username="reader",
+            password_hash="hash",
+            created_at=datetime.datetime(2026, 1, 1),
+        ),
+        "User",
+    ),
 }
 
 
@@ -123,6 +132,10 @@ UPDATES = {
     "outline_material": (
         lambda material_id: materials_db.outline_material(material_id=material_id),
         "Material",
+    ),
+    "user_password": (
+        lambda _id: auth_db.set_password(username="reader", password_hash="hash"),
+        "User",
     ),
 }
 

@@ -86,6 +86,7 @@ jobs:
       BACKUP_HOST: localhost
       BACKUP_PORT: 50051
       YOUTUBE_API_KEY: dummy
+      AUTH_SECRET_KEY: only-for-the-openapi-dump-in-ci-0000
     steps:
     - uses: actions/checkout@v4
     - uses: actions/setup-python@v4

@@ -315,6 +315,7 @@ async def test_get_tables_analytics_on_an_empty_database_is_all_zero():
         "cards_count": 0,
         "repeats_count": 0,
         "note_repeats_history_count": 0,
+        "users_count": 0,
     }
 
 
@@ -346,6 +347,7 @@ async def test_get_tables_analytics_counts_every_row_including_deleted_notes():
         "cards_count": 1,
         "repeats_count": 2,
         "note_repeats_history_count": 1,
+        "users_count": 0,
     }
 
 

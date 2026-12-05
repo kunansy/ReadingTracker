@@ -50,14 +50,13 @@ create_layout() {
 }
 
 install_secrets() {
-    [[ -f $DEPLOY_DIR/env && -f $DEPLOY_DIR/htpasswd ]] || die "deploy.sh did not upload the secrets"
+    [[ -f $DEPLOY_DIR/env ]] || die "deploy.sh did not upload the secrets"
 
     install -m 600 "$DEPLOY_DIR/env" "$PROJECT_DIR/.env"
-    sudo install -m 640 -o root -g www-data "$DEPLOY_DIR/htpasswd" /etc/nginx/.htpasswd
 }
 
 remove_uploaded_secrets() {
-    rm -f "$DEPLOY_DIR/env" "$DEPLOY_DIR/htpasswd"
+    rm -f "$DEPLOY_DIR/env"
 }
 
 obtain_certificate() {
@@ -85,4 +84,6 @@ The VM is prepared; deploy.sh now deploys every component.
 An empty stand then needs its storage, run on the VM:
   docker exec -it tracker-app python3 /app/tracker/main.py
   docker exec -it tracker-app python3 -m tracker.backup.main --restore
+Nobody can log in until a user exists:
+  docker exec -it tracker-app python3 -m tracker.auth.cli create <username>
 EOF

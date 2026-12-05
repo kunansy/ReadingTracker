@@ -1,62 +1,57 @@
-import { useState, useCallback, memo } from "react";
+import { useQuery } from "@tanstack/react-query";
 
+import { api, errorMessage, unwrap } from "../api/client";
+import { noteKeys } from "../notes/queries";
 
 type NetworkIframeProps = {
-    key: string;
-    src: string;
-    className?: string;
-    title?: string;
+  noteId: string;
+  className?: string;
+  title?: string;
 };
 
-export const NetworkIframe = memo<NetworkIframeProps>((props: NetworkIframeProps) => {
-    const {
-        key,
-        className = "iframe",
-        src,
-        title = "Networks graph"
-    } = props;
+/**
+ * The graph is fetched like the rest of the API and framed through srcDoc: a frame that
+ * loaded the URL itself would show an expired session as a raw error body.
+ */
+export function NetworkIframe({
+  noteId,
+  className = "iframe",
+  title = "Networks graph",
+}: NetworkIframeProps) {
+  const graph = useQuery({
+    queryKey: noteKeys.linksNetwork(noteId),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/notes/links-network", {
+          params: { query: { note_id: noteId } },
+          parseAs: "text",
+        }),
+      ),
+  });
 
-    const [loading, setLoading] = useState(true);
-    const [hasError, setHasError] = useState(false);
-
-    const handleLoad = useCallback(() => {
-        setLoading(false);
-    }, []);
-
-    const handleError = useCallback(() => {
-        setLoading(false);
-        setHasError(true);
-    }, []);
-
-    if (hasError) {
-        return (
-            <div className={className}>
-                <p className="error">Failed to load network graph for note</p>
-                <button
-                    type="button"
-                    onClick={() => {
-                        setHasError(false);
-                        setLoading(true);
-                    }}
-                >
-                    Retry
-                </button>
-            </div>
-        );
-    }
-
+  if (graph.isPending) {
     return (
-        <div className={className}>
-            {loading && <p className="loading">Loading network graph…</p>}
-            <iframe
-                className={className}
-                src={src}
-                key={key}
-                title={title}
-                sandbox="allow-scripts"
-                onLoad={handleLoad}
-                onError={handleError}
-            />
-        </div>
+      <div className={className}>
+        <p className="loading">Loading network graph…</p>
+      </div>
     );
-});
+  }
+  if (graph.isError) {
+    return (
+      <div className={className}>
+        <p className="error" role="alert">
+          Failed to load network graph for note: {errorMessage(graph.error)}
+        </p>
+        <button type="button" onClick={() => void graph.refetch()}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={className}>
+      <iframe className={className} srcDoc={graph.data} title={title} sandbox="allow-scripts" />
+    </div>
+  );
+}

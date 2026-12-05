@@ -45,6 +45,9 @@ def test_reload_with_test_environment_gives_pinned_values(load_settings):
     loaded = load_settings()
 
     assert loaded.API_DEBUG is False
+    assert loaded.AUTH_SECRET_KEY == "test-secret-key-of-at-least-32-characters"
+    assert loaded.AUTH_SESSION_TTL == datetime.timedelta(days=30)
+    assert loaded.AUTH_COOKIE_SECURE is False
     assert loaded.DB_HOST == "127.0.0.1"
     assert loaded.DB_PORT == 1
     assert loaded.DB_NAME == "tracker_unit"
@@ -70,6 +73,8 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
     loaded = load_settings(
         without=(
             "API_DEBUG",
+            "AUTH_SESSION_TTL",
+            "AUTH_COOKIE_SECURE",
             "DB_TIMEOUT",
             "DB_ISOLATION_LEVEL",
             "LOGGER_NAME",
@@ -82,6 +87,8 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
     )
 
     assert loaded.API_DEBUG is False
+    assert loaded.AUTH_SESSION_TTL == datetime.timedelta(days=30)
+    assert loaded.AUTH_COOKIE_SECURE is True
     assert loaded.DB_TIMEOUT == 5
     assert loaded.DB_ISOLATION_LEVEL == "REPEATABLE READ"
     assert loaded.LOGGER_NAME == "ReadingTracker"
@@ -135,9 +142,19 @@ def test_unsupported_isolation_level_is_rejected(load_settings, level):
         load_settings(DB_ISOLATION_LEVEL=level)
 
 
+def test_short_auth_secret_key_is_rejected(load_settings):
+    with pytest.raises(environs.EnvValidationError, match="at least 32 characters"):
+        load_settings(AUTH_SECRET_KEY="x" * 31)
+
+
+def test_auth_secret_key_of_minimum_length_is_accepted(load_settings):
+    assert load_settings(AUTH_SECRET_KEY="x" * 32).AUTH_SECRET_KEY == "x" * 32
+
+
 @pytest.mark.parametrize(
     "name",
     [
+        "AUTH_SECRET_KEY",
         "DB_HOST",
         "DB_PORT",
         "DB_NAME",

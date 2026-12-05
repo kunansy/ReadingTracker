@@ -1,25 +1,97 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
+import { createQueryClient } from "./auth/queryClient";
 
-function LocationProbe() {
-  return <span data-testid="location">{useLocation().pathname}</span>;
+vi.mock("./api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./api/client")>();
+  const { default: createClient } = await import("openapi-fetch");
+  return {
+    ...actual,
+    api: createClient<import("./api/schema").paths>({
+      baseUrl: "http://localhost",
+      fetch: (request) => globalThis.fetch(request),
+    }),
+  };
+});
+
+const ME = "/api/v1/auth/me";
+const LOGIN = "/api/v1/auth/login";
+const LOGOUT = "/api/v1/auth/logout";
+const SESSION = { username: "reader" };
+const UNAUTHORIZED = { status: 401, body: { detail: "Not authenticated" } };
+
+type Reply = { status: number; body?: unknown };
+type Call = { method: string; path: string; body: unknown };
+
+let calls: Call[];
+
+function stubApi(routes: Record<string, Reply | (() => Reply)>) {
+  calls = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      const url = new URL(request.url);
+      const key = `${request.method} ${url.pathname}`;
+      const text = await request.text();
+      calls.push({ method: request.method, path: url.pathname, body: text ? JSON.parse(text) : null });
+
+      const route = routes[key] ?? { status: 404, body: { detail: `unexpected ${key}` } };
+      const { status, body } = typeof route === "function" ? route() : route;
+      return new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
 }
 
+function callsTo(method: string, path: string): Call[] {
+  return calls.filter((call) => call.method === method && call.path === path);
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="location">{`${location.pathname}${location.search}`}</span>;
+}
+
+let queryClient: QueryClient;
+
 function renderAt(path: string) {
+  queryClient = createQueryClient();
   render(
     <MemoryRouter initialEntries={[path]}>
-      <App />
+      <App queryClient={queryClient} />
       <LocationProbe />
     </MemoryRouter>,
   );
 }
 
+async function expectLocation(expected: string) {
+  await waitFor(() => {
+    expect(screen.getByTestId("location").textContent).toBe(expected);
+  });
+}
+
+async function submitLogin(username: string, password: string) {
+  fireEvent.change(await screen.findByLabelText("Username"), { target: { value: username } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: password } });
+  fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+}
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  localStorage.clear();
+  vi.stubGlobal("ResizeObserver", ResizeObserverStub);
 });
 
 afterEach(() => {
@@ -28,17 +100,149 @@ afterEach(() => {
 });
 
 describe("App routes", () => {
-  it("shows the not found page for an unknown path", () => {
+  it("shows the not found page for an unknown path without asking for a session", () => {
+    stubApi({});
+
     renderAt("/no-such-section/page");
 
     expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
+    expect(calls).toEqual([]);
   });
 
-  it("redirects the root path to materials", async () => {
+  it("redirects the root path to materials for a logged in user", async () => {
+    stubApi({ [`GET ${ME}`]: { status: 200, body: SESSION } });
+
     renderAt("/");
 
-    await waitFor(() => {
-      expect(screen.getByTestId("location").textContent).toBe("/materials/reading");
+    await expectLocation("/materials/reading");
+  });
+});
+
+describe("authentication", () => {
+  it("sends an anonymous visitor to the login page and loads no data", async () => {
+    stubApi({ [`GET ${ME}`]: UNAUTHORIZED });
+
+    renderAt("/notes?material_id=42");
+
+    await expectLocation("/login");
+    expect(await screen.findByRole("button", { name: "Log in" })).toBeTruthy();
+    expect(calls.map((call) => call.path)).toEqual([ME]);
+  });
+
+  it("shows the section to a logged in user", async () => {
+    stubApi({ [`GET ${ME}`]: { status: 200, body: SESSION } });
+
+    renderAt("/cards");
+
+    expect((await screen.findAllByRole("button", { name: "Log out" })).length).toBe(2);
+    await expectLocation("/cards");
+  });
+
+  it("shows an error instead of the login page when the session check fails", async () => {
+    stubApi({ [`GET ${ME}`]: { status: 500, body: { detail: "Database error" } } });
+
+    renderAt("/cards");
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Database error");
+    await expectLocation("/cards");
+  });
+
+  it("logs in with the typed credentials and returns to the requested page", async () => {
+    stubApi({
+      [`GET ${ME}`]: UNAUTHORIZED,
+      [`POST ${LOGIN}`]: { status: 200, body: SESSION },
     });
+    renderAt("/notes?material_id=42");
+
+    await submitLogin("reader", " pass word ");
+
+    await expectLocation("/notes?material_id=42");
+    expect(callsTo("POST", LOGIN)).toEqual([
+      { method: "POST", path: LOGIN, body: { username: "reader", password: " pass word " } },
+    ]);
+  });
+
+  it.each(["/system/restore", "/system/backup"])(
+    "does not return to %s, which would start its operation",
+    async (path) => {
+      stubApi({
+        [`GET ${ME}`]: UNAUTHORIZED,
+        [`POST ${LOGIN}`]: { status: 200, body: SESSION },
+      });
+      renderAt(path);
+
+      await submitLogin("reader", "password");
+
+      await expectLocation("/materials/reading");
+      expect(callsTo("POST", `/api/v1${path}`)).toEqual([]);
+    },
+  );
+
+  it("keeps the visitor on the login page after a refused login", async () => {
+    stubApi({
+      [`GET ${ME}`]: UNAUTHORIZED,
+      [`POST ${LOGIN}`]: { status: 401, body: { detail: "Invalid username or password" } },
+    });
+    renderAt("/cards");
+
+    await submitLogin("reader", "wrong");
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Invalid username or password");
+    await expectLocation("/login");
+  });
+
+  it("opens the home page for a logged in user who visits the login page", async () => {
+    stubApi({ [`GET ${ME}`]: { status: 200, body: SESSION } });
+
+    renderAt("/login");
+
+    await expectLocation("/materials/reading");
+  });
+
+  it("returns to the login page when the API answers 401 to a logged in user", async () => {
+    stubApi({
+      [`GET ${ME}`]: { status: 200, body: SESSION },
+      "GET /api/v1/cards/": UNAUTHORIZED,
+    });
+
+    renderAt("/cards");
+
+    await expectLocation("/login");
+    expect(callsTo("GET", "/api/v1/cards/").length).toBe(1);
+  });
+
+  it("logs out, forgets the local notes and returns to the login page", async () => {
+    stubApi({
+      [`GET ${ME}`]: { status: 200, body: SESSION },
+      [`POST ${LOGOUT}`]: { status: 204 },
+    });
+    localStorage.setItem("link-ref-1", "note text");
+    localStorage.setItem("add-note-draft", "draft");
+    localStorage.setItem("unrelated", "kept");
+    renderAt("/cards");
+
+    fireEvent.click((await screen.findAllByRole("button", { name: "Log out" }))[0]);
+
+    await expectLocation("/login");
+    expect(callsTo("POST", LOGOUT).length).toBe(1);
+    expect(Object.keys(localStorage)).toEqual(["unrelated"]);
+    expect(queryClient.getQueryCache().getAll().map((query) => query.queryKey)).toEqual([
+      ["auth", "session"],
+    ]);
+  });
+
+  it("stays logged in when the logout request fails", async () => {
+    stubApi({
+      [`GET ${ME}`]: { status: 200, body: SESSION },
+      [`POST ${LOGOUT}`]: { status: 500, body: { detail: "boom" } },
+    });
+    localStorage.setItem("link-ref-1", "note text");
+    renderAt("/cards");
+
+    fireEvent.click((await screen.findAllByRole("button", { name: "Log out" }))[0]);
+
+    await waitFor(() => expect(callsTo("POST", LOGOUT).length).toBe(1));
+    await expectLocation("/cards");
+    expect(localStorage.getItem("link-ref-1")).toBe("note text");
   });
 });
