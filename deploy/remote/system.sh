@@ -3,6 +3,7 @@
 # Expects DEPLOY_DIR and die() from the caller.
 
 readonly NGINX_MIN_VERSION=1.31
+readonly FAIL2BAN_READY_SECONDS=30
 readonly KEYRINGS_DIR=/etc/apt/keyrings
 # deploy/system mirrors the layout of /.
 readonly SYSTEM_SOURCE_DIR="$DEPLOY_DIR/system"
@@ -75,6 +76,12 @@ configure_repositories() {
 configure_fail2ban() {
     apt_get install fail2ban unattended-upgrades
     sudo systemctl enable --quiet --now fail2ban
+    # A reload fails until the server that has just started opens its socket.
+    local deadline=$((SECONDS + FAIL2BAN_READY_SECONDS))
+    until sudo fail2ban-client ping >/dev/null 2>&1; do
+        ((SECONDS < deadline)) || die "fail2ban did not start in ${FAIL2BAN_READY_SECONDS}s"
+        sleep 1
+    done
     sudo systemctl reload fail2ban
 }
 

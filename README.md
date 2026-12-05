@@ -65,10 +65,14 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-system` | package upgrades of the VM (apt, snap), purge of leftovers; `REBOOT=1` reboots when required |
 | `make deploy-all` | tracker, frontend, backup, search and nginx; not `deploy-firewall` or `deploy-system` |
 | `make deploy-status` | pinned versions against what runs on the VM |
-| `make deploy-verify` | the same, failing unless every component runs its pinned version |
+| `make deploy-verify` | the same, failing unless every component runs its pinned version and nginx serves the site |
 
-`VERSION=<version>` deploys another version for one run, which is also the rollback: `make deploy-frontend VERSION=289`.
+`VERSION=<version>` deploys another version for one run, which is also the rollback: `make deploy-frontend VERSION=291`.
 A tracker rollback does not downgrade the database schema.
+
+Frontend bundles are published from version 291 on: 290 and older have none, so they can be neither deployed nor
+rolled back to. The first rollout is therefore `make patch`, a push of the tag, a finished `Build docker image` run
+and then `make deploy-all`.
 
 nginx must be 1.31 or newer and comes from the nginx.org mainline repository; security updates of the
 distribution and of nginx are installed automatically by unattended-upgrades, without a reboot.

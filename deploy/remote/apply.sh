@@ -20,6 +20,11 @@ readonly FIREWALL_ROLLBACK_SCRIPT=/usr/local/sbin/tracker-firewall-rollback
 readonly FIREWALL_ROLLBACK_UNIT=tracker-firewall-rollback
 readonly FIREWALL_ROLLBACK_SECONDS=90
 readonly FIREWALL_UNIT=tracker-firewall.service
+readonly DISTRIBUTION_FIREWALL_UNIT=nftables.service
+readonly SITE_DOMAIN=kunansy.ru
+# The address the upstream in deploy/nginx/nginx.conf points to.
+readonly NGINX_UPSTREAM=127.0.0.1:8001
+readonly PROBE_TIMEOUT_SECONDS=5
 # New connections a container must still be able to open with the firewall loaded:
 # to a neighbour container, to the site by its public address and to the internet.
 readonly FIREWALL_PROBE_CONTAINER=tracker-app
@@ -72,11 +77,12 @@ container_start() {
 
 # restart: always shows a crash-looping container as running between its restarts.
 running_stably() {
-    local container=$1 before
+    local container=$1 before after
 
-    before=$(container_start "$container")
+    before=$(container_start "$container" 2>/dev/null) || return 1
     sleep "$STABLE_SECONDS"
-    [[ $(container_state "$container") == running && $(container_start "$container") == "$before" ]]
+    after=$(container_start "$container" 2>/dev/null) || return 1
+    [[ $(container_state "$container" 2>/dev/null) == running && $after == "$before" ]]
 }
 
 # Every service sets container_name equal to its service name.
@@ -85,7 +91,8 @@ wait_healthy() {
     local deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
 
     while ((SECONDS < deadline)); do
-        state=$(container_state "$container")
+        # After a reboot the docker daemon may not answer yet.
+        state=$(container_state "$container" 2>/dev/null) || state=absent
         case $state in
             healthy) return 0 ;;
             running) running_stably "$container" && return 0 ;;
@@ -133,13 +140,15 @@ download_frontend_release() {
         --output "$work/$archive" "$RELEASE_URL/$version/$archive" ||
         die "no frontend bundle is published for version $version"
     curl --fail --silent --show-error --location \
-        --output "$work/$archive.sha256" "$RELEASE_URL/$version/$archive.sha256"
+        --output "$work/$archive.sha256" "$RELEASE_URL/$version/$archive.sha256" ||
+        die "no checksum is published for $archive"
     (cd "$work" && sha256sum --check --quiet "$archive.sha256") ||
         die "checksum mismatch for $archive"
 
     mkdir "$work/release"
     tar -xzf "$work/$archive" -C "$work/release"
     [[ -f $work/release/index.html ]] || die "$archive has no index.html"
+    [[ -d $work/release/assets ]] || die "$archive has no assets directory"
     # nginx answers a brotli client with the .br alone, see include/precompressed.conf.
     while read -r asset; do
         [[ -f $asset.br ]] || die "$archive has no precompressed ${asset##*/}.br"
@@ -248,9 +257,17 @@ firewall_is_loaded() {
     sudo nft list table inet tracker_firewall >/dev/null 2>&1
 }
 
+# The distribution unit runs `flush ruleset`, which wipes the tables of Docker and fail2ban.
+distribution_firewall_is_enabled() {
+    systemctl is-enabled --quiet "$DISTRIBUTION_FIREWALL_UNIT" 2>/dev/null
+}
+
 # Loads the rules and arms a timer that takes them back; confirm_firewall disarms it.
 deploy_firewall() {
     command -v nft >/dev/null || apt_get install nftables
+    # Without --now: stopping the unit flushes the ruleset too.
+    ! distribution_firewall_is_enabled ||
+        die "$DISTRIBUTION_FIREWALL_UNIT is enabled and would flush every table; run: sudo systemctl disable $DISTRIBUTION_FIREWALL_UNIT"
     sudo nft --check --file "$FIREWALL_SOURCE_DIR/firewall.nft" ||
         die "nft rejected the new firewall rules, nothing is changed"
 
@@ -368,6 +385,12 @@ firewall_state() {
     fi
 }
 
+# The status nginx on this VM answers with, whatever the DNS record of the domain says.
+site_status() {
+    curl --silent --max-time "$PROBE_TIMEOUT_SECONDS" --output /dev/null --write-out '%{http_code}' \
+        --resolve "$SITE_DOMAIN:443:127.0.0.1" "https://$SITE_DOMAIN$1" || true
+}
+
 # Exits non-zero unless every component runs its pinned version and is healthy.
 verify_stand() {
     local service state
@@ -385,6 +408,16 @@ verify_stand() {
 
     [[ $(active_frontend_version) == "$FRONTEND_VERSION" ]] || problems+=("frontend $FRONTEND_VERSION is not active")
     systemctl is-active --quiet nginx || problems+=("nginx is not active")
+    [[ $(docker port tracker-app 8000/tcp 2>/dev/null) == "$NGINX_UPSTREAM" ]] ||
+        problems+=("tracker-app is not published on $NGINX_UPSTREAM, where nginx proxies to; check API_PORT in .env")
+    curl --silent --fail --max-time "$PROBE_TIMEOUT_SECONDS" --output /dev/null "http://$NGINX_UPSTREAM/readiness" ||
+        problems+=("tracker-app is not ready on $NGINX_UPSTREAM")
+    [[ $(site_status /robots.txt) == 200 ]] || problems+=("nginx does not serve https://$SITE_DOMAIN/robots.txt")
+    # 401: the index is behind basic auth, so nginx reached the frontend bundle.
+    [[ $(site_status /) == 401 ]] || problems+=("nginx does not answer 401 for https://$SITE_DOMAIN/")
+    if distribution_firewall_is_enabled; then
+        problems+=("$DISTRIBUTION_FIREWALL_UNIT is enabled and would flush the tables of Docker")
+    fi
     if systemctl is-enabled --quiet "$FIREWALL_UNIT" 2>/dev/null && ! firewall_is_loaded; then
         problems+=("$FIREWALL_UNIT is enabled, but its rules are not loaded")
     fi
