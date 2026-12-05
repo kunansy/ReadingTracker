@@ -30,6 +30,7 @@ async def list_materials_queue(
         estimates_task = tg.create_task(
             db.estimate_page(
                 start_date=start_date or today,
+                requested_start_date=start_date,
                 params=params,
             ),
         )

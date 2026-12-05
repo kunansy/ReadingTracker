@@ -151,7 +151,6 @@ export function SystemGraphicsPage() {
             title="Show last n days"
             min={1}
             max={365}
-            aria-describedby="days-help"
             onChange={handleDaysChange}
           />
         </form>

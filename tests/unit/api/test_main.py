@@ -108,7 +108,7 @@ async def test_other_database_error_is_500_and_logged_as_error(
     response = await client.delete(NOTE_PATH)
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "Database error: connection lost"}
+    assert response.json() == {"detail": "Database error"}
     errors = tracker_log(logging.ERROR)
     assert len(errors) == 1
     assert errors[0].getMessage() == (
@@ -197,7 +197,7 @@ async def test_manticore_error_is_500_with_the_message(client, mocker, tracker_l
     response = await client.get("/api/v1/notes/autocompletion", params={"query": "a"})
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "Manticoresearch error: no table"}
+    assert response.json() == {"detail": "Search error"}
     assert len(tracker_log(logging.ERROR)) == 1
 
 

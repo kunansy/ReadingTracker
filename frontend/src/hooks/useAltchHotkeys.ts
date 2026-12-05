@@ -3,6 +3,7 @@ import { RefObject, useEffect } from "react";
 type HotkeyOptions = {
   disabled?: boolean;
   readOnly?: boolean;
+  onError?: (message: string) => void;
 };
 
 type WrapSpec = {
@@ -155,7 +156,16 @@ export function useAltchHotkeys(
       }
 
       if (e.ctrlKey && e.key.toLowerCase() === "k") {
-        const text = (await navigator.clipboard.readText()).trim();
+        // Cancelling after the await below would be too late to stop the browser shortcut.
+        e.preventDefault();
+        let text: string;
+        try {
+          text = (await navigator.clipboard.readText()).trim();
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "unknown error";
+          options.onError?.(`Cannot read the clipboard: ${reason}`);
+          return;
+        }
         if (UUID_RE.test(text)) {
           const caret = rawEnd;
           const insert = `\n[[${text}]]`;
@@ -165,7 +175,6 @@ export function useAltchHotkeys(
               insert,
           );
           applyValue(nextValue, nextCaret, nextCaret);
-          e.preventDefault();
         }
       }
     };
@@ -175,5 +184,5 @@ export function useAltchHotkeys(
     return () => {
       target.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [ref, value, onChange, options.disabled, options.readOnly]);
+  }, [ref, value, onChange, options.disabled, options.readOnly, options.onError]);
 }

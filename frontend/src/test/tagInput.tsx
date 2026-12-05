@@ -33,7 +33,7 @@ export function stubGetRoutes(routes: Readonly<Record<string, unknown>>): void {
   );
 }
 
-export function renderPage(page: ReactElement, url: string): void {
+export function renderPage(page: ReactElement, url: string): QueryClient {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -42,6 +42,7 @@ export function renderPage(page: ReactElement, url: string): void {
       <QueryClientProvider client={qc}>{page}</QueryClientProvider>
     </MemoryRouter>,
   );
+  return qc;
 }
 
 export async function typeTag(value: string): Promise<HTMLInputElement> {

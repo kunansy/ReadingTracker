@@ -38,7 +38,8 @@ LINK_PATTERN = re.compile(
 
 def _replace_quotes(string: str) -> str:
     count = string.count('"')
-    assert count % 2 == 0, "Quotes are not balanced"
+    if count % 2 != 0:
+        raise ValueError("Quotes are not balanced")
 
     for _ in range(count // 2):
         string = string.replace('"', "«", 1)
@@ -132,7 +133,7 @@ class UpdateNoteRequest(_NoteBody):
     title: str | None
     content: str
     tags: Tags = Field(default_factory=list)
-    chapter: Chapter = "0"
+    chapter: Chapter = ""
     page: NonNegativeInt = 0
 
 

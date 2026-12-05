@@ -44,7 +44,7 @@ export function ListReadingLogsPage() {
         return Object.keys(materialsTitles).sort((a, b) =>
             (materialsTitles[a] ?? "").localeCompare(materialsTitles[b] ?? ""),
         );
-    }, [materialsTitlesQ]);
+    }, [materialsTitles]);
 
     if (logsQ.isLoading || materialsTitlesQ.isLoading) {
         return <p>Loading...</p>;
@@ -63,13 +63,7 @@ export function ListReadingLogsPage() {
                     method="get"
                     onSubmit={(e) => {
                         e.preventDefault();
-                        const fd = new FormData(e.currentTarget);
-                        const next = new URLSearchParams();
-                        const mid = String(fd.get("material_id") ?? "").trim();
-                        if (mid) {
-                            next.set("material_id", mid);
-                        }
-                        setSearchParams(next);
+                        setSearchParams(materialId ? { material_id: materialId } : {});
                     }}
                 >
 
@@ -77,10 +71,9 @@ export function ListReadingLogsPage() {
                         options={materialOptions}
                         getOptionLabel={(id) => materialsTitles[id] || id}
                         value={materialId}
-                        onChange={(e) => {
-                            const next = new URLSearchParams();
-                            next.set("material_id", e);
-                            setSearchParams(next);
+                        clearOnErase
+                        onChange={(next) => {
+                            setSearchParams(next ? { material_id: next } : {});
                         }}
                     >
                         <ComboboxInput
@@ -107,6 +100,11 @@ export function ListReadingLogsPage() {
           nextToken={logsQ.data?.next_token}
           isBusy={logsQ.isPlaceholderData}
       />
+      {data.length === 0 ? (
+        <div className="not-found">
+          <p className="message">No reading logs found</p>
+        </div>
+      ) : null}
       <div>
         {data.map((item, index) => {
           const title = materialsTitles[item.material_id] ?? "";
@@ -135,10 +133,6 @@ export function ListReadingLogsPage() {
       />
         </>
       )}
-       {/*: (*/}
-       {/* <div className="not-found">*/}
-       {/*   <p className="message"> No reading logs found </p>*/}
-       {/* </div>*/}
 
       <ScrollArrows />
     </>

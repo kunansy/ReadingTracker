@@ -187,6 +187,10 @@ async def update_content(
     logger.debug("Note updated")
 
 
+# Manticore returns 20 rows unless told otherwise, and never more than max_matches.
+SEARCH_MAX_MATCHES = 10_000
+
+
 def _get_search_query() -> str:
     # the first highlight is the string which will
     # be replaced by the found highlighted snippet;
@@ -199,6 +203,8 @@ def _get_search_query() -> str:
     FROM notes
     WHERE match(%s)
     ORDER BY weight() DESC
+    LIMIT %s
+    OPTION max_matches=%s
     """
 
 
@@ -210,7 +216,7 @@ async def search(query: str) -> dict[UUID, SearchResult]:
     db_query = _get_search_query()
 
     async with _cursor() as cur:
-        await cur.execute(db_query, query)
+        await cur.execute(db_query, (query, SEARCH_MAX_MATCHES, SEARCH_MAX_MATCHES))
         results = {
             UUID(uid): SearchResult(replace_substring=repl, snippet=snippet)
             for uid, repl, snippet in await cur.fetchall()

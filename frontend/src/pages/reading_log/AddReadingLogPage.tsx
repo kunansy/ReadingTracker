@@ -96,8 +96,7 @@ export function AddReadingLogPage() {
       setDate("");
 
       void qc.invalidateQueries({ queryKey: readingLogKeys.all });
-      void qc.invalidateQueries({ queryKey: materialKeys.reading });
-      void qc.invalidateQueries({ queryKey: materialKeys.completionInfo(materialId ?? "") });
+      void qc.invalidateQueries({ queryKey: materialKeys.all });
       navigate(from);
     },
     onError: (e: unknown) => {

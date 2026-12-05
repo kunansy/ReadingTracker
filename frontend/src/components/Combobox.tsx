@@ -20,22 +20,22 @@ type ComboboxContextType = {
     notice: string | null;
     noticeId: string;
 
-    options: readonly string[];
-    filtered: string[];
-    getOptionLabel: (opt: string) => string;
+    items: readonly ComboboxItem[];
 
     highlight: number;
     setHighlight: React.Dispatch<React.SetStateAction<number>>;
 
     multiple: boolean;
-    allowCreate: boolean;
 
     selected: string[];
     select: (v: string) => void;
     remove: (v: string) => void;
+};
 
-    canCreate: boolean;
-    created: string;
+type ComboboxItem = {
+    value: string;
+    label: string;
+    isCreate: boolean;
 };
 
 const keepInput = (raw: string): SanitizedInput => ({ value: raw, notice: null });
@@ -63,6 +63,8 @@ type SingleProps = BaseProps & {
 
     value: string;
     onChange: (v: string) => void;
+    /** Erasing the text calls `onChange("")`: for filters, where no choice is a valid state. */
+    clearOnErase?: boolean;
 };
 
 type MultiProps = BaseProps & {
@@ -97,6 +99,14 @@ export function ComboboxRoot(props: RootProps) {
         const sanitized = sanitizeInput(raw);
         setInput(sanitized.value);
         setNotice(sanitized.notice);
+        if (
+            props.multiple !== true &&
+            props.clearOnErase === true &&
+            sanitized.value === "" &&
+            props.value !== ""
+        ) {
+            props.onChange("");
+        }
     };
     const [highlight, setHighlight] = useState(0);
 
@@ -150,6 +160,18 @@ export function ComboboxRoot(props: RootProps) {
                 created.toLowerCase(),
         );
 
+    const items = useMemo<ComboboxItem[]>(() => {
+        const matching = filtered.map((value) => ({
+            value,
+            label: optionLabel(value),
+            isCreate: false,
+        }));
+        if (!canCreate) {
+            return matching;
+        }
+        return [{ value: created, label: `Create: "${created}"`, isCreate: true }, ...matching];
+    }, [filtered, optionLabel, canCreate, created]);
+
     const select = (v: string) => {
         if (multiple) {
             if (isFull) {
@@ -201,18 +223,13 @@ export function ComboboxRoot(props: RootProps) {
                 changeInput,
                 notice: shownNotice,
                 noticeId,
-                options,
-                filtered,
-                getOptionLabel: optionLabel,
+                items,
                 highlight,
                 setHighlight,
                 multiple,
-                allowCreate,
                 selected,
                 select,
                 remove,
-                canCreate,
-                created,
             }}
         >
             <div ref={ref} className="combobox">
@@ -222,17 +239,19 @@ export function ComboboxRoot(props: RootProps) {
     );
 }
 
+type ComboboxInputProps = Pick<
+    React.InputHTMLAttributes<HTMLInputElement>,
+    "placeholder" | "id" | "title" | "className" | "aria-label" | "aria-labelledby"
+>;
+
 export function ComboboxInput({
-                                 placeholder,
-                                 id,
-                                 title,
-                                 className,
-                             }: {
-    placeholder?: string;
-    id?: string;
-    title?: string;
-    className?: string;
-}) {
+    placeholder,
+    id,
+    title,
+    className,
+    "aria-label": ariaLabel,
+    "aria-labelledby": ariaLabelledBy,
+}: ComboboxInputProps) {
     const {
         input,
         changeInput,
@@ -242,13 +261,11 @@ export function ComboboxInput({
         setOpen,
         highlight,
         setHighlight,
-        filtered,
+        items,
         select,
-        canCreate,
         multiple,
         selected,
         remove,
-        created,
     } = useComboboxCtx();
 
     return (
@@ -274,6 +291,8 @@ export function ComboboxInput({
                 className="combobox__input"
                 value={input}
                 placeholder={placeholder}
+                aria-label={ariaLabel}
+                aria-labelledby={ariaLabelledBy}
                 aria-describedby={notice ? noticeId : undefined}
                 onFocus={() => setOpen(true)}
                 onChange={(e) => {
@@ -288,11 +307,13 @@ export function ComboboxInput({
 
                     if (!open) return;
 
+                    if (e.key === "Escape") {
+                        setOpen(false);
+                    }
+
                     if (e.key === "ArrowDown") {
                         e.preventDefault();
-                        setHighlight((h) =>
-                            Math.min(h + 1, filtered.length + (canCreate ? 0 : -1))
-                        );
+                        setHighlight((h) => Math.max(Math.min(h + 1, items.length - 1), 0));
                     }
 
                     if (e.key === "ArrowUp") {
@@ -303,10 +324,9 @@ export function ComboboxInput({
                     if (e.key === "Enter") {
                         e.preventDefault();
 
-                        if (highlight < filtered.length) {
-                            select(filtered[highlight]);
-                        } else if (canCreate) {
-                            select(created);
+                        const item = items[highlight];
+                        if (item) {
+                            select(item.value);
                         }
                     }
                 }}
@@ -319,40 +339,26 @@ export function ComboboxInput({
 }
 
 export function ComboboxList() {
-    const {
-        open,
-        filtered,
-        highlight,
-        setHighlight,
-        select,
-        canCreate,
-        created,
-        getOptionLabel,
-    } = useComboboxCtx();
+    const { open, items, highlight, setHighlight, select } = useComboboxCtx();
 
-    if (!open || (filtered.length === 0 && !canCreate)) return null;
+    if (!open || items.length === 0) return null;
 
     return (
         <div className="combobox__list">
-            {canCreate && (
+            {items.map((item, i) => (
                 <div
-                    className="combobox__option combobox__option--create"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => select(created)}
-                >
-                    Create: "{created}"
-                </div>
-            )}
-
-            {filtered.map((opt, i) => (
-                <div
-                    key={opt}
-                    className="combobox__option"
+                    key={item.isCreate ? "\u0000create" : item.value}
+                    className={
+                        item.isCreate
+                            ? "combobox__option combobox__option--create"
+                            : "combobox__option"
+                    }
                     data-highlighted={i === highlight}
                     onMouseEnter={() => setHighlight(i)}
-                    onClick={() => select(opt)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => select(item.value)}
                 >
-                    {getOptionLabel(opt)}
+                    {item.label}
                 </div>
             ))}
         </div>

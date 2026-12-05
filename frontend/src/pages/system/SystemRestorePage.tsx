@@ -1,45 +1,66 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useId, useState } from "react";
 
 import { api, unwrap } from "../../api/client";
+import { SnapshotCounts } from "./SnapshotCounts";
 
 export function SystemRestorePage() {
+  const [isConfirming, setIsConfirming] = useState(false);
+  const warningId = useId();
   const mut = useMutation({
-    mutationFn: () =>
-      unwrap(api.POST("/api/v1/system/restore")),
+    mutationFn: () => unwrap(api.POST("/api/v1/system/restore")),
   });
 
-  const didRunRef = useRef(false);
-  useEffect(() => {
-    // Avoid double-running in React StrictMode (dev)
-    if (didRunRef.current) return;
-    didRunRef.current = true;
-    mut.mutate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  let status = "";
-  if (mut.isSuccess) {
-    status = "success";
-  }
-  if (mut.isError) {
-    status = "error";
-  }
-
   return (
-    <div className={`status alert ${status}`}>
-      {mut.isPending ? <div>Restoring…</div> : null}
+    <div className="snapshot">
+      {isConfirming ? (
+        <div className="snapshot__confirm" role="alertdialog" aria-describedby={warningId}>
+          <p id={warningId}>
+            Restoring replaces the current database with the latest backup. Everything added since
+            that backup will be lost.
+          </p>
+          <div className="snapshot__actions">
+            <button
+              type="button"
+              className="submit-button"
+              onClick={() => {
+                setIsConfirming(false);
+                mut.mutate();
+              }}
+            >
+              Replace the database
+            </button>
+            <button
+              type="button"
+              className="submit-button"
+              autoFocus
+              onClick={() => setIsConfirming(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="submit-button"
+          disabled={mut.isPending}
+          onClick={() => setIsConfirming(true)}
+        >
+          {mut.isPending ? "Restoring…" : "Restore from backup"}
+        </button>
+      )}
 
       {mut.data ? (
-        <div>
-          Success! Restore was completed successfully. ({mut.data.materials_count} materials,{" "}
-          {mut.data.reading_log_count} logs,{" "}
-          {mut.data.notes_count} notes, {mut.data.cards_count} cards, {mut.data.repeats_count}{" "}
-          repeats, {mut.data.note_repeats_history_count} note repeats)
-        </div>
+        <p className="alert success" role="status">
+          Success! Restore was completed successfully. <SnapshotCounts counts={mut.data} />
+        </p>
       ) : null}
-      {mut.error ? <div>Error! Restore failed. Reason: {mut.error.message}</div> : null}
+      {mut.error ? (
+        <p className="alert error" role="alert">
+          Error! Restore failed. Reason: {mut.error.message}
+        </p>
+      ) : null}
     </div>
   );
 }
-

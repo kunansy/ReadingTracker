@@ -182,7 +182,7 @@ async def test_summary_reports_a_database_failure_as_json(lenient_client, summar
     response = await lenient_client.get(f"{BASE}/summary", params={"last_days": 3})
 
     assert response.status_code == 500
-    assert response.text == '{"detail":"Database error: Wrong span size"}'
+    assert response.text == '{"detail":"Database error"}'
 
 
 async def test_reading_progress_graphic(client, mocker):
@@ -295,7 +295,7 @@ async def test_reading_trend_graphic_reports_a_database_failure_as_json(
     )
 
     assert response.status_code == 500
-    assert response.text == '{"detail":"Database error: connection lost"}'
+    assert response.text == '{"detail":"Database error"}'
     reading_trend["create"].assert_not_called()
 
 
@@ -353,7 +353,7 @@ class TestTrendGraphic:
         response = await client.get(f"{BASE}/graphics/{path}", params={"last_days": 3})
 
         assert response.status_code == 500
-        assert response.json() == {"detail": "Database error: Wrong span size"}
+        assert response.json() == {"detail": "Database error"}
         create.assert_not_called()
 
 
@@ -393,7 +393,7 @@ async def test_backup_reports_a_database_failure_as_json_and_names_the_backup(
     response = await lenient_client.post(f"{BASE}/backup")
 
     assert response.status_code == 500
-    assert response.text == '{"detail":"Database error: connection lost"}'
+    assert response.text == '{"detail":"Database error"}'
     messages = [record.getMessage() for record in tracker_log(logging.ERROR)]
     assert "Backup 'dump.json' created, but its row counts failed" in messages
 
@@ -436,7 +436,7 @@ async def test_workers_are_reloaded_when_counting_fails_after_a_restore(
     response = await lenient_client.post(f"{BASE}/restore")
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "Database error: Missing row counts: x"}
+    assert response.json() == {"detail": "Database error"}
     service["reload"].assert_called_once_with()
 
 

@@ -30,6 +30,7 @@ export function UpdateNotePage() {
   const [chapter, setChapter] = useState("");
   const [page, setPage] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [loadedNoteId, setLoadedNoteId] = useState<string | null>(null);
 
   const noteId = useMemo(() => {
     const fromParam = (noteIdParam ?? "").trim();
@@ -91,11 +92,13 @@ export function UpdateNotePage() {
     );
   }, [titles]);
 
+  // The form is filled once per note: a background refetch must not overwrite what is typed.
   useEffect(() => {
     const n = q.data?.note;
-    if (!n) {
+    if (!n || q.isFetching || loadedNoteId === noteId) {
       return;
     }
+    setLoadedNoteId(noteId);
     setMaterialId(n.material_id);
     setTitle(n.title ?? "");
     setContent(n.content);
@@ -103,17 +106,17 @@ export function UpdateNotePage() {
     setLinkId(n.link_id ?? "");
     setChapter(n.chapter ?? "");
     setPage(String(n.page ?? 0));
-  }, [q.data, noteId]);
+  }, [q.data, q.isFetching, noteId, loadedNoteId]);
 
   if (!noteId) {
     return <p className="error">Invalid note id</p>;
   }
-  if (q.isLoading || materialTitlesQ.isLoading || noteTagsQ.isLoading) {
-    return <p>Loading…</p>;
-  }
   const loadError = q.error || materialTitlesQ.error || noteTagsQ.error;
   if (loadError) {
     return <p className="error">{loadError.message}</p>;
+  }
+  if (loadedNoteId !== noteId || materialTitlesQ.isLoading || noteTagsQ.isLoading) {
+    return <p>Loading…</p>;
   }
 
   const isDeleted = q.data?.note.is_deleted ?? false;

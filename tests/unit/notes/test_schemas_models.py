@@ -129,7 +129,7 @@ class TestUpdateNoteRequest:
             "title": None,
             "content": "Content",
             "tags": [],
-            "chapter": "0",
+            "chapter": "",
             "page": 0,
         }
 

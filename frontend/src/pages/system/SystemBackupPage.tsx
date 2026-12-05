@@ -1,45 +1,34 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
 
 import { api, unwrap } from "../../api/client";
+import { SnapshotCounts } from "./SnapshotCounts";
 
 export function SystemBackupPage() {
   const mut = useMutation({
-    mutationFn: () =>
-      unwrap(api.POST("/api/v1/system/backup")),
+    mutationFn: () => unwrap(api.POST("/api/v1/system/backup")),
   });
 
-  const didRunRef = useRef(false);
-  useEffect(() => {
-    // Avoid double-running in React StrictMode (dev)
-    if (didRunRef.current) return;
-    didRunRef.current = true;
-    mut.mutate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  let status = "";
-  if (mut.isSuccess) {
-    status = "success";
-  }
-  if (mut.isError) {
-    status = "error";
-  }
-
   return (
-    <div className={`status alert ${status}`}>
-      {mut.isPending ? <div>Backing up…</div> : null}
+    <div className="snapshot">
+      <button
+        type="button"
+        className="submit-button"
+        disabled={mut.isPending}
+        onClick={() => mut.mutate()}
+      >
+        {mut.isPending ? "Backing up…" : "Create a backup"}
+      </button>
 
       {mut.data ? (
-        <div>
-          Success! Backup was created successfully. ({mut.data.materials_count} materials,{" "}
-          {mut.data.reading_log_count} logs,{" "}
-          {mut.data.notes_count} notes, {mut.data.cards_count} cards, {mut.data.repeats_count}{" "}
-          repeats, {mut.data.note_repeats_history_count} note repeats)
-        </div>
+        <p className="alert success" role="status">
+          Success! Backup was created successfully. <SnapshotCounts counts={mut.data} />
+        </p>
       ) : null}
-      {mut.error ? <div>Error! Backup failed. Reason: {mut.error.message}</div> : null}
+      {mut.error ? (
+        <p className="alert error" role="alert">
+          Error! Backup failed. Reason: {mut.error.message}
+        </p>
+      ) : null}
     </div>
   );
 }
-

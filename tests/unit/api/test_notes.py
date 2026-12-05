@@ -256,7 +256,7 @@ async def test_search_maps_a_search_engine_failure_to_500(client, search_db):
     response = await client.get(f"{BASE}/search", params={"query": "a"})
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "Manticoresearch error: down"}
+    assert response.json() == {"detail": "Search error"}
 
 
 OTHER_MATERIAL_NOTE_ID = UUID("99999999-9999-4999-8999-999999999999")
@@ -387,7 +387,7 @@ async def test_task_group_listing_reports_a_database_failure_as_json(
     response = await lenient_client.get(f"{BASE}/{path}")
 
     assert response.status_code == 500
-    assert response.text == '{"detail":"Database error: connection lost"}'
+    assert response.text == '{"detail":"Database error"}'
 
 
 @pytest.mark.parametrize(
@@ -534,7 +534,7 @@ async def test_add_note_rejects_unbalanced_quotes(client, write_db):
 
     assert response.status_code == 422
     assert response.json() == {
-        "detail": "body.content: Assertion failed, Quotes are not balanced",
+        "detail": "body.content: Value error, Quotes are not balanced",
     }
     write_db["insert_note"].assert_not_awaited()
 
@@ -559,7 +559,7 @@ async def test_add_note_reports_an_indexing_failure(client, write_db):
     )
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "Manticoresearch error: down"}
+    assert response.json() == {"detail": "Search error"}
 
 
 def _update_body(**patch) -> dict:
@@ -583,7 +583,7 @@ async def test_update_note_with_defaults(client, write_db):
         link_id=None,
         title=None,
         content="Новый текст",
-        chapter="0",
+        chapter="",
         page=0,
         tags=[],
     )
@@ -770,6 +770,17 @@ async def test_autocompletion_passes_query_and_limit(
     assert response.status_code == 200
     assert response.json() == {"autocompletions": []}
     autocompletion.assert_awaited_once_with(query="вой", limit=limit)
+
+
+@pytest.mark.parametrize("limit", [0, -1, 51, 1_000_000])
+async def test_autocompletion_rejects_a_limit_out_of_bounds(client, autocompletion, limit):
+    response = await client.get(
+        f"{BASE}/autocompletion", params={"query": "вой", "limit": limit}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("query.limit: ")
+    autocompletion.assert_not_awaited()
 
 
 async def test_autocompletion_strips_line_breaks(client, autocompletion):

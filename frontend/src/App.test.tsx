@@ -99,6 +99,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const CARDS_SECTION = {
+  "GET /api/v1/cards/": { status: 200, body: { items: [], next_token: null, total_count: 0 } },
+  "GET /api/v1/materials/with-cards-titles": { status: 200, body: { items: {} } },
+};
+
 describe("App routes", () => {
   it("shows the not found page for an unknown path without asking for a session", () => {
     stubApi({});
@@ -212,9 +217,16 @@ describe("authentication", () => {
   });
 
   it("logs out, forgets the local notes and returns to the login page", async () => {
+    let isLoggedIn = true;
     stubApi({
       [`GET ${ME}`]: { status: 200, body: SESSION },
-      [`POST ${LOGOUT}`]: { status: 204 },
+      [`POST ${LOGOUT}`]: () => {
+        isLoggedIn = false;
+        return { status: 204 };
+      },
+      "GET /api/v1/cards/": () => (isLoggedIn ? CARDS_SECTION["GET /api/v1/cards/"] : UNAUTHORIZED),
+      "GET /api/v1/materials/with-cards-titles": () =>
+        isLoggedIn ? CARDS_SECTION["GET /api/v1/materials/with-cards-titles"] : UNAUTHORIZED,
     });
     localStorage.setItem("link-ref-1", "note text");
     localStorage.setItem("add-note-draft", "draft");
@@ -226,15 +238,19 @@ describe("authentication", () => {
     await expectLocation("/login");
     expect(callsTo("POST", LOGOUT).length).toBe(1);
     expect(Object.keys(localStorage)).toEqual(["unrelated"]);
-    expect(queryClient.getQueryCache().getAll().map((query) => query.queryKey)).toEqual([
-      ["auth", "session"],
-    ]);
+    // The pages still mounted at logout re-create their queries, but those hold no data.
+    const withData = queryClient
+      .getQueryCache()
+      .getAll()
+      .filter((query) => query.state.data !== undefined);
+    expect(withData.map((query) => query.queryKey)).toEqual([["auth", "session"]]);
   });
 
   it("stays logged in when the logout request fails", async () => {
     stubApi({
       [`GET ${ME}`]: { status: 200, body: SESSION },
       [`POST ${LOGOUT}`]: { status: 500, body: { detail: "boom" } },
+      ...CARDS_SECTION,
     });
     localStorage.setItem("link-ref-1", "note text");
     renderAt("/cards");

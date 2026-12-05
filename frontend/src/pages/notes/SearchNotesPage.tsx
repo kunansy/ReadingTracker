@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {useNavigate, useSearchParams} from "react-router-dom";
 
@@ -12,8 +12,7 @@ import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useNoteActions } from "./useNoteActions";
-import { noteKeys, useNotesMeta } from "../../notes/queries";
-import { linkRefCacheKey } from "../../notes/storage";
+import { noteKeys, noteQueryOptions, useNotesMeta } from "../../notes/queries";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useDebounce } from "../../lib/debounce.ts";
 import { sanitizeTagsQuery } from "../../tags";
@@ -141,6 +140,17 @@ export function SearchNotesPage() {
   }, [grouped, pagination.offset]);
 
   const { deleteNote, restoreNote, error: actionError, dismissError } = useNoteActions();
+  const queryClient = useQueryClient();
+  const [copyError, setCopyError] = useState<string | null>(null);
+
+  const copyNoteId = async (noteId: string) => {
+    try {
+      await navigator.clipboard.writeText(noteId);
+      setCopyError(null);
+    } catch (err) {
+      setCopyError(errorMessage(err));
+    }
+  };
 
   const noteMenuItems = useCallback(
     (note: NoteMenuTarget): MenuItem[] => {
@@ -218,18 +228,9 @@ export function SearchNotesPage() {
         continue;
       }
       const onEnter = async () => {
-        const cacheKey = linkRefCacheKey(linkId);
-        const cached = localStorage.getItem(cacheKey);
-        if (cached) {
-          el.title = cached;
-          return;
-        }
         try {
-          const { note } = await unwrap(
-            api.GET("/api/v1/notes/{note_id}", { params: { path: { note_id: linkId } } }),
-          );
+          const { note } = await queryClient.fetchQuery(noteQueryOptions(linkId));
           if (note.content) {
-            localStorage.setItem(cacheKey, note.content);
             el.title = note.content;
           }
         } catch (err) {
@@ -246,7 +247,7 @@ export function SearchNotesPage() {
         c();
       }
     };
-  }, [searchData?.notes]);
+  }, [searchData?.notes, queryClient]);
 
   if (metaQ.isLoading) {
     return <p>Loading…</p>;
@@ -280,6 +281,11 @@ export function SearchNotesPage() {
 
   return (
     <>
+      {copyError ? (
+        <p className="error" role="alert">
+          Cannot copy the note id: {copyError}
+        </p>
+      ) : null}
       {actionError ? (
         <p className="error" role="alert">
           {actionError}{" "}
@@ -478,12 +484,8 @@ export function SearchNotesPage() {
                           <p
                             className="little-text note-id-row hover"
                             role="presentation"
-                            onClick={async () => {
-                              const type = "text/plain";
-                              const blob = new Blob([note.note_id], { type });
-                              await navigator.clipboard.write([
-                                new ClipboardItem({ [type]: blob }),
-                              ]);
+                            onClick={() => {
+                              void copyNoteId(note.note_id);
                             }}
                           >
                             {" "}

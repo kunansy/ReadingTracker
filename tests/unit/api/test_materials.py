@@ -54,7 +54,9 @@ async def test_queue_defaults_start_date_to_today(
         "total_count": 0,
     }
     estimate_page.assert_awaited_once_with(
-        start_date=today, params=pagination.PageParams()
+        start_date=today,
+        requested_start_date=None,
+        params=pagination.PageParams(),
     )
     get_means.assert_awaited_once_with()
 
@@ -69,6 +71,7 @@ async def test_queue_uses_the_requested_start_date(
     assert response.status_code == 200
     estimate_page.assert_awaited_once_with(
         start_date=datetime.date(2026, 12, 31),
+        requested_start_date=datetime.date(2026, 12, 31),
         params=pagination.PageParams(page_size=3),
     )
 

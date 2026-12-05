@@ -346,6 +346,8 @@ def test_get_search_query():
     FROM notes
     WHERE match(%s)
     ORDER BY weight() DESC
+    LIMIT %s
+    OPTION max_matches=%s
     """
     )
 
@@ -375,7 +377,7 @@ async def test_search_maps_rows_by_note_id(conn):
     }
     conn.cur.execute.assert_awaited_once_with(
         manticoresearch._get_search_query(),
-        "иллюзия",
+        ("иллюзия", 10_000, 10_000),
     )
 
 
@@ -384,9 +386,9 @@ async def test_search_sends_user_query_as_parameter(conn):
 
     await manticoresearch.search(query)
 
-    sql, argument = conn.cur.execute.await_args.args
+    sql, arguments = conn.cur.execute.await_args.args
     assert query not in sql
-    assert argument == query
+    assert arguments[0] == query
 
 
 async def test_search_without_matches(conn):

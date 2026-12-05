@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
 import { TAG_SEPARATOR_NOTICE } from "../../tags";
+import { noteKeys } from "../../notes/queries";
 import { SearchNotesPage } from "./SearchNotesPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -83,7 +84,7 @@ function stubFetch(actions: ActionReplies = {}) {
   return fetchMock;
 }
 
-function renderPage(url = "/notes") {
+function renderPage(url = "/notes"): QueryClient {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -96,6 +97,7 @@ function renderPage(url = "/notes") {
       </QueryClientProvider>
     </MemoryRouter>,
   );
+  return qc;
 }
 
 async function pickMenuItem(noteId: string, label: string) {
@@ -168,7 +170,59 @@ describe("SearchNotesPage note references", () => {
       ([request]) => new URL(request.url).pathname === `/api/v1/notes/${LINKED_NOTE_ID}`,
     );
     expect(previewCalls).toHaveLength(1);
-    expect(localStorage.getItem(`link-ref-${LINKED_NOTE_ID}`)).toBe("linked content");
+    expect(localStorage.getItem(`link-ref-${LINKED_NOTE_ID}`)).toBeNull();
+  });
+
+  it("previews the current text of a linked note that was edited", async () => {
+    stubFetch({
+      [`GET /${LINKED_NOTE_ID}`]: { status: 200, body: { note: { content: "before the edit" } } },
+    });
+    const queryClient = renderPage();
+    const link = await screen.findByRole("link", { name: `[[${LINKED_NOTE_ID}]]` });
+    const ref = link.closest("p") as HTMLElement;
+    fireEvent.mouseEnter(ref);
+    await waitFor(() => {
+      expect(ref.title).toBe("before the edit");
+    });
+    stubFetch({
+      [`GET /${LINKED_NOTE_ID}`]: { status: 200, body: { note: { content: "after the edit" } } },
+    });
+    await queryClient.invalidateQueries({ queryKey: noteKeys.byId(LINKED_NOTE_ID) });
+
+    fireEvent.mouseEnter(ref);
+
+    await waitFor(() => {
+      expect(ref.title).toBe("after the edit");
+    });
+  });
+});
+
+describe("SearchNotesPage note id", () => {
+  function stubClipboard(writeText: (text: string) => Promise<void>) {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  }
+
+  it("copies the note id on click", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    stubFetch();
+    stubClipboard(writeText);
+    renderPage();
+
+    fireEvent.click(await screen.findByText(`Note id: ${ACTIVE_NOTE_ID}`, { exact: false }));
+
+    expect(writeText).toHaveBeenCalledWith(ACTIVE_NOTE_ID);
+  });
+
+  it("says so when the note id cannot be copied", async () => {
+    stubFetch();
+    stubClipboard(() => Promise.reject(new Error("denied")));
+    renderPage();
+
+    fireEvent.click(await screen.findByText(`Note id: ${ACTIVE_NOTE_ID}`, { exact: false }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Cannot copy the note id: denied",
+    );
   });
 });
 

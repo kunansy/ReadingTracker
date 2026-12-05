@@ -47,7 +47,7 @@ export function useLogin() {
   });
 }
 
-/** Removes what the pages keep in localStorage: both entries hold note text. */
+/** Removes what the notes pages keep in localStorage. */
 export function clearLocalNotes(storage: Storage): void {
   const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
   for (const key of keys) {

@@ -18,15 +18,10 @@ import {
 import {isUuid} from "../../utils/isUuid.ts";
 import {SpellTextarea} from "../../components/SpellTextrea.tsx";
 import {parseMarkdown} from "../../utils/parseMarkdown.ts";
+import { stripHtml } from "../../utils/stripHtml";
 
 const NOTES_PAGE_SIZE = 100;
 
-
-function stripHtml(html: string): string {
-  const tmp = document.createElement("div");
-  tmp.innerHTML = html;
-  return (tmp.textContent ?? "").trim();
-}
 
 export function AddCardPage() {
   const [searchParams, setSearchParams] = useSearchParams();

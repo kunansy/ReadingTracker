@@ -79,7 +79,7 @@ async def database_exception_handler(request: Request, exc: database.DatabaseExc
     logger.exception("Database exception occurred, (%s), %s", request.url, str(exc))
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Database error: {exc}"},
+        content={"detail": "Database error"},
     )
 
 
@@ -111,7 +111,7 @@ async def manticore_exception_handler(
 
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Manticoresearch error: {exc}"},
+        content={"detail": "Search error"},
     )
 
 
