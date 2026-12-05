@@ -54,6 +54,10 @@ bootstrap:
 test-nginx:
 	./deploy/tests/nginx-smoke.sh
 
+lint-shell:
+	shellcheck -x deploy/deploy.sh deploy/remote/*.sh deploy/tests/nginx-smoke.sh deploy/firewall/rollback.sh \
+		deploy/system/etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+
 cov:
 	coverage run -m pytest
 	coverage combine
@@ -72,5 +76,4 @@ gen-api:
 run:
 	PYTHONPATH=. gunicorn tracker.main:app --bind 127.0.0.1:9999 --worker-class asgi --asgi-loop uvloop --reload
 
-.PHONY: all
-all: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx
+.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx lint-shell

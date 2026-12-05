@@ -34,12 +34,16 @@ add_apt_repository() {
 }
 
 install_system_files() {
-    local path
+    local path mode
     local -a files
 
     mapfile -t files < <(cd "$SYSTEM_SOURCE_DIR" && find . -type f -printf '%P\n' | sort)
     for path in "${files[@]}"; do
-        sudo install -D -m 644 "$SYSTEM_SOURCE_DIR/$path" "/$path"
+        mode=644
+        if [[ -x $SYSTEM_SOURCE_DIR/$path ]]; then
+            mode=755
+        fi
+        sudo install -D -m "$mode" "$SYSTEM_SOURCE_DIR/$path" "/$path"
     done
 }
 
@@ -103,9 +107,15 @@ purge_removed_packages() {
             existing+=("$path")
         fi
     done
+    if [[ ${#existing[@]} -eq 0 ]]; then
+        apt_get purge "${purgeable[@]}"
+        return 0
+    fi
+    # The archive holds the basic auth file; only the newest one is kept.
     backup="$SYSTEM_BACKUP_DIR/nginx-$(timestamp).tar.gz"
-    sudo mkdir -p "$SYSTEM_BACKUP_DIR"
-    sudo tar -czf "$backup" -C / "${existing[@]}"
+    sudo install -d -m 700 "$SYSTEM_BACKUP_DIR"
+    sudo find "$SYSTEM_BACKUP_DIR" -maxdepth 1 -name 'nginx-*.tar.gz' -delete
+    sudo sh -c 'umask 077 && tar -czf "$0" -C / "$@"' "$backup" "${existing[@]}"
 
     # The purge script of the distribution nginx deletes /etc/nginx and /var/log/nginx,
     # which belong to the installed nginx by now.

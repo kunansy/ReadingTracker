@@ -56,7 +56,7 @@ install_compose() {
         die "the uploaded docker-compose.yml is not valid"
 
     if [[ -f $COMPOSE_FILE ]] && ! cmp -s "$new" "$COMPOSE_FILE"; then
-        cp -p "$COMPOSE_FILE" "$COMPOSE_FILE.bak-$(timestamp)"
+        cp -p "$COMPOSE_FILE" "$COMPOSE_FILE.bak"
     fi
     cp "$new" "$COMPOSE_FILE"
 }
@@ -97,15 +97,19 @@ wait_healthy() {
     die "$container is '$state' after ${HEALTH_TIMEOUT_SECONDS}s"
 }
 
-deploy_services() {
+wait_all_healthy() {
     local service
 
-    install_compose
-    compose pull --quiet "$@"
-    compose up --detach --no-build --no-deps "$@"
     for service in "$@"; do
         wait_healthy "$service"
     done
+}
+
+deploy_services() {
+    install_compose
+    compose pull --quiet "$@"
+    compose up --detach --no-build --no-deps "$@"
+    wait_all_healthy "$@"
 }
 
 ensure_frontend_root() {
@@ -290,7 +294,8 @@ confirm_firewall() {
     check_container_network
     sudo systemctl stop "$FIREWALL_ROLLBACK_UNIT.timer"
     sudo rm -f "$FIREWALL_PREVIOUS_RULES"
-    sudo systemctl enable --quiet "$FIREWALL_UNIT"
+    # reenable: the target the unit is wanted by may differ from the one it was enabled for.
+    sudo systemctl reenable --quiet "$FIREWALL_UNIT"
     sudo systemctl start "$FIREWALL_UNIT"
     if systemctl is-active --quiet fail2ban; then
         sudo systemctl reload fail2ban
@@ -301,6 +306,8 @@ confirm_firewall() {
 deploy_system() {
     configure_system
     upgrade_system
+    # An upgrade of docker restarts its daemon, and the containers with it.
+    wait_all_healthy "${ALL_SERVICES[@]}"
     require_nginx_version
     sudo nginx -t
     if ! systemctl is-active --quiet nginx; then
@@ -413,6 +420,13 @@ case $1 in
         ;;
     status) ;;
     verify)
+        show_status
+        verify_stand
+        exit
+        ;;
+    # After a reboot the containers are still starting when ssh already answers.
+    verify-wait)
+        wait_all_healthy "${ALL_SERVICES[@]}"
         show_status
         verify_stand
         exit
