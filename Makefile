@@ -40,7 +40,8 @@ build-status:
 		https://api.github.com/repos/kunansy/ReadingTracker/actions/runs \
 		| jq '[.workflow_runs | .[] | select(.name == "Build docker image")] | .[0] | .name,.display_title,.status,.conclusion'
 
-# deploy-tracker, deploy-frontend, deploy-backup, deploy-search, deploy-nginx, deploy-all, deploy-status
+# deploy-tracker, deploy-frontend, deploy-backup, deploy-search, deploy-nginx, deploy-firewall,
+# deploy-system, deploy-all, deploy-status, deploy-verify
 # VERSION=<v> overrides the version pinned in deploy/versions.env for this run
 deploy-%:
 	@./deploy/deploy.sh $* $(VERSION)
@@ -48,6 +49,10 @@ deploy-%:
 # needs ENV_FILE, HTPASSWD_FILE and LETSENCRYPT_EMAIL; DEPLOY_HOST selects the VM
 bootstrap:
 	@./deploy/deploy.sh bootstrap
+
+# needs docker
+test-nginx:
+	./deploy/tests/nginx-smoke.sh
 
 cov:
 	coverage run -m pytest
@@ -68,4 +73,4 @@ run:
 	PYTHONPATH=. gunicorn tracker.main:app --bind 127.0.0.1:9999 --worker-class asgi --asgi-loop uvloop --reload
 
 .PHONY: all
-all: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap
+all: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx

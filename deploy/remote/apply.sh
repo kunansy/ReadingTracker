@@ -26,6 +26,8 @@ readonly FIREWALL_PROBE_CONTAINER=tracker-app
 readonly FIREWALL_PROBE_TARGETS=(tracker-db:5432 kunansy.ru:443 github.com:443)
 readonly KEEP_RELEASES=5
 readonly HEALTH_TIMEOUT_SECONDS=120
+# How long a container without a healthcheck must keep running without a restart.
+readonly STABLE_SECONDS=15
 readonly TRACKER_SERVICES=(tracker-app tracker-matview-refresher)
 readonly ALL_SERVICES=(tracker-db tracker-search tracker-backup "${TRACKER_SERVICES[@]}")
 
@@ -64,6 +66,19 @@ container_state() {
         --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"
 }
 
+container_start() {
+    docker inspect --format '{{.RestartCount}} {{.State.StartedAt}}' "$1"
+}
+
+# restart: always shows a crash-looping container as running between its restarts.
+running_stably() {
+    local container=$1 before
+
+    before=$(container_start "$container")
+    sleep "$STABLE_SECONDS"
+    [[ $(container_state "$container") == running && $(container_start "$container") == "$before" ]]
+}
+
 # Every service sets container_name equal to its service name.
 wait_healthy() {
     local container=$1 state=unknown
@@ -72,7 +87,8 @@ wait_healthy() {
     while ((SECONDS < deadline)); do
         state=$(container_state "$container")
         case $state in
-            healthy | running) return 0 ;;
+            healthy) return 0 ;;
+            running) running_stably "$container" && return 0 ;;
         esac
         sleep 2
     done
@@ -175,6 +191,18 @@ restore_nginx() {
     sudo rm -rf "$backup"
 }
 
+# Called in a condition, where set -e does not apply.
+replace_nginx_files() {
+    local path
+
+    for path in "${NGINX_LEGACY_FILES[@]}"; do
+        sudo rm -f "$NGINX_DIR/$path" || return 1
+    done
+    for path in "$@"; do
+        sudo install -D -m 644 "$NGINX_SOURCE_DIR/$path" "$NGINX_DIR/$path" || return 1
+    done
+}
+
 deploy_nginx() {
     local backup path
     local -a managed touched
@@ -195,16 +223,9 @@ deploy_nginx() {
         fi
     done
 
-    for path in "${NGINX_LEGACY_FILES[@]}"; do
-        sudo rm -f "$NGINX_DIR/$path"
-    done
-    for path in "${managed[@]}"; do
-        sudo install -D -m 644 "$NGINX_SOURCE_DIR/$path" "$NGINX_DIR/$path"
-    done
-
-    if ! sudo nginx -t; then
+    if ! replace_nginx_files "${managed[@]}" || ! sudo nginx -t; then
         restore_nginx "$backup" "${touched[@]}"
-        die "nginx rejected the new config, the previous one is restored"
+        die "the new nginx config is not installed, the previous one is restored"
     fi
     sudo rm -rf "$backup"
 
@@ -250,14 +271,16 @@ deploy_firewall() {
 check_container_network() {
     local target
 
-    if ! docker inspect "$FIREWALL_PROBE_CONTAINER" >/dev/null 2>&1; then
-        echo "$FIREWALL_PROBE_CONTAINER is not deployed yet, container traffic is not checked"
+    if [[ ${FIREWALL_SKIP_CONTAINER_CHECK:-} == 1 ]]; then
+        echo "container traffic is not checked, FIREWALL_SKIP_CONTAINER_CHECK=1"
         return 0
     fi
+    docker inspect "$FIREWALL_PROBE_CONTAINER" >/dev/null ||
+        die "$FIREWALL_PROBE_CONTAINER is not deployed, container traffic cannot be checked; the rules roll back on their own"
     for target in "${FIREWALL_PROBE_TARGETS[@]}"; do
         docker exec "$FIREWALL_PROBE_CONTAINER" python3 -c \
             'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5)' \
-            "${target%:*}" "${target#*:}" 2>/dev/null ||
+            "${target%:*}" "${target#*:}" ||
             die "$FIREWALL_PROBE_CONTAINER cannot reach $target with the new firewall rules; they roll back on their own"
     done
 }
@@ -326,8 +349,44 @@ show_status() {
         printf "$format" nginx ">=$NGINX_MIN_VERSION" \
             "$(installed_nginx_version)" "$(systemctl is-active nginx || true)"
         printf "$format" fail2ban - - "$(systemctl is-active fail2ban || true)"
-        printf "$format" firewall - - "$(systemctl is-active "$FIREWALL_UNIT" || true)"
+        printf "$format" firewall - - "$(firewall_state)"
     }
+}
+
+firewall_state() {
+    if firewall_is_loaded; then
+        echo loaded
+    else
+        echo absent
+    fi
+}
+
+# Exits non-zero unless every component runs its pinned version and is healthy.
+verify_stand() {
+    local service state
+    local -a problems=()
+
+    for service in "${ALL_SERVICES[@]}"; do
+        state=$(container_state "$service" 2>/dev/null || echo absent)
+        [[ $state == healthy || $state == running ]] || problems+=("$service is $state")
+    done
+    for service in "${TRACKER_SERVICES[@]}"; do
+        [[ $(running_version "$service") == "$TRACKER_VERSION" ]] || problems+=("$service does not run $TRACKER_VERSION")
+    done
+    [[ $(running_version tracker-backup) == "$BACKUP_VERSION" ]] || problems+=("tracker-backup does not run $BACKUP_VERSION")
+    [[ $(running_version tracker-search) == "$SEARCH_VERSION" ]] || problems+=("tracker-search does not run $SEARCH_VERSION")
+
+    [[ $(active_frontend_version) == "$FRONTEND_VERSION" ]] || problems+=("frontend $FRONTEND_VERSION is not active")
+    systemctl is-active --quiet nginx || problems+=("nginx is not active")
+    if systemctl is-enabled --quiet "$FIREWALL_UNIT" 2>/dev/null && ! firewall_is_loaded; then
+        problems+=("$FIREWALL_UNIT is enabled, but its rules are not loaded")
+    fi
+
+    if [[ ${#problems[@]} -gt 0 ]]; then
+        printf 'not converged: %s\n' "${problems[@]}" >&2
+        return 1
+    fi
+    echo "every component runs its pinned version"
 }
 
 [[ $# -eq 1 ]] || die "usage: apply.sh <component>"
@@ -353,6 +412,11 @@ case $1 in
         deploy_nginx
         ;;
     status) ;;
+    verify)
+        show_status
+        verify_stand
+        exit
+        ;;
     *) die "unknown component '$1'" ;;
 esac
 

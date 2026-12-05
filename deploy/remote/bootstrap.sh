@@ -53,7 +53,7 @@ install_secrets() {
     [[ -f $DEPLOY_DIR/env && -f $DEPLOY_DIR/htpasswd ]] || die "deploy.sh did not upload the secrets"
 
     install -m 600 "$DEPLOY_DIR/env" "$PROJECT_DIR/.env"
-    sudo install -m 644 "$DEPLOY_DIR/htpasswd" /etc/nginx/.htpasswd
+    sudo install -m 640 -o root -g www-data "$DEPLOY_DIR/htpasswd" /etc/nginx/.htpasswd
     rm "$DEPLOY_DIR/env" "$DEPLOY_DIR/htpasswd"
 }
 

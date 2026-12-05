@@ -19,8 +19,10 @@ components:
                                          unless a new ssh connection and the site still work
   system                                 upgrade the packages of the VM and purge leftovers;
                                          REBOOT=1 reboots when the upgrade requires it
-  all                                    every component, pinned versions
+  all                                    tracker, frontend, backup, search and nginx, pinned versions;
+                                         not firewall or system
   status                                 pinned versions against what runs on the VM
+  verify                                 status, failing unless everything runs its pinned version
   bootstrap                              prepare a fresh Ubuntu VM, then deploy all;
                                          needs ENV_FILE, HTPASSWD_FILE and LETSENCRYPT_EMAIL
 
@@ -44,16 +46,30 @@ site_answers() {
 
 # The rules take themselves back unless this proves the VM is still reachable from here.
 deploy_firewall() {
-    local check_site=$1
+    local check_site=$1 confirm_env=
 
     ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh firewall"
     # ControlPath=none: a multiplexed connection would reuse the one opened before the rules.
     ssh -o ControlPath=none -o ConnectTimeout=10 "$host" true ||
         die "no new ssh connection with the new firewall rules; they roll back on their own"
-    if $check_site && ! site_answers; then
-        die "$SITE_URL does not answer with the new firewall rules; they roll back on their own"
+    if $check_site; then
+        site_answers || die "$SITE_URL does not answer with the new firewall rules; they roll back on their own"
+    else
+        # Before the first deploy there is no container to probe from.
+        confirm_env="FIREWALL_SKIP_CONTAINER_CHECK=1 "
     fi
-    ssh -o ControlPath=none "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh firewall-confirm"
+    ssh -o ControlPath=none "$host" "${confirm_env}bash $REMOTE_DEPLOY_DIR/apply.sh firewall-confirm"
+}
+
+reboot_required() {
+    local status=0
+
+    ssh "$host" "test -f /var/run/reboot-required" || status=$?
+    case $status in
+        0) return 0 ;;
+        1) return 1 ;;
+        *) die "cannot check whether $host needs a reboot, ssh exited with $status" ;;
+    esac
 }
 
 version_variable() {
@@ -72,7 +88,7 @@ version=${2:-}
 host=${DEPLOY_HOST:-tracker}
 
 case $component in
-    tracker | frontend | backup | search | nginx | system | firewall | all | status | bootstrap) ;;
+    tracker | frontend | backup | search | nginx | system | firewall | all | status | verify | bootstrap) ;;
     *) usage ;;
 esac
 
@@ -127,7 +143,7 @@ fi
 
 ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh $component"
 
-if [[ $component == system && ${REBOOT:-} == 1 ]] && ssh "$host" "test -f /var/run/reboot-required"; then
+if [[ $component == system && ${REBOOT:-} == 1 ]] && reboot_required; then
     echo "rebooting $host"
     ssh "$host" "sudo systemctl reboot" || true
     sleep "$REBOOT_GRACE_SECONDS"
@@ -136,5 +152,5 @@ if [[ $component == system && ${REBOOT:-} == 1 ]] && ssh "$host" "test -f /var/r
         ((SECONDS < deadline)) || die "$host is not back after ${REBOOT_TIMEOUT_SECONDS}s"
         sleep 5
     done
-    ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh status"
+    ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh verify"
 fi

@@ -63,8 +63,9 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
 | `make deploy-firewall` | the nftables rules of the VM: ssh, http, https and ping in, the rest dropped |
 | `make deploy-system` | package upgrades of the VM (apt, snap), purge of leftovers; `REBOOT=1` reboots when required |
-| `make deploy-all` | everything above except `deploy-system` |
+| `make deploy-all` | tracker, frontend, backup, search and nginx; not `deploy-firewall` or `deploy-system` |
 | `make deploy-status` | pinned versions against what runs on the VM |
+| `make deploy-verify` | the same, failing unless every component runs its pinned version |
 
 `VERSION=<version>` deploys another version for one run, which is also the rollback: `make deploy-frontend VERSION=289`.
 A tracker rollback does not downgrade the database schema.

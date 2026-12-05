@@ -4,31 +4,31 @@ x-db-img: &db-img
   image: postgres:18-alpine
 
 x-search-img: &search-img
-  image: kunansy/tracker_search:${SEARCH_VERSION}
+  image: kunansy/tracker_search:${SEARCH_VERSION:?SEARCH_VERSION is not set}
 
 x-backup-img: &backup-img
-  image: kunansy/fast-backup:${BACKUP_VERSION}
+  image: kunansy/fast-backup:${BACKUP_VERSION:?BACKUP_VERSION is not set}
 
 x-tracker-img: &tracker-img
-  image: kunansy/reading_tracker:${TRACKER_VERSION}
+  image: kunansy/reading_tracker:${TRACKER_VERSION:?TRACKER_VERSION is not set}
 
 services:
   tracker-db:
     <<: *db-img
     environment:
-      POSTGRES_USER: ${DB_USERNAME}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is not set}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set}
+      POSTGRES_DB: ${DB_NAME:?DB_NAME is not set}
     restart: always
     volumes:
       - database-volume:/var/lib/postgresql/data
     container_name: tracker-db
     ports:
-      - "127.0.0.1:${DB_PORT}:5432"
+      - "127.0.0.1:${DB_PORT:?DB_PORT is not set}:5432"
     networks:
        - tracker-net
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${DB_USERNAME}", "-q", "-d", "${DB_NAME}"]
+      test: ["CMD", "pg_isready", "-U", "${DB_USERNAME:?DB_USERNAME is not set}", "-q", "-d", "${DB_NAME:?DB_NAME is not set}"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -76,13 +76,11 @@ services:
     env_file: .env
     entrypoint: ["/app/backup-server"]
     ports:
-      - "127.0.0.1:${BACKUP_PORT}:50051"
+      - "127.0.0.1:${BACKUP_PORT:?BACKUP_PORT is not set}:50051"
     volumes:
       - ./data:/app/data:rw
     networks:
       - tracker-net
-    healthcheck:
-      test: exit 0
     logging:
       driver: json-file
       options:
@@ -96,13 +94,13 @@ services:
     env_file: .env
     restart: always
     ports:
-       - "127.0.0.1:${API_PORT}:8000"
+       - "127.0.0.1:${API_PORT:?API_PORT is not set}:8000"
     # see https://gunicorn.org/asgi/
     # TODO: use uwsgi with nginx, https://gunicorn.org/uwsgi/
     entrypoint: ["gunicorn", "tracker.main:app", "--bind", "0.0.0.0:8000", "--workers",
-                 "${API_ASGI_WORKERS}", "--worker-class", "asgi", "--asgi-loop", "uvloop",
+                 "${API_ASGI_WORKERS:?API_ASGI_WORKERS is not set}", "--worker-class", "asgi", "--asgi-loop", "uvloop",
                  "--asgi-lifespan", "on", "--http-parser", "fast",
-                 "--access-logfile", "-", "--error-logfile", "-", "--log-level", "${LOGGER_LEVEL}",
+                 "--access-logfile", "-", "--error-logfile", "-", "--log-level", "${LOGGER_LEVEL:?LOGGER_LEVEL is not set}",
                  "--forwarded-allow-ips", "*"]
     networks:
       - tracker-net
@@ -128,8 +126,6 @@ services:
     entrypoint: ["/srv/cronn", "-c", "59 * * * * python3 -m tracker.refresh_view"]
     networks:
       - tracker-net
-    healthcheck:
-      test: "exit 0"
     logging:
       driver: json-file
       options:
