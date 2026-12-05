@@ -10,6 +10,7 @@ from uuid import UUID
 import orjson
 
 
+# Bump on any change to the payload: an old token is then refused, not misread.
 TOKEN_VERSION: Final[int] = 2
 MAX_TOKEN_LENGTH: Final[int] = 1024
 _SEPARATOR: Final[str] = "."
@@ -85,7 +86,7 @@ def _parse(payload: str) -> Session | None:
 def verify(token: str, *, secret: bytes, now: datetime.datetime) -> Session | None:
     """Return the session of a token signed with `secret` that has not expired at `now`.
 
-    Every failure is None: a caller that could tell the causes apart would be an oracle.
+    Every failure is None.
     """
     if len(token) > MAX_TOKEN_LENGTH or not token.isascii():
         return None

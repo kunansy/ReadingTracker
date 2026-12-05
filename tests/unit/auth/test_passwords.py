@@ -1,9 +1,12 @@
 import asyncio
+import logging
 import threading
 
+import argon2
 import pytest
 
 from tracker.auth import passwords
+from tracker.common import settings
 
 
 @pytest.fixture(scope="module")
@@ -42,12 +45,33 @@ def test_malformed_hash_does_not_verify(hasher, password_hash):
     assert hasher.verify(password_hash, "password") is False
 
 
-def test_dummy_hash_matches_the_current_parameters(hasher):
-    assert hasher.needs_rehash(passwords.DUMMY_HASH) is False
+def test_malformed_hash_is_logged_at_error_without_the_hash(hasher, caplog):
+    caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
+
+    hasher.verify("not-a-hash", "password")
+
+    [record] = [r for r in caplog.records if r.name == settings.LOGGER_NAME]
+    assert record.levelno == logging.ERROR
+    assert "not-a-hash" not in record.getMessage()
 
 
-def test_dummy_hash_is_checked_like_a_real_one(hasher):
+def test_wrong_password_is_not_logged(hasher, password_hash, caplog):
+    caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
+
+    hasher.verify(password_hash, "wrong")
+
+    assert [r for r in caplog.records if r.name == settings.LOGGER_NAME] == []
+
+
+def test_dummy_hash_is_hashed_with_the_current_parameters():
+    assert argon2.extract_parameters(passwords.DUMMY_HASH) == passwords.PARAMETERS
+
+
+def test_dummy_hash_is_checked_like_a_real_one(hasher, caplog):
+    caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
+
     assert hasher.verify(passwords.DUMMY_HASH, "password") is False
+    assert [r for r in caplog.records if r.name == settings.LOGGER_NAME] == []
 
 
 class _RecordingHasher:

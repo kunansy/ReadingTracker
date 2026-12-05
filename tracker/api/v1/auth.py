@@ -3,9 +3,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from tracker.auth import cookies, db, passwords, schemas, tokens
+from tracker.auth import cookies, db, passwords, schemas, sessions, tokens
+from tracker.auth.config import AuthConfig, get_auth_config
 from tracker.auth.dependencies import current_session, get_hasher
-from tracker.common import database, settings
+from tracker.common import database
 from tracker.common.logger import logger
 
 
@@ -19,6 +20,7 @@ async def login(
     credentials: schemas.LoginRequest,
     response: Response,
     hasher: Annotated[passwords.Hasher, Depends(get_hasher)],
+    config: Annotated[AuthConfig, Depends(get_auth_config)],
     now: Annotated[datetime.datetime, Depends(database.utcnow)],
 ):
     user = await db.find_user(username=credentials.username)
@@ -42,15 +44,15 @@ async def login(
             username=user.username,
             session_version=user.session_version,
             issued_at=now,
-            expires_at=now + settings.AUTH_SESSION_TTL,
+            expires_at=now + config.session_ttl,
         ),
-        secret=settings.AUTH_SECRET_KEY.encode(),
+        secret=config.secret,
     )
     cookies.set_session_cookie(
         response,
         token=token,
-        ttl=settings.AUTH_SESSION_TTL,
-        is_secure=settings.AUTH_COOKIE_SECURE,
+        ttl=config.session_ttl,
+        is_secure=config.is_cookie_secure,
     )
     response.headers["Cache-Control"] = _NO_STORE
 
@@ -62,17 +64,11 @@ async def login(
 async def logout(
     request: Request,
     response: Response,
+    config: Annotated[AuthConfig, Depends(get_auth_config)],
     now: Annotated[datetime.datetime, Depends(database.utcnow)],
 ):
     # The path is public, so the middleware has not read the cookie.
-    session = tokens.verify(
-        request.cookies.get(
-            cookies.session_cookie_name(is_secure=settings.AUTH_COOKIE_SECURE),
-            "",
-        ),
-        secret=settings.AUTH_SECRET_KEY.encode(),
-        now=now,
-    )
+    session = sessions.read_session(request.cookies, config=config, now=now)
     if session is not None:
         try:
             await db.revoke_sessions(
@@ -81,10 +77,11 @@ async def logout(
             )
         except database.DatabaseException:
             # The cookie stays: dropping it would look like a logout that did not happen.
-            logger.exception("Sessions of user id=%s were not revoked", session.user_id)
+            # database.session() has already logged the traceback.
+            logger.error("Sessions of user id=%s were not revoked", session.user_id)
             raise HTTPException(status_code=503, detail="Logout is unavailable") from None
 
-    cookies.clear_session_cookie(response, is_secure=settings.AUTH_COOKIE_SECURE)
+    cookies.clear_session_cookie(response, is_secure=config.is_cookie_secure)
     response.headers["Cache-Control"] = _NO_STORE
 
 

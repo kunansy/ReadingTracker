@@ -10,6 +10,7 @@ from starlette.routing import Route
 
 from tests.unit.helpers import NOW, SESSION, SESSION_COOKIE_NAME, session_cookies
 from tracker.auth import db as auth_db, middleware, sessions, tokens
+from tracker.auth.config import get_auth_config
 from tracker.common import database, settings
 from tracker.main import app
 
@@ -168,8 +169,7 @@ async def _always_current(_session: tokens.Session) -> bool:
 def _guard(inner, *, now: datetime.datetime = NOW) -> middleware.AuthMiddleware:
     return middleware.AuthMiddleware(
         inner,
-        secret=settings.AUTH_SECRET_KEY.encode(),
-        cookie_name=SESSION_COOKIE_NAME,
+        config=get_auth_config(),
         clock=lambda: now,
         is_session_current=_always_current,
     )
@@ -317,12 +317,12 @@ async def test_session_version_is_not_read_for_an_unsigned_cookie(
 
 
 @pytest.mark.parametrize(
-    "error",
-    [database.DatabaseException("down"), RuntimeError("unexpected")],
-    ids=["database", "anything-else"],
+    ("error", "has_traceback"),
+    [(database.DatabaseException("down"), False), (RuntimeError("unexpected"), True)],
+    ids=["database-already-logged", "anything-else"],
 )
 async def test_failed_session_check_refuses_the_request(
-    client, stored_session_version, caplog, error
+    client, stored_session_version, caplog, error, has_traceback
 ):
     caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
     stored_session_version.side_effect = error
@@ -334,6 +334,7 @@ async def test_failed_session_check_refuses_the_request(
     assert response.headers["cache-control"] == "no-store"
     [record] = [r for r in caplog.records if r.name == settings.LOGGER_NAME]
     assert record.levelno == logging.ERROR
+    assert bool(record.exc_info) is has_traceback
 
 
 @pytest.mark.parametrize(

@@ -1,11 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError, unwrap, unwrapEmpty } from "../api/client";
 import type { LoginRequest, SessionResponse } from "../api/schema";
+import { LINK_REF_CACHE_PREFIX, NOTE_DRAFT_KEY } from "../notes/storage";
 
 const UNAUTHORIZED = 401;
-const LOCAL_NOTE_CACHE_PREFIX = "link-ref-";
-const LOCAL_NOTE_DRAFT_KEY = "add-note-draft";
 
 export const authKeys = {
   session: ["auth", "session"],
@@ -42,6 +41,7 @@ export function useLogin() {
     mutationFn: (credentials: LoginRequest) =>
       unwrap(api.POST("/api/v1/auth/login", { body: credentials })),
     onSuccess: (session) => {
+      resetUserState(queryClient);
       queryClient.setQueryData(authKeys.session, session);
     },
   });
@@ -51,7 +51,7 @@ export function useLogin() {
 export function clearLocalNotes(storage: Storage): void {
   const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
   for (const key of keys) {
-    if (key !== null && (key.startsWith(LOCAL_NOTE_CACHE_PREFIX) || key === LOCAL_NOTE_DRAFT_KEY)) {
+    if (key !== null && (key.startsWith(LINK_REF_CACHE_PREFIX) || key === NOTE_DRAFT_KEY)) {
       storage.removeItem(key);
     }
   }
@@ -62,11 +62,19 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => unwrapEmpty(api.POST("/api/v1/auth/logout")),
     onSuccess: () => {
-      clearLocalNotes(localStorage);
       queryClient.setQueryData(authKeys.session, null);
-      // clear() would also drop the session query from under the route guard watching it
-      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== authKeys.session[0] });
-      queryClient.getMutationCache().clear();
+      resetUserState(queryClient);
     },
   });
+}
+
+/**
+ * Forgets the data of the previous user: the next one may log in on the same tab.
+ * A 401 does not call it: removing the queries of the mounted pages refetches them.
+ */
+export function resetUserState(queryClient: QueryClient): void {
+  clearLocalNotes(localStorage);
+  // clear() would also drop the session query from under the route guard watching it
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== authKeys.session[0] });
+  queryClient.getMutationCache().clear();
 }

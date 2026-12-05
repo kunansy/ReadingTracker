@@ -8,7 +8,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from tracker.auth import tokens
+from tracker.auth import sessions, tokens
+from tracker.auth.config import AuthConfig
+from tracker.common import database
 from tracker.common.logger import logger
 
 
@@ -41,25 +43,19 @@ def _is_same_origin(request: Request) -> bool:
 class AuthMiddleware:
     """Refuse every request without a valid session cookie, except the public paths.
 
-    It runs before routing, so an unknown path, a wrong method and an unparsable body
-    are refused too, and a route added later is private until it is listed here.
-
-    A session must also pass `is_session_current`, which is how a logout, a password
-    change and a removed user close the sessions that were signed before them.
+    It runs before routing, so a route added later is private until it is listed here.
     """
 
     def __init__(
         self,
         app: ASGIApp,
         *,
-        secret: bytes,
-        cookie_name: str,
+        config: AuthConfig,
         clock: Callable[[], datetime.datetime],
         is_session_current: Callable[[tokens.Session], Awaitable[bool]],
     ) -> None:
         self._app = app
-        self._secret = secret
-        self._cookie_name = cookie_name
+        self._config = config
         self._clock = clock
         self._is_session_current = is_session_current
 
@@ -85,17 +81,22 @@ class AuthMiddleware:
             await self._app(self._with_session(scope, None), receive, send)
             return
 
-        session = tokens.verify(
-            request.cookies.get(self._cookie_name, ""),
-            secret=self._secret,
+        session = sessions.read_session(
+            request.cookies,
+            config=self._config,
             now=self._clock(),
         )
         try:
             is_authenticated = session is not None and await self._is_session_current(
                 session,
             )
-        except Exception:
-            logger.exception("Session check failed, (%s)", request.url)
+        except Exception as error:
+            # database.session() has already logged the traceback of its own errors.
+            logger.error(
+                "Session check failed, (%s)",
+                request.url,
+                exc_info=not isinstance(error, database.DatabaseException),
+            )
             await self._refuse(
                 HTTPStatus.SERVICE_UNAVAILABLE,
                 "Authentication is unavailable",

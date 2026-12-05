@@ -3,6 +3,7 @@ import datetime
 import logging
 from uuid import UUID
 
+import httpx
 import pytest
 from fastapi import FastAPI, Request
 
@@ -13,7 +14,10 @@ from tests.unit.helpers import (
     USERNAME,
     session_cookies,
 )
-from tracker.auth import db as auth_db, dependencies, passwords, tokens
+from tracker.api.v1.auth import router as auth_router
+from tracker.auth import db as auth_db, dependencies, passwords, sessions, tokens
+from tracker.auth.config import get_auth_config
+from tracker.auth.middleware import AuthMiddleware
 from tracker.common import database, settings
 
 
@@ -104,6 +108,32 @@ async def test_cookie_from_login_authenticates_the_next_request(
 
     assert response.status_code == 200
     assert response.json() == {"username": USERNAME}
+
+
+async def test_secure_cookie_from_login_authenticates_the_next_request(
+    find_user, stored_session_version
+):
+    config = dataclasses.replace(get_auth_config(), is_cookie_secure=True)
+    secure_app = FastAPI()
+    secure_app.add_middleware(
+        AuthMiddleware,
+        config=config,
+        clock=database.utcnow,
+        is_session_current=sessions.is_current,
+    )
+    secure_app.include_router(auth_router, prefix="/api/v1")
+    secure_app.dependency_overrides[get_auth_config] = lambda: config
+    secure_app.dependency_overrides[dependencies.get_hasher] = _FakeHasher
+
+    transport = httpx.ASGITransport(app=secure_app)
+    async with httpx.AsyncClient(transport=transport, base_url="https://test") as http:
+        login = await http.post(LOGIN_URL, json=_credentials())
+        me = await http.get(ME_URL)
+
+    assert login.headers["set-cookie"].startswith("__Host-tracker_session=")
+    assert "Secure" in login.headers["set-cookie"]
+    assert me.status_code == 200
+    assert me.json() == {"username": USERNAME}
 
 
 async def test_login_normalizes_the_username_but_not_the_password(
@@ -294,7 +324,7 @@ async def test_logout_that_cannot_revoke_keeps_the_cookie(
     assert failure.getMessage() == (
         f"Sessions of user id={SESSION.user_id} were not revoked"
     )
-    assert failure.exc_info is not None
+    assert failure.exc_info is None
 
 
 async def test_logout_clears_the_cookie(client, revoke_sessions):

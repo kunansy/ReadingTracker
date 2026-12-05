@@ -12,7 +12,8 @@ from tracker.api.v1.materials import router as api_v1_materials_router
 from tracker.api.v1.notes import router as api_v1_notes_router
 from tracker.api.v1.reading_logs import router as api_v1_reading_logs_router
 from tracker.api.v1.system import router as api_v1_system_router
-from tracker.auth import cookies, sessions
+from tracker.auth import sessions
+from tracker.auth.config import get_auth_config
 from tracker.auth.middleware import AuthMiddleware
 from tracker.backup import client as backup_client
 from tracker.common import database, manticoresearch, settings
@@ -28,8 +29,7 @@ app = FastAPI(
 
 app.add_middleware(
     AuthMiddleware,
-    secret=settings.AUTH_SECRET_KEY.encode(),
-    cookie_name=cookies.session_cookie_name(is_secure=settings.AUTH_COOKIE_SECURE),
+    config=get_auth_config(),
     clock=database.utcnow,
     is_session_current=sessions.is_current,
 )
