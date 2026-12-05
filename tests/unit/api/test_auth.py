@@ -1,3 +1,4 @@
+import dataclasses
 import datetime
 import logging
 from uuid import UUID
@@ -5,7 +6,13 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI, Request
 
-from tests.unit.helpers import NOW, SESSION, SESSION_COOKIE_NAME, USERNAME
+from tests.unit.helpers import (
+    NOW,
+    SESSION,
+    SESSION_COOKIE_NAME,
+    USERNAME,
+    session_cookies,
+)
 from tracker.auth import db as auth_db, dependencies, passwords, tokens
 from tracker.common import database, settings
 
@@ -19,6 +26,7 @@ USER = auth_db.User(
     user_id=UUID("018e9dbe-1d3d-7a5a-b437-9bfa65171b42"),
     username=USERNAME,
     password_hash="stored-hash",
+    session_version=3,
 )
 INVALID_CREDENTIALS = {"detail": "Invalid username or password"}
 
@@ -81,6 +89,7 @@ async def test_login_cookie_holds_a_session_for_the_configured_ttl(
     ) == tokens.Session(
         user_id=USER.user_id,
         username=USERNAME,
+        session_version=3,
         issued_at=NOW,
         expires_at=NOW + datetime.timedelta(days=30),
     )
@@ -201,7 +210,94 @@ async def test_login_body_must_be_json(anonymous_client, find_user, hasher):
     find_user.assert_not_awaited()
 
 
-async def test_logout_clears_the_cookie(client):
+@pytest.fixture
+def revoke_sessions(mocker):
+    return mocker.patch.object(auth_db, "revoke_sessions", mocker.AsyncMock())
+
+
+async def test_login_is_refused_when_too_many_are_in_progress(
+    anonymous_client, find_user, hasher, mocker, tracker_log
+):
+    mocker.patch.object(
+        passwords,
+        "verify",
+        mocker.AsyncMock(side_effect=passwords.TooManyVerificationsError),
+    )
+
+    response = await anonymous_client.post(LOGIN_URL, json=_credentials())
+
+    assert response.status_code == 429
+    assert response.json() == {"detail": "Too many login attempts"}
+    assert "set-cookie" not in response.headers
+    assert [(record.levelno, record.getMessage()) for record in tracker_log()] == [
+        (logging.INFO, "Login refused: too many logins are in progress"),
+        (
+            logging.INFO,
+            "HTTP exception occurred, (http://test/api/v1/auth/login), "
+            "429: Too many login attempts",
+        ),
+    ]
+
+
+async def test_cookie_from_login_is_refused_once_the_version_moves_on(
+    anonymous_client, find_user, hasher, stored_session_version
+):
+    await anonymous_client.post(LOGIN_URL, json=_credentials())
+    stored_session_version.return_value = USER.session_version + 1
+
+    response = await anonymous_client.get(ME_URL)
+
+    assert response.status_code == 401
+
+
+async def test_logout_revokes_the_sessions_of_the_cookie(client, revoke_sessions):
+    response = await client.post(LOGOUT_URL)
+
+    assert response.status_code == 204
+    revoke_sessions.assert_awaited_once_with(
+        user_id=SESSION.user_id, session_version=SESSION.session_version
+    )
+
+
+@pytest.mark.parametrize(
+    "cookies",
+    [
+        {},
+        {SESSION_COOKIE_NAME: "forged"},
+        session_cookies(
+            dataclasses.replace(SESSION, expires_at=datetime.datetime(2001, 1, 1))
+        ),
+    ],
+    ids=["none", "forged", "expired"],
+)
+async def test_logout_without_a_valid_cookie_revokes_nothing(
+    anonymous_client, revoke_sessions, cookies
+):
+    response = await anonymous_client.post(LOGOUT_URL, cookies=cookies)
+
+    assert response.status_code == 204
+    assert "Max-Age=0" in response.headers["set-cookie"]
+    revoke_sessions.assert_not_awaited()
+
+
+async def test_logout_that_cannot_revoke_keeps_the_cookie(
+    lenient_client, revoke_sessions, tracker_log
+):
+    revoke_sessions.side_effect = database.DatabaseException("down")
+
+    response = await lenient_client.post(LOGOUT_URL)
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Logout is unavailable"}
+    assert "set-cookie" not in response.headers
+    failure, _ = tracker_log(logging.ERROR)
+    assert failure.getMessage() == (
+        f"Sessions of user id={SESSION.user_id} were not revoked"
+    )
+    assert failure.exc_info is not None
+
+
+async def test_logout_clears_the_cookie(client, revoke_sessions):
     response = await client.post(LOGOUT_URL)
 
     assert response.status_code == 204

@@ -6,7 +6,8 @@ from typing import Any, NamedTuple
 import httpx
 import pytest
 
-from tests.unit.helpers import NOW, session_cookies
+from tests.unit.helpers import NOW, SESSION, session_cookies
+from tracker.auth import db as auth_db
 from tracker.common import database
 from tracker.main import app
 
@@ -35,6 +36,16 @@ async def _forbidden_session(**_kwargs) -> AsyncGenerator[None]:
 def forbid_database(monkeypatch):
     monkeypatch.setattr(database, "session", _forbidden_session)
     monkeypatch.setattr(database, "transaction", _forbidden_session)
+
+
+@pytest.fixture(autouse=True)
+def stored_session_version(mocker):
+    """The session counter the database holds for the user of the test session."""
+    return mocker.patch.object(
+        auth_db,
+        "get_session_version",
+        mocker.AsyncMock(return_value=SESSION.session_version),
+    )
 
 
 @pytest.fixture

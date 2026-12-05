@@ -17,6 +17,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0008,
     REVISION_0009,
     REVISION_0010,
+    REVISION_0011,
     in_rolled_back_migration,
 )
 from tracker.common import sort_keys
@@ -711,3 +712,48 @@ async def test_0010_rejects_a_duplicate_username():
 
     with pytest.raises(sa.exc.IntegrityError, match="uix_users_username"):
         await in_rolled_back_migration(check)
+
+
+SESSION_VERSION_COLUMN = sa.text(
+    "SELECT data_type, is_nullable, column_default FROM information_schema.columns "
+    "WHERE table_name = 'users' AND column_name = 'session_version'",
+)
+SESSION_VERSIONS = sa.text("SELECT username, session_version FROM users")
+
+
+async def test_0011_downgrade_drops_and_upgrade_adds_the_session_version():
+    def check(conn: Connection) -> tuple[list[tuple], list[tuple], list[tuple]]:
+        _insert_user(conn)
+        REVISION_0011.downgrade()
+        column_at_0010 = _rows(conn, SESSION_VERSION_COLUMN)
+        REVISION_0011.upgrade()
+        return (
+            column_at_0010,
+            _rows(conn, SESSION_VERSION_COLUMN),
+            _rows(conn, SESSION_VERSIONS),
+        )
+
+    column_at_0010, column, users = await in_rolled_back_migration(check)
+
+    assert column_at_0010 == []
+    assert column == [("integer", "NO", "0")]
+    assert users == [("reader", 0)]
+
+
+async def test_0011_upgrade_over_an_existing_column_keeps_the_versions():
+    def check(conn: Connection) -> list[tuple]:
+        _insert_user(conn)
+        conn.execute(sa.text("UPDATE users SET session_version = 5"))
+        REVISION_0011.upgrade()
+        return _rows(conn, SESSION_VERSIONS)
+
+    assert await in_rolled_back_migration(check) == [("reader", 5)]
+
+
+async def test_0011_downgrade_without_the_column_is_a_no_op():
+    def check(conn: Connection) -> list[tuple]:
+        REVISION_0011.downgrade()
+        REVISION_0011.downgrade()
+        return _rows(conn, SESSION_VERSION_COLUMN)
+
+    assert await in_rolled_back_migration(check) == []

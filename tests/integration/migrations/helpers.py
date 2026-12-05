@@ -15,7 +15,7 @@ from tracker.common import database
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_INI = str(REPO_ROOT / "alembic.ini")
-HEAD_REVISION = "0010"
+HEAD_REVISION = "0011"
 
 
 def alembic_config(**kwargs: Any) -> Config:

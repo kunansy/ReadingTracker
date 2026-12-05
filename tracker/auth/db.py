@@ -14,6 +14,7 @@ class User:
     user_id: UUID
     username: str
     password_hash: str
+    session_version: int
 
 
 async def find_user(*, username: str) -> User | None:
@@ -21,6 +22,7 @@ async def find_user(*, username: str) -> User | None:
         models.Users.c.user_id,
         models.Users.c.username,
         models.Users.c.password_hash,
+        models.Users.c.session_version,
     ).where(models.Users.c.username == username)
 
     async with database.session() as ses:
@@ -32,7 +34,17 @@ async def find_user(*, username: str) -> User | None:
         user_id=UUID(str(row.user_id)),
         username=row.username,
         password_hash=row.password_hash,
+        session_version=row.session_version,
     )
+
+
+async def get_session_version(*, user_id: UUID) -> int | None:
+    stmt = sa.select(models.Users.c.session_version).where(
+        models.Users.c.user_id == user_id,
+    )
+
+    async with database.session() as ses:
+        return (await ses.execute(stmt)).scalar_one_or_none()
 
 
 async def add_user(
@@ -62,7 +74,10 @@ async def set_password(*, username: str, password_hash: str) -> None:
     stmt = (
         models.Users.update()
         .where(models.Users.c.username == username)
-        .values(password_hash=password_hash)
+        .values(
+            password_hash=password_hash,
+            session_version=models.Users.c.session_version + 1,
+        )
     )
 
     async with database.session() as ses:
@@ -71,3 +86,22 @@ async def set_password(*, username: str, password_hash: str) -> None:
     database.check_updated_one(result, entity="User", entity_id=username)
 
     logger.info("Password of user %r changed", username)
+
+
+async def revoke_sessions(*, user_id: UUID, session_version: int) -> None:
+    """Close every session of the user opened at `session_version`."""
+    stmt = (
+        models.Users.update()
+        .where(models.Users.c.user_id == user_id)
+        .where(models.Users.c.session_version == session_version)
+        .values(session_version=models.Users.c.session_version + 1)
+    )
+
+    async with database.session() as ses:
+        result = await ses.execute(stmt)
+
+    # No row means the version already moved on: these sessions are closed, nothing to do.
+    if database.affected_rows(result) == 1:
+        logger.info("Sessions of user id=%s revoked", user_id)
+    else:
+        logger.info("Sessions of user id=%s were already revoked", user_id)

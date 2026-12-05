@@ -10,7 +10,7 @@ from uuid import UUID
 import orjson
 
 
-TOKEN_VERSION: Final[int] = 1
+TOKEN_VERSION: Final[int] = 2
 MAX_TOKEN_LENGTH: Final[int] = 1024
 _SEPARATOR: Final[str] = "."
 
@@ -19,6 +19,7 @@ _SEPARATOR: Final[str] = "."
 class Session:
     user_id: UUID
     username: str
+    session_version: int
     issued_at: datetime.datetime
     expires_at: datetime.datetime
 
@@ -43,6 +44,12 @@ def _from_timestamp(timestamp: int) -> datetime.datetime:
     return datetime.datetime.fromtimestamp(timestamp, datetime.UTC).replace(tzinfo=None)
 
 
+def _strict_int(value: object) -> int:
+    if type(value) is not int:
+        raise TypeError(value)
+    return value
+
+
 def sign(session: Session, *, secret: bytes) -> str:
     payload = _encode(
         orjson.dumps(
@@ -50,6 +57,7 @@ def sign(session: Session, *, secret: bytes) -> str:
                 "v": TOKEN_VERSION,
                 "uid": str(session.user_id),
                 "sub": session.username,
+                "sv": session.session_version,
                 "iat": _to_timestamp(session.issued_at),
                 "exp": _to_timestamp(session.expires_at),
             },
@@ -66,6 +74,7 @@ def _parse(payload: str) -> Session | None:
         return Session(
             user_id=UUID(fields["uid"]),
             username=str(fields["sub"]),
+            session_version=_strict_int(fields["sv"]),
             issued_at=_from_timestamp(int(fields["iat"])),
             expires_at=_from_timestamp(int(fields["exp"])),
         )

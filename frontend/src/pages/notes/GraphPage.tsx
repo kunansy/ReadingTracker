@@ -69,6 +69,8 @@ export function GraphPage() {
         <iframe
           title="Notes graph"
           srcDoc={data.iframe_srcdoc}
+          // No allow-same-origin: the graph holds note text and must not reach the app.
+          sandbox="allow-scripts"
           className="network"
         />
       ) : null}
