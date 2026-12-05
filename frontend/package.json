@@ -1,5 +1,5 @@
 {
-  "name": "reading-tracker-app-spa",
+  "name": "reading-tracker-frontend",
   "private": true,
   "type": "module",
   "scripts": {

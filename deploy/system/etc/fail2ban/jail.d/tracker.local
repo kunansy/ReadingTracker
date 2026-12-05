@@ -5,6 +5,8 @@ banaction_allports = nftables[type=allports]
 [nginx-http-auth]
 enabled = true
 port = http,https
+# udp: basic auth is also served over HTTP/3.
+protocol = tcp,udp
 logpath = /var/log/nginx/*error.log
 backend = polling
 maxretry = 10

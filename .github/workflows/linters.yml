@@ -121,3 +121,15 @@ jobs:
       run: |
         npm run typecheck
         npm test
+
+  nginx:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
+
+    - name: Check the nginx config of the stand
+      run: ./deploy/tests/nginx-smoke.sh
