@@ -6,7 +6,7 @@ from typing import Any, NamedTuple
 import httpx
 import pytest
 
-from tests.unit.helpers import NOW
+from tests.unit.helpers import NOW, session_cookies
 from tracker.common import database
 from tracker.main import app
 
@@ -45,6 +45,16 @@ def real_database_api() -> RealDatabaseApi:
 
 @pytest.fixture
 async def client() -> AsyncGenerator[httpx.AsyncClient]:
+    """A client that carries a valid session cookie."""
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test", cookies=session_cookies()
+    ) as http:
+        yield http
+
+
+@pytest.fixture
+async def anonymous_client() -> AsyncGenerator[httpx.AsyncClient]:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
         yield http

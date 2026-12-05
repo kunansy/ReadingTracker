@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from "react";
 
+import { LogoutButton } from "../auth/LogoutButton";
+
 type LinkItem = { label: string; href: string };
 
 const LINKS: LinkItem[] = [
@@ -54,6 +56,7 @@ export function MobileNav() {
             {l.label}
           </a>
         ))}
+        <LogoutButton className="mobileNav__link mobileNav__logout" />
       </div>
     </div>
   );

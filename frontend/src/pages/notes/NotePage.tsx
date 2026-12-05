@@ -197,11 +197,7 @@ export function NotePage() {
     </div>
 
       {Boolean(noteId) && isUuid(noteId) ? (
-        <NetworkIframe
-          key={noteId}
-          src={`/api/v1/notes/links-network?note_id=${noteId}`}
-          title="Note links network"
-        />
+        <NetworkIframe key={noteId} noteId={noteId} title="Note links network" />
       ): null}
       </>
   );

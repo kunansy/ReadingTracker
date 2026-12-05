@@ -2,12 +2,13 @@
 banaction = nftables[type=multiport]
 banaction_allports = nftables[type=allports]
 
-[nginx-http-auth]
+[tracker-login]
 enabled = true
+filter = tracker-login
 port = http,https
-# udp: basic auth is also served over HTTP/3.
+# udp: the login is also served over HTTP/3.
 protocol = tcp,udp
-logpath = /var/log/nginx/*error.log
+logpath = /var/log/nginx/kunansy.auth.log
 backend = polling
 maxretry = 10
 findtime = 10m

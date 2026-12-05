@@ -15,6 +15,7 @@ export const noteKeys = {
   possibleLinks: (noteId: string) => ["notes", "possible-links", noteId] as const,
   tags: (materialId: string) => ["notes", "tags", materialId] as const,
   graph: (materialId: string) => ["notes", "graph", materialId] as const,
+  linksNetwork: (noteId: string) => ["notes", "links-network", noteId] as const,
   autocomplete: (query: string) => ["notes", "autocomplete", query] as const,
 } as const;
 

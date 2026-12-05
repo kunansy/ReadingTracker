@@ -10,6 +10,10 @@ import os
 
 TEST_ENVIRONMENT = {
     "API_DEBUG": "false",
+    "AUTH_SECRET_KEY": "test-secret-key-of-at-least-32-characters",
+    "AUTH_SESSION_TTL": "2592000",
+    # httpx does not send a Secure cookie back over the http:// test transport
+    "AUTH_COOKIE_SECURE": "false",
     "DB_HOST": "127.0.0.1",
     # nothing listens here: a test that reaches for the database fails instead of reading real data
     "DB_PORT": "1",

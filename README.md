@@ -40,11 +40,13 @@ ReadingTracker helps you manage your reading workflow:
 
 ### Steps
 1. Clone the repo: `git clone https://github.com/kunansy/ReadingTracker`
-2. Create the `.env` file: `cp env.template .env`
+2. Create the `.env` file: `cp env.template .env`, then fill `AUTH_SECRET_KEY` (`openssl rand -hex 32`)
+   and set `AUTH_COOKIE_SECURE=false`: the local stand is served over plain http
 3. Create the Docker network (required by `docker-compose.yml`): `docker network create tracker-net`
 4. Start the services: `docker compose --env-file .env --env-file deploy/versions.env up -d --build`
 5. Initialize storage (creates DB objects and search indexes): `docker exec -it tracker-app python3 /app/tracker/main.py`
-6. Start the frontend: `npm --prefix frontend ci && npm --prefix frontend run dev`.
+6. Create a user to log in with: `docker exec -it tracker-app python3 -m tracker.auth.cli create <username>`
+7. Start the frontend: `npm --prefix frontend ci && npm --prefix frontend run dev`.
    The backend serves only the API; the dev server proxies `/api` to `127.0.0.1:8000`, so set `API_PORT=8000` in `.env`.
 
 ### Deployment
@@ -81,12 +83,36 @@ distribution and of nginx are installed automatically by unattended-upgrades, wi
 a new ssh connection and the site answer with them loaded. The rules live in their own nftables table
 next to the tables of Docker; the distribution `nftables.service` must stay disabled, it flushes them all.
 
-Basic auth is guarded by a request rate limit in nginx and by fail2ban, which bans an address for an hour
-after 10 failed logins in 10 minutes. To lift a ban: `sudo fail2ban-client set nginx-http-auth unbanip <ip>`.
-
 A fresh Ubuntu VM is prepared and fully deployed with
-`make bootstrap DEPLOY_HOST=<host> ENV_FILE=<.env> HTPASSWD_FILE=<htpasswd> LETSENCRYPT_EMAIL=<email>`;
+`make bootstrap DEPLOY_HOST=<host> ENV_FILE=<.env> LETSENCRYPT_EMAIL=<email>`;
 the DNS record of the domain must already point to the VM.
+
+### Authentication
+The backend authenticates every request itself: without a session cookie it answers 401 to everything
+except `/liveness`, `/readiness`, the login and the logout. nginx asks for no credentials.
+
+Users live in the database and are managed on the VM:
+`docker exec -it tracker-app python3 -m tracker.auth.cli create|set-password <username>`
+
+A login lasts `AUTH_SESSION_TTL` (30 days by default) and is a cookie signed with `AUTH_SECRET_KEY`;
+the server keeps no list of sessions. Logging out or changing a password therefore does not close
+a session that is already open elsewhere: to close them all, put a new `AUTH_SECRET_KEY`
+(`openssl rand -hex 32`) into `~/tracker/.env` and run `make deploy-tracker`.
+
+The login is guarded by a request rate limit in nginx and by fail2ban, which bans an address for an hour
+after 10 refused logins in 10 minutes. To lift a ban: `sudo fail2ban-client set tracker-login unbanip <ip>`.
+
+A stand that still runs behind nginx basic auth moves to this scheme in this order:
+1. add `AUTH_SECRET_KEY` to `~/tracker/.env` on the VM;
+2. `make deploy-tracker`, then create a user with the command above;
+3. `make deploy-frontend`, `make deploy-nginx` and `make deploy-system`, the last one installs the fail2ban jail;
+4. make a backup, so that the latest one holds the users, then `make deploy-verify`.
+
+`make deploy-nginx` refuses to drop basic auth in front of a tracker that does not authenticate.
+Rolling the tracker back to 291 or older afterwards would publish the whole API:
+restore the basic auth in nginx before such a rollback.
+
+Restoring a backup also restores the users and password hashes it holds.
 
 ### Optional: backup/restore
 Backups are made and restored by the separate fastbackup service (`tracker-backup` in `docker-compose.yml`),

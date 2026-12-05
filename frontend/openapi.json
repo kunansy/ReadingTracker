@@ -121,6 +121,11 @@
             "minimum": 0.0,
             "title": "Repeats Count",
             "type": "integer"
+          },
+          "users_count": {
+            "minimum": 0.0,
+            "title": "Users Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -129,7 +134,8 @@
           "notes_count",
           "cards_count",
           "repeats_count",
-          "note_repeats_history_count"
+          "note_repeats_history_count",
+          "users_count"
         ],
         "title": "BackupResponse",
         "type": "object"
@@ -1115,6 +1121,23 @@
         "title": "ListRepeatingQueueResponse",
         "type": "object"
       },
+      "LoginRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          },
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
       "MaterialEstimate": {
         "additionalProperties": false,
         "properties": {
@@ -1471,6 +1494,11 @@
         "title": "ParsedMaterialResponse",
         "type": "object"
       },
+      "Password": {
+        "maxLength": 1024,
+        "minLength": 1,
+        "type": "string"
+      },
       "RepeatingQueueItem": {
         "additionalProperties": false,
         "properties": {
@@ -1592,6 +1620,11 @@
             "minimum": 0.0,
             "title": "Repeats Count",
             "type": "integer"
+          },
+          "users_count": {
+            "minimum": 0.0,
+            "title": "Users Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -1600,7 +1633,8 @@
           "notes_count",
           "cards_count",
           "repeats_count",
-          "note_repeats_history_count"
+          "note_repeats_history_count",
+          "users_count"
         ],
         "title": "RestoreResponse",
         "type": "object"
@@ -1825,6 +1859,20 @@
           "material_id"
         ],
         "title": "SearchNotesResponse",
+        "type": "object"
+      },
+      "SessionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "title": "SessionResponse",
         "type": "object"
       },
       "StartMaterialRequest": {
@@ -2093,6 +2141,12 @@
         ],
         "title": "UpdateNoteRequest",
         "type": "object"
+      },
+      "Username": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[a-z0-9_.-]+$",
+        "type": "string"
       },
       "ValidationError": {
         "properties": {
@@ -2463,6 +2517,82 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "auth-api"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "auth-api"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "operationId": "get_session_api_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Session",
+        "tags": [
+          "auth-api"
+        ]
+      }
+    },
     "/api/v1/cards/": {
       "get": {
         "operationId": "list_cards_api_v1_cards__get",

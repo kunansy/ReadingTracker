@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { renderPage } from "../test/tagInput";
+import { NetworkIframe } from "./NetworkIframe";
+
+vi.mock("../api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/client")>();
+  const { default: createClient } = await import("openapi-fetch");
+  return {
+    ...actual,
+    api: createClient<import("../api/schema").paths>({
+      baseUrl: "http://localhost",
+      fetch: (request) => globalThis.fetch(request),
+    }),
+  };
+});
+
+const NOTE_ID = "018e9dbe-1d3d-7a5a-b437-9bfa65171b42";
+const GRAPH_HTML = "<html><body><script>draw()</script></body></html>";
+
+function html(status: number, body: string): Response {
+  return new Response(body, { status, headers: { "Content-Type": "text/html" } });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("NetworkIframe", () => {
+  it("frames the fetched graph in a sandbox without same-origin access", async () => {
+    const fetchMock = vi.fn(async (_request: Request) => html(200, GRAPH_HTML));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderPage(<NetworkIframe noteId={NOTE_ID} title="Note links network" />, "/");
+
+    const frame = (await screen.findByTitle("Note links network")) as HTMLIFrameElement;
+    expect(frame.getAttribute("srcdoc")).toBe(GRAPH_HTML);
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame.hasAttribute("src")).toBe(false);
+    const url = new URL(fetchMock.mock.calls[0][0].url);
+    expect(`${url.pathname}${url.search}`).toBe(
+      `/api/v1/notes/links-network?note_id=${NOTE_ID}`,
+    );
+  });
+
+  it("shows the loading state before the graph arrives", () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+
+    renderPage(<NetworkIframe noteId={NOTE_ID} />, "/");
+
+    expect(screen.getByText("Loading network graph…")).toBeTruthy();
+  });
+
+  it("shows the failure and loads the graph on retry", async () => {
+    const replies = [
+      new Response(JSON.stringify({ detail: "Database error" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      }),
+      html(200, GRAPH_HTML),
+    ];
+    vi.stubGlobal("fetch", vi.fn(async () => replies.shift()));
+    renderPage(<NetworkIframe noteId={NOTE_ID} />, "/");
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Failed to load network graph for note: Database error",
+    );
+    expect(screen.queryByTitle("Networks graph")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    const frame = await screen.findByTitle("Networks graph");
+    expect(frame.getAttribute("srcdoc")).toBe(GRAPH_HTML);
+  });
+});

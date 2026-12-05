@@ -157,6 +157,7 @@ def test_metadata_tables():
         "notes",
         "reading_log",
         "repeats",
+        "users",
     ]
 
 
@@ -169,6 +170,7 @@ def test_metadata_tables():
         (models.Cards, "card_id"),
         (models.Repeats, "repeat_id"),
         (models.NoteRepeatsHistory, "repeat_id"),
+        (models.Users, "user_id"),
     ],
     ids=lambda value: getattr(value, "name", value),
 )
@@ -298,6 +300,7 @@ def test_python_side_column_defaults():
         models.Cards.c.added_at,
         models.Repeats.c.repeated_at,
         models.NoteRepeatsHistory.c.repeated_at,
+        models.Users.c.created_at,
     ],
     ids=lambda column: f"{column.table.name}.{column.name}",
 )

@@ -35,6 +35,7 @@ TABLES_STAT = {
     "cards_count": 3,
     "repeats_count": 2,
     "note_repeats_history_count": 1,
+    "users_count": 1,
 }
 
 

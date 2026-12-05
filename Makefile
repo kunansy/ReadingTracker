@@ -46,7 +46,7 @@ build-status:
 deploy-%:
 	@./deploy/deploy.sh $* $(VERSION)
 
-# needs ENV_FILE, HTPASSWD_FILE and LETSENCRYPT_EMAIL; DEPLOY_HOST selects the VM
+# needs ENV_FILE and LETSENCRYPT_EMAIL; DEPLOY_HOST selects the VM
 bootstrap:
 	@./deploy/deploy.sh bootstrap
 

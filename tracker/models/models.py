@@ -172,3 +172,13 @@ NoteRepeatsHistory = Table(
     Column("user_id", BigInteger, comment="Telegram user id"),
     Column("repeated_at", DateTime, default=_utc_now),
 )
+
+Users = Table(
+    "users",
+    metadata,
+    PrimaryKey("user_id"),
+    Column("username", Unicode(64)),
+    Column("password_hash", Unicode(256)),
+    Column("created_at", DateTime, default=_utc_now),
+    UniqueConstraint("username", name="uix_users_username"),
+)

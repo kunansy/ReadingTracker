@@ -26,7 +26,7 @@ components:
   status                                 pinned versions against what runs on the VM
   verify                                 status, failing unless everything runs its pinned version
   bootstrap                              prepare a fresh Ubuntu VM, then deploy all;
-                                         needs ENV_FILE, HTPASSWD_FILE and LETSENCRYPT_EMAIL
+                                         needs ENV_FILE and LETSENCRYPT_EMAIL
 
 environment:
   DEPLOY_HOST   ssh host of the VM, "tracker" by default
@@ -43,7 +43,7 @@ site_answers() {
     local status
 
     status=$(curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "$SITE_URL") || return 1
-    [[ $status == 200 || $status == 401 ]]
+    [[ $status == 200 ]]
 }
 
 # The rules take themselves back unless this proves the VM is still reachable from here.
@@ -124,10 +124,8 @@ apply_ssh_options=()
 bootstrap_args=()
 if [[ $component == bootstrap ]]; then
     [[ -f ${ENV_FILE:-} ]] || die "ENV_FILE must point to the .env of the stand"
-    [[ -f ${HTPASSWD_FILE:-} ]] || die "HTPASSWD_FILE must point to the nginx basic auth file"
     [[ ${LETSENCRYPT_EMAIL:-} =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || die "LETSENCRYPT_EMAIL must be an email"
     cp "$ENV_FILE" "$stage/env"
-    cp "$HTPASSWD_FILE" "$stage/htpasswd"
     bootstrap_args=("$LETSENCRYPT_EMAIL")
 fi
 

@@ -370,6 +370,7 @@ MODEL_TABLES = (
     "notes",
     "reading_log",
     "repeats",
+    "users",
 )
 
 

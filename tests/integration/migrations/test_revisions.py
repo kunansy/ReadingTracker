@@ -16,6 +16,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0007,
     REVISION_0008,
     REVISION_0009,
+    REVISION_0010,
     in_rolled_back_migration,
 )
 from tracker.common import sort_keys
@@ -642,3 +643,71 @@ async def test_0009_upgrade_trims_whitespace_around_material_strings():
         "Author",
         "https://example.com",
     )
+
+
+USERS_COLUMNS = sa.text(
+    "SELECT column_name, data_type, character_maximum_length, is_nullable "
+    "FROM information_schema.columns WHERE table_name = 'users' ORDER BY ordinal_position",
+)
+USERS_CONSTRAINTS = sa.text(
+    "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
+    "WHERE conrelid = 'users'::regclass AND contype IN ('p', 'u') ORDER BY conname",
+)
+USERS_EXIST = sa.text("SELECT to_regclass('users') IS NOT NULL")
+
+
+def _insert_user(conn: Connection, username: str = "reader") -> None:
+    conn.execute(
+        models.Users.insert().values(
+            username=username, password_hash="hash", created_at=ADDED_AT
+        ),
+    )
+
+
+async def test_0010_downgrade_drops_and_upgrade_creates_the_users_table():
+    def check(conn: Connection) -> tuple[bool, list[tuple], list[tuple]]:
+        REVISION_0010.downgrade()
+        exists_at_0009 = conn.execute(USERS_EXIST).scalar_one()
+        REVISION_0010.upgrade()
+        return exists_at_0009, _rows(conn, USERS_COLUMNS), _rows(conn, USERS_CONSTRAINTS)
+
+    exists_at_0009, columns, constraints = await in_rolled_back_migration(check)
+
+    assert exists_at_0009 is False
+    assert columns == [
+        ("user_id", "uuid", None, "NO"),
+        ("username", "character varying", 64, "NO"),
+        ("password_hash", "character varying", 256, "NO"),
+        ("created_at", "timestamp without time zone", None, "NO"),
+    ]
+    assert constraints == [
+        ("uix_users_username", "UNIQUE (username)"),
+        ("users_pkey", "PRIMARY KEY (user_id)"),
+    ]
+
+
+async def test_0010_upgrade_over_an_existing_table_keeps_the_users():
+    def check(conn: Connection) -> list[tuple]:
+        _insert_user(conn)
+        REVISION_0010.upgrade()
+        return _rows(conn, sa.text("SELECT username, password_hash FROM users"))
+
+    assert await in_rolled_back_migration(check) == [("reader", "hash")]
+
+
+async def test_0010_downgrade_without_the_table_is_a_no_op():
+    def check(conn: Connection) -> bool:
+        REVISION_0010.downgrade()
+        REVISION_0010.downgrade()
+        return conn.execute(USERS_EXIST).scalar_one()
+
+    assert await in_rolled_back_migration(check) is False
+
+
+async def test_0010_rejects_a_duplicate_username():
+    def check(conn: Connection) -> None:
+        _insert_user(conn)
+        _insert_user(conn)
+
+    with pytest.raises(sa.exc.IntegrityError, match="uix_users_username"):
+        await in_rolled_back_migration(check)

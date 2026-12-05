@@ -6,11 +6,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.responses import JSONResponse
 
+from tracker.api.v1.auth import router as api_v1_auth_router
 from tracker.api.v1.cards import router as api_v1_cards_router
 from tracker.api.v1.materials import router as api_v1_materials_router
 from tracker.api.v1.notes import router as api_v1_notes_router
 from tracker.api.v1.reading_logs import router as api_v1_reading_logs_router
 from tracker.api.v1.system import router as api_v1_system_router
+from tracker.auth import cookies
+from tracker.auth.middleware import AuthMiddleware
 from tracker.backup import client as backup_client
 from tracker.common import database, manticoresearch, settings
 from tracker.common.logger import logger
@@ -23,6 +26,14 @@ app = FastAPI(
     debug=settings.API_DEBUG,
 )
 
+app.add_middleware(
+    AuthMiddleware,
+    secret=settings.AUTH_SECRET_KEY.encode(),
+    cookie_name=cookies.session_cookie_name(is_secure=settings.AUTH_COOKIE_SECURE),
+    clock=database.utcnow,
+)
+
+app.include_router(api_v1_auth_router, prefix="/api/v1")
 app.include_router(api_v1_materials_router, prefix="/api/v1")
 app.include_router(api_v1_notes_router, prefix="/api/v1")
 app.include_router(api_v1_reading_logs_router, prefix="/api/v1")
@@ -105,11 +116,13 @@ async def manticore_exception_handler(
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    logger.info("Validation error occurred, (%s), %s", request.url, str(exc))
+    # str(exc) would print the rejected input, which for a login is the password
+    detail = _validation_detail(exc)
+    logger.info("Validation error occurred, (%s), %s", request.url, detail)
 
     return JSONResponse(
         status_code=422,
-        content={"detail": _validation_detail(exc)},
+        content={"detail": detail},
     )
 
 

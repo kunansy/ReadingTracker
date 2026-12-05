@@ -73,6 +73,7 @@ class TablesCountResponse(CustomBaseModel):
     cards_count: NonNegativeInt
     repeats_count: NonNegativeInt
     note_repeats_history_count: NonNegativeInt
+    users_count: NonNegativeInt
 
 
 class BackupResponse(TablesCountResponse):

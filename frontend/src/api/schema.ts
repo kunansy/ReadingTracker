@@ -4,6 +4,57 @@
  */
 
 export interface paths {
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login_api_v1_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Logout */
+        post: operations["logout_api_v1_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Session */
+        get: operations["get_session_api_v1_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cards/": {
         parameters: {
             query?: never;
@@ -896,6 +947,8 @@ export interface components {
             reading_log_count: number;
             /** Repeats Count */
             repeats_count: number;
+            /** Users Count */
+            users_count: number;
         };
         Chapter: string;
         /** CompleteMaterialRequest */
@@ -1228,6 +1281,11 @@ export interface components {
             /** Total Count */
             total_count: number;
         };
+        /** LoginRequest */
+        LoginRequest: {
+            password: components["schemas"]["Password"];
+            username: components["schemas"]["Username"];
+        };
         /** MaterialEstimate */
         MaterialEstimate: {
             /** Expected Duration */
@@ -1349,6 +1407,7 @@ export interface components {
             /** Type */
             type: string;
         };
+        Password: string;
         /** RepeatingQueueItem */
         RepeatingQueueItem: {
             /** Cards Count */
@@ -1392,6 +1451,8 @@ export interface components {
             reading_log_count: number;
             /** Repeats Count */
             repeats_count: number;
+            /** Users Count */
+            users_count: number;
         };
         /** SearchNotesItem */
         SearchNotesItem: {
@@ -1458,6 +1519,11 @@ export interface components {
             };
             /** Total Count */
             total_count: number;
+        };
+        /** SessionResponse */
+        SessionResponse: {
+            /** Username */
+            username: string;
         };
         /** StartMaterialRequest */
         StartMaterialRequest: {
@@ -1554,6 +1620,7 @@ export interface components {
             /** Title */
             title: string | null;
         };
+        Username: string;
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1761,6 +1828,7 @@ export type ListPossibleNoteLinksResponse = components['schemas']['ListPossibleN
 export type ListReadingLogsResponse = components['schemas']['ListReadingLogsResponse'];
 export type ListReadingMaterialsResponse = components['schemas']['ListReadingMaterialsResponse'];
 export type ListRepeatingQueueResponse = components['schemas']['ListRepeatingQueueResponse'];
+export type LoginRequest = components['schemas']['LoginRequest'];
 export type MaterialEstimate = components['schemas']['MaterialEstimate'];
 export type MaterialStatistics = components['schemas']['MaterialStatistics'];
 export type MaterialTypesEnum = components['schemas']['MaterialTypesEnum'];
@@ -1769,16 +1837,19 @@ export type NoteTagsResponse = components['schemas']['NoteTagsResponse'];
 export type Order = components['schemas']['Order'];
 export type ParseLinkRequest = components['schemas']['ParseLinkRequest'];
 export type ParsedMaterialResponse = components['schemas']['ParsedMaterialResponse'];
+export type Password = components['schemas']['Password'];
 export type RepeatingQueueItem = components['schemas']['RepeatingQueueItem'];
 export type RestoreResponse = components['schemas']['RestoreResponse'];
 export type SearchNotesItem = components['schemas']['SearchNotesItem'];
 export type SearchNotesResponse = components['schemas']['SearchNotesResponse'];
+export type SessionResponse = components['schemas']['SessionResponse'];
 export type StartMaterialRequest = components['schemas']['StartMaterialRequest'];
 export type Tag = components['schemas']['Tag'];
 export type Tags = components['schemas']['Tags'];
 export type TrackerStatistics = components['schemas']['TrackerStatistics'];
 export type UpdateMaterialRequest = components['schemas']['UpdateMaterialRequest'];
 export type UpdateNoteRequest = components['schemas']['UpdateNoteRequest'];
+export type Username = components['schemas']['Username'];
 export type ValidationError = components['schemas']['ValidationError'];
 export type ListCardsItem = components['schemas']['_ListCardsItem'];
 export type ListLogRecordItem = components['schemas']['_ListLogRecordItem'];
@@ -1789,6 +1860,77 @@ export type TrackerCommonDatabaseMinMax = components['schemas']['tracker__common
 export type TrackerCommonSchemasMinMax = components['schemas']['tracker__common__schemas__MinMax'];
 export type $defs = Record<string, never>;
 export interface operations {
+    login_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_session_api_v1_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+        };
+    };
     list_cards_api_v1_cards__get: {
         parameters: {
             query?: {
