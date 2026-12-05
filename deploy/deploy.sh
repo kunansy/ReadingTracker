@@ -6,7 +6,7 @@ set -euo pipefail
 
 readonly REMOTE_DEPLOY_DIR=tracker/deploy
 readonly SITE_URL=https://kunansy.ru
-readonly REBOOT_GRACE_SECONDS=20
+readonly REBOOT_POLL_SECONDS=5
 readonly REBOOT_TIMEOUT_SECONDS=300
 
 usage() {
@@ -74,6 +74,10 @@ reboot_required() {
     esac
 }
 
+boot_id() {
+    ssh -o ControlPath=none -o ConnectTimeout=5 "$host" "cat /proc/sys/kernel/random/boot_id"
+}
+
 version_variable() {
     case $1 in
         tracker) echo TRACKER_VERSION ;;
@@ -116,6 +120,7 @@ if [[ -n $version ]]; then
     grep -qx "${variable}=${version}" "$stage/versions.env" || die "$variable is not in versions.env"
 fi
 
+apply_ssh_options=()
 bootstrap_args=()
 if [[ $component == bootstrap ]]; then
     [[ -f ${ENV_FILE:-} ]] || die "ENV_FILE must point to the .env of the stand"
@@ -134,7 +139,9 @@ if [[ $component == bootstrap ]]; then
     ssh "$host" "bash $REMOTE_DEPLOY_DIR/bootstrap.sh ${bootstrap_args[*]}"
     # The site is not deployed yet, so only ssh is checked.
     deploy_firewall false
-    # A new session, so that membership in the docker group granted by bootstrap applies.
+    # Membership in the docker group granted by bootstrap applies to a new connection only,
+    # and a multiplexed session reuses the one opened before it.
+    apply_ssh_options=(-o ControlPath=none)
     component=all
 fi
 
@@ -143,16 +150,17 @@ if [[ $component == firewall ]]; then
     exit 0
 fi
 
-ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh $component"
+ssh ${apply_ssh_options[@]+"${apply_ssh_options[@]}"} "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh $component"
 
 if [[ $component == system && ${REBOOT:-} == 1 ]] && reboot_required; then
     echo "rebooting $host"
+    boot_before=$(boot_id) || die "cannot read the boot id of $host"
     ssh "$host" "sudo systemctl reboot" || true
-    sleep "$REBOOT_GRACE_SECONDS"
     deadline=$((SECONDS + REBOOT_TIMEOUT_SECONDS))
-    until ssh -o ConnectTimeout=5 "$host" true 2>/dev/null; do
+    # ssh keeps answering while the VM shuts down; only a new boot id proves it came back.
+    until boot_after=$(boot_id 2>/dev/null) && [[ -n $boot_after && $boot_after != "$boot_before" ]]; do
         ((SECONDS < deadline)) || die "$host is not back after ${REBOOT_TIMEOUT_SECONDS}s"
-        sleep 5
+        sleep "$REBOOT_POLL_SECONDS"
     done
-    ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh verify-wait"
+    ssh -o ControlPath=none "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh verify-wait"
 fi

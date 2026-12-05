@@ -27,9 +27,12 @@ table inet tracker_firewall {
         icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
         icmpv6 type echo-request limit rate 10/second accept
         icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem,
-                      nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+                      nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert,
+                      mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
 
         udp sport 67 udp dport 68 accept
+        # DHCPv6 answers come from a link-local address and match no tracked connection.
+        ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 
         tcp dport 22 ct state new update @ssh_clients { ip saddr limit rate over 30/minute burst 30 packets } drop
         tcp dport 22 ct state new update @ssh_clients6 { ip6 saddr limit rate over 30/minute burst 30 packets } drop
