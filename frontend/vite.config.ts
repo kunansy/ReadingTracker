@@ -3,11 +3,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
-  base: "/static/app-spa/",
-  build: {
-    outDir: "../static/app-spa",
-    emptyOutDir: true,
-  },
+  base: "/",
   server: {
     proxy: {
       "/api": {

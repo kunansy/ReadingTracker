@@ -40,17 +40,14 @@ build-status:
 		https://api.github.com/repos/kunansy/ReadingTracker/actions/runs \
 		| jq '[.workflow_runs | .[] | select(.name == "Build docker image")] | .[0] | .name,.display_title,.status,.conclusion'
 
-CURRENT_TAG := $(shell git describe --tags --abbrev=0)
-LAST_TAG := $(shell git describe --tags --abbrev=0 HEAD^)
+# deploy-tracker, deploy-frontend, deploy-backup, deploy-search, deploy-nginx, deploy-all, deploy-status
+# VERSION=<v> overrides the version pinned in deploy/versions.env for this run
+deploy-%:
+	@./deploy/deploy.sh $* $(VERSION)
 
-deploy:
-	@echo "${LAST_TAG} -> ${CURRENT_TAG}"
-	@ssh tracker "set -e; cd tracker; \
-		sed -i -E 's#(image: kunansy/reading_tracker):[0-9]+#\1:${CURRENT_TAG}#' docker-compose.yml; \
-		grep -q 'image: kunansy/reading_tracker:${CURRENT_TAG}' docker-compose.yml || { echo 'image tag not updated' >&2; exit 1; }; \
-		docker compose up -d --build --force-recreate tracker-app; sleep 2; \
-		docker ps --filter name=tracker-app --format json | jq '.Image,.State,.Status'; \
-		test \"\$$(docker ps --filter name=tracker-app --format '{{.Image}}')\" = 'kunansy/reading_tracker:${CURRENT_TAG}' || { echo 'wrong image running' >&2; exit 1; }"
+# needs ENV_FILE, HTPASSWD_FILE and LETSENCRYPT_EMAIL; DEPLOY_HOST selects the VM
+bootstrap:
+	@./deploy/deploy.sh bootstrap
 
 cov:
 	coverage run -m pytest
@@ -71,4 +68,4 @@ run:
 	PYTHONPATH=. gunicorn tracker.main:app --bind 127.0.0.1:9999 --worker-class asgi --asgi-loop uvloop --reload
 
 .PHONY: all
-all: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api
+all: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap

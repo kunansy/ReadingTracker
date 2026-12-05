@@ -42,7 +42,34 @@ ReadingTracker helps you manage your reading workflow:
 1. Clone the repo: `git clone https://github.com/kunansy/ReadingTracker`
 2. Create the `.env` file: `cp env.template .env`
 3. Create the Docker network (required by `docker-compose.yml`): `docker network create tracker-net`
-4. Initialize storage (creates DB objects and search indexes): `docker exec -it tracker-app python3 /app/tracker/main.py`
+4. Start the services: `docker compose --env-file .env --env-file deploy/versions.env up -d --build`
+5. Initialize storage (creates DB objects and search indexes): `docker exec -it tracker-app python3 /app/tracker/main.py`
+6. Start the frontend: `npm --prefix frontend ci && npm --prefix frontend run dev`.
+   The backend serves only the API; the dev server proxies `/api` to `127.0.0.1:8000`, so set `API_PORT=8000` in `.env`.
+
+### Deployment
+The stand is described in this repo: `docker-compose.yml`, the pinned versions in `deploy/versions.env`
+and the nginx config in `deploy/nginx/`. nginx on the VM serves the frontend bundle and proxies `/api` to the tracker.
+A pushed tag builds the tracker image and attaches the frontend bundle to the GitHub release of that tag.
+
+Each component is deployed on its own from the local machine, over ssh to the host `tracker` (`DEPLOY_HOST` overrides it):
+
+| Command | Deploys |
+|---|---|
+| `make deploy-tracker` | the tracker image: `tracker-app` and `tracker-matview-refresher` |
+| `make deploy-frontend` | the frontend bundle, switched atomically |
+| `make deploy-backup` | the fastbackup image, pinned as `BACKUP_VERSION` |
+| `make deploy-search` | the Manticore image |
+| `make deploy-nginx` | the whole nginx config, tested before the reload |
+| `make deploy-all` | everything above |
+| `make deploy-status` | pinned versions against what runs on the VM |
+
+`VERSION=<version>` deploys another version for one run, which is also the rollback: `make deploy-frontend VERSION=289`.
+A tracker rollback does not downgrade the database schema.
+
+A fresh Ubuntu VM is prepared and fully deployed with
+`make bootstrap DEPLOY_HOST=<host> ENV_FILE=<.env> HTPASSWD_FILE=<htpasswd> LETSENCRYPT_EMAIL=<email>`;
+the DNS record of the domain must already point to the VM.
 
 ### Optional: backup/restore
 Backups are made and restored by the separate fastbackup service (`tracker-backup` in `docker-compose.yml`),
