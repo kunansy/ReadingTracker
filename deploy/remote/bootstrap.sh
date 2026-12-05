@@ -8,7 +8,6 @@ readonly DEPLOY_DIR="$PROJECT_DIR/deploy"
 readonly FRONTEND_ROOT=/srv/tracker/frontend
 readonly DOMAIN=kunansy.ru
 readonly DOCKER_NETWORK=tracker-net
-readonly KEYRINGS_DIR=/etc/apt/keyrings
 # The uid the data directory belongs to on the current VM.
 readonly DATA_OWNER=10001:10001
 
@@ -17,43 +16,25 @@ die() {
     exit 1
 }
 
-apt_install() {
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --quiet "$@"
-}
-
-add_apt_repository() {
-    local name=$1 key_url=$2 repository=$3
-
-    sudo curl --fail --silent --show-error --location --output "$KEYRINGS_DIR/$name.asc" "$key_url"
-    sudo chmod a+r "$KEYRINGS_DIR/$name.asc"
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=$KEYRINGS_DIR/$name.asc] $repository" |
-        sudo tee "/etc/apt/sources.list.d/$name.list" >/dev/null
-}
+# shellcheck source=deploy/remote/system.sh
+. "$DEPLOY_DIR/system.sh"
 
 install_packages() {
-    local codename
-
-    # shellcheck source=/dev/null
-    codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
-
-    sudo apt-get update --quiet
-    apt_install ca-certificates curl snapd
-    sudo install -m 0755 -d "$KEYRINGS_DIR"
+    apt_get update
+    apt_get install ca-certificates curl snapd
 
     add_apt_repository docker https://download.docker.com/linux/ubuntu/gpg \
-        "https://download.docker.com/linux/ubuntu $codename stable"
-    # The site config uses `http2 on`, which the distribution nginx is too old for.
-    add_apt_repository nginx https://nginx.org/keys/nginx_signing.key \
-        "https://nginx.org/packages/mainline/ubuntu $codename nginx"
-
-    sudo apt-get update --quiet
-    apt_install docker-ce docker-ce-cli containerd.io docker-compose-plugin nginx
+        "https://download.docker.com/linux/ubuntu $(os_codename) stable"
+    configure_repositories
+    apt_get install docker-ce docker-ce-cli containerd.io docker-compose-plugin nginx
+    require_nginx_version
 
     sudo snap install --classic certbot
     sudo ln -sf /snap/bin/certbot /usr/local/bin/certbot
 
     sudo usermod --append --groups docker "$(id -un)"
     sudo systemctl enable --now docker nginx
+    configure_fail2ban
 }
 
 create_layout() {

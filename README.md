@@ -61,11 +61,18 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-backup` | the fastbackup image, pinned as `BACKUP_VERSION` |
 | `make deploy-search` | the Manticore image |
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
-| `make deploy-all` | everything above |
+| `make deploy-system` | package upgrades of the VM (apt, snap), purge of leftovers; `REBOOT=1` reboots when required |
+| `make deploy-all` | everything above except `deploy-system` |
 | `make deploy-status` | pinned versions against what runs on the VM |
 
 `VERSION=<version>` deploys another version for one run, which is also the rollback: `make deploy-frontend VERSION=289`.
 A tracker rollback does not downgrade the database schema.
+
+nginx must be 1.31 or newer and comes from the nginx.org mainline repository; security updates of the
+distribution and of nginx are installed automatically by unattended-upgrades, without a reboot.
+
+Basic auth is guarded by a request rate limit in nginx and by fail2ban, which bans an address for an hour
+after 10 failed logins in 10 minutes. To lift a ban: `sudo fail2ban-client set nginx-http-auth unbanip <ip>`.
 
 A fresh Ubuntu VM is prepared and fully deployed with
 `make bootstrap DEPLOY_HOST=<host> ENV_FILE=<.env> HTPASSWD_FILE=<htpasswd> LETSENCRYPT_EMAIL=<email>`;

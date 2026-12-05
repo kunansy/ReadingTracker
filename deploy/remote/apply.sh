@@ -27,6 +27,9 @@ timestamp() {
     date +%Y%m%d-%H%M%S
 }
 
+# shellcheck source=deploy/remote/system.sh
+. "$DEPLOY_DIR/system.sh"
+
 compose() {
     docker compose --project-directory "$PROJECT_DIR" --file "$COMPOSE_FILE" \
         --env-file "$PROJECT_DIR/.env" --env-file "$DEPLOY_DIR/versions.env" "$@"
@@ -89,7 +92,7 @@ ensure_frontend_root() {
 download_frontend_release() {
     local version=$1 release=$2
     local archive="frontend-$version.tar.gz"
-    local work
+    local work asset
 
     work=$(mktemp -d "$FRONTEND_ROOT/download.XXXXXX")
     # shellcheck disable=SC2064
@@ -106,6 +109,10 @@ download_frontend_release() {
     mkdir "$work/release"
     tar -xzf "$work/$archive" -C "$work/release"
     [[ -f $work/release/index.html ]] || die "$archive has no index.html"
+    # nginx answers a brotli client with the .br alone, see include/precompressed.conf.
+    while read -r asset; do
+        [[ -f $asset.br ]] || die "$archive has no precompressed ${asset##*/}.br"
+    done < <(find "$work/release/assets" -type f \( -name '*.js' -o -name '*.css' \))
     chmod -R a+rX "$work/release"
 
     rm -rf "$release"
@@ -163,6 +170,7 @@ deploy_nginx() {
 
     [[ -f $FRONTEND_ROOT/current/index.html ]] ||
         die "no frontend release is active, deploy frontend first"
+    require_nginx_version
 
     mapfile -t managed < <(cd "$NGINX_SOURCE_DIR" && find . -type f -printf '%P\n' | sort)
     [[ ${#managed[@]} -gt 0 ]] || die "no nginx config was uploaded"
@@ -194,6 +202,22 @@ deploy_nginx() {
     else
         sudo systemctl start nginx
     fi
+    # fail2ban resolves the log path glob when it loads; a new site adds a log file.
+    if systemctl is-active --quiet fail2ban; then
+        sudo systemctl reload fail2ban
+    fi
+}
+
+deploy_system() {
+    configure_system
+    upgrade_system
+    require_nginx_version
+    sudo nginx -t
+    if ! systemctl is-active --quiet nginx; then
+        sudo systemctl start nginx
+    fi
+    docker image prune --force >/dev/null
+    report_reboot || true
 }
 
 running_version() {
@@ -232,7 +256,9 @@ show_status() {
         printf "$format" tracker-search "$SEARCH_VERSION" \
             "$(running_version tracker-search)" "$(container_state tracker-search 2>/dev/null || echo absent)"
         printf "$format" frontend "$FRONTEND_VERSION" "$(active_frontend_version)" -
-        printf "$format" nginx - - "$(systemctl is-active nginx || true)"
+        printf "$format" nginx ">=$NGINX_MIN_VERSION" \
+            "$(installed_nginx_version)" "$(systemctl is-active nginx || true)"
+        printf "$format" fail2ban - - "$(systemctl is-active fail2ban || true)"
     }
 }
 
@@ -247,6 +273,7 @@ case $1 in
     search) deploy_services tracker-search ;;
     frontend) deploy_frontend ;;
     nginx) deploy_nginx ;;
+    system) deploy_system ;;
     all)
         deploy_frontend
         deploy_services "${ALL_SERVICES[@]}"
