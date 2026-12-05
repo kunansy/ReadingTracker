@@ -3,6 +3,7 @@
 set -euo pipefail
 
 readonly REMOTE_DEPLOY_DIR=tracker/deploy
+readonly SITE_URL=https://kunansy.ru
 readonly REBOOT_GRACE_SECONDS=20
 readonly REBOOT_TIMEOUT_SECONDS=300
 
@@ -14,6 +15,8 @@ components:
   tracker | frontend | backup | search   deploy the version pinned in deploy/versions.env,
                                          or [version] for this run only
   nginx                                  install the whole nginx config and reload nginx
+  firewall                               load the nftables rules; they roll back on their own
+                                         unless a new ssh connection and the site still work
   system                                 upgrade the packages of the VM and purge leftovers;
                                          REBOOT=1 reboots when the upgrade requires it
   all                                    every component, pinned versions
@@ -32,6 +35,27 @@ die() {
     exit 1
 }
 
+site_answers() {
+    local status
+
+    status=$(curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "$SITE_URL") || return 1
+    [[ $status == 200 || $status == 401 ]]
+}
+
+# The rules take themselves back unless this proves the VM is still reachable from here.
+deploy_firewall() {
+    local check_site=$1
+
+    ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh firewall"
+    # ControlPath=none: a multiplexed connection would reuse the one opened before the rules.
+    ssh -o ControlPath=none -o ConnectTimeout=10 "$host" true ||
+        die "no new ssh connection with the new firewall rules; they roll back on their own"
+    if $check_site && ! site_answers; then
+        die "$SITE_URL does not answer with the new firewall rules; they roll back on their own"
+    fi
+    ssh -o ControlPath=none "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh firewall-confirm"
+}
+
 version_variable() {
     case $1 in
         tracker) echo TRACKER_VERSION ;;
@@ -48,7 +72,7 @@ version=${2:-}
 host=${DEPLOY_HOST:-tracker}
 
 case $component in
-    tracker | frontend | backup | search | nginx | system | all | status | bootstrap) ;;
+    tracker | frontend | backup | search | nginx | system | firewall | all | status | bootstrap) ;;
     *) usage ;;
 esac
 
@@ -64,6 +88,7 @@ cp "$repo_root/docker-compose.yml" \
     "$stage/"
 cp -R "$repo_root/deploy/nginx" "$stage/nginx"
 cp -R "$repo_root/deploy/system" "$stage/system"
+cp -R "$repo_root/deploy/firewall" "$stage/firewall"
 
 if [[ -n $version ]]; then
     [[ $version =~ ^[0-9A-Za-z._-]+$ ]] || die "invalid version '$version'"
@@ -85,12 +110,19 @@ fi
 
 COPYFILE_DISABLE=1 tar -C "$stage" -cf - . |
     ssh "$host" "mkdir -p $REMOTE_DEPLOY_DIR && chmod 700 $REMOTE_DEPLOY_DIR \
-        && rm -rf $REMOTE_DEPLOY_DIR/nginx $REMOTE_DEPLOY_DIR/system && tar -C $REMOTE_DEPLOY_DIR -xf -"
+        && rm -rf $REMOTE_DEPLOY_DIR/nginx $REMOTE_DEPLOY_DIR/system $REMOTE_DEPLOY_DIR/firewall && tar -C $REMOTE_DEPLOY_DIR -xf -"
 
 if [[ $component == bootstrap ]]; then
     ssh "$host" "bash $REMOTE_DEPLOY_DIR/bootstrap.sh ${bootstrap_args[*]}"
+    # The site is not deployed yet, so only ssh is checked.
+    deploy_firewall false
     # A new session, so that membership in the docker group granted by bootstrap applies.
     component=all
+fi
+
+if [[ $component == firewall ]]; then
+    deploy_firewall true
+    exit 0
 fi
 
 ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh $component"

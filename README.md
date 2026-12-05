@@ -61,6 +61,7 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-backup` | the fastbackup image, pinned as `BACKUP_VERSION` |
 | `make deploy-search` | the Manticore image |
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
+| `make deploy-firewall` | the nftables rules of the VM: ssh, http, https and ping in, the rest dropped |
 | `make deploy-system` | package upgrades of the VM (apt, snap), purge of leftovers; `REBOOT=1` reboots when required |
 | `make deploy-all` | everything above except `deploy-system` |
 | `make deploy-status` | pinned versions against what runs on the VM |
@@ -70,6 +71,10 @@ A tracker rollback does not downgrade the database schema.
 
 nginx must be 1.31 or newer and comes from the nginx.org mainline repository; security updates of the
 distribution and of nginx are installed automatically by unattended-upgrades, without a reboot.
+
+`make deploy-firewall` cannot lock the VM out: the rules remove themselves after 90 seconds unless
+a new ssh connection and the site answer with them loaded. The rules live in their own nftables table
+next to the tables of Docker; the distribution `nftables.service` must stay disabled, it flushes them all.
 
 Basic auth is guarded by a request rate limit in nginx and by fail2ban, which bans an address for an hour
 after 10 failed logins in 10 minutes. To lift a ban: `sudo fail2ban-client set nginx-http-auth unbanip <ip>`.

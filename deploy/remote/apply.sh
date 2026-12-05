@@ -13,6 +13,17 @@ readonly NGINX_DIR=/etc/nginx
 readonly NGINX_SOURCE_DIR="$DEPLOY_DIR/nginx"
 # Where the site lived before it moved to conf.d; two files for one server_name conflict.
 readonly NGINX_LEGACY_FILES=(sites-enabled/kunansy.ru sites-available/kunansy.ru)
+readonly FIREWALL_SOURCE_DIR="$DEPLOY_DIR/firewall"
+readonly FIREWALL_RULES=/etc/tracker/firewall.nft
+readonly FIREWALL_PREVIOUS_RULES=/run/tracker-firewall.previous.nft
+readonly FIREWALL_ROLLBACK_SCRIPT=/usr/local/sbin/tracker-firewall-rollback
+readonly FIREWALL_ROLLBACK_UNIT=tracker-firewall-rollback
+readonly FIREWALL_ROLLBACK_SECONDS=90
+readonly FIREWALL_UNIT=tracker-firewall.service
+# New connections a container must still be able to open with the firewall loaded:
+# to a neighbour container, to the site by its public address and to the internet.
+readonly FIREWALL_PROBE_CONTAINER=tracker-app
+readonly FIREWALL_PROBE_TARGETS=(tracker-db:5432 kunansy.ru:443 github.com:443)
 readonly KEEP_RELEASES=5
 readonly HEALTH_TIMEOUT_SECONDS=120
 readonly TRACKER_SERVICES=(tracker-app tracker-matview-refresher)
@@ -208,6 +219,62 @@ deploy_nginx() {
     fi
 }
 
+firewall_is_loaded() {
+    sudo nft list table inet tracker_firewall >/dev/null 2>&1
+}
+
+# Loads the rules and arms a timer that takes them back; confirm_firewall disarms it.
+deploy_firewall() {
+    command -v nft >/dev/null || apt_get install nftables
+    sudo nft --check --file "$FIREWALL_SOURCE_DIR/firewall.nft" ||
+        die "nft rejected the new firewall rules, nothing is changed"
+
+    if firewall_is_loaded && sudo test -f "$FIREWALL_RULES"; then
+        sudo cp "$FIREWALL_RULES" "$FIREWALL_PREVIOUS_RULES"
+    else
+        sudo rm -f "$FIREWALL_PREVIOUS_RULES"
+    fi
+    sudo install -D -m 644 "$FIREWALL_SOURCE_DIR/firewall.nft" "$FIREWALL_RULES"
+    sudo install -D -m 755 "$FIREWALL_SOURCE_DIR/rollback.sh" "$FIREWALL_ROLLBACK_SCRIPT"
+    sudo install -D -m 644 "$FIREWALL_SOURCE_DIR/$FIREWALL_UNIT" "/etc/systemd/system/$FIREWALL_UNIT"
+    sudo systemctl daemon-reload
+
+    sudo systemctl stop "$FIREWALL_ROLLBACK_UNIT.timer" 2>/dev/null || true
+    sudo systemctl reset-failed "$FIREWALL_ROLLBACK_UNIT.service" 2>/dev/null || true
+    sudo systemd-run --quiet --unit="$FIREWALL_ROLLBACK_UNIT" \
+        --on-active="$FIREWALL_ROLLBACK_SECONDS" "$FIREWALL_ROLLBACK_SCRIPT"
+    sudo nft --file "$FIREWALL_RULES"
+    echo "firewall rules are loaded; they roll back in ${FIREWALL_ROLLBACK_SECONDS}s unless confirmed"
+}
+
+check_container_network() {
+    local target
+
+    if ! docker inspect "$FIREWALL_PROBE_CONTAINER" >/dev/null 2>&1; then
+        echo "$FIREWALL_PROBE_CONTAINER is not deployed yet, container traffic is not checked"
+        return 0
+    fi
+    for target in "${FIREWALL_PROBE_TARGETS[@]}"; do
+        docker exec "$FIREWALL_PROBE_CONTAINER" python3 -c \
+            'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 5)' \
+            "${target%:*}" "${target#*:}" 2>/dev/null ||
+            die "$FIREWALL_PROBE_CONTAINER cannot reach $target with the new firewall rules; they roll back on their own"
+    done
+}
+
+confirm_firewall() {
+    firewall_is_loaded || die "the firewall rules are not loaded, the rollback has already run"
+    check_container_network
+    sudo systemctl stop "$FIREWALL_ROLLBACK_UNIT.timer"
+    sudo rm -f "$FIREWALL_PREVIOUS_RULES"
+    sudo systemctl enable --quiet "$FIREWALL_UNIT"
+    sudo systemctl start "$FIREWALL_UNIT"
+    if systemctl is-active --quiet fail2ban; then
+        sudo systemctl reload fail2ban
+    fi
+    sudo nft list table inet tracker_firewall
+}
+
 deploy_system() {
     configure_system
     upgrade_system
@@ -259,6 +326,7 @@ show_status() {
         printf "$format" nginx ">=$NGINX_MIN_VERSION" \
             "$(installed_nginx_version)" "$(systemctl is-active nginx || true)"
         printf "$format" fail2ban - - "$(systemctl is-active fail2ban || true)"
+        printf "$format" firewall - - "$(systemctl is-active "$FIREWALL_UNIT" || true)"
     }
 }
 
@@ -274,6 +342,11 @@ case $1 in
     frontend) deploy_frontend ;;
     nginx) deploy_nginx ;;
     system) deploy_system ;;
+    firewall)
+        deploy_firewall
+        exit 0
+        ;;
+    firewall-confirm) confirm_firewall ;;
     all)
         deploy_frontend
         deploy_services "${ALL_SERVICES[@]}"
