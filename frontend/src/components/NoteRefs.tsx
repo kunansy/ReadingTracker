@@ -10,15 +10,7 @@ export function NoteTags({ tags }: NoteTagsProps) {
   }
 
   return (
-    <div
-      className="note-tags"
-      style={{
-        display: "flex",
-        margin: "auto",
-        flexDirection: "row",
-        gap: "5px",
-      }}
-    >
+    <div className="note-tags">
       {tags.map((tag) => (
         <Link key={tag} className="note-tag" to={`/notes?tags_query=${encodeURIComponent(tag)}`}>
           #{tag}
@@ -39,15 +31,7 @@ export function NoteLinkRef({ linkId }: NoteLinkRefProps) {
 
   return (
     <p className="note-content" data-link-id={linkId}>
-      <Link
-        to={`/notes/${linkId}`}
-        style={{
-          textAlign: "left",
-          fontSize: "2.5vh",
-        }}
-      >
-        [[{linkId}]]
-      </Link>
+      <Link to={`/notes/${linkId}`}>[[{linkId}]]</Link>
     </p>
   );
 }

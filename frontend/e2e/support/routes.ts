@@ -1,0 +1,30 @@
+import { mockUuid } from "./mockApi";
+
+export type AppRoute = { name: string; path: string };
+
+const MATERIAL_ID = mockUuid("material", 0);
+const NOTE_ID = mockUuid("note", 0);
+
+export const APP_ROUTES: readonly AppRoute[] = [
+  { name: "login", path: "/login" },
+  { name: "materials-queue", path: "/materials/queue" },
+  { name: "materials-reading", path: "/materials/reading" },
+  { name: "materials-completed", path: "/materials/completed" },
+  { name: "materials-completed-one", path: `/materials/completed/${MATERIAL_ID}` },
+  { name: "materials-repeat", path: "/materials/repeat" },
+  { name: "materials-add", path: "/materials/add" },
+  { name: "materials-update", path: `/materials/update?material_id=${MATERIAL_ID}` },
+  { name: "notes-search", path: "/notes" },
+  { name: "notes-add", path: "/notes/add" },
+  { name: "notes-graph", path: "/notes/graph" },
+  { name: "notes-one", path: `/notes/${NOTE_ID}` },
+  { name: "notes-update", path: `/notes/${NOTE_ID}/update` },
+  { name: "reading-logs", path: "/reading_logs" },
+  { name: "reading-logs-add", path: "/reading_logs/add" },
+  { name: "cards", path: "/cards" },
+  { name: "cards-add", path: `/cards/add?note_id=${NOTE_ID}&material_id=${MATERIAL_ID}` },
+  { name: "system", path: "/system" },
+  { name: "system-backup", path: "/system/backup" },
+  { name: "system-restore", path: "/system/restore" },
+  { name: "not-found", path: "/no-such-page" },
+];

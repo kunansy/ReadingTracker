@@ -5,7 +5,8 @@ import { useNavigate } from "react-router-dom";
 import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { CelebrateButton } from "../../components/CelebrateButton";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
-import { useContextMenu } from "../../contexts/ContextMenuContext";
+import { ActionsButton } from "../../components/ActionsButton";
+import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { dateInputValue } from "../../utils/dateInputValue";
@@ -16,7 +17,7 @@ import { materialKeys } from "../../materials/queries";
 
 export function ListReadingMaterialsPage() {
   const qc = useQueryClient();
-  const { open, close } = useContextMenu();
+  const { triggers } = useContextMenu();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [dateStr, setDateStr] = useState("");
@@ -55,11 +56,8 @@ export function ListReadingMaterialsPage() {
     },
   });
 
-  const onMaterialContextMenu = useCallback(
-    (e: React.MouseEvent, materialId: string) => {
-      e.preventDefault();
-      close();
-      open(e.clientX, e.clientY, [
+  const materialMenuItems = useCallback(
+    (materialId: string): MenuItem[] => [
         {
           label: "Edit",
           action: async () => {
@@ -94,9 +92,8 @@ export function ListReadingMaterialsPage() {
             });
           },
         },
-      ]);
-    },
-    [close, open],
+      ],
+    [navigate],
   );
 
   const setToday = () => {
@@ -151,8 +148,9 @@ export function ListReadingMaterialsPage() {
             key={material.material_id}
             className="material hover reading"
             id={material.material_id}
-            onContextMenu={(e) => onMaterialContextMenu(e, material.material_id)}
+            {...triggers(() => materialMenuItems(material.material_id))}
           >
+            <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
             <p> Title: «{material.title}» </p>
             <p> Author: {material.authors} </p>
             <p>

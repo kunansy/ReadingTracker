@@ -40,6 +40,7 @@ prepare_files() {
         -keyout "$work/cert/privkey.pem" -out "$work/cert/fullchain.pem" 2>/dev/null
 
     echo '<html>smoke index</html>' >"$work/frontend/index.html"
+    echo '{"name": "smoke manifest"}' >"$work/frontend/manifest.webmanifest"
     echo 'console.log("smoke");' >"$work/frontend/assets/app.js"
     gzip -9 --keep "$work/frontend/assets/app.js"
     # Only the name matters: nginx serves the .br as it is.
@@ -220,6 +221,8 @@ run_checks() {
     check "gzip asset is served as gzip" "content-encoding: gzip" "$(asset_headers --header 'Accept-Encoding: gzip')"
     check_absent "asset is served as it is without Accept-Encoding" "content-encoding" "$(asset_headers)"
     check "asset keeps its type" "content-type: application/javascript" "$(asset_headers --header 'Accept-Encoding: br')"
+    check "web manifest has its type" "content-type: application/manifest+json" \
+        "$(site_curl --dump-header - --output /dev/null https://kunansy.ru/manifest.webmanifest | tr '[:upper:]' '[:lower:]')"
     check "dot files are 404" 404 "$(status_of https://kunansy.ru/.git/config)"
 
     check "http redirects to https" "location: https://kunansy.ru/notes/1" \

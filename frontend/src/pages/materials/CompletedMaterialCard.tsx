@@ -4,7 +4,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, unwrapEmpty } from "../../api/client";
 import { CelebrateButton } from "../../components/CelebrateButton";
-import { useContextMenu } from "../../contexts/ContextMenuContext";
+import { ActionsButton } from "../../components/ActionsButton";
+import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { materialKeys } from "../../materials/queries";
 import type { MaterialStatistics } from "../../api/schema";
@@ -19,7 +20,7 @@ export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterial
   const qc = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const { open, close } = useContextMenu();
+  const { triggers } = useContextMenu();
 
   const outlineMut = useMutation({
     mutationFn: (materialId: string) =>
@@ -33,11 +34,8 @@ export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterial
     },
   });
 
-  const onMaterialContextMenu = useCallback(
-    (e: React.MouseEvent, materialId: string) => {
-      e.preventDefault();
-      close();
-      open(e.clientX, e.clientY, [
+  const materialMenuItems = useCallback(
+    (materialId: string): MenuItem[] => [
         {
           label: "Edit",
           action: async () =>
@@ -53,9 +51,8 @@ export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterial
           label: "Add note",
           action: async () => navigate(`/notes/add?material_id=${materialId}`),
         },
-      ]);
-    },
-    [close, open, navigate, location.pathname, location.search],
+      ],
+    [navigate, location.pathname, location.search],
   );
 
   const material = ms.material;
@@ -66,8 +63,9 @@ export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterial
     <div
       id={material.material_id}
       className="material hover"
-      onContextMenu={(e) => onMaterialContextMenu(e, material.material_id)}
+      {...triggers(() => materialMenuItems(material.material_id))}
     >
+      <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
       {position && (
         <p className="little-text">
           {position.index} / {position.total}

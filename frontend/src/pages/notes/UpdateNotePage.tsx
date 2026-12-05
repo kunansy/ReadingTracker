@@ -155,11 +155,10 @@ export function UpdateNotePage() {
               />
 
               <SpellTextarea
-                  className="input"
+                  className="input note-content-input"
                   placeholder="Enter a content"
                   value={content}
                   onChange={setContent}
-                  style={{ height: "30vh", }}
               />
 
               <ComboboxRoot
@@ -215,45 +214,17 @@ export function UpdateNotePage() {
             </p>
         ) : null}
         {possibleLinksQ.data?.items.length ? (
-            <div
-                className="links-list"
-                style={{
-                  display: "flex",
-                  flexDirection: "row",
-                  overflow: "scroll",
-                  margin: "16px auto",
-                  maxWidth: "80%",
-                  gap: "12px",
-                  alignItems: "flex-start",
-                }}
-            >
+            <div className="links-list">
               {possibleLinksQ.data.items.map((link) => (
                   <div
                       key={link.note_id}
                       className="links-list-item"
-                      style={{
-                        border: "2px solid #333",
-                        borderRadius: "12px",
-                        padding: "16px",
-                        minWidth: "280px",
-                        maxWidth: "35vw",
-                        wordBreak: "break-word",
-                        lineHeight: "1.4",
-                        fontSize: "14px",
-                      }}
                       title={link.title ?? undefined}
                       onClick={() => {
                         setLinkId(link.note_id);
                       }}
                   >
-                    <div
-                        style={{
-                            flexGrow: 1,
-                            minHeight: 0,
-                        }}
-                    >
-                      {link.content}
-                    </div>
+                    {link.content}
                   </div>
               ))}
             </div>

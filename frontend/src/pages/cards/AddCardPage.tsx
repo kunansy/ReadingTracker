@@ -187,7 +187,7 @@ export function AddCardPage() {
           nextToken={notesQ.data?.next_token}
           isBusy={notesQ.isPlaceholderData}
         />
-        <ul className="notes" id="notes-list">
+        <ul className="note-picker" id="notes-list">
           {notes.map((n) => (
               <li
                   key={n.note_id}

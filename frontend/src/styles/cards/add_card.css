@@ -1,32 +1,55 @@
 #input-question, #input-answer {
-    padding: 1vh;
-    height: 20vh;
+    height: clamp(8rem, 20dvh, 16rem);
 }
 
 h3.search-notes-label, h3.material-title {
     text-align: center;
-}
-ul {
-    display: flex;
-    overflow: auto;
-    margin: auto 2vw;
-    max-height: 80vh;
+    overflow-wrap: anywhere;
 }
 
-li.note {
-    border: black 0.25vh solid;
-    max-width: 80vw;
-    border-radius: 3vh;
-    padding: 5vh;
+.note-picker {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    overflow: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    margin: auto;
+    padding: var(--space-sm) var(--space-md);
+    max-width: 100%;
+    max-height: 80dvh;
+    list-style: none;
+}
+
+.note-picker > li.note {
+    flex: none;
+    width: min(85vw, 34rem);
+    max-height: 100%;
+    overflow-y: auto;
+    border: var(--color-inverse) var(--border-width) solid;
+    border-radius: var(--radius-lg);
+    padding: var(--space-lg);
     text-align: center;
-    margin: auto 3vw auto auto;
-    display: inline;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    scroll-snap-align: center;
 }
-li.with_card {
-    background-color: rgba(220, 220, 220, .5);
+.note-picker > li.with_card {
+    background-color: rgba(220, 220, 220, 0.5);
 }
-.note-page, .note-id {
-    font-size: 4vh;
-    font-weight: 500;
-    margin: 0;
+.note-picker .note-page,
+.note-picker .note-id {
+    font-size: var(--text-lg);
+}
+
+@media (max-width: 47.9375rem) {
+    .note-picker {
+        padding-inline: 0;
+    }
+    .note-picker > li.note {
+        padding: 1.25rem;
+    }
+    .note-picker .note-id {
+        font-size: var(--text-base);
+    }
 }
