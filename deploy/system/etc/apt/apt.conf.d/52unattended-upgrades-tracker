@@ -1,0 +1,13 @@
+// Third-party repositories the distribution list of origins does not cover.
+Unattended-Upgrade::Origins-Pattern {
+    "origin=nginx";
+    "origin=Docker";
+};
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+
+// The nginx config is deployed from the repo; an upgrade must not ask about it or replace it.
+Dpkg::Options {
+    "--force-confdef";
+    "--force-confold";
+};

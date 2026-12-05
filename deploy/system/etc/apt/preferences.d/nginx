@@ -1,0 +1,4 @@
+Explanation: nginx comes from nginx.org mainline only; the distribution package is older than the required 1.31.
+Package: nginx*
+Pin: origin nginx.org
+Pin-Priority: 900

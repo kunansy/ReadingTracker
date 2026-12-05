@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Sourced by apply.sh and bootstrap.sh: the packages and the settings of the VM itself.
+# Expects DEPLOY_DIR and die() from the caller.
+
+readonly NGINX_MIN_VERSION=1.31
+readonly KEYRINGS_DIR=/etc/apt/keyrings
+# deploy/system mirrors the layout of /.
+readonly SYSTEM_SOURCE_DIR="$DEPLOY_DIR/system"
+readonly SYSTEM_BACKUP_DIR=/var/backups/tracker
+# Removed packages whose leftover config is safe to purge; anything else may own data.
+readonly LEGACY_NGINX_PACKAGES='^(nginx-common|libnginx-mod-.*)$'
+readonly PURGEABLE_PACKAGES='^(linux-(image|modules|modules-extra|headers)-.*|lib.*|nginx-common|python[0-9.]+-minimal|modemmanager|usb-modeswitch|tcl[0-9.]+)(:.*)?$'
+
+apt_get() {
+    sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get --yes --quiet \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
+}
+
+os_codename() {
+    # shellcheck source=/dev/null
+    (. /etc/os-release && echo "$VERSION_CODENAME")
+}
+
+add_apt_repository() {
+    local name=$1 key_url=$2 repository=$3
+
+    sudo install -m 0755 -d "$KEYRINGS_DIR"
+    sudo curl --fail --silent --show-error --location --output "$KEYRINGS_DIR/$name.asc" "$key_url"
+    sudo chmod a+r "$KEYRINGS_DIR/$name.asc"
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=$KEYRINGS_DIR/$name.asc] $repository" |
+        sudo tee "/etc/apt/sources.list.d/$name.list" >/dev/null
+    # A release upgrade disables third-party repositories by renaming them.
+    sudo rm -f "/etc/apt/sources.list.d/$name.list.distUpgrade"
+}
+
+install_system_files() {
+    local path
+    local -a files
+
+    mapfile -t files < <(cd "$SYSTEM_SOURCE_DIR" && find . -type f -printf '%P\n' | sort)
+    for path in "${files[@]}"; do
+        sudo install -D -m 644 "$SYSTEM_SOURCE_DIR/$path" "/$path"
+    done
+}
+
+installed_nginx_version() {
+    if ! command -v nginx >/dev/null; then
+        echo absent
+        return
+    fi
+    nginx -v 2>&1 | sed -E 's|.*nginx/([0-9.]+).*|\1|'
+}
+
+require_nginx_version() {
+    local version
+
+    version=$(installed_nginx_version)
+    [[ $version != absent ]] || die "nginx is not installed"
+    dpkg --compare-versions "$version" ge "$NGINX_MIN_VERSION" ||
+        die "nginx $version is installed, $NGINX_MIN_VERSION or newer is required"
+}
+
+configure_repositories() {
+    add_apt_repository nginx https://nginx.org/keys/nginx_signing.key \
+        "https://nginx.org/packages/mainline/ubuntu $(os_codename) nginx"
+    install_system_files
+    apt_get update
+}
+
+# The jail reads the nginx logs, so nginx must be installed first.
+configure_fail2ban() {
+    apt_get install fail2ban unattended-upgrades
+    sudo systemctl enable --quiet --now fail2ban
+    sudo systemctl reload fail2ban
+}
+
+configure_system() {
+    configure_repositories
+    configure_fail2ban
+}
+
+purge_removed_packages() {
+    local backup path package
+    local -a removed purgeable=() kept=() existing=() conffiles
+
+    mapfile -t removed < <(
+        dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' | awk '$1 == "rc" { print $2 }'
+    )
+    for package in "${removed[@]}"; do
+        if [[ $package =~ $PURGEABLE_PACKAGES ]]; then
+            purgeable+=("$package")
+        else
+            kept+=("$package")
+        fi
+    done
+    if [[ ${#kept[@]} -gt 0 ]]; then
+        echo "removed packages left for a manual purge: ${kept[*]}"
+    fi
+    [[ ${#purgeable[@]} -gt 0 ]] || return 0
+
+    for path in etc/nginx etc/logrotate.d/nginx etc/default/nginx; do
+        if [[ -e /$path ]]; then
+            existing+=("$path")
+        fi
+    done
+    backup="$SYSTEM_BACKUP_DIR/nginx-$(timestamp).tar.gz"
+    sudo mkdir -p "$SYSTEM_BACKUP_DIR"
+    sudo tar -czf "$backup" -C / "${existing[@]}"
+
+    # The purge script of the distribution nginx deletes /etc/nginx and /var/log/nginx,
+    # which belong to the installed nginx by now.
+    for package in "${purgeable[@]}"; do
+        if [[ $package =~ $LEGACY_NGINX_PACKAGES ]]; then
+            sudo rm -f "/var/lib/dpkg/info/$package.postrm"
+        fi
+    done
+    apt_get purge "${purgeable[@]}"
+
+    # nginx-common, removed long ago, still lists config files of the installed nginx as its own.
+    mapfile -t conffiles < <(dpkg-query -W -f='${Conffiles}\n' nginx | awk 'NF { print $1 }')
+    for path in "${conffiles[@]}"; do
+        if [[ ! -e $path ]] && sudo tar -tzf "$backup" "${path#/}" >/dev/null 2>&1; then
+            sudo tar -xzf "$backup" -C / "${path#/}"
+            echo "restored $path, which the purge removed"
+        fi
+    done
+    sudo find /etc/nginx/modules-enabled -name '*.removed' -delete 2>/dev/null || true
+
+    if ! sudo nginx -t; then
+        sudo tar -xzf "$backup" -C /
+        die "nginx config broke after the purge, /etc/nginx is restored from $backup"
+    fi
+}
+
+upgrade_system() {
+    apt_get update
+    apt_get dist-upgrade
+    apt_get autoremove --purge
+    purge_removed_packages
+    apt_get clean
+    sudo snap refresh
+}
+
+report_reboot() {
+    if [[ -f /var/run/reboot-required ]]; then
+        echo "reboot required by: $(sort -u /var/run/reboot-required.pkgs 2>/dev/null | tr '\n' ' ')"
+        return 0
+    fi
+    echo "no reboot required"
+    return 1
+}

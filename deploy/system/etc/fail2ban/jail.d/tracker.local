@@ -1,0 +1,9 @@
+[nginx-http-auth]
+enabled = true
+port = http,https
+logpath = /var/log/nginx/*error.log
+backend = polling
+maxretry = 10
+findtime = 10m
+bantime = 1h
+bantime.increment = true

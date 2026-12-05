@@ -63,6 +63,13 @@ jobs:
         name: Build
         run: npm run build
       -
+        # nginx on the VM has no brotli module and serves these files as they are
+        name: Precompress scripts and stylesheets
+        run: |
+          sudo apt-get install --yes --quiet brotli
+          find dist -type f \( -name '*.js' -o -name '*.css' \) -print0 |
+            xargs -0 -n 1 sh -c 'brotli --quality=11 --keep "$0" && gzip -9 --keep "$0"'
+      -
         name: Publish the bundle to the release
         env:
           GH_TOKEN: ${{ github.token }}
