@@ -34,7 +34,7 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/reading_tracker:291
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/reading_tracker:292
 
   # npm runs third-party install scripts, so the build gets no token that can write
   frontend-build:
