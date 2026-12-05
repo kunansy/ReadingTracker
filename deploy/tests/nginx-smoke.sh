@@ -72,7 +72,11 @@ HTTPServer(("127.0.0.1", 8001), Handler).serve_forever()
 
 site_curl() {
     docker exec "$curl_container" curl --silent --insecure --max-time 5 \
-        --resolve kunansy.ru:443:127.0.0.1 "$@"
+        --resolve kunansy.ru:443:127.0.0.1 --resolve kunansy.ru:80:127.0.0.1 "$@"
+}
+
+plain_curl() {
+    docker exec "$curl_container" curl --silent --insecure --max-time 5 "$@"
 }
 
 wait_ready() {
@@ -99,6 +103,21 @@ check() {
     fi
 }
 
+check_absent() {
+    local name=$1 unexpected=$2 actual=$3
+
+    if [[ $actual == *"$unexpected"* ]]; then
+        echo "FAIL $name: unexpected '$unexpected' in '$actual'" >&2
+        failures=$((failures + 1))
+    else
+        echo "ok   $name"
+    fi
+}
+
+asset_headers() {
+    authed "$@" --dump-header - --output /dev/null https://kunansy.ru/assets/app.js | tr '[:upper:]' '[:lower:]'
+}
+
 authed() {
     site_curl --user "$AUTH_USER:$AUTH_PASSWORD" "$@"
 }
@@ -120,10 +139,23 @@ run_checks() {
     check "links graph is proxied" "upstream /api/v1/notes/links-network" \
         "$(authed 'https://kunansy.ru/api/v1/notes/links-network?note_id=1')"
     check "missing asset is 404" 404 "$(status_of https://kunansy.ru/assets/missing.js)"
-    check "brotli asset is served as br" "content-encoding: br" \
-        "$(authed --header 'Accept-Encoding: br' --dump-header - --output /dev/null \
-            https://kunansy.ru/assets/app.js | tr '[:upper:]' '[:lower:]')"
+    check "brotli asset is served as br" "content-encoding: br" "$(asset_headers --header 'Accept-Encoding: br')"
+    check "gzip asset is served as gzip" "content-encoding: gzip" "$(asset_headers --header 'Accept-Encoding: gzip')"
+    check_absent "asset is served as it is without Accept-Encoding" "content-encoding" "$(asset_headers)"
+    check "asset keeps its type" "content-type: application/javascript" "$(asset_headers --header 'Accept-Encoding: br')"
     check "dot files are 404" 404 "$(status_of https://kunansy.ru/.git/config)"
+
+    check "http redirects to https" "location: https://kunansy.ru/notes/1" \
+        "$(site_curl --dump-header - --output /dev/null http://kunansy.ru/notes/1 | tr '[:upper:]' '[:lower:]')"
+    # 444 closes the connection without a response, which curl reports as status 000.
+    check "foreign Host gets no response" 000 \
+        "$(plain_curl --output /dev/null --write-out '%{http_code}' http://127.0.0.1/ || true)"
+    check "foreign Host gets no response over IPv6" 000 \
+        "$(plain_curl --output /dev/null --write-out '%{http_code}' 'http://[::1]/' || true)"
+    check "foreign Host gets no TLS handshake" 000 \
+        "$(plain_curl --output /dev/null --write-out '%{http_code}' https://127.0.0.1/ || true)"
+    check "site answers over IPv6" "Disallow: /" \
+        "$(plain_curl --resolve 'kunansy.ru:443:[::1]' https://kunansy.ru/robots.txt)"
 
     csp=$(authed --dump-header - --output /dev/null https://kunansy.ru/ | grep -i '^content-security-policy:' || true)
     check "index has a CSP" "default-src 'self';" "$csp"

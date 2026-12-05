@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Runs on the local machine: uploads the stand description to the VM and applies one component.
+# The ssh commands are built here on purpose, from constants and validated arguments.
+# shellcheck disable=SC2029
 set -euo pipefail
 
 readonly REMOTE_DEPLOY_DIR=tracker/deploy
@@ -124,7 +126,7 @@ if [[ $component == bootstrap ]]; then
     bootstrap_args=("$LETSENCRYPT_EMAIL")
 fi
 
-COPYFILE_DISABLE=1 tar -C "$stage" -cf - . |
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$stage" -cf - . |
     ssh "$host" "mkdir -p $REMOTE_DEPLOY_DIR && chmod 700 $REMOTE_DEPLOY_DIR \
         && rm -rf $REMOTE_DEPLOY_DIR/nginx $REMOTE_DEPLOY_DIR/system $REMOTE_DEPLOY_DIR/firewall && tar -C $REMOTE_DEPLOY_DIR -xf -"
 
@@ -152,5 +154,5 @@ if [[ $component == system && ${REBOOT:-} == 1 ]] && reboot_required; then
         ((SECONDS < deadline)) || die "$host is not back after ${REBOOT_TIMEOUT_SECONDS}s"
         sleep 5
     done
-    ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh verify"
+    ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh verify-wait"
 fi

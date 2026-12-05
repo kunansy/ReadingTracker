@@ -1,8 +1,12 @@
 [Unit]
 Description=Firewall of the tracker stand
 Documentation=file:///etc/tracker/firewall.nft
+# Without the default dependencies, as in the distribution nftables.service: ordered after
+# basic.target, a unit that precedes network-pre.target closes an ordering cycle with cloud-init.
+DefaultDependencies=no
 Wants=network-pre.target
-Before=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
@@ -13,4 +17,4 @@ ExecReload=/usr/sbin/nft -f /etc/tracker/firewall.nft
 ExecStop=/usr/sbin/nft delete table inet tracker_firewall
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=sysinit.target

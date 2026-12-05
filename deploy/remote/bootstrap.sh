@@ -54,7 +54,10 @@ install_secrets() {
 
     install -m 600 "$DEPLOY_DIR/env" "$PROJECT_DIR/.env"
     sudo install -m 640 -o root -g www-data "$DEPLOY_DIR/htpasswd" /etc/nginx/.htpasswd
-    rm "$DEPLOY_DIR/env" "$DEPLOY_DIR/htpasswd"
+}
+
+remove_uploaded_secrets() {
+    rm -f "$DEPLOY_DIR/env" "$DEPLOY_DIR/htpasswd"
 }
 
 obtain_certificate() {
@@ -69,6 +72,8 @@ obtain_certificate() {
 }
 
 [[ $# -eq 1 ]] || die "usage: bootstrap.sh <letsencrypt-email>"
+
+trap remove_uploaded_secrets EXIT
 
 install_packages
 create_layout
