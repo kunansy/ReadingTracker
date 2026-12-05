@@ -106,10 +106,6 @@ jobs:
         curl -sSL https://install.python-poetry.org | python3 -
         echo "$HOME/.local/bin" >> $GITHUB_PATH
 
-    - name: Install required packages
-      run: |
-        sudo apt-get install -y portaudio19-dev libasound-dev
-
     - name: Install backend dependencies
       run: |
         poetry config virtualenvs.create false
