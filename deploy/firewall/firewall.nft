@@ -1,0 +1,51 @@
+#!/usr/sbin/nft -f
+# Only this table is replaced: `flush ruleset` would wipe the tables of Docker and fail2ban.
+table inet tracker_firewall
+delete table inet tracker_firewall
+
+table inet tracker_firewall {
+    set ssh_clients {
+        type ipv4_addr
+        flags dynamic, timeout
+        timeout 1m
+    }
+
+    set ssh_clients6 {
+        type ipv6_addr
+        flags dynamic, timeout
+        timeout 1m
+    }
+
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        ct state established,related accept
+        ct state invalid drop
+        iifname "lo" accept
+
+        icmp type echo-request limit rate 10/second accept
+        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+        icmpv6 type echo-request limit rate 10/second accept
+        icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem,
+                      nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+
+        udp sport 67 udp dport 68 accept
+
+        tcp dport 22 ct state new update @ssh_clients { ip saddr limit rate over 30/minute burst 30 packets } drop
+        tcp dport 22 ct state new update @ssh_clients6 { ip6 saddr limit rate over 30/minute burst 30 packets } drop
+        tcp dport 22 accept
+
+        # Also from the Docker bridges: containers call the site by its public address.
+        tcp dport { 80, 443 } accept
+        udp dport 443 accept
+
+        limit rate 6/minute log prefix "tracker-firewall drop: "
+    }
+
+    # A port Docker publishes is forwarded to the container and never reaches the input chain.
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+
+        ct state new iifname != "docker0" iifname != "br-*" drop
+    }
+}

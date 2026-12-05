@@ -1,0 +1,16 @@
+[Unit]
+Description=Firewall of the tracker stand
+Documentation=file:///etc/tracker/firewall.nft
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/tracker/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/tracker/firewall.nft
+# Not `nft flush ruleset`, which the distribution unit runs: that wipes the tables of Docker.
+ExecStop=/usr/sbin/nft delete table inet tracker_firewall
+
+[Install]
+WantedBy=multi-user.target

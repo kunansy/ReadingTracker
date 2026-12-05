@@ -1,3 +1,7 @@
+[DEFAULT]
+banaction = nftables[type=multiport]
+banaction_allports = nftables[type=allports]
+
 [nginx-http-auth]
 enabled = true
 port = http,https
