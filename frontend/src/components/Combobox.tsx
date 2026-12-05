@@ -215,7 +215,7 @@ export function ComboboxRoot(props: RootProps) {
                 created,
             }}
         >
-            <div ref={ref} style={{ position: "relative" }}>
+            <div ref={ref} className="combobox">
                 {children}
             </div>
         </ComboboxContext.Provider>
@@ -253,31 +253,25 @@ export function ComboboxInput({
 
     return (
         <div
-            className={className ?? "input"}
-            style={{ display: "flex", flexWrap: "wrap", gap: 4 }}
+            className={`${className ?? "input"} combobox__field`}
         >
             {multiple &&
                 selected.map((tag) => (
-                    <span
+                    <button
                         key={tag}
-                        style={{
-                            background: "#eee",
-                            padding: "4px 8px",
-                            borderRadius: 12,
-                            cursor: "pointer",
-                            display: "flex",
-                            margin: "auto",
-                        }}
+                        type="button"
+                        className="combobox__chip"
+                        aria-label={`Remove ${tag}`}
                         onClick={() => remove(tag)}
                     >
-            {tag} ×
-          </span>
+                        {tag} ×
+                    </button>
                 ))}
 
             <input
                 id={id}
                 title={title}
-                style={{ border: "none", outline: "none", flex: 1 }}
+                className="combobox__input"
                 value={input}
                 placeholder={placeholder}
                 aria-describedby={notice ? noticeId : undefined}
@@ -317,7 +311,7 @@ export function ComboboxInput({
                     }
                 }}
             />
-            <small id={noticeId} aria-live="polite" style={{ flexBasis: "100%" }}>
+            <small id={noticeId} aria-live="polite" className="combobox__notice">
                 {notice}
             </small>
         </div>
@@ -339,28 +333,10 @@ export function ComboboxList() {
     if (!open || (filtered.length === 0 && !canCreate)) return null;
 
     return (
-        <div
-            style={{
-                position: "absolute",
-                top: "100%",
-                left: 0,
-                right: 0,
-                background: "white",
-                border: "1px solid #ccc",
-                zIndex: 10,
-                maxHeight: 200,
-                overflowY: "auto",
-            }}
-        >
+        <div className="combobox__list">
             {canCreate && (
                 <div
-                    style={{
-                        padding: "6px 10px",
-                        cursor: "pointer",
-                        fontStyle: "italic",
-                        display: "flex",
-                        margin: "auto",
-                    }}
+                    className="combobox__option combobox__option--create"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => select(created)}
                 >
@@ -371,13 +347,8 @@ export function ComboboxList() {
             {filtered.map((opt, i) => (
                 <div
                     key={opt}
-                    style={{
-                        padding: "6px 10px",
-                        cursor: "pointer",
-                        background: i === highlight ? "#eee" : "white",
-                        display: "flex",
-                        margin: "auto",
-                    }}
+                    className="combobox__option"
+                    data-highlighted={i === highlight}
                     onMouseEnter={() => setHighlight(i)}
                     onClick={() => select(opt)}
                 >

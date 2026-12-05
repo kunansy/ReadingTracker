@@ -4,7 +4,8 @@ import {useNavigate, useSearchParams} from "react-router-dom";
 import { api, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { CelebrateButton } from "../../components/CelebrateButton";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
-import { useContextMenu } from "../../contexts/ContextMenuContext";
+import { ActionsButton } from "../../components/ActionsButton";
+import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel } from "../../materials/format";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
@@ -16,7 +17,7 @@ export function ListRepeatMaterialsPage() {
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { open } = useContextMenu();
+  const { triggers } = useContextMenu();
 
   const onlyOutlined =
     searchParams.get("only_outlined") === "on" ||
@@ -70,6 +71,30 @@ export function ListRepeatMaterialsPage() {
 
   const rows = q.data?.repeating_queue ?? [];
 
+  const repeatMenuItems = (repeat: (typeof rows)[number]): MenuItem[] => {
+    if (repeat.notes_count === 0) {
+      return [];
+    }
+    const openNotes: MenuItem = {
+      label: `Open notes (${repeat.notes_count})`,
+      action: () => {
+        navigate(`/notes/?material_id=${encodeURIComponent(repeat.material_id)}`);
+      },
+    };
+    if (repeat.cards_count === 0) {
+      return [openNotes];
+    }
+    return [
+      openNotes,
+      {
+        label: `Open cards (${repeat.cards_count})`,
+        action: () => {
+          navigate(`/cards/?material_id=${encodeURIComponent(repeat.material_id)}`);
+        },
+      },
+    ];
+  };
+
   return (
     <>
       <div className="form">
@@ -113,31 +138,11 @@ export function ListRepeatMaterialsPage() {
               onClick={() => {
                 navigate(`/notes?material_id=${repeat.material_id}`);
               }}
-              onContextMenu={async (e) => {
-                if (repeat.notes_count === 0 && repeat.notes_count === 0) {
-                  return;
-                }
-                e.preventDefault();
-                const items = [
-                  {
-                    label: `Open notes (${repeat.notes_count})`,
-                    action: async () => {
-                      navigate(`/notes/?material_id=${encodeURIComponent(repeat.material_id)}`);
-                    },
-                  },
-                ];
-                if (repeat.cards_count !== 0) {
-                  items.push({
-                    label: `Open cards (${repeat.cards_count})`,
-                    action: async () => {
-                      navigate(`/cards/?material_id=${encodeURIComponent(repeat.material_id)}`);
-                    },
-                  })
-                }
-
-                open(e.clientX, e.clientY, items);
-              }}
+              {...triggers(() => repeatMenuItems(repeat))}
             >
+              {repeat.notes_count > 0 ? (
+                <ActionsButton getItems={() => repeatMenuItems(repeat)} />
+              ) : null}
               <p className="little-text">
                 {pagination.offset + idx + 1} / {q.data?.total_count ?? 0}
               </p>

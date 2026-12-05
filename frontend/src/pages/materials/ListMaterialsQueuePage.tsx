@@ -4,7 +4,8 @@ import { useNavigate } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
-import { useContextMenu } from "../../contexts/ContextMenuContext";
+import { ActionsButton } from "../../components/ActionsButton";
+import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import {CelebrateButton} from "../../components/CelebrateButton.tsx";
 import { ScrollArrows } from "../../components/ScrollArrows";
@@ -20,7 +21,7 @@ export function ListMaterialsQueuePage() {
   const qc = useQueryClient();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
-  const { open, close } = useContextMenu();
+  const { triggers } = useContextMenu();
   const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
   const nextToken = pagination.cursor;
 
@@ -78,11 +79,8 @@ export function ListMaterialsQueuePage() {
     };
   }, []);
 
-  const onQueueContextMenu = useCallback(
-    (e: React.MouseEvent, materialId: string) => {
-      e.preventDefault();
-      close();
-      open(e.clientX, e.clientY, [
+  const materialMenuItems = useCallback(
+    (materialId: string): MenuItem[] => [
         {
           label: "Edit",
           action: () => {
@@ -91,9 +89,8 @@ export function ListMaterialsQueuePage() {
             });
           },
         },
-      ]);
-    },
-    [close, navigate, open],
+      ],
+    [navigate],
   );
 
   if (q.isLoading) {
@@ -124,8 +121,9 @@ export function ListMaterialsQueuePage() {
             key={material.material_id}
             className="material hover queue-item"
             id={material.material_id}
-            onContextMenu={(e) => onQueueContextMenu(e, material.material_id)}
+            {...triggers(() => materialMenuItems(material.material_id))}
           >
+            <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
             <p className="little-text">
               {" "}
               {pagination.offset + i + 1} / {data.total_count}
