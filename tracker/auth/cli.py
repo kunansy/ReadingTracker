@@ -82,10 +82,7 @@ async def run(
             )
         else:
             await db.set_password(username=username, password_hash=password_hash)
-            logger.warning(
-                "Sessions opened with the old password stay valid until they expire; "
-                "rotate AUTH_SECRET_KEY to close them",
-            )
+            logger.info("Sessions opened with the old password are closed")
     except database.AlreadyExistsException:
         logger.error("User %r already exists", username)
         return EXIT_FAILED

@@ -1,5 +1,5 @@
 import datetime
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from typing import Final
 from urllib.parse import urlsplit
@@ -43,6 +43,9 @@ class AuthMiddleware:
 
     It runs before routing, so an unknown path, a wrong method and an unparsable body
     are refused too, and a route added later is private until it is listed here.
+
+    A session must also pass `is_session_current`, which is how a logout, a password
+    change and a removed user close the sessions that were signed before them.
     """
 
     def __init__(
@@ -52,11 +55,13 @@ class AuthMiddleware:
         secret: bytes,
         cookie_name: str,
         clock: Callable[[], datetime.datetime],
+        is_session_current: Callable[[tokens.Session], Awaitable[bool]],
     ) -> None:
         self._app = app
         self._secret = secret
         self._cookie_name = cookie_name
         self._clock = clock
+        self._is_session_current = is_session_current
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -77,7 +82,7 @@ class AuthMiddleware:
             return
 
         if request.url.path in PUBLIC_PATHS:
-            await self._app(scope, receive, send)
+            await self._app(self._with_session(scope, None), receive, send)
             return
 
         session = tokens.verify(
@@ -85,7 +90,19 @@ class AuthMiddleware:
             secret=self._secret,
             now=self._clock(),
         )
-        if session is None:
+        try:
+            is_authenticated = session is not None and await self._is_session_current(
+                session,
+            )
+        except Exception:
+            logger.exception("Session check failed, (%s)", request.url)
+            await self._refuse(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "Authentication is unavailable",
+            )(scope, receive, send)
+            return
+
+        if not is_authenticated:
             logger.info("Unauthorized request refused, (%s)", request.url)
             await self._refuse(HTTPStatus.UNAUTHORIZED, "Not authenticated")(
                 scope,
@@ -94,8 +111,14 @@ class AuthMiddleware:
             )
             return
 
-        scope.setdefault("state", {})[SESSION_STATE_KEY] = session
-        await self._app(scope, receive, send)
+        await self._app(self._with_session(scope, session), receive, send)
+
+    @staticmethod
+    def _with_session(scope: Scope, session: tokens.Session | None) -> Scope:
+        # The state dict may be one object shared by every request of the worker:
+        # writing the session into it would show it to the requests that follow.
+        state = {**scope.get("state", {}), SESSION_STATE_KEY: session}
+        return {**scope, "state": state}
 
     @staticmethod
     def _refuse(status: HTTPStatus, detail: str) -> JSONResponse:

@@ -14,7 +14,42 @@ DUMMY_HASH: Final[str] = (
 
 # Each verification holds 64 MiB, and a worker serves every request on one event loop.
 _MAX_PARALLEL_VERIFICATIONS: Final[int] = 2
-_verifications = asyncio.Semaphore(_MAX_PARALLEL_VERIFICATIONS)
+# Logins are anonymous: without a cap a flood of them queues ahead of the owner's.
+_MAX_WAITING_VERIFICATIONS: Final[int] = 8
+MAX_PENDING_VERIFICATIONS: Final[int] = (
+    _MAX_PARALLEL_VERIFICATIONS + _MAX_WAITING_VERIFICATIONS
+)
+
+
+class TooManyVerificationsError(Exception):
+    pass
+
+
+class _VerificationGate:
+    def __init__(self) -> None:
+        self._running = asyncio.Semaphore(_MAX_PARALLEL_VERIFICATIONS)
+        self._pending = 0
+
+    async def verify(self, hasher: Hasher, *, password_hash: str, password: str) -> bool:
+        if self._pending >= MAX_PENDING_VERIFICATIONS:
+            raise TooManyVerificationsError
+        self._pending += 1
+        try:
+            await self._running.acquire()
+        except BaseException:
+            self._pending -= 1
+            raise
+
+        hashing = asyncio.ensure_future(
+            asyncio.to_thread(hasher.verify, password_hash, password),
+        )
+        hashing.add_done_callback(self._release)
+        # A cancelled login cannot stop its thread, so the slot stays taken until it ends.
+        return await asyncio.shield(hashing)
+
+    def _release(self, _hashing: asyncio.Future[bool]) -> None:
+        self._running.release()
+        self._pending -= 1
 
 
 class Hasher(Protocol):
@@ -47,6 +82,9 @@ class Argon2Hasher:
         return self._hasher.check_needs_rehash(password_hash)
 
 
+_gate = _VerificationGate()
+
+
 async def verify(hasher: Hasher, *, password_hash: str, password: str) -> bool:
-    async with _verifications:
-        return await asyncio.to_thread(hasher.verify, password_hash, password)
+    """Raise TooManyVerificationsError instead of queueing behind a full gate."""
+    return await _gate.verify(hasher, password_hash=password_hash, password=password)

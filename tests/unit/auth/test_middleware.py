@@ -1,3 +1,4 @@
+import dataclasses
 import datetime
 import logging
 
@@ -8,8 +9,8 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from tests.unit.helpers import NOW, SESSION, SESSION_COOKIE_NAME, session_cookies
-from tracker.auth import middleware, tokens
-from tracker.common import settings
+from tracker.auth import db as auth_db, middleware, sessions, tokens
+from tracker.common import database, settings
 from tracker.main import app
 
 
@@ -137,13 +138,7 @@ async def test_invalid_cookie_is_refused(anonymous_client, cookies):
 
 
 def _expiring(expires_at: datetime.datetime) -> dict[str, str]:
-    session = tokens.Session(
-        user_id=SESSION.user_id,
-        username=SESSION.username,
-        issued_at=SESSION.issued_at,
-        expires_at=expires_at,
-    )
-    return session_cookies(session)
+    return session_cookies(dataclasses.replace(SESSION, expires_at=expires_at))
 
 
 async def test_session_is_accepted_until_it_expires():
@@ -166,14 +161,22 @@ async def _echo_session(scope, receive, send):
     await JSONResponse({"username": session.username})(scope, receive, send)
 
 
-async def _get_at(now: datetime.datetime, cookies: dict[str, str]) -> httpx.Response:
-    guarded = middleware.AuthMiddleware(
-        _echo_session,
+async def _always_current(_session: tokens.Session) -> bool:
+    return True
+
+
+def _guard(inner, *, now: datetime.datetime = NOW) -> middleware.AuthMiddleware:
+    return middleware.AuthMiddleware(
+        inner,
         secret=settings.AUTH_SECRET_KEY.encode(),
         cookie_name=SESSION_COOKIE_NAME,
         clock=lambda: now,
+        is_session_current=_always_current,
     )
-    transport = httpx.ASGITransport(app=guarded)
+
+
+async def _get_at(now: datetime.datetime, cookies: dict[str, str]) -> httpx.Response:
+    transport = httpx.ASGITransport(app=_guard(_echo_session, now=now))
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test", cookies=cookies
     ) as http:
@@ -256,19 +259,13 @@ async def _never_called(_scope, _receive, _send):
     raise AssertionError("the wrapped application must not be reached")
 
 
-def _middleware(inner) -> middleware.AuthMiddleware:
-    return middleware.AuthMiddleware(
-        inner, secret=b"s" * 32, cookie_name="tracker_session", clock=lambda: NOW
-    )
-
-
 async def test_websocket_is_closed_as_a_policy_violation():
     sent = []
 
     async def send(message):
         sent.append(message)
 
-    await _middleware(_never_called)({"type": "websocket"}, None, send)
+    await _guard(_never_called)({"type": "websocket"}, None, send)
 
     assert sent == [{"type": "websocket.close", "code": 1008}]
 
@@ -279,6 +276,131 @@ async def test_lifespan_reaches_the_application():
     async def inner(scope, _receive, _send):
         seen.append(scope["type"])
 
-    await _middleware(inner)({"type": "lifespan"}, None, None)
+    await _guard(inner)({"type": "lifespan"}, None, None)
 
     assert seen == ["lifespan"]
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [SESSION.session_version + 1, SESSION.session_version - 1, None],
+    ids=["revoked", "older-than-the-cookie", "user-removed"],
+)
+async def test_session_of_another_version_is_refused(
+    client, stored_session_version, stored
+):
+    stored_session_version.return_value = stored
+
+    response = await client.get("/api/v1/auth/me")
+
+    assert response.status_code == 401
+    assert response.json() == UNAUTHORIZED
+    stored_session_version.assert_awaited_once_with(user_id=SESSION.user_id)
+
+
+async def test_session_version_is_not_read_on_a_public_path(
+    client, stored_session_version
+):
+    await client.get("/liveness")
+
+    stored_session_version.assert_not_awaited()
+
+
+async def test_session_version_is_not_read_for_an_unsigned_cookie(
+    anonymous_client, stored_session_version
+):
+    await anonymous_client.get(
+        "/api/v1/auth/me", cookies={SESSION_COOKIE_NAME: "forged"}
+    )
+
+    stored_session_version.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [database.DatabaseException("down"), RuntimeError("unexpected")],
+    ids=["database", "anything-else"],
+)
+async def test_failed_session_check_refuses_the_request(
+    client, stored_session_version, caplog, error
+):
+    caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
+    stored_session_version.side_effect = error
+
+    response = await client.get("/api/v1/auth/me")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Authentication is unavailable"}
+    assert response.headers["cache-control"] == "no-store"
+    [record] = [r for r in caplog.records if r.name == settings.LOGGER_NAME]
+    assert record.levelno == logging.ERROR
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [(SESSION.session_version, True), (SESSION.session_version + 1, False), (None, False)],
+    ids=["same", "raised", "no-user"],
+)
+async def test_is_current_compares_the_cookie_with_the_stored_version(
+    mocker, stored, expected
+):
+    mocker.patch.object(
+        auth_db, "get_session_version", mocker.AsyncMock(return_value=stored)
+    )
+
+    assert await sessions.is_current(SESSION) is expected
+
+
+async def test_session_is_not_written_into_the_state_shared_by_the_worker():
+    shared_state = {"from_lifespan": 1}
+    seen = []
+
+    async def inner(scope, _receive, _send):
+        seen.append(scope["state"])
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/anything",
+        "query_string": b"",
+        "headers": [
+            (b"cookie", f"{SESSION_COOKIE_NAME}={_cookie_value()}".encode()),
+        ],
+        "state": shared_state,
+    }
+
+    await _guard(inner)(scope, None, None)
+
+    assert seen == [{"from_lifespan": 1, "session": SESSION}]
+    assert shared_state == {"from_lifespan": 1}
+    assert scope["state"] is shared_state
+
+
+async def test_public_path_does_not_see_a_session():
+    seen = []
+
+    async def inner(scope, _receive, _send):
+        seen.append(scope.get("state"))
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/liveness",
+        "query_string": b"",
+        "headers": [
+            (b"cookie", f"{SESSION_COOKIE_NAME}={_cookie_value()}".encode()),
+        ],
+        "state": {},
+    }
+
+    shared_state = scope["state"]
+
+    await _guard(inner)(scope, None, None)
+
+    assert seen == [{"session": None}]
+    assert seen[0] is not shared_state
+    assert shared_state == {}
+
+
+def _cookie_value() -> str:
+    return session_cookies()[SESSION_COOKIE_NAME]

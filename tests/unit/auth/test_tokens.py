@@ -14,6 +14,7 @@ EXPIRES_AT = datetime.datetime(2026, 1, 31, 10, 0, 0)
 SESSION = tokens.Session(
     user_id=UUID("018e9dbe-1d3d-7a5a-b437-9bfa65171b42"),
     username="reader",
+    session_version=7,
     issued_at=ISSUED_AT,
     expires_at=EXPIRES_AT,
 )
@@ -32,9 +33,10 @@ def _signed(payload: object) -> str:
 
 def _payload(**overrides: object) -> dict[str, object]:
     return {
-        "v": 1,
+        "v": 2,
         "uid": str(SESSION.user_id),
         "sub": "reader",
+        "sv": 7,
         "iat": 1767261600,
         "exp": 1769853600,
         **overrides,
@@ -51,9 +53,10 @@ def test_token_format_is_pinned():
     payload, signature = tokens.sign(SESSION, secret=SECRET).split(".")
 
     assert orjson.loads(base64.urlsafe_b64decode(payload + "==")) == {
-        "v": 1,
+        "v": 2,
         "uid": "018e9dbe-1d3d-7a5a-b437-9bfa65171b42",
         "sub": "reader",
+        "sv": 7,
         "iat": 1767261600,
         "exp": 1769853600,
     }
@@ -138,8 +141,15 @@ def test_malformed_token_is_rejected(token):
 @pytest.mark.parametrize(
     "payload",
     [
-        _payload(v=2),
-        _payload(v="1"),
+        _payload(v=3),
+        _payload(v=1),
+        _payload(v="2"),
+        {key: value for key, value in _payload().items() if key != "sv"},
+        _payload(sv="seven"),
+        _payload(sv="7"),
+        _payload(sv=7.0),
+        _payload(sv=True),
+        _payload(sv=None),
         {key: value for key, value in _payload().items() if key != "exp"},
         _payload(uid="not-a-uuid"),
         _payload(uid=5),
@@ -152,7 +162,14 @@ def test_malformed_token_is_rejected(token):
     ],
     ids=[
         "future-version",
+        "previous-version",
         "version-as-text",
+        "no-session-version",
+        "bad-session-version",
+        "session-version-as-text",
+        "session-version-as-float",
+        "session-version-as-bool",
+        "null-session-version",
         "missing-field",
         "bad-uuid",
         "uuid-as-number",

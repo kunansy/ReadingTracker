@@ -95,9 +95,13 @@ Users live in the database and are managed on the VM:
 `docker exec -it tracker-app python3 -m tracker.auth.cli create|set-password <username>`
 
 A login lasts `AUTH_SESSION_TTL` (30 days by default) and is a cookie signed with `AUTH_SECRET_KEY`;
-the server keeps no list of sessions. Logging out or changing a password therefore does not close
-a session that is already open elsewhere: to close them all, put a new `AUTH_SECRET_KEY`
-(`openssl rand -hex 32`) into `~/tracker/.env` and run `make deploy-tracker`.
+the cookie also carries the session counter of its user, which every request compares with the database.
+Logging out or changing a password raises the counter, which closes every session of that user,
+on every device; removing the user does the same. A new `AUTH_SECRET_KEY` (`openssl rand -hex 32`)
+in `~/tracker/.env` followed by `make deploy-tracker` closes the sessions of everyone.
+
+Restoring a backup restores the users as they were when it was taken, including the passwords
+and the session counters: change the password after restoring a backup older than the last change.
 
 The login is guarded by a request rate limit in nginx and by fail2ban, which bans an address for an hour
 after 10 refused logins in 10 minutes. To lift a ban: `sudo fail2ban-client set tracker-login unbanip <ip>`.

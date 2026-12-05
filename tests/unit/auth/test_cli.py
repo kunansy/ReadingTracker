@@ -63,10 +63,10 @@ async def test_create_stores_the_hashed_password(add_user, set_password):
     assert prompt.asked == ["Password: ", "Repeat the password: "]
 
 
-async def test_set_password_updates_the_hash_and_warns_about_open_sessions(
+async def test_set_password_updates_the_hash_and_reports_the_closed_sessions(
     add_user, set_password, caplog
 ):
-    caplog.set_level(logging.WARNING, logger=settings.LOGGER_NAME)
+    caplog.set_level(logging.INFO, logger=settings.LOGGER_NAME)
 
     code = await _run("set-password", "reader", prompt=_prompt(PASSWORD, PASSWORD))
 
@@ -75,7 +75,7 @@ async def test_set_password_updates_the_hash_and_warns_about_open_sessions(
         username="reader", password_hash=f"hash:{PASSWORD}"
     )
     add_user.assert_not_awaited()
-    assert "rotate AUTH_SECRET_KEY" in caplog.text
+    assert "Sessions opened with the old password are closed" in caplog.text
 
 
 async def test_password_is_stored_as_typed(add_user):

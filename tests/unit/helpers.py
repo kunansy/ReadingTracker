@@ -22,6 +22,7 @@ USERNAME = "reader"
 SESSION = tokens.Session(
     user_id=UUID(int=0xA11CE),
     username=USERNAME,
+    session_version=3,
     issued_at=datetime.datetime(2020, 1, 1),
     # valid both under the real clock and under the frozen NOW
     expires_at=datetime.datetime(2999, 1, 1),

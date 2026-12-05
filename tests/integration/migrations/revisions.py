@@ -37,6 +37,7 @@ REVISION_0007 = load("0007_drop_materials_index.py")
 REVISION_0008 = load("0008_listing_indexes.py")
 REVISION_0009 = load("0009_materials_tags_jsonb.py")
 REVISION_0010 = load("0010_users.py")
+REVISION_0011 = load("0011_users_session_version.py")
 ALL_REVISIONS = (
     REVISION_0001,
     REVISION_0002,
@@ -48,6 +49,7 @@ ALL_REVISIONS = (
     REVISION_0008,
     REVISION_0009,
     REVISION_0010,
+    REVISION_0011,
 )
 
 
