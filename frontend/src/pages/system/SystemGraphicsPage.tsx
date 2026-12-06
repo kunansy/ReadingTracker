@@ -58,11 +58,20 @@ function GraphicBlock({
   });
 
   return (
-    <section className="graphic-image" aria-labelledby={`graphic-header-${title.toLowerCase().replace(/\s+/g, '-')}`}>
-      <h3 id={`graphic-header-${title.toLowerCase().replace(/\s+/g, '-')}`} className="header">{title}</h3>
+    <section
+      className="graphic-image"
+      aria-labelledby={`graphic-header-${title.toLowerCase().replace(/\s+/g, "-")}`}
+    >
+      <h3 id={`graphic-header-${title.toLowerCase().replace(/\s+/g, "-")}`} className="header">
+        {title}
+      </h3>
       <div role="status" aria-live="polite">
         {q.isLoading ? <p>Loading graphic…</p> : null}
-        {q.error ? <p className="error" role="alert">Error: {q.error.message}</p> : null}
+        {q.error ? (
+          <p className="error" role="alert">
+            Error: {q.error.message}
+          </p>
+        ) : null}
       </div>
       {q.data?.image ? <SvgImg b64={q.data.image} title={title} /> : null}
       {!q.isLoading && !q.error && !q.data?.image ? <p>No graphic data available</p> : null}
@@ -93,28 +102,37 @@ export function SystemGraphicsPage() {
 
   const titles = materialsTitlesQ.data?.items ?? NO_TITLES;
   const materialOptions = useMemo(() => {
-    return Object.keys(titles).sort((a, b) =>
-      (titles[a] ?? "").localeCompare(titles[b] ?? ""),
-    );
+    return Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? ""));
   }, [titles]);
 
-  const handleMaterialChange = useCallback((next: string) => {
-    const p = new URLSearchParams(searchParams);
-    if (next) p.set("material_id", next);
-    else p.delete("material_id");
-    setSearchParams(p, { replace: true });
-  }, [searchParams, setSearchParams]);
+  const handleMaterialChange = useCallback(
+    (next: string) => {
+      const p = new URLSearchParams(searchParams);
+      if (next) p.set("material_id", next);
+      else p.delete("material_id");
+      setSearchParams(p, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
 
-  const handleDaysChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const next = e.target.value;
-    const p = new URLSearchParams(searchParams);
-    if (next) p.set("last_days", next);
-    else p.delete("last_days");
-    setSearchParams(p, { replace: true });
-  }, [searchParams, setSearchParams]);
+  const handleDaysChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const next = e.target.value;
+      const p = new URLSearchParams(searchParams);
+      if (next) p.set("last_days", next);
+      else p.delete("last_days");
+      setSearchParams(p, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
 
   if (materialReadingNowQ.isLoading) return <p role="status">Loading material…</p>;
-  if (materialReadingNowQ.error) return <p className="error" role="alert">{materialReadingNowQ.error.message}</p>;
+  if (materialReadingNowQ.error)
+    return (
+      <p className="error" role="alert">
+        {materialReadingNowQ.error.message}
+      </p>
+    );
 
   return (
     <>
@@ -159,13 +177,19 @@ export function SystemGraphicsPage() {
 
       <section role="status" aria-live="polite">
         {summaryQ.isLoading ? <p>Loading statistics…</p> : null}
-        {summaryQ.error ? <p className="error" role="alert">{summaryQ.error.message}</p> : null}
+        {summaryQ.error ? (
+          <p className="error" role="alert">
+            {summaryQ.error.message}
+          </p>
+        ) : null}
       </section>
 
       {summaryQ.data && (
         <>
           <section className="statistics" aria-labelledby="stats-header">
-            <h3 id="stats-header" className="header">Tracker statistics</h3>
+            <h3 id="stats-header" className="header">
+              Tracker statistics
+            </h3>
             {(() => {
               const stat = summaryQ.data.tracker_statistics;
               if (!stat) {
@@ -182,23 +206,25 @@ export function SystemGraphicsPage() {
                   <p>Mean: {stat.mean}</p>
                   <p>Median: {stat.median}</p>
                   <p>Total materials completed: {stat.total_materials_completed}</p>
-                  <ul
-                    className="tab-text"
-                    role="list"
-                  >
+                  <ul className="tab-text" role="list">
                     {Object.entries(stat.materials_completed).map(([material_type, count]) => (
-                      <li key={material_type} style={{textTransform: "capitalize"}} role="listitem">
+                      <li
+                        key={material_type}
+                        style={{ textTransform: "capitalize" }}
+                        role="listitem"
+                      >
                         {material_type}: {count} items
                       </li>
                     ))}
                   </ul>
                   <p>Total pages read: {stat.total_pages_read}</p>
-                  <ul
-                    className="tab-text"
-                    role="list"
-                  >
+                  <ul className="tab-text" role="list">
                     {Object.entries(stat.pages_read).map(([material_type, count]) => (
-                      <li key={material_type} style={{textTransform: "capitalize"}} role="listitem">
+                      <li
+                        key={material_type}
+                        style={{ textTransform: "capitalize" }}
+                        role="listitem"
+                      >
                         {material_type}: {count} items
                       </li>
                     ))}
@@ -206,14 +232,14 @@ export function SystemGraphicsPage() {
                   <p>Would be total: {stat.would_be_total}</p>
                   {stat.max_log_record ? (
                     <p>
-                      Max: {stat.max_log_record.count}, {stat.max_log_record.date},
-                      «{stat.max_log_record.material_title}»
+                      Max: {stat.max_log_record.count}, {stat.max_log_record.date}, «
+                      {stat.max_log_record.material_title}»
                     </p>
                   ) : null}
                   {stat.min_log_record ? (
                     <p>
-                      Min: {stat.min_log_record.count}, {stat.min_log_record.date},
-                      «{stat.min_log_record.material_title}»
+                      Min: {stat.min_log_record.count}, {stat.min_log_record.date}, «
+                      {stat.min_log_record.material_title}»
                     </p>
                   ) : null}
                 </>
@@ -235,7 +261,9 @@ export function SystemGraphicsPage() {
             />
           ) : materialReadingNowQ.isPending ? null : (
             <section className="graphic-image" aria-labelledby="graphic-header-reading-progress">
-              <h3 id="graphic-header-reading-progress" className="header">Reading progress</h3>
+              <h3 id="graphic-header-reading-progress" className="header">
+                Reading progress
+              </h3>
               <p role="status">Select a material to see reading progress.</p>
             </section>
           )}

@@ -1,13 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
-import {useState, useCallback, useMemo, useEffect} from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
 import type { AddNoteRequest } from "../../api/schema";
 import { CelebrateButton } from "../../components/CelebrateButton";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
-import {isUuid} from "../../utils/isUuid";
-import {SpellTextarea} from "../../components/SpellTextarea";
+import { isUuid } from "../../utils/isUuid";
+import { SpellTextarea } from "../../components/SpellTextarea";
 import { loadWithTtl, saveWithTtl } from "../../lib/ttlStorage";
 import { NoteDraft, parseNoteDraft, resolveNoteDraft } from "./noteDraft";
 import { useMaterial, useMaterialTitles } from "../../materials/queries";
@@ -25,7 +25,6 @@ type AddNoteForm = NoteDraft & {
 };
 
 const NOTE_DRAFT_TTL_MS = 12 * 60 * 60 * 1000;
-
 
 export function AddNotePage() {
   const [searchParams] = useSearchParams();
@@ -63,7 +62,7 @@ export function AddNotePage() {
   }, [materialQ.data?.material.material_type]);
 
   const updateFormData = useCallback((updates: Partial<AddNoteForm>) => {
-    setFormData(prev => ({ ...prev, ...updates }));
+    setFormData((prev) => ({ ...prev, ...updates }));
     setError(null);
   }, []);
 
@@ -85,7 +84,7 @@ export function AddNotePage() {
       return unwrap(api.POST("/api/v1/notes/add", { body }));
     },
     onMutate: async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       setSuccessId("optimistic");
     },
     onSuccess: (data, request) => {
@@ -94,7 +93,7 @@ export function AddNotePage() {
       const draft: NoteDraft = { materialId, chapter, page };
       saveWithTtl(NOTE_DRAFT_KEY, draft, NOTE_DRAFT_TTL_MS);
       // Fields edited while the request was in flight were not submitted, so they are kept.
-      setFormData(prev => ({
+      setFormData((prev) => ({
         ...prev,
         title: prev.title === request.title ? "" : prev.title,
         content: prev.content === request.content ? "" : prev.content,
@@ -113,9 +112,7 @@ export function AddNotePage() {
   const availableTags = tagListQ.data?.tags ?? [];
 
   const materialOptions = useMemo(() => {
-    return Object.keys(titles).sort((a, b) =>
-        (titles[a] ?? "").localeCompare(titles[b] ?? ""),
-    );
+    return Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? ""));
   }, [titles]);
 
   const loadError = titlesQ.error || tagListQ.error;
@@ -124,116 +121,114 @@ export function AddNotePage() {
   }
 
   if (!titlesQ.isLoading && !hasTitles) {
-    return <div className="not-found"><p className="message">No materials found</p></div>;
+    return (
+      <div className="not-found">
+        <p className="message">No materials found</p>
+      </div>
+    );
   }
 
   return (
-      <>
-        {materialQ.error ? (
-            <p className="error" role="alert">Failed to load material: {materialQ.error.message}</p>
-        ) : null}
-        {successId ? (
-            <div className="alert success hover add-note-alert" id={successId}>
-              {successId === "optimistic" ? "Pending..." : `Note '${successId}' created`}
-            </div>
-        ) : null}
-        <div className="form">
-          <form
-              onSubmit={(e) => {
+    <>
+      {materialQ.error ? (
+        <p className="error" role="alert">
+          Failed to load material: {materialQ.error.message}
+        </p>
+      ) : null}
+      {successId ? (
+        <div className="alert success hover add-note-alert" id={successId}>
+          {successId === "optimistic" ? "Pending..." : `Note '${successId}' created`}
+        </div>
+      ) : null}
+      <div className="form">
+        <form
+          onSubmit={(e) => {
             e.preventDefault();
             setError(null);
             addMut.mutate(formData);
           }}
-          >
-            <fieldset className="fieldset">
-              <legend className="legend">Add note</legend>
+        >
+          <fieldset className="fieldset">
+            <legend className="legend">Add note</legend>
 
-              <ComboboxRoot
-                  options={materialOptions}
-                  getOptionLabel={(id) => titles[id] || id}
-                  value={formData.materialId}
-                  onChange={(id) => updateFormData({ materialId: id })}
-              >
-                <ComboboxInput
-                    placeholder="Choose a material"
-                    className="input"
-                    title="ID of the material"
-                />
-                <ComboboxList />
-              </ComboboxRoot>
-
-              <input
-                  className="input"
-                  placeholder="Enter a title"
-                  value={formData.title}
-                  title="Title of the note"
-                  onChange={(e) => updateFormData({ title: e.target.value })}
+            <ComboboxRoot
+              options={materialOptions}
+              getOptionLabel={(id) => titles[id] || id}
+              value={formData.materialId}
+              onChange={(id) => updateFormData({ materialId: id })}
+            >
+              <ComboboxInput
+                placeholder="Choose a material"
+                className="input"
+                title="ID of the material"
               />
+              <ComboboxList />
+            </ComboboxRoot>
 
-              <SpellTextarea
-                  className="input note-content-input"
-                  placeholder="Enter a content"
-                  value={formData.content}
-                  onChange={(content) => updateFormData({ content })}
-              />
+            <input
+              className="input"
+              placeholder="Enter a title"
+              value={formData.title}
+              title="Title of the note"
+              onChange={(e) => updateFormData({ title: e.target.value })}
+            />
 
-              <ComboboxRoot
-                  multiple
-                  options={availableTags}
-                  getOptionLabel={(tag) => `#${tag}`}
-                  value={formData.tags}
-                  onChange={(tags) => updateFormData({ tags })}
-                  allowCreate
-                  sanitizeInput={sanitizeTagInput}
-                  toCreated={toTag}
-                  maxSelected={TAGS_MAX_ITEMS}
-              >
-                <ComboboxInput
-                    className="input"
-                    placeholder="Enter tags"
-                    title="Tags for the note"
-                />
-                <ComboboxList />
-              </ComboboxRoot>
+            <SpellTextarea
+              className="input note-content-input"
+              placeholder="Enter a content"
+              value={formData.content}
+              onChange={(content) => updateFormData({ content })}
+            />
 
-              <input
-                  className="input"
-                  placeholder="Enter a link"
-                  value={formData.linkId}
-                  title="Link to the other note"
-                  onChange={(e) => updateFormData({ linkId: e.target.value })}
-              />
+            <ComboboxRoot
+              multiple
+              options={availableTags}
+              getOptionLabel={(tag) => `#${tag}`}
+              value={formData.tags}
+              onChange={(tags) => updateFormData({ tags })}
+              allowCreate
+              sanitizeInput={sanitizeTagInput}
+              toCreated={toTag}
+              maxSelected={TAGS_MAX_ITEMS}
+            >
+              <ComboboxInput className="input" placeholder="Enter tags" title="Tags for the note" />
+              <ComboboxList />
+            </ComboboxRoot>
 
-              <input
-                  className="input"
-                  placeholder={`Enter a ${chapterName.toLowerCase()}`}
-                  value={formData.chapter}
-                  title={`${chapterName} where the note might be found`}
-                  onChange={(e) => updateFormData({ chapter: e.target.value })}
-              />
+            <input
+              className="input"
+              placeholder="Enter a link"
+              value={formData.linkId}
+              title="Link to the other note"
+              onChange={(e) => updateFormData({ linkId: e.target.value })}
+            />
 
-              <input
-                  className="input"
-                  type="number"
-                  placeholder={`Enter a ${pageName.toLowerCase()}`}
-                  value={formData.page || ""}
-                  title={`${pageName} where the note might be found`}
-                  onChange={(e) => updateFormData({ page: Number(e.target.value) || 0 })}
-                  min={0}
-              />
+            <input
+              className="input"
+              placeholder={`Enter a ${chapterName.toLowerCase()}`}
+              value={formData.chapter}
+              title={`${chapterName} where the note might be found`}
+              onChange={(e) => updateFormData({ chapter: e.target.value })}
+            />
 
-              <CelebrateButton
-                  type="submit"
-                  className="submit-button"
-                  disabled={addMut.isPending}
-              >
-                {addMut.isPending ? "Pending..." : "Add"}
-              </CelebrateButton>
-            </fieldset>
-          </form>
-        </div>
+            <input
+              className="input"
+              type="number"
+              placeholder={`Enter a ${pageName.toLowerCase()}`}
+              value={formData.page || ""}
+              title={`${pageName} where the note might be found`}
+              onChange={(e) => updateFormData({ page: Number(e.target.value) || 0 })}
+              min={0}
+            />
 
-        {error && <p className="error">{error}</p>}
-      </>
+            <CelebrateButton type="submit" className="submit-button" disabled={addMut.isPending}>
+              {addMut.isPending ? "Pending..." : "Add"}
+            </CelebrateButton>
+          </fieldset>
+        </form>
+      </div>
+
+      {error && <p className="error">{error}</p>}
+    </>
   );
 }

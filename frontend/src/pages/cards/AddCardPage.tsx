@@ -10,20 +10,15 @@ import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { CelebrateButton } from "../../components/CelebrateButton";
-import {
-  ComboboxInput,
-  ComboboxList,
-  ComboboxRoot,
-} from "../../components/Combobox";
-import {isUuid} from "../../utils/isUuid";
-import {SpellTextarea} from "../../components/SpellTextarea";
-import {parseMarkdown} from "../../utils/parseMarkdown";
+import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import { isUuid } from "../../utils/isUuid";
+import { SpellTextarea } from "../../components/SpellTextarea";
+import { parseMarkdown } from "../../utils/parseMarkdown";
 import { stripHtml } from "../../utils/stripHtml";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
 
 const NOTES_PAGE_SIZE = 100;
-
 
 const NO_NOTES: SearchNotesItem[] = [];
 
@@ -58,7 +53,11 @@ export function AddCardPage() {
   const notesNextToken = notesPagination.cursor;
 
   const notesQ = useQuery({
-    queryKey: noteKeys.search({ materialId: notesMaterialId, nextToken: notesNextToken, order: notesPagination.order }),
+    queryKey: noteKeys.search({
+      materialId: notesMaterialId,
+      nextToken: notesNextToken,
+      order: notesPagination.order,
+    }),
     placeholderData: keepPreviousData,
     queryFn: () =>
       unwrap(
@@ -161,11 +160,7 @@ export function AddCardPage() {
   }
   const loadError = metaQ.error || notesWithCardsQ.error;
   if (loadError) {
-    return (
-      <p className="error">
-        {loadError.message || "Failed to load data"}
-      </p>
-    );
+    return <p className="error">{loadError.message || "Failed to load data"}</p>;
   }
 
   return (
@@ -175,20 +170,20 @@ export function AddCardPage() {
           Search notes | {notesQ.data?.total_count ?? 0} items
         </h3>
         {materialsTitles[materialId] ? (
-            <h3 className="material-title">«{materialsTitles[materialId]}»</h3>
+          <h3 className="material-title">«{materialsTitles[materialId]}»</h3>
         ) : null}
         {notesQ.error ? (
           <PageLoadError pagination={notesPagination} error={notesQ.error} />
         ) : (
           <>
-        <PageNav
-          pagination={notesPagination}
-          nextToken={notesQ.data?.next_token}
-          isBusy={notesQ.isPlaceholderData}
-        />
-        <ul className="note-picker" id="notes-list">
-          {notes.map((n) => (
-              <li
+            <PageNav
+              pagination={notesPagination}
+              nextToken={notesQ.data?.next_token}
+              isBusy={notesQ.isPlaceholderData}
+            />
+            <ul className="note-picker" id="notes-list">
+              {notes.map((n) => (
+                <li
                   key={n.note_id}
                   className={[
                     "note",
@@ -207,21 +202,21 @@ export function AddCardPage() {
                     p.set("note_id", n.note_id);
                     setSearchParams(p, { replace: true });
                   }}
-              >
-                <p
+                >
+                  <p
                     className="note-content"
                     dangerouslySetInnerHTML={{ __html: parseMarkdown(n.content) }}
-                />
-                <p className="note-page">Page: {n.page}</p>
-                <p className="note-id">ID: {n.note_id}</p>
-              </li>
-          ))}
-        </ul>
-        <PageNav
-          pagination={notesPagination}
-          nextToken={notesQ.data?.next_token}
-          isBusy={notesQ.isPlaceholderData}
-        />
+                  />
+                  <p className="note-page">Page: {n.page}</p>
+                  <p className="note-id">ID: {n.note_id}</p>
+                </li>
+              ))}
+            </ul>
+            <PageNav
+              pagination={notesPagination}
+              nextToken={notesQ.data?.next_token}
+              isBusy={notesQ.isPlaceholderData}
+            />
           </>
         )}
       </div>
@@ -292,28 +287,25 @@ export function AddCardPage() {
               return n ? stripHtml(n.content) : "";
             }}
           >
-            <ComboboxInput
-              className="input"
-              placeholder="Choose a note"
-            />
+            <ComboboxInput className="input" placeholder="Choose a note" />
             <ComboboxList />
           </ComboboxRoot>
 
-        <SpellTextarea
-          value={question}
-          onChange={setQuestion}
-          className="input"
-          id="input-question"
-          placeholder="Enter a question"
-        />
+          <SpellTextarea
+            value={question}
+            onChange={setQuestion}
+            className="input"
+            id="input-question"
+            placeholder="Enter a question"
+          />
 
-        <SpellTextarea
-          value={answer}
-          onChange={setAnswer}
-          className="input"
-          id="input-answer"
-          placeholder="Enter an answer (optional)"
-        />
+          <SpellTextarea
+            value={answer}
+            onChange={setAnswer}
+            className="input"
+            id="input-answer"
+            placeholder="Enter an answer (optional)"
+          />
 
           <CelebrateButton type="submit" className="submit-button">
             Add

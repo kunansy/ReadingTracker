@@ -7,7 +7,7 @@ import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
-import {CelebrateButton} from "../../components/CelebrateButton";
+import { CelebrateButton } from "../../components/CelebrateButton";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { dateInputValue } from "../../utils/dateInputValue";
 import { PageNav } from "../../components/PageNav";
@@ -44,7 +44,7 @@ export function ListMaterialsQueuePage() {
   });
 
   const startMut = useMutation({
-    mutationFn: (p: { materialId: string; startedAt: string}) =>
+    mutationFn: (p: { materialId: string; startedAt: string }) =>
       unwrapEmpty(
         api.POST("/api/v1/materials/{material_id}/start", {
           params: { path: { material_id: p.materialId } },
@@ -68,15 +68,15 @@ export function ListMaterialsQueuePage() {
 
   const materialMenuItems = useCallback(
     (materialId: string): MenuItem[] => [
-        {
-          label: "Edit",
-          action: () => {
-            navigate(`/materials/update?material_id=${materialId}`, {
-              state: { from: location.pathname + location.search },
-            });
-          },
+      {
+        label: "Edit",
+        action: () => {
+          navigate(`/materials/update?material_id=${materialId}`, {
+            state: { from: location.pathname + location.search },
+          });
         },
-      ],
+      },
+    ],
     [navigate, location.pathname, location.search],
   );
 
@@ -93,11 +93,7 @@ export function ListMaterialsQueuePage() {
 
   return (
     <>
-      <PageNav
-        pagination={pagination}
-        nextToken={data.next_token}
-        isBusy={q.isPlaceholderData}
-      />
+      <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
       {data.estimates.map((estimate, i) => {
         const material = estimate.material;
         const il = itemsLabel(material.material_type);
@@ -132,82 +128,74 @@ export function ListMaterialsQueuePage() {
               {" "}
               Expected mean: {mean === undefined ? "n/a" : `${Math.ceil(mean)} ${ill} per day`}{" "}
             </p>
-            <div
-                className="form start"
-                title={`Start the material id=${material.material_id}`}
-            >
+            <div className="form start" title={`Start the material id=${material.material_id}`}>
               <button
-                  type="button"
-                  className="submit-button"
-                  onClick={() => {
-                    openStart(material.material_id);
-                  }}
+                type="button"
+                className="submit-button"
+                onClick={() => {
+                  openStart(material.material_id);
+                }}
               >
                 Start
               </button>
             </div>
-
           </div>
         );
       })}
-      <PageNav
-        pagination={pagination}
-        nextToken={data.next_token}
-        isBusy={q.isPlaceholderData}
-      />
+      <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
       <dialog
-          ref={dialogRef}
-          id="start-material-dialog"
-          className="complete-material-dialog"
-          onClose={() => {
-            setStartId(null);
-          }}
+        ref={dialogRef}
+        id="start-material-dialog"
+        className="complete-material-dialog"
+        onClose={() => {
+          setStartId(null);
+        }}
       >
         <p className="complete-material-dialog__title">Start date</p>
         <p>
           <label className="complete-material-dialog__label">
             Date{" "}
             <input
-                type="date"
-                id="start-material-date"
-                className="complete-material-dialog__date"
-                required
-                value={dateStr}
-                onChange={(e) => {
-                  setDateStr(e.target.value);
-                }}
+              type="date"
+              id="start-material-date"
+              className="complete-material-dialog__date"
+              required
+              value={dateStr}
+              onChange={(e) => {
+                setDateStr(e.target.value);
+              }}
             />
           </label>
         </p>
         <div className="complete-material-dialog__actions">
           <button
-              type="button"
-              id="start-material-cancel"
-              className="submit-button"
-              onClick={() => {
-                dialogRef.current?.close();
-              }}
+            type="button"
+            id="start-material-cancel"
+            className="submit-button"
+            onClick={() => {
+              dialogRef.current?.close();
+            }}
           >
             Cancel
           </button>
           <CelebrateButton
-              id="start-material-confirm"
-              className="submit-button"
-              onClick={async () => {
-                if (!startId || !dateStr) {
-                  return;
-                }
-                try {
-                  await startMut.mutateAsync({
-                    materialId: startId,
-                    startedAt: dateStr,
-                  });
-                  dialogRef.current?.close();
-                  navigate("/materials/reading#header");
-                } catch (err) {
-                  window.alert(errorMessage(err));
-                }
-              }}
+            id="start-material-confirm"
+            className="submit-button"
+            onClick={async () => {
+              if (!startId || !dateStr) {
+                return;
+              }
+              try {
+                await startMut.mutateAsync({
+                  materialId: startId,
+                  startedAt: dateStr,
+                });
+                dialogRef.current?.close();
+                navigate("/materials/reading#header");
+              } catch (err) {
+                window.alert(errorMessage(err));
+              }
+            }}
           >
             Start
           </CelebrateButton>

@@ -36,22 +36,22 @@ export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterial
 
   const materialMenuItems = useCallback(
     (materialId: string): MenuItem[] => [
-        {
-          label: "Edit",
-          action: async () =>
-            navigate(`/materials/update?material_id=${materialId}`, {
-              state: { from: location.pathname + location.search },
-            }),
-        },
-        {
-          label: "Open notes",
-          action: async () => navigate(`/notes?material_id=${materialId}`),
-        },
-        {
-          label: "Add note",
-          action: async () => navigate(`/notes/add?material_id=${materialId}`),
-        },
-      ],
+      {
+        label: "Edit",
+        action: async () =>
+          navigate(`/materials/update?material_id=${materialId}`, {
+            state: { from: location.pathname + location.search },
+          }),
+      },
+      {
+        label: "Open notes",
+        action: async () => navigate(`/notes?material_id=${materialId}`),
+      },
+      {
+        label: "Add note",
+        action: async () => navigate(`/notes/add?material_id=${materialId}`),
+      },
+    ],
     [navigate, location.pathname, location.search],
   );
 

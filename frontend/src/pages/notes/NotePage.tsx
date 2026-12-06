@@ -7,8 +7,8 @@ import type { GetMaterialResponse, GetNoteLinksResponse, GetNoteResponse } from 
 import { NetworkIframe } from "../../components/NetworkIframe";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { QueryStateFromResult } from "../../components/QueryState";
-import {parseMarkdown} from "../../utils/parseMarkdown";
-import {isUuid} from "../../utils/isUuid";
+import { parseMarkdown } from "../../utils/parseMarkdown";
+import { isUuid } from "../../utils/isUuid";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
@@ -44,7 +44,9 @@ export function NotePage() {
   const noteLinksQ = useQuery({
     queryKey: noteKeys.links(noteId, linksNextToken, linksPagination.order),
     placeholderData: (previous, previousQuery) =>
-      previousQuery && isLinksKeyOf(previousQuery.queryKey, noteId) ? keepPreviousData(previous) : undefined,
+      previousQuery && isLinksKeyOf(previousQuery.queryKey, noteId)
+        ? keepPreviousData(previous)
+        : undefined,
     enabled: Boolean(noteId),
     queryFn: () =>
       unwrap(
@@ -78,127 +80,131 @@ export function NotePage() {
 
   return (
     <>
-    <div className="note-root-page">
-      <QueryStateFromResult
-        query={q}
-        loading={<p>Loading note…</p>}
-        errorRenderer={(err) => <p className="error">Note error: {errorMessage(err)}</p>}
-      >
-        {(noteResponse: GetNoteResponse | undefined) => {
-          const note = noteResponse?.note;
-          if (!note) {
-            return <p>Note not found</p>;
-          }
-          const linkTo = noteLinksQ.data?.link_to;
+      <div className="note-root-page">
+        <QueryStateFromResult
+          query={q}
+          loading={<p>Loading note…</p>}
+          errorRenderer={(err) => <p className="error">Note error: {errorMessage(err)}</p>}
+        >
+          {(noteResponse: GetNoteResponse | undefined) => {
+            const note = noteResponse?.note;
+            if (!note) {
+              return <p>Note not found</p>;
+            }
+            const linkTo = noteLinksQ.data?.link_to;
 
-          return (
-            <>
-              <div className="to-link">
-                {linkTo ? (
-                  <div
-                    className="note-link"
-                    onClick={() => navigate(`/notes/${linkTo.note_id}`)}
-                    title={linkTo.info}
+            return (
+              <>
+                <div className="to-link">
+                  {linkTo ? (
+                    <div
+                      className="note-link"
+                      onClick={() => navigate(`/notes/${linkTo.note_id}`)}
+                      title={linkTo.info}
+                    />
+                  ) : null}
+                </div>
+
+                <div className={`note ${note.is_deleted ? "deleted" : ""}`} id={note.note_id}>
+                  <p className="little-text">Note number: {note.note_number}</p>
+                  <p className="medium-text hover">Note id: {note.note_id}</p>
+                  {note.title ? <p className="note-title large-text">«{note.title}»</p> : null}
+                  <p
+                    className="note-content"
+                    dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
                   />
-                ) : null}
-              </div>
+                  <NoteTags tags={note.tags} />
+                  <NoteLinkRef linkId={note.link_id} />
+                  <p className="medium-text">
+                    {pageName}: {note.page} of {materialQ.data?.material.pages}
+                  </p>
+                  <p className="medium-text">Added at: {note.added_at}</p>
+                  <hr />
 
-              <div className={`note ${note.is_deleted ? "deleted" : ""}`} id={note.note_id}>
-                <p className="little-text">Note number: {note.note_number}</p>
-                <p className="medium-text hover">Note id: {note.note_id}</p>
-                {note.title ? (
-                  <p className="note-title large-text">«{note.title}»</p>
-                ) : null}
-                <p
-                  className="note-content"
-                  dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
-                />
-                <NoteTags tags={note.tags} />
-                <NoteLinkRef linkId={note.link_id} />
-                <p className="medium-text">{pageName}: {note.page} of {materialQ.data?.material.pages}</p>
-                <p className="medium-text">Added at: {note.added_at}</p>
-                <hr />
+                  <QueryStateFromResult
+                    query={materialQ}
+                    loading={<p className="medium-text">Loading material info…</p>}
+                    errorRenderer={(err) => (
+                      <p className="error">Material error: {errorMessage(err)}</p>
+                    )}
+                  >
+                    {(materialResponse: GetMaterialResponse | undefined) => {
+                      const material = materialResponse?.material;
+                      if (!material) {
+                        return <p>Material not found</p>;
+                      }
+                      return (
+                        <>
+                          <p className="medium-text">Material id: {material.material_id}</p>
+                          <p className="medium-text">Material title: «{material.title}»</p>
+                          <p className="medium-text">Material authors: {material.authors}</p>
+                          <p className="medium-text">Material type: {material.material_type}</p>
+                          <p className="medium-text">
+                            Is material outlined: {material.is_outlined ? "Yes" : "No"}
+                          </p>
+                        </>
+                      );
+                    }}
+                  </QueryStateFromResult>
+
+                  {typeof note.links_count === "number" ? (
+                    <p className="medium-text" title="How many notes link to this one">
+                      Links count: {note.links_count}
+                    </p>
+                  ) : null}
+
+                  {note.is_deleted ? <p className="error">Deleted</p> : null}
+                </div>
 
                 <QueryStateFromResult
-                  query={materialQ}
-                  loading={<p className="medium-text">Loading material info…</p>}
+                  query={noteLinksQ}
+                  loading={<p>Loading note links…</p>}
                   errorRenderer={(err) => (
-                    <p className="error">Material error: {errorMessage(err)}</p>
+                    <PageLoadError pagination={linksPagination} error={err} />
                   )}
                 >
-                  {( materialResponse: GetMaterialResponse | undefined ) => {
-                    const material = materialResponse?.material;
-                    if (!material) {
-                      return <p>Material not found</p>;
+                  {(linksFromResponse: GetNoteLinksResponse | undefined) => {
+                    const links_from = linksFromResponse?.links_from;
+                    if (!links_from) {
+                      return <p>Note links not found</p>;
                     }
-                    return <>
-                      <p className="medium-text">Material id: {material.material_id}</p>
-                      <p className="medium-text">Material title: «{material.title}»</p>
-                      <p className="medium-text">Material authors: {material.authors}</p>
-                      <p className="medium-text">Material type: {material.material_type}</p>
-                      <p className="medium-text">
-                        Is material outlined: {material.is_outlined ? "Yes" : "No"}
-                      </p>
-                    </>
+                    return (
+                      <>
+                        <PageNav
+                          pagination={linksPagination}
+                          nextToken={linksFromResponse.next_token}
+                          isBusy={noteLinksQ.isPlaceholderData}
+                        />
+                        {links_from.length ? (
+                          <div className="from-links">
+                            {links_from.map((link) => (
+                              <div
+                                className="note-link"
+                                key={link.note_id}
+                                onClick={() => navigate(`/notes/${link.note_id}`)}
+                                title={link.info}
+                              />
+                            ))}
+                          </div>
+                        ) : null}
+                        <PageNav
+                          pagination={linksPagination}
+                          nextToken={linksFromResponse.next_token}
+                          isBusy={noteLinksQ.isPlaceholderData}
+                        />
+                      </>
+                    );
                   }}
                 </QueryStateFromResult>
-
-                {typeof note.links_count === "number" ? (
-                  <p className="medium-text" title="How many notes link to this one">
-                    Links count: {note.links_count}
-                  </p>
-                ) : null}
-
-                {note.is_deleted ? <p className="error">Deleted</p> : null}
-              </div>
-
-              <QueryStateFromResult
-                query={noteLinksQ}
-                loading={<p>Loading note links…</p>}
-                errorRenderer={(err) => <PageLoadError pagination={linksPagination} error={err} />}
-              >
-                {( linksFromResponse: GetNoteLinksResponse | undefined) => {
-                  const links_from = linksFromResponse?.links_from;
-                  if (!links_from) {
-                    return <p>Note links not found</p>;
-                  }
-                  return (
-                    <>
-                      <PageNav
-                        pagination={linksPagination}
-                        nextToken={linksFromResponse.next_token}
-                        isBusy={noteLinksQ.isPlaceholderData}
-                      />
-                      {links_from.length ? (
-                        <div className="from-links">
-                          {links_from.map((link) => (
-                            <div
-                              className="note-link"
-                              key={link.note_id}
-                              onClick={() => navigate(`/notes/${link.note_id}`)}
-                              title={link.info}
-                            />
-                          ))}
-                        </div>
-                      ) : null}
-                      <PageNav
-                        pagination={linksPagination}
-                        nextToken={linksFromResponse.next_token}
-                        isBusy={noteLinksQ.isPlaceholderData}
-                      />
-                    </>
-                  );
-                }}
-              </QueryStateFromResult>
-            </>
-          );
-        }}
-      </QueryStateFromResult>
-    </div>
+              </>
+            );
+          }}
+        </QueryStateFromResult>
+      </div>
 
       {Boolean(noteId) && isUuid(noteId) ? (
         <NetworkIframe key={noteId} noteId={noteId} title="Note links network" />
-      ): null}
-      </>
+      ) : null}
+    </>
   );
 }

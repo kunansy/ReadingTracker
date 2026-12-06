@@ -1,6 +1,6 @@
-import {useMutation, useQueryClient} from "@tanstack/react-query";
-import {useEffect, useRef, useState} from "react";
-import {useLocation, useNavigate, useSearchParams} from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
 import {
@@ -9,9 +9,9 @@ import {
   materialTypesEnumValues,
   type UpdateMaterialRequest,
 } from "../../api/schema";
-import {useAltchHotkeys} from "../../hooks/useAltchHotkeys";
+import { useAltchHotkeys } from "../../hooks/useAltchHotkeys";
 import { isMaterialType } from "../../types";
-import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox";
+import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { materialKeys, useMaterial, useMaterialTags } from "../../materials/queries";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
@@ -171,27 +171,27 @@ export function UpdateMaterialPage() {
             />
 
             <ComboboxRoot
-                value={materialType}
-                onChange={(value) => {
-                  if (isMaterialType(value)) {
-                    setMaterialType(value);
-                  }
-                }}
-                options={materialTypesEnumValues}
+              value={materialType}
+              onChange={(value) => {
+                if (isMaterialType(value)) {
+                  setMaterialType(value);
+                }
+              }}
+              options={materialTypesEnumValues}
             >
               <ComboboxInput placeholder="Enter a material type" />
               <ComboboxList />
             </ComboboxRoot>
 
             <ComboboxRoot
-                value={tags}
-                onChange={setTags}
-                options={materialTags}
-                multiple
-                allowCreate
-                sanitizeInput={sanitizeTagInput}
-                toCreated={toTag}
-                maxSelected={TAGS_MAX_ITEMS}
+              value={tags}
+              onChange={setTags}
+              options={materialTags}
+              multiple
+              allowCreate
+              sanitizeInput={sanitizeTagInput}
+              toCreated={toTag}
+              maxSelected={TAGS_MAX_ITEMS}
             >
               <ComboboxInput placeholder="Enter tags" />
               <ComboboxList />

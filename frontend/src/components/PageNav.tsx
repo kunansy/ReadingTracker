@@ -32,11 +32,7 @@ export function PageNav({ pagination, nextToken, isBusy = false }: PageNavProps)
   };
 
   return (
-    <nav
-      className="form hints page-nav"
-      aria-label="Pagination"
-      aria-busy={isBusy}
-    >
+    <nav className="form hints page-nav" aria-label="Pagination" aria-busy={isBusy}>
       {hasPages && (
         <button
           type="button"

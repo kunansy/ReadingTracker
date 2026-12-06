@@ -12,9 +12,7 @@ export function CardsSubnav() {
         <NavLink
           key={to}
           to={to}
-          className={({ isActive }) =>
-            `${className}${isActive ? " active" : ""}`.trim()
-          }
+          className={({ isActive }) => `${className}${isActive ? " active" : ""}`.trim()}
         >
           {name}
         </NavLink>

@@ -6,14 +6,13 @@ import { api, errorMessage, unwrap, unwrapEmpty } from "../../api/client";
 import type { UpdateNoteRequest } from "../../api/schema";
 import { CelebrateButton } from "../../components/CelebrateButton";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
-import {isUuid} from "../../utils/isUuid";
-import {SpellTextarea} from "../../components/SpellTextarea";
+import { isUuid } from "../../utils/isUuid";
+import { SpellTextarea } from "../../components/SpellTextarea";
 import { useMaterialTitles } from "../../materials/queries";
 import { noteKeys, useNote, useNoteTags } from "../../notes/queries";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 import { NO_TITLES } from "../../materials/queries";
-
 
 export function UpdateNotePage() {
   const qc = useQueryClient();
@@ -88,9 +87,7 @@ export function UpdateNotePage() {
 
   const titles = materialTitlesQ.data?.items ?? NO_TITLES;
   const materialOptions = useMemo(() => {
-    return Object.keys(titles).sort((a, b) =>
-        (titles[a] ?? "").localeCompare(titles[b] ?? ""),
-    );
+    return Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? ""));
   }, [titles]);
 
   // The form is filled once per note: a background refetch must not overwrite what is typed.
@@ -124,117 +121,117 @@ export function UpdateNotePage() {
   const noteTags = noteTagsQ.data?.tags ?? [];
 
   return (
-      <>
+    <>
       {isDeleted ? <p className="error">This note is deleted. Editing may be unsafe.</p> : null}
 
-        <div className="form">
-          <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setError(null);
-                updateMut.mutate();
+      <div className="form">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setError(null);
+            updateMut.mutate();
+          }}
+        >
+          <fieldset className="fieldset">
+            <legend className="legend"> Update </legend>
+
+            <ComboboxRoot
+              options={materialOptions}
+              value={materialId}
+              onChange={(next) => {
+                setMaterialId(next);
               }}
-          >
-            <fieldset className="fieldset">
-              <legend className="legend"> Update </legend>
+              getOptionLabel={(id) => titles[id] ?? ""}
+            >
+              <ComboboxInput className="input" placeholder="Choose a material" />
+              <ComboboxList />
+            </ComboboxRoot>
+            <input
+              className="input"
+              placeholder="Enter a title"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+              }}
+            />
 
-              <ComboboxRoot
-                  options={materialOptions}
-                  value={materialId}
-                  onChange={(next) => {
-                    setMaterialId(next);
-                  }}
-                  getOptionLabel={(id) => titles[id] ?? ""}
-              >
-                <ComboboxInput className="input" placeholder="Choose a material" />
-                <ComboboxList />
-              </ComboboxRoot>
-              <input
-                  className="input"
-                  placeholder="Enter a title"
-                  value={title}
-                  onChange={(e) => {
-                    setTitle(e.target.value);
-                  }}
-              />
+            <SpellTextarea
+              className="input note-content-input"
+              placeholder="Enter a content"
+              value={content}
+              onChange={setContent}
+            />
 
-              <SpellTextarea
-                  className="input note-content-input"
-                  placeholder="Enter a content"
-                  value={content}
-                  onChange={setContent}
-              />
+            <ComboboxRoot
+              value={tags}
+              onChange={(e) => {
+                setTags(e);
+              }}
+              options={noteTags}
+              multiple
+              allowCreate
+              sanitizeInput={sanitizeTagInput}
+              toCreated={toTag}
+              maxSelected={TAGS_MAX_ITEMS}
+            >
+              <ComboboxInput placeholder="Enter tags" />
+              <ComboboxList />
+            </ComboboxRoot>
+            <input
+              className="input"
+              placeholder="Enter a link"
+              value={linkId}
+              onChange={(e) => {
+                setLinkId(e.target.value);
+              }}
+            />
+            <input
+              className="input"
+              placeholder="Enter a chapter"
+              value={chapter}
+              onChange={(e) => {
+                setChapter(e.target.value);
+              }}
+            />
+            <input
+              className="input"
+              type="number"
+              placeholder="Enter a page number"
+              value={page}
+              onChange={(e) => {
+                setPage(e.target.value);
+              }}
+            />
+            <CelebrateButton type="submit" className="submit-button">
+              Save
+            </CelebrateButton>
+          </fieldset>
+        </form>
+      </div>
 
-              <ComboboxRoot
-                  value={tags}
-                  onChange={(e) => {
-                    setTags(e);
-                  }}
-                  options={noteTags}
-                  multiple
-                  allowCreate
-                  sanitizeInput={sanitizeTagInput}
-                  toCreated={toTag}
-                  maxSelected={TAGS_MAX_ITEMS}
-              >
-                <ComboboxInput placeholder="Enter tags" />
-                <ComboboxList />
-              </ComboboxRoot>
-              <input
-                  className="input"
-                  placeholder="Enter a link"
-                  value={linkId}
-                  onChange={(e) => {
-                    setLinkId(e.target.value);
-                  }}
-              />
-              <input
-                  className="input"
-                  placeholder="Enter a chapter"
-                  value={chapter}
-                  onChange={(e) => {
-                    setChapter(e.target.value);
-                  }}
-              />
-              <input
-                  className="input"
-                  type="number"
-                  placeholder="Enter a page number"
-                  value={page}
-                  onChange={(e) => {
-                    setPage(e.target.value);
-                  }}
-              />
-              <CelebrateButton type="submit" className="submit-button">
-                Save
-              </CelebrateButton>
-            </fieldset>
-          </form>
-        </div>
-
-        {possibleLinksQ.error ? (
-            <p className="error" role="alert">
-              Failed to load possible links: {possibleLinksQ.error.message}
-            </p>
-        ) : null}
-        {possibleLinksQ.data?.items.length ? (
-            <div className="links-list">
-              {possibleLinksQ.data.items.map((link) => (
-                  <div
-                      key={link.note_id}
-                      className="links-list-item"
-                      title={link.title ?? undefined}
-                      onClick={() => {
-                        setLinkId(link.note_id);
-                      }}
-                  >
-                    {link.content}
-                  </div>
-              ))}
+      {possibleLinksQ.error ? (
+        <p className="error" role="alert">
+          Failed to load possible links: {possibleLinksQ.error.message}
+        </p>
+      ) : null}
+      {possibleLinksQ.data?.items.length ? (
+        <div className="links-list">
+          {possibleLinksQ.data.items.map((link) => (
+            <div
+              key={link.note_id}
+              className="links-list-item"
+              title={link.title ?? undefined}
+              onClick={() => {
+                setLinkId(link.note_id);
+              }}
+            >
+              {link.content}
             </div>
-        ) : null}
+          ))}
+        </div>
+      ) : null}
 
-        {error ? <p className="error">{error}</p> : null}
-      </>
+      {error ? <p className="error">{error}</p> : null}
+    </>
   );
 }

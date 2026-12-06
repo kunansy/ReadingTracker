@@ -45,10 +45,7 @@ export function MobileNav() {
         </button>
       </div>
 
-      <div
-        id={menuId}
-        className={`mobileNav__menu ${open ? "mobileNav__menu--open" : ""}`.trim()}
-      >
+      <div id={menuId} className={`mobileNav__menu ${open ? "mobileNav__menu--open" : ""}`.trim()}>
         {PRIMARY_LINKS.map(({ label, to }) => (
           <NavLink
             key={to}

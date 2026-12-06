@@ -134,9 +134,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
       return;
     }
     e.preventDefault();
-    const items = Array.from(
-      e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    );
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
     const current = items.indexOf(document.activeElement as HTMLElement);
     const step = e.key === "ArrowDown" ? 1 : -1;
     items[(current + step + items.length) % items.length]?.focus();

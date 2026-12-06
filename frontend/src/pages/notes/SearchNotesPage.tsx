@@ -1,12 +1,12 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {useNavigate, useSearchParams} from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
 import type { SearchNotesItem } from "../../api/schema";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
-import {parseMarkdown} from "../../utils/parseMarkdown";
+import { parseMarkdown } from "../../utils/parseMarkdown";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
@@ -156,50 +156,50 @@ export function SearchNotesPage() {
 
   const noteMenuItems = useCallback(
     (note: NoteMenuTarget): MenuItem[] => {
-        const items: MenuItem[] = [
-          {
-            label: "Open",
-            action: () => {
-              navigate(`/notes/${note.note_id}`);
-            },
-          },
-          {
-            label: "Edit",
-            action: () => {
-              navigate(`/notes/${note.note_id}/update`);
-            },
-          },
-        ];
-        if (note.is_deleted) {
-          items.push({
-            label: "Restore",
-            action: () => {
-              restoreNote(note.note_id);
-            },
-          });
-        } else {
-          items.push({
-            label: "Delete",
-            action: () => {
-              deleteNote(note.note_id);
-            },
-          });
-        }
-        items.push({
-          label: "Add card",
+      const items: MenuItem[] = [
+        {
+          label: "Open",
           action: () => {
-            navigate(`/cards/add?note_id=${note.note_id}&material_id=${note.material_id}`);
+            navigate(`/notes/${note.note_id}`);
+          },
+        },
+        {
+          label: "Edit",
+          action: () => {
+            navigate(`/notes/${note.note_id}/update`);
+          },
+        },
+      ];
+      if (note.is_deleted) {
+        items.push({
+          label: "Restore",
+          action: () => {
+            restoreNote(note.note_id);
           },
         });
-        if (note.has_cards) {
-          items.push({
-            label: `Open cards (${note.cards_count})`,
-            action: () => {
-              navigate(`/cards/?note_id=${encodeURIComponent(note.note_id)}`);
-            },
-          });
-        }
-        return items;
+      } else {
+        items.push({
+          label: "Delete",
+          action: () => {
+            deleteNote(note.note_id);
+          },
+        });
+      }
+      items.push({
+        label: "Add card",
+        action: () => {
+          navigate(`/cards/add?note_id=${note.note_id}&material_id=${note.material_id}`);
+        },
+      });
+      if (note.has_cards) {
+        items.push({
+          label: `Open cards (${note.cards_count})`,
+          action: () => {
+            navigate(`/cards/?note_id=${encodeURIComponent(note.note_id)}`);
+          },
+        });
+      }
+      return items;
     },
     [deleteNote, navigate, restoreNote],
   );
@@ -350,7 +350,9 @@ export function SearchNotesPage() {
             ))}
           </datalist>
           {hintError ? (
-            <p className="error" role="alert">Autocomplete unavailable: {hintError}</p>
+            <p className="error" role="alert">
+              Autocomplete unavailable: {hintError}
+            </p>
           ) : null}
           <input
             className="input"
@@ -397,8 +399,7 @@ export function SearchNotesPage() {
                 .sort(([a], [b]) => a.localeCompare(b))
                 .map(([mid, chs]) => {
                   const mt = materialTypes[mid];
-                  const chapterName =
-                    mt === "course" ? "Block" : "Chapter";
+                  const chapterName = mt === "course" ? "Block" : "Chapter";
                   return (
                     <div key={mid} className="material-link">
                       <details open className="chapters">

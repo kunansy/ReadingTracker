@@ -29,7 +29,12 @@ const LINKED_NOTE_ID = "note-linked";
 type Reply = { status: number; body?: unknown };
 type ActionReplies = Record<string, Reply>;
 
-function note(noteId: string, isDeleted: boolean, tags: string[] = [], linkId: string | null = null) {
+function note(
+  noteId: string,
+  isDeleted: boolean,
+  tags: string[] = [],
+  linkId: string | null = null,
+) {
   return {
     note_id: noteId,
     material_id: MATERIAL_ID,
@@ -246,9 +251,7 @@ describe("SearchNotesPage note actions", () => {
     await pickMenuItem(DELETED_NOTE_ID, "Restore");
 
     await waitFor(() => {
-      expect(actionCalls(fetchMock)).toEqual([
-        `POST /api/v1/notes/${DELETED_NOTE_ID}/restore`,
-      ]);
+      expect(actionCalls(fetchMock)).toEqual([`POST /api/v1/notes/${DELETED_NOTE_ID}/restore`]);
     });
   });
 

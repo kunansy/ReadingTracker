@@ -11,14 +11,11 @@ type WrapSpec = {
   suffix: string;
 };
 
-const UUID_RE =
-    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 const STOP_CHARS = new Set([" ", "\n", "\r", "\t"]);
 
-function isTextField(
-    el: EventTarget | null,
-): el is HTMLTextAreaElement | HTMLInputElement {
+function isTextField(el: EventTarget | null): el is HTMLTextAreaElement | HTMLInputElement {
   return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement;
 }
 
@@ -38,11 +35,11 @@ function findWordBounds(value: string, caret: number) {
 }
 
 function buildWrappedValue(
-    value: string,
-    start: number,
-    end: number,
-    prefix: string,
-    suffix: string,
+  value: string,
+  start: number,
+  end: number,
+  prefix: string,
+  suffix: string,
 ) {
   const before = value.slice(0, start);
   const selected = value.slice(start, end);
@@ -55,32 +52,24 @@ function buildWrappedValue(
   return { nextValue, nextStart, nextEnd };
 }
 
-function buildInsertedValue(
-    value: string,
-    caret: number,
-    insert: string,
-) {
+function buildInsertedValue(value: string, caret: number, insert: string) {
   const nextValue = `${value.slice(0, caret)}${insert}${value.slice(caret)}`;
   const nextCaret = caret + insert.length;
   return { nextValue, nextCaret };
 }
 
 export function useAltchHotkeys(
-    ref: RefObject<HTMLTextAreaElement | HTMLInputElement | null>,
-    value: string,
-    onChange: (value: string) => void,
-    options: HotkeyOptions = {},
+  ref: RefObject<HTMLTextAreaElement | HTMLInputElement | null>,
+  value: string,
+  onChange: (value: string) => void,
+  options: HotkeyOptions = {},
 ) {
   const { disabled, readOnly, onError } = options;
   useEffect(() => {
     const field = ref.current;
     if (!field || disabled || readOnly) return;
 
-    const applyValue = (
-        nextValue: string,
-        selectionStart: number,
-        selectionEnd: number,
-    ) => {
+    const applyValue = (nextValue: string, selectionStart: number, selectionEnd: number) => {
       onChange(nextValue);
       requestAnimationFrame(() => {
         field.focus();
@@ -98,16 +87,16 @@ export function useAltchHotkeys(
       const collapsed = rawStart === rawEnd;
 
       const { start, end } = collapsed
-          ? findWordBounds(input.value, rawStart)
-          : { start: rawStart, end: rawEnd };
+        ? findWordBounds(input.value, rawStart)
+        : { start: rawStart, end: rawEnd };
 
       const wrap = (spec: WrapSpec) => {
         const { nextValue, nextStart, nextEnd } = buildWrappedValue(
-            value,
-            start,
-            end,
-            spec.prefix,
-            spec.suffix,
+          value,
+          start,
+          end,
+          spec.prefix,
+          spec.suffix,
         );
         applyValue(nextValue, nextStart, nextEnd);
       };
@@ -170,11 +159,7 @@ export function useAltchHotkeys(
         if (UUID_RE.test(text)) {
           const caret = rawEnd;
           const insert = `\n[[${text}]]`;
-          const { nextValue, nextCaret } = buildInsertedValue(
-              value,
-              caret,
-              insert,
-          );
+          const { nextValue, nextCaret } = buildInsertedValue(value, caret, insert);
           applyValue(nextValue, nextCaret, nextCaret);
         }
       }

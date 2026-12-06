@@ -73,9 +73,7 @@ function assertOk(error: unknown, response: Response): void {
 }
 
 /** Resolves to the response body; throws `ApiError` on non-2xx or an empty body. */
-export async function unwrap<T>(
-  request: Promise<FetchResult<T>>,
-): Promise<Exclude<T, undefined>> {
+export async function unwrap<T>(request: Promise<FetchResult<T>>): Promise<Exclude<T, undefined>> {
   const { data, error, response } = await request;
   assertOk(error, response);
   if (data === undefined) {

@@ -22,7 +22,8 @@
     --color-success-text: #3c763d;
 
     --font-body: Roboto, "Open Sans", sans-serif;
-    --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --font-mono:
+        ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
     --text-xs: 0.75rem;
     --text-sm: clamp(0.875rem, 0.85vw, 1rem);

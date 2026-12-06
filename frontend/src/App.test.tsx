@@ -38,7 +38,11 @@ function stubApi(routes: Record<string, Reply | (() => Reply)>) {
       const url = new URL(request.url);
       const key = `${request.method} ${url.pathname}`;
       const text = await request.text();
-      calls.push({ method: request.method, path: url.pathname, body: text ? JSON.parse(text) : null });
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        body: text ? JSON.parse(text) : null,
+      });
 
       const route = routes[key] ?? { status: 404, body: { detail: `unexpected ${key}` } };
       const { status, body } = typeof route === "function" ? route() : route;

@@ -13,25 +13,75 @@ import { ReadingLogLayout } from "./components/ReadingLogLayout";
 import { CardsLayout } from "./components/CardsLayout";
 import { SystemLayout } from "./components/SystemLayout";
 
-const AddMaterialPage = lazy(() => import("./pages/materials/AddMaterialPage").then((m) => ({ default: m.AddMaterialPage })));
-const CompletedMaterialPage = lazy(() => import("./pages/materials/CompletedMaterialPage").then((m) => ({ default: m.CompletedMaterialPage })));
-const ListCompletedMaterialsPage = lazy(() => import("./pages/materials/ListCompletedMaterialsPage").then((m) => ({ default: m.ListCompletedMaterialsPage })));
-const ListMaterialsQueuePage = lazy(() => import("./pages/materials/ListMaterialsQueuePage").then((m) => ({ default: m.ListMaterialsQueuePage })));
-const ListReadingMaterialsPage = lazy(() => import("./pages/materials/ListReadingMaterialsPage").then((m) => ({ default: m.ListReadingMaterialsPage })));
-const ListRepeatMaterialsPage = lazy(() => import("./pages/materials/ListRepeatMaterialsPage").then((m) => ({ default: m.ListRepeatMaterialsPage })));
-const UpdateMaterialPage = lazy(() => import("./pages/materials/UpdateMaterialPage").then((m) => ({ default: m.UpdateMaterialPage })));
-const AddNotePage = lazy(() => import("./pages/notes/AddNotePage").then((m) => ({ default: m.AddNotePage })));
-const GraphPage = lazy(() => import("./pages/notes/GraphPage").then((m) => ({ default: m.GraphPage })));
-const UpdateNotePage = lazy(() => import("./pages/notes/UpdateNotePage").then((m) => ({ default: m.UpdateNotePage })));
-const NotePage = lazy(() => import("./pages/notes/NotePage").then((m) => ({ default: m.NotePage })));
-const SearchNotesPage = lazy(() => import("./pages/notes/SearchNotesPage").then((m) => ({ default: m.SearchNotesPage })));
-const ListReadingLogsPage = lazy(() => import("./pages/reading_log/ListReadingLogsPage").then((m) => ({ default: m.ListReadingLogsPage })));
-const AddReadingLogPage = lazy(() => import("./pages/reading_log/AddReadingLogPage").then((m) => ({ default: m.AddReadingLogPage })));
-const ListCardsPage = lazy(() => import("./pages/cards/ListCardsPage").then((m) => ({ default: m.ListCardsPage })));
-const AddCardPage = lazy(() => import("./pages/cards/AddCardPage").then((m) => ({ default: m.AddCardPage })));
-const SystemGraphicsPage = lazy(() => import("./pages/system/SystemGraphicsPage").then((m) => ({ default: m.SystemGraphicsPage })));
-const SystemBackupPage = lazy(() => import("./pages/system/SystemBackupPage").then((m) => ({ default: m.SystemBackupPage })));
-const SystemRestorePage = lazy(() => import("./pages/system/SystemRestorePage").then((m) => ({ default: m.SystemRestorePage })));
+const AddMaterialPage = lazy(() =>
+  import("./pages/materials/AddMaterialPage").then((m) => ({ default: m.AddMaterialPage })),
+);
+const CompletedMaterialPage = lazy(() =>
+  import("./pages/materials/CompletedMaterialPage").then((m) => ({
+    default: m.CompletedMaterialPage,
+  })),
+);
+const ListCompletedMaterialsPage = lazy(() =>
+  import("./pages/materials/ListCompletedMaterialsPage").then((m) => ({
+    default: m.ListCompletedMaterialsPage,
+  })),
+);
+const ListMaterialsQueuePage = lazy(() =>
+  import("./pages/materials/ListMaterialsQueuePage").then((m) => ({
+    default: m.ListMaterialsQueuePage,
+  })),
+);
+const ListReadingMaterialsPage = lazy(() =>
+  import("./pages/materials/ListReadingMaterialsPage").then((m) => ({
+    default: m.ListReadingMaterialsPage,
+  })),
+);
+const ListRepeatMaterialsPage = lazy(() =>
+  import("./pages/materials/ListRepeatMaterialsPage").then((m) => ({
+    default: m.ListRepeatMaterialsPage,
+  })),
+);
+const UpdateMaterialPage = lazy(() =>
+  import("./pages/materials/UpdateMaterialPage").then((m) => ({ default: m.UpdateMaterialPage })),
+);
+const AddNotePage = lazy(() =>
+  import("./pages/notes/AddNotePage").then((m) => ({ default: m.AddNotePage })),
+);
+const GraphPage = lazy(() =>
+  import("./pages/notes/GraphPage").then((m) => ({ default: m.GraphPage })),
+);
+const UpdateNotePage = lazy(() =>
+  import("./pages/notes/UpdateNotePage").then((m) => ({ default: m.UpdateNotePage })),
+);
+const NotePage = lazy(() =>
+  import("./pages/notes/NotePage").then((m) => ({ default: m.NotePage })),
+);
+const SearchNotesPage = lazy(() =>
+  import("./pages/notes/SearchNotesPage").then((m) => ({ default: m.SearchNotesPage })),
+);
+const ListReadingLogsPage = lazy(() =>
+  import("./pages/reading_log/ListReadingLogsPage").then((m) => ({
+    default: m.ListReadingLogsPage,
+  })),
+);
+const AddReadingLogPage = lazy(() =>
+  import("./pages/reading_log/AddReadingLogPage").then((m) => ({ default: m.AddReadingLogPage })),
+);
+const ListCardsPage = lazy(() =>
+  import("./pages/cards/ListCardsPage").then((m) => ({ default: m.ListCardsPage })),
+);
+const AddCardPage = lazy(() =>
+  import("./pages/cards/AddCardPage").then((m) => ({ default: m.AddCardPage })),
+);
+const SystemGraphicsPage = lazy(() =>
+  import("./pages/system/SystemGraphicsPage").then((m) => ({ default: m.SystemGraphicsPage })),
+);
+const SystemBackupPage = lazy(() =>
+  import("./pages/system/SystemBackupPage").then((m) => ({ default: m.SystemBackupPage })),
+);
+const SystemRestorePage = lazy(() =>
+  import("./pages/system/SystemRestorePage").then((m) => ({ default: m.SystemRestorePage })),
+);
 
 const defaultQueryClient = createQueryClient();
 

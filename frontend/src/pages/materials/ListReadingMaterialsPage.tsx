@@ -59,41 +59,41 @@ export function ListReadingMaterialsPage() {
 
   const materialMenuItems = useCallback(
     (materialId: string): MenuItem[] => [
-        {
-          label: "Edit",
-          action: () => {
-            navigate(`/materials/update?material_id=${materialId}`, {
-              state: { from: location.pathname + location.search },
-            })
-          },
+      {
+        label: "Edit",
+        action: () => {
+          navigate(`/materials/update?material_id=${materialId}`, {
+            state: { from: location.pathname + location.search },
+          });
         },
-        {
-          label: "Open notes",
-          action: () => {
-            navigate(`/notes?material_id=${materialId}`);
-          },
+      },
+      {
+        label: "Open notes",
+        action: () => {
+          navigate(`/notes?material_id=${materialId}`);
         },
-        {
-          label: "Open reading log",
-          action: () => {
-            navigate(`/reading_logs?material_id=${materialId}#header`);
-          },
+      },
+      {
+        label: "Open reading log",
+        action: () => {
+          navigate(`/reading_logs?material_id=${materialId}#header`);
         },
-        {
-          label: "Add note",
-          action: () => {
-            navigate(`/notes/add?material_id=${materialId}`);
-          },
+      },
+      {
+        label: "Add note",
+        action: () => {
+          navigate(`/notes/add?material_id=${materialId}`);
         },
-        {
-          label: "Add reading log",
-          action: () => {
-            navigate(`/reading_logs/add?material_id=${materialId}#header`, {
-              state: { from: location.pathname + location.search },
-            });
-          },
+      },
+      {
+        label: "Add reading log",
+        action: () => {
+          navigate(`/reading_logs/add?material_id=${materialId}#header`, {
+            state: { from: location.pathname + location.search },
+          });
         },
-      ],
+      },
+    ],
     [navigate, location.pathname, location.search],
   );
 

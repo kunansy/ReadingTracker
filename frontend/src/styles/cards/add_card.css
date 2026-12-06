@@ -1,8 +1,10 @@
-#input-question, #input-answer {
+#input-question,
+#input-answer {
     height: clamp(8rem, 20dvh, 16rem);
 }
 
-h3.search-notes-label, h3.material-title {
+h3.search-notes-label,
+h3.material-title {
     text-align: center;
     overflow-wrap: anywhere;
 }
