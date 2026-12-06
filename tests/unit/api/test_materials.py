@@ -368,7 +368,7 @@ async def test_repeat_serializes_the_page(client, mocker):
                 "notes_count": 4,
                 "cards_count": 0,
                 "repeats_count": 2,
-                "completed_at": "2026-01-30T10:00:00",
+                "completed_at": "2026-01-30T10:00:00Z",
                 "last_repeated_at": None,
                 "priority_days": -3,
                 "priority_months": 1.5,
@@ -450,30 +450,8 @@ async def test_titles_listing(client, mocker, path, db_function, titles, expecte
     get_titles.assert_awaited_once_with()
 
 
-@pytest.mark.parametrize("is_reading", [True, False])
-async def test_is_reading(client, mocker, is_reading):
-    check = _patch(mocker, "is_reading", return_value=is_reading)
-
-    response = await client.get(
-        f"{BASE}/is-reading", params={"material_id": str(factories.MATERIAL_ID)}
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {"is_reading": is_reading}
-    check.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
 
 
-@pytest.mark.parametrize(
-    "params", [{}, {"material_id": "x"}], ids=["missing", "bad-uuid"]
-)
-async def test_is_reading_requires_a_valid_material_id(client, mocker, params):
-    check = _patch(mocker, "is_reading", return_value=True)
-
-    response = await client.get(f"{BASE}/is-reading", params=params)
-
-    assert response.status_code == 422
-    assert response.json()["detail"].startswith("query.material_id: ")
-    check.assert_not_awaited()
 
 
 @pytest.fixture
@@ -1271,7 +1249,6 @@ def test_static_routes_are_declared_before_the_material_id_route():
         "authors",
         "tags",
         "titles",
-        "is-reading",
     ):
         assert paths.index(f"/materials/{static}") < paths.index(
             "/materials/{material_id}"

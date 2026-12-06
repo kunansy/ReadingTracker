@@ -267,8 +267,10 @@ class TestNoteJson:
         }
         return schemas.NoteJson(**(values | fields))
 
-    def test_added_at_is_serialized_without_microseconds(self):
-        assert self._note().model_dump()["added_at"] == "2024-01-02 03:04:05"
+    def test_added_at_is_serialized_as_utc(self):
+        dumped = self._note().model_dump(mode="json")
+
+        assert dumped["added_at"] == "2024-01-02T03:04:05.000678Z"
 
     def test_json_dump_keeps_native_types(self):
         dumped = self._note(links_count=3, link_id=LINK_ID).model_dump(mode="json")
@@ -280,7 +282,7 @@ class TestNoteJson:
             "material_id": str(MATERIAL_ID),
             "title": None,
             "content": "Content",
-            "added_at": "2024-01-02 03:04:05",
+            "added_at": "2024-01-02T03:04:05.000678Z",
             "chapter": "1",
             "page": 2,
             "is_deleted": False,

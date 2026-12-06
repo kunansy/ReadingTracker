@@ -1156,7 +1156,6 @@ async def test_stored_note_renders_its_derived_fields(material_id):
     )
     assert note.chapter_int == 12
     assert (note.tags, note.link_id) == (["longer_tag", "tag"], target)
-    assert note.model_dump()["added_at"] == note.added_at.strftime("%Y-%m-%d %H:%M:%S")
     note.highlight("a &lt; b", "**a &lt; b**")
     assert note.content.startswith("**a &lt; b**, ")
 

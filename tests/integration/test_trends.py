@@ -236,59 +236,16 @@ async def test_span_statistics_ignore_rows_outside_the_span(calculate):
     assert await calculate(SPAN) == {}
 
 
-async def test_materials_analytics_group_completions_in_the_span_by_type():
-    await _seed_completed_materials()
-
-    analytics = await trends._materials_analytics(SPAN)
-
-    assert analytics == trends._MaterialAnalytics(
-        stats={
-            enums.MaterialTypesEnum.book: 1,
-            enums.MaterialTypesEnum.article: 2,
-            enums.MaterialTypesEnum.course: 1,
-        },
-        total=4,
-    )
 
 
-async def test_materials_analytics_on_an_empty_database_are_zero():
-    assert await trends._materials_analytics(SPAN) == trends._MaterialAnalytics(
-        stats={},
-        total=0,
-    )
 
 
-async def test_reading_analytics_group_pages_read_in_the_span_by_type():
-    await _seed_reading_log()
-
-    analytics = await trends._reading_analytics(SPAN)
-
-    assert analytics == trends._MaterialAnalytics(
-        stats={enums.MaterialTypesEnum.book: 30, enums.MaterialTypesEnum.article: 12},
-        total=42,
-    )
 
 
-async def test_reading_analytics_on_an_empty_database_are_zero():
-    assert await trends._reading_analytics(SPAN) == trends._MaterialAnalytics(
-        stats={},
-        total=0,
-    )
 
 
-async def test_get_repeats_count_counts_repeats_and_distinct_materials_in_the_span():
-    await _seed_repeats()
-
-    analytics = await trends._get_repeats_count(SPAN)
-
-    assert analytics == trends._RepeatAnalytics(repeats_count=5, unique_materials_count=2)
 
 
-async def test_get_repeats_count_on_an_empty_database_is_zero():
-    assert await trends._get_repeats_count(SPAN) == trends._RepeatAnalytics(
-        repeats_count=0,
-        unique_materials_count=0,
-    )
 
 
 async def test_span_total_read_accumulates_from_everything_read_before_the_span():
@@ -408,66 +365,12 @@ async def test_get_span_total_read_statistics_covers_the_days_up_to_today():
     assert total == {helpers.day(-2): 1035, helpers.day(-1): 1035, helpers.day(0): 1042}
 
 
-def _report_request() -> schemas.GetSpanReportRequest:
-    return schemas.GetSpanReportRequest(start=FIRST_DAY, stop=LAST_DAY)
 
 
-async def test_get_span_analytics_combines_every_statistic():
-    await _seed_reading_log()
-    await _seed_notes()
-    await _seed_completed_materials()
-    await _seed_repeats()
-
-    analysis = await trends.get_span_analytics(_report_request())
-
-    assert analysis.reading.data == _days(READING_IN_SPAN)
-    assert analysis.notes.data == _days(NOTES_IN_SPAN)
-    assert analysis.materials_analytics.total == 4
-    assert analysis.reading_analytics == trends._MaterialAnalytics(
-        stats={enums.MaterialTypesEnum.book: 30, enums.MaterialTypesEnum.article: 12},
-        total=42,
-    )
-    assert analysis.repeat_analytics == trends._RepeatAnalytics(
-        repeats_count=5,
-        unique_materials_count=2,
-    )
 
 
-async def test_get_span_analytics_on_an_empty_database():
-    analysis = await trends.get_span_analytics(_report_request())
-
-    assert analysis.reading.total == 0
-    assert analysis.notes.total == 0
 
 
-async def test_get_span_analytics_gives_the_whole_analysis():
-    await _seed_reading_log()
-    await _seed_notes()
-    await _seed_completed_materials()
-    await _seed_repeats()
-
-    analysis = await trends.get_span_analytics(_report_request())
-
-    assert analysis == trends.SpanAnalysis(
-        reading=trends.SpanStatistics(data=_days(READING_IN_SPAN), span_size=SPAN_SIZE),
-        notes=trends.SpanStatistics(data=_days(NOTES_IN_SPAN), span_size=SPAN_SIZE),
-        materials_analytics=trends._MaterialAnalytics(
-            stats={
-                enums.MaterialTypesEnum.book: 1,
-                enums.MaterialTypesEnum.article: 2,
-                enums.MaterialTypesEnum.course: 1,
-            },
-            total=4,
-        ),
-        reading_analytics=trends._MaterialAnalytics(
-            stats={enums.MaterialTypesEnum.book: 30, enums.MaterialTypesEnum.article: 12},
-            total=42,
-        ),
-        repeat_analytics=trends._RepeatAnalytics(
-            repeats_count=5,
-            unique_materials_count=2,
-        ),
-    )
 
 
 def _is_svg(image: str) -> bool:
@@ -595,19 +498,6 @@ def test_time_span_rejects_a_size_that_differs_from_the_dates():
         trends.TimeSpan(start=FIRST_DAY, stop=LAST_DAY, span_size=SPAN_SIZE + 1)
 
 
-def test_report_request_defaults_to_today_and_shifts_back():
-    request = _report_request()
-
-    earlier = request.create_span_ago(7)
-
-    assert request.size == SPAN_SIZE
-    assert (earlier.start, earlier.stop) == (helpers.day(-13), helpers.day(-7))
-    with pytest.raises(ValueError, match="Ago must be > 0, 0 found"):
-        request.create_span_ago(0)
-    assert (
-        schemas.GetSpanReportRequest(start=datetime.date(2000, 1, 1)).stop
-        == schemas._now()
-    )
 
 
 async def test_graphic_without_the_mean_line_has_no_legend(mocker):

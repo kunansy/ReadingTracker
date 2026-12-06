@@ -8,11 +8,10 @@ from uuid import UUID
 import networkx as nx
 import sqlalchemy.sql as sa
 from fastapi.encoders import jsonable_encoder
-from pydantic import field_serializer
 from pyvis.network import Network
 from sqlalchemy.engine import Row
 
-from tracker.common import database, pagination, settings, sort_keys
+from tracker.common import database, pagination, sort_keys
 from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
 from tracker.models import enums, models
@@ -33,10 +32,6 @@ class Note(CustomBaseModel):
     note_number: int
     # only for listing/one-page view
     links_count: int | None = None
-
-    @field_serializer("added_at")
-    def serialize_added_at(self, added_at: datetime.datetime) -> str:
-        return added_at.strftime(settings.DATETIME_FORMAT)
 
     @property
     def content_md(self) -> str:

@@ -1,4 +1,3 @@
-import asyncio
 import datetime
 import statistics
 from collections.abc import Generator, Iterator
@@ -12,9 +11,9 @@ from pydantic import NonNegativeInt, computed_field, model_validator
 from tracker.common import database, settings
 from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
-from tracker.models import enums, models
+from tracker.models import models
 from tracker.reading_log import db as logs_db
-from tracker.system import figures, schemas
+from tracker.system import figures
 
 
 class TrendException(database.DatabaseException):
@@ -164,26 +163,6 @@ class TimeSpan(CustomBaseModel):
             f"[{self.start.strftime(settings.DATE_FORMAT)}; "
             f"{self.stop.strftime(settings.DATE_FORMAT)}]"
         )
-
-
-class _MaterialAnalytics(CustomBaseModel):
-    """Analytics grouped by material type."""
-
-    stats: dict[enums.MaterialTypesEnum, int]
-    total: int
-
-
-class _RepeatAnalytics(CustomBaseModel):
-    repeats_count: int
-    unique_materials_count: int
-
-
-class SpanAnalysis(CustomBaseModel):
-    reading: SpanStatistics
-    notes: SpanStatistics
-    materials_analytics: _MaterialAnalytics
-    reading_analytics: _MaterialAnalytics
-    repeat_analytics: _RepeatAnalytics
 
 
 def _get_span(size: int) -> TimeSpan:
@@ -406,100 +385,6 @@ async def get_span_outlined_materials_statistics(*, span_size: int) -> SpanStati
 async def get_span_total_read_statistics(*, span_size: int) -> dict[datetime.date, int]:
     span = _get_span(span_size)
     return await _calculate_span_total_read(span=span)
-
-
-async def get_span_analytics(_span: schemas.GetSpanReportRequest) -> SpanAnalysis:
-    """Calculate both reading and notes statistics."""
-    size = _span.size
-    span = TimeSpan(start=_span.start, stop=_span.stop, span_size=size)
-
-    async with asyncio.TaskGroup() as tg:
-        reading_stats_task = tg.create_task(_calculate_span_reading_statistics(span))
-        notes_stats_task = tg.create_task(_calculate_span_notes_statistics(span))
-        material_analytics_task = tg.create_task(_materials_analytics(span))
-        reading_analytics_task = tg.create_task(_reading_analytics(span))
-        repeat_analytics_task = tg.create_task(_get_repeats_count(span))
-
-    reading_stats = _get_span_statistics(
-        stat=reading_stats_task.result(),
-        span=span,
-        span_size=size,
-    )
-    notes_stats = _get_span_statistics(
-        stat=notes_stats_task.result(),
-        span=span,
-        span_size=size,
-    )
-
-    return SpanAnalysis(
-        reading=reading_stats,
-        notes=notes_stats,
-        materials_analytics=material_analytics_task.result(),
-        reading_analytics=reading_analytics_task.result(),
-        repeat_analytics=repeat_analytics_task.result(),
-    )
-
-
-async def _materials_analytics(span: TimeSpan) -> _MaterialAnalytics:
-    """Get how many materials was completed in the span, group them by material types."""
-    stmt = (
-        sa.select(
-            models.Materials.c.material_type,
-            sa.func.count(models.Materials.c.material_id.distinct()).label("cnt"),
-        )
-        .where(sa.func.date(models.Materials.c.completed_at) >= span.start)
-        .where(sa.func.date(models.Materials.c.completed_at) <= span.stop)
-        .group_by(models.Materials.c.material_type)
-    )
-
-    async with database.session() as ses:
-        res = (await ses.execute(stmt)).all()
-    stats = {r.material_type: r.cnt for r in res}
-
-    return _MaterialAnalytics(stats=stats, total=sum(stats.values()))
-
-
-async def _reading_analytics(span: TimeSpan) -> _MaterialAnalytics:
-    """Get how many pages were read in the span, group them by material types."""
-    stmt = (
-        sa.select(
-            models.Materials.c.material_type,
-            sa.func.sum(models.ReadingLog.c.count).label("cnt"),
-        )
-        .join(
-            models.ReadingLog,
-            models.ReadingLog.c.material_id == models.Materials.c.material_id,
-        )
-        .where(models.ReadingLog.c.date >= span.start)
-        .where(models.ReadingLog.c.date <= span.stop)
-        .group_by(models.Materials.c.material_type)
-    )
-
-    async with database.session() as ses:
-        res = (await ses.execute(stmt)).all()
-    stats = {r.material_type: r.cnt for r in res}
-
-    return _MaterialAnalytics(stats=stats, total=sum(stats.values()))
-
-
-async def _get_repeats_count(span: TimeSpan) -> _RepeatAnalytics:
-    stmt = (
-        sa.select(
-            sa.func.count(1).label("cnt"),  # type: ignore[arg-type]
-            sa.func.count(models.Repeats.c.material_id.distinct()).label("ucnt"),
-        )
-        .select_from(models.Repeats)
-        .where(sa.func.date(models.Repeats.c.repeated_at) >= span.start)
-        .where(sa.func.date(models.Repeats.c.repeated_at) <= span.stop)
-    )
-    # TODO: convert datetime to date where its required
-
-    async with database.session() as ses:
-        res = (await ses.execute(stmt)).mappings().one_or_none()
-
-    if res:
-        return _RepeatAnalytics(repeats_count=res.cnt, unique_materials_count=res.ucnt)
-    return _RepeatAnalytics(repeats_count=0, unique_materials_count=0)
 
 
 def _get_colors(

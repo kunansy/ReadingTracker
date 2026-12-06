@@ -167,12 +167,6 @@ async def list_materials_with_cards():
     }
 
 
-@router.get("/is-reading", response_model=schemas.IsMaterialReadingResponse)
-async def is_material_reading(material_id: UUID):
-    is_reading = await db.is_reading(material_id=material_id)
-    return {"is_reading": is_reading}
-
-
 @router.post("/parse/habr", response_model=schemas.ParsedMaterialResponse)
 async def parse_habr(payload: schemas.ParseLinkRequest):
     link = payload.link

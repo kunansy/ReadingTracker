@@ -467,7 +467,6 @@ def test_single_item_responses_wrap_models():
 
 def test_simple_responses():
     assert schemas.CreateMaterialResponse(material_id=str(uid(2))).material_id == uid(2)
-    assert schemas.IsMaterialReadingResponse(is_reading=True).is_reading is True
     assert schemas.GetMaterialTagsResponse(tags=["a", "b"]).tags == ["a", "b"]
     assert list(schemas.GetAuthorsResponse(authors=("x", "y")).authors) == ["x", "y"]
     assert schemas.ListMaterialTitlesResponse(items={str(uid(1)): "t"}).items == {

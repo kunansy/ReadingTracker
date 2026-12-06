@@ -1,4 +1,3 @@
-import datetime
 import re
 from typing import Annotated
 from uuid import UUID
@@ -6,17 +5,16 @@ from uuid import UUID
 from pydantic import (
     Field,
     NonNegativeInt,
-    field_serializer,
     field_validator,
 )
 
-from tracker.common import settings
 from tracker.common.pagination import PageResponse
 from tracker.common.schemas import (
     MAX_SEARCH_QUERY_LENGTH,
     CustomBaseModel,
     Tags,
     TagsSearchParams,
+    UtcDatetime,
 )
 from tracker.models.enums import MaterialTypesEnum
 from tracker.models.models import (
@@ -162,17 +160,13 @@ class NoteJson(CustomBaseModel):
     material_id: UUID
     title: str | None
     content: str
-    added_at: datetime.datetime
+    added_at: UtcDatetime
     chapter: str
     page: int
     tags: list[str]
     is_deleted: bool
     note_number: int
     links_count: int | None
-
-    @field_serializer("added_at")
-    def serialize_added_at(self, added_at: datetime.datetime) -> str:
-        return added_at.strftime(settings.DATETIME_FORMAT)
 
 
 class GetNoteResponse(CustomBaseModel):

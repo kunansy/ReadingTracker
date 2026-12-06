@@ -158,23 +158,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/materials/is-reading": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Is Material Reading */
-        get: operations["is_material_reading_api_v1_materials_is_reading_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/materials/parse/habr": {
         parameters: {
             query?: never;
@@ -840,26 +823,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/system/report": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Get Span Report
-         * @description Get analytics for the time span
-         */
-        post: operations["get_span_report_api_v1_system_report_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/system/restore": {
         parameters: {
             query?: never;
@@ -1143,38 +1106,6 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** GetSpanReportRequest */
-        GetSpanReportRequest: {
-            /**
-             * Start
-             * Format: date
-             */
-            start: string;
-            /**
-             * Stop
-             * Format: date
-             */
-            stop?: string;
-        };
-        /** GetSpanReportResponse */
-        GetSpanReportResponse: {
-            /** Completed Materials */
-            completed_materials: {
-                [key: string]: number;
-            };
-            notes: components["schemas"]["_SpanStats"];
-            /** Read Items */
-            read_items: {
-                [key: string]: number;
-            };
-            reading: components["schemas"]["_SpanStats"];
-            /** Repeat Materials Count */
-            repeat_materials_count: number;
-            /** Repeats Total */
-            repeats_total: number;
-            /** Total Materials Completed */
-            total_materials_completed: number;
-        };
         /** GetSystemSummaryResponse */
         GetSystemSummaryResponse: {
             completed_materials_trend: components["schemas"]["_SpanStatsResponse"];
@@ -1183,11 +1114,6 @@ export interface components {
             reading_trend: components["schemas"]["_SpanStatsResponse"];
             repeated_materials_trend: components["schemas"]["_SpanStatsResponse"];
             tracker_statistics: components["schemas"]["TrackerStatistics"] | null;
-        };
-        /** IsMaterialReadingResponse */
-        IsMaterialReadingResponse: {
-            /** Is Reading */
-            is_reading: boolean;
         };
         /** ListCardsResponse */
         ListCardsResponse: {
@@ -1342,7 +1268,10 @@ export interface components {
         NoteContent: string;
         /** NoteJson */
         NoteJson: {
-            /** Added At */
+            /**
+             * Added At
+             * Format: date-time
+             */
             added_at: string;
             /** Chapter */
             chapter: string;
@@ -1685,21 +1614,6 @@ export interface components {
              */
             date: string;
         };
-        /** _SpanStats */
-        _SpanStats: {
-            /** Lost Count */
-            lost_count: number;
-            /** Mean */
-            mean: number;
-            /** Median */
-            median: number;
-            /** Total */
-            total: number;
-            /** Would Be Total */
-            would_be_total: number;
-            /** Zero Days */
-            zero_days: number;
-        };
         /** _SpanStatsResponse */
         _SpanStatsResponse: {
             max_record: components["schemas"]["_MinMaxRecord"];
@@ -1795,10 +1709,7 @@ export type GetNoteLinksResponse = components['schemas']['GetNoteLinksResponse']
 export type GetNoteResponse = components['schemas']['GetNoteResponse'];
 export type GetNotesGraphResponse = components['schemas']['GetNotesGraphResponse'];
 export type GetNotesMetaResponse = components['schemas']['GetNotesMetaResponse'];
-export type GetSpanReportRequest = components['schemas']['GetSpanReportRequest'];
-export type GetSpanReportResponse = components['schemas']['GetSpanReportResponse'];
 export type GetSystemSummaryResponse = components['schemas']['GetSystemSummaryResponse'];
-export type IsMaterialReadingResponse = components['schemas']['IsMaterialReadingResponse'];
 export type ListCardsResponse = components['schemas']['ListCardsResponse'];
 export type ListCompletedMaterialsResponse = components['schemas']['ListCompletedMaterialsResponse'];
 export type ListMaterialTitlesResponse = components['schemas']['ListMaterialTitlesResponse'];
@@ -1837,7 +1748,6 @@ export type Username = components['schemas']['Username'];
 export type ListCardsItem = components['schemas']['_ListCardsItem'];
 export type ListLogRecordItem = components['schemas']['_ListLogRecordItem'];
 export type MinMaxRecord = components['schemas']['_MinMaxRecord'];
-export type SpanStats = components['schemas']['_SpanStats'];
 export type SpanStatsResponse = components['schemas']['_SpanStatsResponse'];
 export type TrackerCommonDatabaseMinMax = components['schemas']['tracker__common__database__MinMax'];
 export type TrackerCommonSchemasMinMax = components['schemas']['tracker__common__schemas__MinMax'];
@@ -2794,109 +2704,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GetCompletedMaterialResponse"];
-                };
-            };
-            /** @description The request is refused */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description No valid session */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The request is forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict with the stored state */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The request is invalid */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too many requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Server failure */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description A service the server depends on failed */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    is_material_reading_api_v1_materials_is_reading_get: {
-        parameters: {
-            query: {
-                material_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IsMaterialReadingResponse"];
                 };
             };
             /** @description The request is refused */
@@ -7236,111 +7043,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GetImageResponse"];
-                };
-            };
-            /** @description The request is refused */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description No valid session */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The request is forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict with the stored state */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The request is invalid */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too many requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Server failure */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description A service the server depends on failed */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_span_report_api_v1_system_report_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GetSpanReportRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GetSpanReportResponse"];
                 };
             };
             /** @description The request is refused */

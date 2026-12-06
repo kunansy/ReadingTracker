@@ -949,18 +949,6 @@ async def get_repeating_queue_page(
     return page
 
 
-async def is_reading(*, material_id: UUID) -> bool:
-    stmt = (
-        sa.select(sa.func.count(1) == 1)  # type: ignore[arg-type]
-        .select_from(models.Materials)
-        .where(models.Materials.c.material_id == material_id)
-        .where(models.MATERIAL_IS_READING)
-    )
-
-    async with database.session() as ses:
-        return await ses.scalar(stmt) or False
-
-
 async def get_html(link: str, *, http_timeout: int = 5) -> str:
     timeout = aiohttp.ClientTimeout(http_timeout)
     async with aiohttp.ClientSession(timeout=timeout) as ses:

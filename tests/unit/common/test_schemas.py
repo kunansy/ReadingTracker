@@ -249,3 +249,31 @@ def test_tag_limits_are_published_in_the_json_schema():
 )
 def test_requested_tags_splits_the_normalized_query(tags_query, expected):
     assert schemas.TagsSearchParams(tags_query=tags_query).requested_tags() == expected
+
+
+class _Stamped(schemas.CustomBaseModel):
+    at: schemas.UtcDatetime
+    maybe_at: schemas.UtcDatetime | None = None
+
+
+def test_utc_datetime_marks_a_naive_database_value_as_utc():
+    stamped = _Stamped(at=datetime.datetime(2026, 1, 2, 3, 4, 5))
+
+    assert stamped.model_dump(mode="json") == {
+        "at": "2026-01-02T03:04:05Z",
+        "maybe_at": None,
+    }
+
+
+def test_utc_datetime_converts_another_zone_to_utc():
+    zone = datetime.timezone(datetime.timedelta(hours=3))
+
+    stamped = _Stamped(at=datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=zone))
+
+    assert stamped.model_dump(mode="json")["at"] == "2026-01-02T00:04:05Z"
+
+
+def test_utc_datetime_is_declared_as_a_date_time():
+    properties = _Stamped.model_json_schema(mode="serialization")["properties"]
+
+    assert properties["at"] == {"format": "date-time", "title": "At", "type": "string"}

@@ -50,7 +50,7 @@ def note_json(**fields: Any) -> dict[str, Any]:
         "material_id": str(MATERIAL_ID),
         "title": None,
         "content": "Content #tag",
-        "added_at": "2026-01-02 03:04:05",
+        "added_at": "2026-01-02T03:04:05Z",
         "chapter": "3",
         "page": 10,
         "tags": ["tag"],
@@ -85,7 +85,7 @@ def material_json(**fields: Any) -> dict[str, Any]:
         "material_type": "book",
         "tags": ["classic", "russian"],
         "link": None,
-        "added_at": "2026-01-02T03:04:05",
+        "added_at": "2026-01-02T03:04:05Z",
         "is_outlined": False,
     }
     return {**defaults, **fields}
@@ -165,7 +165,7 @@ def card_json(**fields: Any) -> dict[str, Any]:
         "material_id": str(MATERIAL_ID),
         "question": "Кто автор?",
         "answer": None,
-        "added_at": "2026-01-02T03:04:05",
+        "added_at": "2026-01-02T03:04:05Z",
         "note_title": None,
         "note_content": "Content",
         "note_chapter": "",

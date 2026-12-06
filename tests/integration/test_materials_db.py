@@ -251,7 +251,6 @@ async def test_listings_are_empty_on_an_empty_database():
     assert await db.get_read_material_titles() == {}
     assert await db.get_reading_material_titles() == {}
     assert await db.list_material_titles_with_cards() == {}
-    assert await db.is_reading(material_id=h.MISSING_ID) is False
 
 
 async def test_aggregates_are_empty_on_an_empty_database():
@@ -822,7 +821,7 @@ async def test_last_material_started_is_the_latest_start_whatever_the_logs_are(c
     assert await db.get_last_material_started() == started_recently
 
 
-# tags, authors, titles, is_reading
+# tags, authors, titles
 
 
 async def test_material_tags_are_merged_deduplicated_and_sorted(clock):
@@ -885,15 +884,6 @@ async def test_material_titles_with_cards_lists_each_material_once(clock):
     assert await db.list_material_titles_with_cards() == {with_cards: "With cards"}
 
 
-async def test_is_reading_by_material_state(clock):
-    queued_id = await h.queued(clock)
-    reading_id = await h.reading(clock, started=helpers.day(-3))
-    completed_id = await h.completed(clock, started=helpers.day(-3), finished=helpers.day(-1))
-
-    assert await db.is_reading(material_id=queued_id) is False
-    assert await db.is_reading(material_id=reading_id) is True
-    assert await db.is_reading(material_id=completed_id) is False
-    assert await db.is_reading(material_id=h.MISSING_ID) is False
 
 
 # is_completion_request_valid
