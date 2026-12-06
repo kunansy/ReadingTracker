@@ -50,10 +50,7 @@ describe("context menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions" }));
 
     expect(screen.getByRole("menu")).toBeTruthy();
-    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
-      "Edit",
-      "Delete",
-    ]);
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Edit", "Delete"]);
     expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Edit" }));
   });
 

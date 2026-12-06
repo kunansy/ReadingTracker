@@ -43,10 +43,14 @@ function findSmallTargets(page: Page): Promise<SmallTarget[]> {
         // A checkbox is tapped through its label row, which is what has to be tall enough.
         const hit = isToggle ? (el.closest("label, .outlined-checkbox") ?? el) : el;
         const hitBox = hit.getBoundingClientRect();
-        if (hitBox.height + tolerance < minTap || (!isToggle && hitBox.width + tolerance < minTap)) {
+        if (
+          hitBox.height + tolerance < minTap ||
+          (!isToggle && hitBox.width + tolerance < minTap)
+        ) {
           small.push({
             tag: el.tagName.toLowerCase(),
-            text: (el.textContent ?? "").trim().slice(0, 40) || el.getAttribute("placeholder") || "",
+            text:
+              (el.textContent ?? "").trim().slice(0, 40) || el.getAttribute("placeholder") || "",
             width: Math.round(hitBox.width),
             height: Math.round(hitBox.height),
           });

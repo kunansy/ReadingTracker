@@ -1,15 +1,18 @@
-import {useMutation, useQueryClient} from "@tanstack/react-query";
-import {useState} from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { api, errorMessage, unwrap } from "../../api/client";
-import { type CreateMaterialRequest, type MaterialTypesEnum, materialTypesEnumValues } from "../../api/schema";
-import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox";
+import {
+  type CreateMaterialRequest,
+  type MaterialTypesEnum,
+  materialTypesEnumValues,
+} from "../../api/schema";
+import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isMaterialType } from "../../types";
-import {CelebrateButton} from "../../components/CelebrateButton";
+import { CelebrateButton } from "../../components/CelebrateButton";
 import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
-
 
 export function AddMaterialPage() {
   const [title, setTitle] = useState("");
@@ -78,7 +81,6 @@ export function AddMaterialPage() {
     },
   });
 
-
   if (materialTagsQ.isLoading || materialAuthorsQ.isLoading) {
     return <p>Loading…</p>;
   }
@@ -146,11 +148,11 @@ export function AddMaterialPage() {
             />
 
             <ComboboxRoot
-                value={authors}
-                onChange={setAuthors}
-                options={materialAuthors}
-                allowCreate
-                multiple
+              value={authors}
+              onChange={setAuthors}
+              options={materialAuthors}
+              allowCreate
+              multiple
             >
               <ComboboxInput placeholder="Enter a material authors" />
               <ComboboxList />
@@ -170,25 +172,25 @@ export function AddMaterialPage() {
             />
 
             <ComboboxRoot
-                value={materialType ?? ""}
-                onChange={(v) => {
-                  setMaterialType(isMaterialType(v) ? v : null);
-                }}
-                options={materialTypesEnumValues}
+              value={materialType ?? ""}
+              onChange={(v) => {
+                setMaterialType(isMaterialType(v) ? v : null);
+              }}
+              options={materialTypesEnumValues}
             >
               <ComboboxInput placeholder="Enter a material type" />
               <ComboboxList />
             </ComboboxRoot>
 
             <ComboboxRoot
-                value={tags}
-                onChange={setTags}
-                options={materialTags}
-                multiple
-                allowCreate
-                sanitizeInput={sanitizeTagInput}
-                toCreated={toTag}
-                maxSelected={TAGS_MAX_ITEMS}
+              value={tags}
+              onChange={setTags}
+              options={materialTags}
+              multiple
+              allowCreate
+              sanitizeInput={sanitizeTagInput}
+              toCreated={toTag}
+              maxSelected={TAGS_MAX_ITEMS}
             >
               <ComboboxInput placeholder="Enter tags" />
               <ComboboxList />
@@ -206,11 +208,7 @@ export function AddMaterialPage() {
                 setLink(e.target.value);
               }}
             />
-            <CelebrateButton
-                type="submit"
-                className="submit-button"
-                disabled={addMut.isPending}
-            >
+            <CelebrateButton type="submit" className="submit-button" disabled={addMut.isPending}>
               {addMut.isPending ? "Pending..." : "Add"}
             </CelebrateButton>
           </fieldset>

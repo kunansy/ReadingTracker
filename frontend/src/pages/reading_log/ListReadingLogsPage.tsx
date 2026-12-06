@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { api, PAGE_SIZE, unwrap } from "../../api/client";
-import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox";
+import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
@@ -13,125 +13,119 @@ import { readingLogKeys } from "../../reading_log/queries";
 import { NO_TITLES } from "../../materials/queries";
 
 export function ListReadingLogsPage() {
-    const [searchParams, setSearchParams] = useSearchParams();
-    const materialId = searchParams.get("material_id") ?? "";
-    const pagination = useCursorPagination(PAGE_SIZE, materialId, "desc");
-    const nextToken = pagination.cursor;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const materialId = searchParams.get("material_id") ?? "";
+  const pagination = useCursorPagination(PAGE_SIZE, materialId, "desc");
+  const nextToken = pagination.cursor;
 
-    const materialsTitlesQ = useReadMaterialTitles();
+  const materialsTitlesQ = useReadMaterialTitles();
 
-    const logsQ = useQuery({
-        queryKey: readingLogKeys.list({ materialId, nextToken, order: pagination.order }),
-        placeholderData: keepPreviousData,
-        queryFn: () =>
-            unwrap(
-                api.GET("/api/v1/reading_logs/", {
-                    params: {
-                        query: {
-                            material_id: materialId || undefined,
-                            next_token: nextToken,
-                            page_size: PAGE_SIZE,
-                            order: pagination.order,
-                        },
-                    },
-                }),
-            ),
-    });
+  const logsQ = useQuery({
+    queryKey: readingLogKeys.list({ materialId, nextToken, order: pagination.order }),
+    placeholderData: keepPreviousData,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/reading_logs/", {
+          params: {
+            query: {
+              material_id: materialId || undefined,
+              next_token: nextToken,
+              page_size: PAGE_SIZE,
+              order: pagination.order,
+            },
+          },
+        }),
+      ),
+  });
 
-    const materialsTitles = materialsTitlesQ.data?.items ?? NO_TITLES;
-    const data = logsQ.data?.items ?? [];
+  const materialsTitles = materialsTitlesQ.data?.items ?? NO_TITLES;
+  const data = logsQ.data?.items ?? [];
 
-    const materialOptions = useMemo(() => {
-        return Object.keys(materialsTitles).sort((a, b) =>
-            (materialsTitles[a] ?? "").localeCompare(materialsTitles[b] ?? ""),
-        );
-    }, [materialsTitles]);
+  const materialOptions = useMemo(() => {
+    return Object.keys(materialsTitles).sort((a, b) =>
+      (materialsTitles[a] ?? "").localeCompare(materialsTitles[b] ?? ""),
+    );
+  }, [materialsTitles]);
 
-    if (logsQ.isLoading || materialsTitlesQ.isLoading) {
-        return <p>Loading...</p>;
-    }
+  if (logsQ.isLoading || materialsTitlesQ.isLoading) {
+    return <p>Loading...</p>;
+  }
 
-    if (materialsTitlesQ.error) {
-        return <p className="error">Error: {materialsTitlesQ.error.message}</p>;
-    }
+  if (materialsTitlesQ.error) {
+    return <p className="error">Error: {materialsTitlesQ.error.message}</p>;
+  }
 
-    return (
-        <>
-            <div className="form">
-                <form
-                    id="search-reading-logs-form"
-                    action="#"
-                    method="get"
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        setSearchParams(materialId ? { material_id: materialId } : {});
-                    }}
-                >
+  return (
+    <>
+      <div className="form">
+        <form
+          id="search-reading-logs-form"
+          action="#"
+          method="get"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSearchParams(materialId ? { material_id: materialId } : {});
+          }}
+        >
+          <ComboboxRoot
+            options={materialOptions}
+            getOptionLabel={(id) => materialsTitles[id] || id}
+            value={materialId}
+            clearOnErase
+            onChange={(next) => {
+              setSearchParams(next ? { material_id: next } : {});
+            }}
+          >
+            <ComboboxInput
+              placeholder="Choose a material"
+              className="input"
+              title="ID of the material"
+            />
+            <ComboboxList />
+          </ComboboxRoot>
 
-                    <ComboboxRoot
-                        options={materialOptions}
-                        getOptionLabel={(id) => materialsTitles[id] || id}
-                        value={materialId}
-                        clearOnErase
-                        onChange={(next) => {
-                            setSearchParams(next ? { material_id: next } : {});
-                        }}
-                    >
-                        <ComboboxInput
-                            placeholder="Choose a material"
-                            className="input"
-                            title="ID of the material"
-                        />
-                        <ComboboxList />
-                    </ComboboxRoot>
-
-                    <button type="submit" className="submit-button">
-                        {" "}
-                        Search{" "}
-                    </button>
-                </form>
-            </div>
+          <button type="submit" className="submit-button">
+            {" "}
+            Search{" "}
+          </button>
+        </form>
+      </div>
 
       {logsQ.error ? (
         <PageLoadError pagination={pagination} error={logsQ.error} />
       ) : (
         <>
-      <PageNav
-          pagination={pagination}
-          nextToken={logsQ.data?.next_token}
-          isBusy={logsQ.isPlaceholderData}
-      />
-      {data.length === 0 ? (
-        <div className="not-found">
-          <p className="message">No reading logs found</p>
-        </div>
-      ) : null}
-      <div>
-        {data.map((item, index) => {
-          const title = materialsTitles[item.material_id] ?? "";
-          return (
-              <div
-              key={item.log_id}
-              className="record hover"
-              id={item.log_id}
-              >
-                <p className="little-text">
-                  {" "}
-                  {pagination.offset + index + 1} / {logsQ.data?.total_count ?? 0}
-                </p>
-                <p> Date: {item.date} </p>
-                <p> Title: «{title}» </p>
-                <p> Count: {item.count} </p>
-              </div>
-          );
-        })}
-
-      </div>
-      <PageNav
-          pagination={pagination}
-          nextToken={logsQ.data?.next_token}
-          isBusy={logsQ.isPlaceholderData}
-      />
+          <PageNav
+            pagination={pagination}
+            nextToken={logsQ.data?.next_token}
+            isBusy={logsQ.isPlaceholderData}
+          />
+          {data.length === 0 ? (
+            <div className="not-found">
+              <p className="message">No reading logs found</p>
+            </div>
+          ) : null}
+          <div>
+            {data.map((item, index) => {
+              const title = materialsTitles[item.material_id] ?? "";
+              return (
+                <div key={item.log_id} className="record hover" id={item.log_id}>
+                  <p className="little-text">
+                    {" "}
+                    {pagination.offset + index + 1} / {logsQ.data?.total_count ?? 0}
+                  </p>
+                  <p> Date: {item.date} </p>
+                  <p> Title: «{title}» </p>
+                  <p> Count: {item.count} </p>
+                </div>
+              );
+            })}
+          </div>
+          <PageNav
+            pagination={pagination}
+            nextToken={logsQ.data?.next_token}
+            isBusy={logsQ.isPlaceholderData}
+          />
         </>
       )}
 

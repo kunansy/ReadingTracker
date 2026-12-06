@@ -52,10 +52,18 @@ describe("resolveNoteDraft", () => {
   test("keeps the query material and drops chapter and page of another material", () => {
     const draft = { materialId: MATERIAL_A, chapter: "3", page: 42 };
 
-    expect(resolveNoteDraft(MATERIAL_B, draft)).toEqual({ materialId: MATERIAL_B, chapter: "", page: 0 });
+    expect(resolveNoteDraft(MATERIAL_B, draft)).toEqual({
+      materialId: MATERIAL_B,
+      chapter: "",
+      page: 0,
+    });
   });
 
   test("uses the query material when there is no stored draft", () => {
-    expect(resolveNoteDraft(MATERIAL_B, null)).toEqual({ materialId: MATERIAL_B, chapter: "", page: 0 });
+    expect(resolveNoteDraft(MATERIAL_B, null)).toEqual({
+      materialId: MATERIAL_B,
+      chapter: "",
+      page: 0,
+    });
   });
 });

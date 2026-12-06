@@ -1,13 +1,17 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {useEffect, useMemo, useState} from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
 import { CelebrateButton } from "../../components/CelebrateButton";
-import {isUuid} from "../../utils/isUuid";
-import {dateInputValue} from "../../utils/dateInputValue";
-import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox";
-import { materialKeys, useMaterialReadingNow, useReadingMaterialTitles } from "../../materials/queries";
+import { isUuid } from "../../utils/isUuid";
+import { dateInputValue } from "../../utils/dateInputValue";
+import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import {
+  materialKeys,
+  useMaterialReadingNow,
+  useReadingMaterialTitles,
+} from "../../materials/queries";
 import { readingLogKeys } from "../../reading_log/queries";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
@@ -108,17 +112,16 @@ export function AddReadingLogPage() {
 
   const pagesTotal = materialCompletionInfo?.material_pages;
   const pagesRemain = materialCompletionInfo
-      ? materialCompletionInfo.material_pages - materialCompletionInfo.pages_read
-      : undefined;
+    ? materialCompletionInfo.material_pages - materialCompletionInfo.pages_read
+    : undefined;
   const hasReadingLogs = (materialCompletionInfo?.pages_read ?? 0) > 0;
   const allHint = pagesTotal === undefined ? undefined : String(pagesTotal);
-  const remainsHint = pagesRemain === undefined || pagesRemain <= 0 ? undefined : String(pagesRemain);
+  const remainsHint =
+    pagesRemain === undefined || pagesRemain <= 0 ? undefined : String(pagesRemain);
 
   const titles = readingMaterialsTitles?.items ?? NO_TITLES;
   const materialOptions = useMemo(() => {
-    return Object.keys(titles).sort((a, b) =>
-        (titles[a] ?? "").localeCompare(titles[b] ?? ""),
-    );
+    return Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? ""));
   }, [titles]);
 
   if (materialReadingNowQ.isLoading || completionQ.isLoading || readingMaterialsTitlesQ.isLoading) {
@@ -126,11 +129,7 @@ export function AddReadingLogPage() {
   }
   const hasError = materialReadingNowQ.error || readingMaterialsTitlesQ.error || completionQ.error;
   if (hasError) {
-    return (
-        <p className="error">
-          {hasError.message || "Failed to load data"}
-        </p>
-    );
+    return <p className="error">{hasError.message || "Failed to load data"}</p>;
   }
 
   return (
@@ -146,44 +145,48 @@ export function AddReadingLogPage() {
           <fieldset className="fieldset">
             <legend className="legend"> Add reading log </legend>
             <ComboboxRoot
-                options={materialOptions}
-                getOptionLabel={(id) => titles[id] || id}
-                value={materialId || ""}
-                onChange={setMaterialId}
+              options={materialOptions}
+              getOptionLabel={(id) => titles[id] || id}
+              value={materialId || ""}
+              onChange={setMaterialId}
             >
               <ComboboxInput
-                  placeholder="Choose a material"
-                  className="input"
-                  title="ID of the material"
+                placeholder="Choose a material"
+                className="input"
+                title="ID of the material"
               />
               <ComboboxList />
             </ComboboxRoot>
 
             {materialCompletionInfo && materialCompletionInfo.material_pages > 0 ? (
-              <p
-                  className="little-text"
-                  id="reading-info"
-                  key="reading-info"
-              > { materialCompletionInfo.pages_read } of { materialCompletionInfo.material_pages },
-                { " " }
-                { Math.ceil(materialCompletionInfo.pages_read / materialCompletionInfo.material_pages * 100) }
+              <p className="little-text" id="reading-info" key="reading-info">
+                {" "}
+                {materialCompletionInfo.pages_read} of {materialCompletionInfo.material_pages},{" "}
+                {Math.ceil(
+                  (materialCompletionInfo.pages_read / materialCompletionInfo.material_pages) * 100,
+                )}
                 {"%"}
               </p>
             ) : null}
 
             <input
-             className="input"
-             type="date"
-             placeholder="Enter the date"
-             title="Date of the record"
-             value={date}
-             onChange={(e) => {
-               setDate(e.target.value);
-             }}
+              className="input"
+              type="date"
+              placeholder="Enter the date"
+              title="Date of the record"
+              value={date}
+              onChange={(e) => {
+                setDate(e.target.value);
+              }}
             />
             <div className="hints" role="group" aria-label="Date shortcuts">
               <HintButton label="today" value={dateInputValue()} current={date} onPick={setDate} />
-              <HintButton label="yesterday" value={dateInputValue(1)} current={date} onPick={setDate} />
+              <HintButton
+                label="yesterday"
+                value={dateInputValue(1)}
+                current={date}
+                onPick={setDate}
+              />
             </div>
             <input
               className="input"
@@ -197,9 +200,21 @@ export function AddReadingLogPage() {
             />
             <div className="hints" role="group" aria-label="Count shortcuts">
               {hasReadingLogs ? (
-                <HintButton label="remains" value={remainsHint} current={count} showValue onPick={setCount} />
+                <HintButton
+                  label="remains"
+                  value={remainsHint}
+                  current={count}
+                  showValue
+                  onPick={setCount}
+                />
               ) : (
-                <HintButton label="all" value={allHint} current={count} showValue onPick={setCount} />
+                <HintButton
+                  label="all"
+                  value={allHint}
+                  current={count}
+                  showValue
+                  onPick={setCount}
+                />
               )}
             </div>
             <CelebrateButton type="submit" className="submit-button">

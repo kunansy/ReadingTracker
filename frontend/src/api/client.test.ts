@@ -64,7 +64,9 @@ describe("unwrap", () => {
 
     const err = await rejection(unwrap(client.GET("/api/v1/materials/tags")));
 
-    expect(err.message).toBe("page_size: Input should be less than or equal to 100; Field required");
+    expect(err.message).toBe(
+      "page_size: Input should be less than or equal to 100; Field required",
+    );
   });
 
   test("serializes an unknown detail shape", async () => {
@@ -95,7 +97,9 @@ describe("unwrap", () => {
   test("omits undefined query params from the URL", async () => {
     const { client, fetch } = clientReturning(json(200, { tags: [] }));
 
-    await unwrap(client.GET("/api/v1/notes/tags", { params: { query: { material_id: undefined } } }));
+    await unwrap(
+      client.GET("/api/v1/notes/tags", { params: { query: { material_id: undefined } } }),
+    );
 
     const url = new URL(fetch.mock.calls[0]![0].url);
     expect(url.pathname).toBe("/api/v1/notes/tags");

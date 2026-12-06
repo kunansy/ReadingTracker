@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {useNavigate, useSearchParams} from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { CelebrateButton } from "../../components/CelebrateButton";
@@ -20,8 +20,7 @@ export function ListRepeatMaterialsPage() {
   const { triggers } = useContextMenu();
 
   const onlyOutlined =
-    searchParams.get("only_outlined") === "on" ||
-    searchParams.get("only_outlined") === "true";
+    searchParams.get("only_outlined") === "on" || searchParams.get("only_outlined") === "true";
 
   const pagination = useCursorPagination(PAGE_SIZE, String(onlyOutlined), "asc");
   const nextToken = pagination.cursor;

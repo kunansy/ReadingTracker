@@ -38,7 +38,12 @@ function stubFetch(readingNowId: string | null) {
       return json(200, { items: { [READING_NOW_ID]: "Reading now", [CHOSEN_ID]: "Chosen" } });
     }
     if (COMPLETION_INFO_PATH.test(path)) {
-      return json(200, { material_pages: 100, material_type: "book", pages_read: 10, read_days: 1 });
+      return json(200, {
+        material_pages: 100,
+        material_type: "book",
+        pages_read: 10,
+        read_days: 1,
+      });
     }
     if (request.method === "POST" && path === "/api/v1/reading_logs/") {
       return json(201, {});

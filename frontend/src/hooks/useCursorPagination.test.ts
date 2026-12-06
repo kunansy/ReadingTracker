@@ -8,10 +8,9 @@ import type { SortOrder } from "./sortOrder";
 const PAGE_SIZE = 10;
 
 function render(resetKey = "", defaultOrder: SortOrder = "asc") {
-  return renderHook(
-    ({ key }) => useCursorPagination(PAGE_SIZE, key, defaultOrder),
-    { initialProps: { key: resetKey } },
-  );
+  return renderHook(({ key }) => useCursorPagination(PAGE_SIZE, key, defaultOrder), {
+    initialProps: { key: resetKey },
+  });
 }
 
 describe("useCursorPagination", () => {

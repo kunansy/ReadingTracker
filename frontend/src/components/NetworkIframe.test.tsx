@@ -41,13 +41,14 @@ describe("NetworkIframe", () => {
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
     expect(frame.hasAttribute("src")).toBe(false);
     const url = new URL(fetchMock.mock.calls[0]![0].url);
-    expect(`${url.pathname}${url.search}`).toBe(
-      `/api/v1/notes/links-network?note_id=${NOTE_ID}`,
-    );
+    expect(`${url.pathname}${url.search}`).toBe(`/api/v1/notes/links-network?note_id=${NOTE_ID}`);
   });
 
   it("shows the loading state before the graph arrives", () => {
-    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
 
     renderPage(<NetworkIframe noteId={NOTE_ID} />, "/");
 
@@ -62,7 +63,10 @@ describe("NetworkIframe", () => {
       }),
       html(200, GRAPH_HTML),
     ];
-    vi.stubGlobal("fetch", vi.fn(async () => replies.shift()));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => replies.shift()),
+    );
     renderPage(<NetworkIframe noteId={NOTE_ID} />, "/");
 
     expect((await screen.findByRole("alert")).textContent).toBe(

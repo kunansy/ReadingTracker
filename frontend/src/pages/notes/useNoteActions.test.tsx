@@ -110,9 +110,7 @@ describe("useNoteActions", () => {
   });
 
   it("keeps the error visible while a later action is still running", async () => {
-    unwrapMock
-      .mockRejectedValueOnce(new Error("boom"))
-      .mockReturnValueOnce(new Promise(() => {}));
+    unwrapMock.mockRejectedValueOnce(new Error("boom")).mockReturnValueOnce(new Promise(() => {}));
     const { result } = setup();
 
     act(() => {

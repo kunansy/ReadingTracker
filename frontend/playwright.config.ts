@@ -38,7 +38,11 @@ export default defineConfig({
     },
     {
       name: "mac-4k-default",
-      use: { browserName: "chromium", viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 },
+      use: {
+        browserName: "chromium",
+        viewport: { width: 1920, height: 1080 },
+        deviceScaleFactor: 2,
+      },
     },
     {
       name: "mac-4k-default-safari",
@@ -60,7 +64,13 @@ export default defineConfig({
       name: "guard-tablet-768",
       use: { browserName: "chromium", viewport: { width: 768, height: 1024 }, hasTouch: true },
     },
-    { name: "guard-1024", use: { browserName: "chromium", viewport: { width: 1024, height: 768 } } },
-    { name: "guard-1440", use: { browserName: "chromium", viewport: { width: 1440, height: 900 } } },
+    {
+      name: "guard-1024",
+      use: { browserName: "chromium", viewport: { width: 1024, height: 768 } },
+    },
+    {
+      name: "guard-1440",
+      use: { browserName: "chromium", viewport: { width: 1440, height: 900 } },
+    },
   ],
 });
