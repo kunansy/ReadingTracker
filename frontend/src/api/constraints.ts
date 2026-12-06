@@ -2,3 +2,8 @@
 export const TAG_PATTERN = "^[\\p{L}\\p{N}_]+$";
 export const TAG_MAX_LENGTH = 128;
 export const TAGS_MAX_ITEMS = 32;
+export const CHAPTER_MAX_LENGTH = 256;
+export const LINK_MAX_LENGTH = 2083;
+export const MATERIAL_PAGES_MIN = 1;
+export const NOTE_PAGE_MIN = 0;
+export const READING_LOG_COUNT_MIN = 1;

@@ -105,6 +105,7 @@ export function ListReadingMaterialsPage() {
     setCompleteId(materialId);
     setToday();
     setWithOutline(false);
+    completeMut.reset();
     dialogRef.current?.showModal();
   };
 
@@ -241,6 +242,11 @@ export function ListReadingMaterialsPage() {
             With outline
           </label>
         </p>
+        {completeMut.error ? (
+          <p className="error" role="alert">
+            {errorMessage(completeMut.error)}
+          </p>
+        ) : null}
         <div className="complete-material-dialog__actions">
           <button
             type="button"
@@ -255,21 +261,20 @@ export function ListReadingMaterialsPage() {
           <CelebrateButton
             id="complete-material-confirm"
             className="submit-button"
-            onClick={async () => {
+            disabled={completeMut.isPending}
+            onClick={() => {
               if (!completeId || !dateStr) {
                 return;
               }
-              try {
-                await completeMut.mutateAsync({
-                  materialId: completeId,
-                  completedAt: dateStr,
-                  isOutlined: withOutline,
-                });
-                dialogRef.current?.close();
-                navigate(`/materials/completed/${completeId}`);
-              } catch (err) {
-                window.alert(errorMessage(err));
-              }
+              completeMut.mutate(
+                { materialId: completeId, completedAt: dateStr, isOutlined: withOutline },
+                {
+                  onSuccess: () => {
+                    dialogRef.current?.close();
+                    navigate(`/materials/completed/${completeId}`);
+                  },
+                },
+              );
             }}
           >
             Complete

@@ -17,6 +17,7 @@ import { parseMarkdown } from "../../utils/parseMarkdown";
 import { stripHtml } from "../../utils/stripHtml";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
+import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
 
 const NOTES_PAGE_SIZE = 100;
 
@@ -128,6 +129,17 @@ export function AddCardPage() {
 
   const materialsTitles = metaQ.data?.titles ?? NO_TITLES;
   const notes = notesQ.data?.notes ?? NO_NOTES;
+  const chooseNote = (note: SearchNotesItem) => {
+    setNoteId(note.note_id);
+    setMaterialId(note.material_id);
+    if (!question.trim()) {
+      setQuestion(stripHtml(note.content));
+    }
+    const params = new URLSearchParams(searchParams);
+    params.set("note_id", note.note_id);
+    setSearchParams(params, { replace: true });
+  };
+
   const notesWithCards = useMemo(() => {
     return new Set((notesWithCardsQ.data?.items ?? []).map((x) => x.trim()));
   }, [notesWithCardsQ.data?.items]);
@@ -183,6 +195,8 @@ export function AddCardPage() {
             />
             <ul className="note-picker" id="notes-list">
               {notes.map((n) => (
+                // The "Choose" button is the control; a click on the rest of the note is a mouse shortcut for it.
+                // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
                 <li
                   key={n.note_id}
                   className={[
@@ -191,16 +205,10 @@ export function AddCardPage() {
                     notesWithCards.has(n.note_id) ? "with_card" : "without_card",
                   ].join(" ")}
                   id={`note-${n.note_id}`}
-                  title="Click to choose this note"
-                  onClick={() => {
-                    setNoteId(n.note_id);
-                    setMaterialId(n.material_id);
-                    if (!question.trim()) {
-                      setQuestion(stripHtml(n.content));
+                  onClick={(e) => {
+                    if (!isInteractiveTarget(e.target)) {
+                      chooseNote(n);
                     }
-                    const p = new URLSearchParams(searchParams);
-                    p.set("note_id", n.note_id);
-                    setSearchParams(p, { replace: true });
                   }}
                 >
                   <p
@@ -209,6 +217,16 @@ export function AddCardPage() {
                   />
                   <p className="note-page">Page: {n.page}</p>
                   <p className="note-id">ID: {n.note_id}</p>
+                  <button
+                    type="button"
+                    className="submit-button note-picker__choose"
+                    aria-pressed={noteId === n.note_id}
+                    onClick={() => {
+                      chooseNote(n);
+                    }}
+                  >
+                    {noteId === n.note_id ? "Chosen" : "Choose"}
+                  </button>
                 </li>
               ))}
             </ul>
@@ -247,6 +265,7 @@ export function AddCardPage() {
             getOptionLabel={(id) => materialsTitles[id] ?? ""}
           >
             <ComboboxInput
+              aria-label="Material"
               className="input"
               placeholder="Choose a material"
               title="ID of the material"
@@ -287,11 +306,13 @@ export function AddCardPage() {
               return n ? stripHtml(n.content) : "";
             }}
           >
-            <ComboboxInput className="input" placeholder="Choose a note" />
+            <ComboboxInput aria-label="Note" className="input" placeholder="Choose a note" />
             <ComboboxList />
           </ComboboxRoot>
 
           <SpellTextarea
+            aria-label="Question"
+            required
             value={question}
             onChange={setQuestion}
             className="input"
@@ -300,6 +321,7 @@ export function AddCardPage() {
           />
 
           <SpellTextarea
+            aria-label="Answer"
             value={answer}
             onChange={setAnswer}
             className="input"
@@ -307,8 +329,8 @@ export function AddCardPage() {
             placeholder="Enter an answer (optional)"
           />
 
-          <CelebrateButton type="submit" className="submit-button">
-            Add
+          <CelebrateButton type="submit" className="submit-button" disabled={addMut.isPending}>
+            {addMut.isPending ? "Pending..." : "Add"}
           </CelebrateButton>
         </form>
       </div>

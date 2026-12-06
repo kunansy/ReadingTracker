@@ -249,6 +249,61 @@ describe("Combobox", () => {
       expect(screen.getByRole("status").textContent).toBe("");
     });
 
+    it("exposes the combobox pattern to assistive technology", () => {
+      render(<MaterialField />);
+      const input = screen.getByRole("combobox");
+      expect(input.getAttribute("aria-expanded")).toBe("false");
+
+      typeFruit("ap");
+
+      const list = screen.getByRole("listbox");
+      expect(input.getAttribute("aria-expanded")).toBe("true");
+      expect(input.getAttribute("aria-controls")).toBe(list.id);
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["apple", "apricot"]);
+    });
+
+    it("points aria-activedescendant at the highlighted option", () => {
+      render(<MaterialField />);
+      const input = typeFruit("ap");
+
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+
+      const apricot = screen.getByRole("option", { name: "apricot" });
+      expect(input.getAttribute("aria-activedescendant")).toBe(apricot.id);
+      expect(apricot.getAttribute("aria-selected")).toBe("true");
+      expect(screen.getByRole("option", { name: "apple" }).getAttribute("aria-selected")).toBe(
+        "false",
+      );
+    });
+
+    it("closes the list when the focus leaves the input", () => {
+      render(<MaterialField />);
+      const input = typeFruit("ap");
+
+      fireEvent.blur(input);
+
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(input.getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("keeps the focus in the input while the list is pressed, so that it can be scrolled", () => {
+      render(<MaterialField />);
+      typeFruit("ap");
+
+      const isDefaultKept = fireEvent.mouseDown(screen.getByRole("listbox"));
+
+      expect(isDefaultKept).toBe(false);
+    });
+
+    it("selects an option on click", () => {
+      render(<MaterialField />);
+      typeFruit("ap");
+
+      fireEvent.click(screen.getByRole("option", { name: "apricot" }));
+
+      expect(screen.getByRole("status").textContent).toBe("apricot");
+    });
+
     it("closes the list on Escape", () => {
       render(<MaterialField />);
       const input = typeFruit("ap");

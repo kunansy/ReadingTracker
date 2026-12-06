@@ -218,6 +218,24 @@ describe("SearchNotesPage note id", () => {
     expect(writeText).toHaveBeenCalledWith(ACTIVE_NOTE_ID);
   });
 
+  it("offers the note id as a button that the keyboard reaches", async () => {
+    stubFetch();
+    renderPage();
+
+    const button = await screen.findByRole("button", { name: `Note id: ${ACTIVE_NOTE_ID}` });
+
+    expect(button.title).toBe("Copy the note id");
+  });
+
+  it("links the material title to the material", async () => {
+    stubFetch();
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: /«Material» \(2\)/ });
+
+    expect(link.getAttribute("href")).toBe(`/materials/completed/${MATERIAL_ID}`);
+  });
+
   it("says so when the note id cannot be copied", async () => {
     stubFetch();
     stubClipboard(() => Promise.reject(new Error("denied")));

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useEffect, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap } from "../../api/client";
 import type { GetMaterialResponse, GetNoteLinksResponse, GetNoteResponse } from "../../api/schema";
@@ -19,7 +19,6 @@ export function NotePage() {
   const { noteId: noteIdParam } = useParams();
   const [searchParams] = useSearchParams();
   const noteIdQuery = searchParams.get("note_id") ?? "";
-  const navigate = useNavigate();
   const [pageName, setPageName] = useState("Page");
 
   const noteId = useMemo(() => {
@@ -97,10 +96,11 @@ export function NotePage() {
               <>
                 <div className="to-link">
                   {linkTo ? (
-                    <div
+                    <Link
                       className="note-link"
-                      onClick={() => navigate(`/notes/${linkTo.note_id}`)}
+                      to={`/notes/${linkTo.note_id}`}
                       title={linkTo.info}
+                      aria-label={`Linked note: ${linkTo.info}`}
                     />
                   ) : null}
                 </div>
@@ -178,11 +178,12 @@ export function NotePage() {
                         {links_from.length ? (
                           <div className="from-links">
                             {links_from.map((link) => (
-                              <div
+                              <Link
                                 className="note-link"
                                 key={link.note_id}
-                                onClick={() => navigate(`/notes/${link.note_id}`)}
+                                to={`/notes/${link.note_id}`}
                                 title={link.info}
+                                aria-label={`Note linking here: ${link.info}`}
                               />
                             ))}
                           </div>

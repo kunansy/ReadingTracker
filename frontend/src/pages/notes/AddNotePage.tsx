@@ -16,6 +16,7 @@ import { NOTE_DRAFT_KEY } from "../../notes/storage";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 import { NO_TITLES } from "../../materials/queries";
+import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
 
 type AddNoteForm = NoteDraft & {
   title: string;
@@ -158,6 +159,7 @@ export function AddNotePage() {
               onChange={(id) => updateFormData({ materialId: id })}
             >
               <ComboboxInput
+                aria-label="Material"
                 placeholder="Choose a material"
                 className="input"
                 title="ID of the material"
@@ -166,6 +168,7 @@ export function AddNotePage() {
             </ComboboxRoot>
 
             <input
+              aria-label="Title"
               className="input"
               placeholder="Enter a title"
               value={formData.title}
@@ -174,6 +177,8 @@ export function AddNotePage() {
             />
 
             <SpellTextarea
+              aria-label="Content"
+              required
               className="input note-content-input"
               placeholder="Enter a content"
               value={formData.content}
@@ -191,11 +196,17 @@ export function AddNotePage() {
               toCreated={toTag}
               maxSelected={TAGS_MAX_ITEMS}
             >
-              <ComboboxInput className="input" placeholder="Enter tags" title="Tags for the note" />
+              <ComboboxInput
+                aria-label="Tags"
+                className="input"
+                placeholder="Enter tags"
+                title="Tags for the note"
+              />
               <ComboboxList />
             </ComboboxRoot>
 
             <input
+              aria-label="Linked note id"
               className="input"
               placeholder="Enter a link"
               value={formData.linkId}
@@ -204,6 +215,8 @@ export function AddNotePage() {
             />
 
             <input
+              aria-label={chapterName}
+              maxLength={CHAPTER_MAX_LENGTH}
               className="input"
               placeholder={`Enter a ${chapterName.toLowerCase()}`}
               value={formData.chapter}
@@ -212,13 +225,16 @@ export function AddNotePage() {
             />
 
             <input
+              aria-label={pageName}
+              min={NOTE_PAGE_MIN}
+              step={1}
+              inputMode="numeric"
               className="input"
               type="number"
               placeholder={`Enter a ${pageName.toLowerCase()}`}
               value={formData.page || ""}
               title={`${pageName} where the note might be found`}
               onChange={(e) => updateFormData({ page: Number(e.target.value) || 0 })}
-              min={0}
             />
 
             <CelebrateButton type="submit" className="submit-button" disabled={addMut.isPending}>

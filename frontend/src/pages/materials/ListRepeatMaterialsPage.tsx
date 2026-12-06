@@ -1,5 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+
+import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
 
 import { api, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { CelebrateButton } from "../../components/CelebrateButton";
@@ -128,14 +130,18 @@ export function ListRepeatMaterialsPage() {
           const lastRepeated = repeat.last_repeated_at
             ? repeat.last_repeated_at.slice(0, 10)
             : "No";
+          const notesPath = `/notes?material_id=${repeat.material_id}`;
           return (
+            // The title link is the control; a click anywhere else on the card is a mouse shortcut for it.
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
             <div
               key={repeat.material_id}
               className="repeat hover"
               id={repeat.material_id}
-              title="Click to see notes"
-              onClick={() => {
-                navigate(`/notes?material_id=${repeat.material_id}`);
+              onClick={(e) => {
+                if (!isInteractiveTarget(e.target)) {
+                  navigate(notesPath);
+                }
               }}
               {...triggers(() => repeatMenuItems(repeat))}
             >
@@ -145,7 +151,12 @@ export function ListRepeatMaterialsPage() {
               <p className="little-text">
                 {pagination.offset + idx + 1} / {q.data?.total_count ?? 0}
               </p>
-              <p> Title: «{repeat.title}» </p>
+              <p>
+                Title:{" "}
+                <Link className="plain-link" to={notesPath} title="See the notes">
+                  «{repeat.title}»
+                </Link>
+              </p>
               <p>
                 {il}: {repeat.pages}
               </p>
@@ -161,12 +172,8 @@ export function ListRepeatMaterialsPage() {
                 <form
                   className="repeat"
                   title="Repeat the material"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                  }}
                   onSubmit={(e) => {
                     e.preventDefault();
-                    e.stopPropagation();
                     repeatMut.mutate(repeat.material_id);
                   }}
                 >

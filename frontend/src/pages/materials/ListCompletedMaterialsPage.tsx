@@ -119,7 +119,7 @@ export function ListCompletedMaterialsPage() {
             onChange={(v) => setFormState((p) => ({ ...p, material_type: v }))}
             options={materialTypesEnumValues}
           >
-            <ComboboxInput placeholder="Enter a material type" />
+            <ComboboxInput aria-label="Material type" placeholder="Enter a material type" />
             <ComboboxList />
           </ComboboxRoot>
 
@@ -132,7 +132,7 @@ export function ListCompletedMaterialsPage() {
             sanitizeInput={sanitizeTagInput}
             toCreated={toTag}
           >
-            <ComboboxInput placeholder="Enter material tags" />
+            <ComboboxInput aria-label="Tags" placeholder="Enter material tags" />
             <ComboboxList />
           </ComboboxRoot>
 

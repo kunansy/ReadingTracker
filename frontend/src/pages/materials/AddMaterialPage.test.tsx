@@ -13,6 +13,7 @@ import {
 } from "../../test/tagInput";
 import { materialKeys } from "../../materials/queries";
 import { AddMaterialPage } from "./AddMaterialPage";
+import { unlabelledFields } from "../../test/labels";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -55,6 +56,31 @@ describe("AddMaterialPage tags", () => {
 });
 
 describe("AddMaterialPage", () => {
+  it("refuses a link that no parser understands without asking the server", async () => {
+    const fetchMock = vi.fn((request: Request) =>
+      json(200, new URL(request.url).pathname.endsWith("/tags") ? { tags: [] } : { authors: [] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage(<AddMaterialPage />, "/materials/add");
+
+    fireEvent.change(await screen.findByLabelText("Habr or YouTube URL"), {
+      target: { value: "https://example.com/habr" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Only Habr and YouTube links can be parsed",
+    );
+    expect(fetchMock.mock.calls.filter(([request]) => request.method === "POST")).toEqual([]);
+  });
+
+  it("names every form field", async () => {
+    renderPage(<AddMaterialPage />, "/materials/add");
+    await screen.findByPlaceholderText("Enter tags");
+
+    expect(unlabelledFields()).toEqual([]);
+  });
+
   it("marks the cached material titles stale once a material is added", async () => {
     vi.stubGlobal(
       "fetch",

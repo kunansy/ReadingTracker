@@ -48,7 +48,7 @@ const QUEUE_PAGE = {
   estimates: [estimate(FIRST_ID, "First"), estimate(SECOND_ID, "Second")],
 };
 
-function stubFetch() {
+function stubFetch(startStatus = 204) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/materials/queue") {
@@ -60,6 +60,14 @@ function stubFetch() {
       );
     }
     if (request.method === "POST" && path.endsWith("/start")) {
+      if (startStatus !== 204) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: "The material is already started" }), {
+            status: startStatus,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
       return Promise.resolve(new Response(null, { status: 204 }));
     }
     return Promise.reject(new Error(`unexpected request: ${path}`));
@@ -136,6 +144,22 @@ describe("ListMaterialsQueuePage", () => {
         .filter((path) => path.endsWith("/start"));
       expect(started).toEqual([`/api/v1/materials/${FIRST_ID}/start`]);
     });
+  });
+
+  it("shows a start failure inside the dialog and not in a browser alert", async () => {
+    const alert = vi.fn();
+    vi.stubGlobal("alert", alert);
+    stubFetch(409);
+    renderPage();
+    await screen.findByText(/Second/);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Start" })[0]!);
+    fireEvent.click(document.querySelector<HTMLButtonElement>("#start-material-confirm")!);
+
+    const message = await screen.findByRole("alert", { hidden: true });
+    expect(message.textContent).toContain("The material is already started");
+    expect(message.closest("dialog")).not.toBeNull();
+    expect(alert).not.toHaveBeenCalled();
   });
 
   it("passes the router location as the return path of Edit", async () => {

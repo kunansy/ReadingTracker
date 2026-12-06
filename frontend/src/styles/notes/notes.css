@@ -63,6 +63,9 @@ div.group {
     max-width: 100%;
 }
 
+.material_title > .plain-link {
+    display: block;
+}
 .material_title {
     margin: auto;
     font-size: var(--text-2xl);
@@ -153,6 +156,7 @@ div.note {
 }
 
 .note-link {
+    display: block;
     content: url("../left-arrow.png");
 }
 

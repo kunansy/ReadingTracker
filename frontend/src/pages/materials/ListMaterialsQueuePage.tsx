@@ -63,6 +63,7 @@ export function ListMaterialsQueuePage() {
   const openStart = (materialId: string) => {
     setStartId(materialId);
     setToday();
+    startMut.reset();
     dialogRef.current?.showModal();
   };
 
@@ -167,6 +168,11 @@ export function ListMaterialsQueuePage() {
             />
           </label>
         </p>
+        {startMut.error ? (
+          <p className="error" role="alert">
+            {errorMessage(startMut.error)}
+          </p>
+        ) : null}
         <div className="complete-material-dialog__actions">
           <button
             type="button"
@@ -181,20 +187,20 @@ export function ListMaterialsQueuePage() {
           <CelebrateButton
             id="start-material-confirm"
             className="submit-button"
-            onClick={async () => {
+            disabled={startMut.isPending}
+            onClick={() => {
               if (!startId || !dateStr) {
                 return;
               }
-              try {
-                await startMut.mutateAsync({
-                  materialId: startId,
-                  startedAt: dateStr,
-                });
-                dialogRef.current?.close();
-                navigate("/materials/reading#header");
-              } catch (err) {
-                window.alert(errorMessage(err));
-              }
+              startMut.mutate(
+                { materialId: startId, startedAt: dateStr },
+                {
+                  onSuccess: () => {
+                    dialogRef.current?.close();
+                    navigate("/materials/reading#header");
+                  },
+                },
+              );
             }}
           >
             Start

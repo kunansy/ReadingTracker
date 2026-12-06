@@ -46,6 +46,7 @@ export function GraphPage() {
       <div className="form">
         <form action="#" method="get" onSubmit={onSubmit}>
           <input
+            aria-label="Material"
             className="input"
             list="books"
             name="material_id"

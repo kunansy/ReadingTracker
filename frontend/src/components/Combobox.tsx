@@ -19,6 +19,7 @@ type ComboboxContextType = {
   changeInput: (raw: string) => void;
   notice: string | null;
   noticeId: string;
+  listId: string;
 
   items: readonly ComboboxItem[];
 
@@ -94,6 +95,7 @@ export function ComboboxRoot(props: RootProps) {
   const [input, setInput] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const noticeId = useId();
+  const listId = useId();
 
   const changeInput = (raw: string) => {
     const sanitized = sanitizeInput(raw);
@@ -205,6 +207,7 @@ export function ComboboxRoot(props: RootProps) {
         changeInput,
         notice: shownNotice,
         noticeId,
+        listId,
         items,
         highlight,
         setHighlight,
@@ -219,6 +222,10 @@ export function ComboboxRoot(props: RootProps) {
       </div>
     </ComboboxContext.Provider>
   );
+}
+
+function optionId(listId: string, index: number): string {
+  return `${listId}-option-${index}`;
 }
 
 type ComboboxInputProps = Pick<
@@ -239,6 +246,7 @@ export function ComboboxInput({
     changeInput,
     notice,
     noticeId,
+    listId,
     open,
     setOpen,
     highlight,
@@ -249,6 +257,8 @@ export function ComboboxInput({
     selected,
     remove,
   } = useComboboxCtx();
+
+  const isExpanded = open && items.length > 0;
 
   return (
     <div className={`${className ?? "input"} combobox__field`}>
@@ -274,7 +284,16 @@ export function ComboboxInput({
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
         aria-describedby={notice ? noticeId : undefined}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={isExpanded}
+        aria-controls={isExpanded ? listId : undefined}
+        aria-activedescendant={
+          isExpanded && highlight < items.length ? optionId(listId, highlight) : undefined
+        }
+        autoComplete="off"
         onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
         onChange={(e) => {
           changeInput(e.target.value);
           setOpen(true);
@@ -320,21 +339,34 @@ export function ComboboxInput({
 }
 
 export function ComboboxList() {
-  const { open, items, highlight, setHighlight, select } = useComboboxCtx();
+  const { open, items, highlight, setHighlight, select, listId } = useComboboxCtx();
 
   if (!open || items.length === 0) return null;
 
   return (
-    <div className="combobox__list">
+    <div
+      className="combobox__list"
+      id={listId}
+      role="listbox"
+      tabIndex={-1}
+      // A press on the list or its scrollbar must not take the focus, which would close the list.
+      onMouseDown={(e) => e.preventDefault()}
+    >
       {items.map((item, i) => (
+        // The input handles the keys for every option.
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events
         <div
           key={item.isCreate ? "\u0000create" : item.value}
           className={
             item.isCreate ? "combobox__option combobox__option--create" : "combobox__option"
           }
+          id={optionId(listId, i)}
+          role="option"
+          aria-selected={i === highlight}
+          // Focus stays in the input: the keyboard reaches an option through aria-activedescendant.
+          tabIndex={-1}
           data-highlighted={i === highlight}
           onMouseEnter={() => setHighlight(i)}
-          onMouseDown={(e) => e.preventDefault()}
           onClick={() => select(item.value)}
         >
           {item.label}

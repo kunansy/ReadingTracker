@@ -16,6 +16,7 @@ import { materialKeys, useMaterial, useMaterialTags } from "../../materials/quer
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 import { statePath } from "../../utils/statePath";
+import { LINK_MAX_LENGTH, MATERIAL_PAGES_MIN } from "../../api/constraints";
 
 export function UpdateMaterialPage() {
   const [searchParams] = useSearchParams();
@@ -136,6 +137,8 @@ export function UpdateMaterialPage() {
           <fieldset className="fieldset">
             <legend className="legend"> Update a material </legend>
             <input
+              aria-label="Title"
+              required
               ref={titleRef}
               className="input altch"
               type="text"
@@ -148,6 +151,8 @@ export function UpdateMaterialPage() {
               }}
             />
             <input
+              aria-label="Authors"
+              required
               className="input"
               type="text"
               placeholder="Enter authors"
@@ -159,6 +164,11 @@ export function UpdateMaterialPage() {
               }}
             />
             <input
+              aria-label="Pages"
+              required
+              min={MATERIAL_PAGES_MIN}
+              step={1}
+              inputMode="numeric"
               className="input"
               type="number"
               placeholder="Enter a count of pages"
@@ -179,7 +189,7 @@ export function UpdateMaterialPage() {
               }}
               options={materialTypesEnumValues}
             >
-              <ComboboxInput placeholder="Enter a material type" />
+              <ComboboxInput aria-label="Material type" placeholder="Enter a material type" />
               <ComboboxList />
             </ComboboxRoot>
 
@@ -193,11 +203,13 @@ export function UpdateMaterialPage() {
               toCreated={toTag}
               maxSelected={TAGS_MAX_ITEMS}
             >
-              <ComboboxInput placeholder="Enter tags" />
+              <ComboboxInput aria-label="Tags" placeholder="Enter tags" />
               <ComboboxList />
             </ComboboxRoot>
 
             <input
+              aria-label="Link"
+              maxLength={LINK_MAX_LENGTH}
               className="input"
               type="text"
               placeholder="Enter link"
@@ -208,8 +220,8 @@ export function UpdateMaterialPage() {
                 setLink(e.target.value);
               }}
             />
-            <button type="submit" className="submit-button">
-              Update
+            <button type="submit" className="submit-button" disabled={updateMut.isPending}>
+              {updateMut.isPending ? "Pending..." : "Update"}
             </button>
           </fieldset>
         </form>
