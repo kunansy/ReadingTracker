@@ -38,6 +38,9 @@ p.material-title {
     font-size: var(--text-md);
     margin-top: var(--space-md);
 }
+p.note-id > .plain-link {
+    display: block;
+}
 p.material-page,
 p.note-id,
 p.card-id {

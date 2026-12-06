@@ -14,6 +14,8 @@ type SpellTextareaProps = {
   readOnly?: boolean;
   name?: string;
   id?: string;
+  "aria-label"?: string;
+  required?: boolean;
 };
 
 export function SpellTextarea({
@@ -26,6 +28,8 @@ export function SpellTextarea({
   readOnly,
   name,
   id,
+  "aria-label": ariaLabel,
+  required,
 }: SpellTextareaProps) {
   const contentRef = useRef<HTMLTextAreaElement>(null);
 
@@ -39,6 +43,7 @@ export function SpellTextarea({
   return (
     <div className="spell-textarea">
       <textarea
+        aria-label={ariaLabel}
         ref={contentRef}
         className={className}
         placeholder={placeholder}
@@ -49,6 +54,7 @@ export function SpellTextarea({
         readOnly={readOnly}
         name={name}
         id={id}
+        required={required}
       />
 
       <label className="spell-textarea__toggle">

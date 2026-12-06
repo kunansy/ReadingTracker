@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "gen:api": "openapi-typescript openapi.json -o src/api/schema.ts --root-types --root-types-no-schema-prefix --enum-values && node scripts/gen-constraints.mjs openapi.json src/api/constraints.ts",
     "test:e2e": "playwright test",
-    "lint": "eslint . --max-warnings 32",
+    "lint": "eslint . --max-warnings 13",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:coverage": "vitest run --coverage"

@@ -11,6 +11,7 @@ import {
 } from "../../test/tagInput";
 import { noteKeys } from "../../notes/queries";
 import { UpdateNotePage } from "./UpdateNotePage";
+import { unlabelledFields } from "../../test/labels";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -77,7 +78,33 @@ describe("UpdateNotePage tags", () => {
   });
 });
 
+describe("UpdateNotePage possible links", () => {
+  it("offers each possible link as a button that fills the link id", async () => {
+    const LINK_ID = "33333333-3333-3333-3333-333333333333";
+    stubGetRoutes({
+      [`/api/v1/notes/${NOTE_ID}`]: { note: NOTE },
+      "/api/v1/notes/tags": { tags: [] },
+      "/api/v1/notes/possible-links": {
+        items: [{ note_id: LINK_ID, title: "Linked", content: "Linked content" }],
+      },
+      "/api/v1/materials/titles": { items: { [MATERIAL_ID]: "Title" } },
+    });
+    await renderNotePage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Linked content" }));
+
+    expect(screen.getByDisplayValue(LINK_ID)).toBeTruthy();
+  });
+});
+
 describe("UpdateNotePage form", () => {
+  it("names every form field", async () => {
+    stubNote([]);
+    await renderNotePage();
+
+    expect(unlabelledFields()).toEqual([]);
+  });
+
   it("keeps the typed text when the note is refetched in the background", async () => {
     stubNote([]);
     const queryClient = renderPage(<UpdateNotePage />, `/notes/update?note_id=${NOTE_ID}`);

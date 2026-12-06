@@ -217,6 +217,36 @@ span.font-code {
     padding: 0.15em 0.3em;
 }
 
+/* A button or a link that looks like the text around it; :where keeps every other class stronger. */
+:where(.plain-button) {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: pointer;
+}
+:where(.plain-link) {
+    color: inherit;
+    text-decoration: none;
+}
+@media (pointer: coarse) {
+    :where(.plain-button) {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--tap-min);
+    }
+}
+.plain-button:focus-visible,
+.plain-link:focus-visible,
+.note-link:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
 .page-error {
     margin: var(--space-md) auto;
     padding: var(--space-md);

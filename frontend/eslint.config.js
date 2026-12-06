@@ -48,10 +48,6 @@ export default tseslint.config(
       "jsx-a11y/no-autofocus": "off",
       // Known debt, tracked as warnings until the pages are reworked.
       "react-hooks/set-state-in-effect": "warn",
-      "jsx-a11y/click-events-have-key-events": "warn",
-      "jsx-a11y/no-static-element-interactions": "warn",
-      "jsx-a11y/no-noninteractive-element-interactions": "warn",
-      "jsx-a11y/interactive-supports-focus": "warn",
     },
   },
   {
@@ -64,6 +60,8 @@ export default tseslint.config(
       "@typescript-eslint/require-await": "off",
       "@typescript-eslint/no-misused-spread": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
+      "jsx-a11y/click-events-have-key-events": "off",
+      "jsx-a11y/no-static-element-interactions": "off",
     },
   },
   prettier,

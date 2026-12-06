@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
 import type { SearchNotesItem } from "../../api/schema";
@@ -327,6 +327,7 @@ export function SearchNotesPage() {
           }}
         >
           <input
+            aria-label="Material"
             className="input"
             list="books"
             name="material_id"
@@ -334,6 +335,7 @@ export function SearchNotesPage() {
             placeholder="Choose a material"
           />
           <input
+            aria-label="Query"
             id="search-hints"
             className="input"
             list="search-note-hints"
@@ -355,6 +357,7 @@ export function SearchNotesPage() {
             </p>
           ) : null}
           <input
+            aria-label="Tags"
             className="input"
             list="tags"
             name="tags_query"
@@ -446,23 +449,14 @@ export function SearchNotesPage() {
             return (
               <div key={group.materialId} className="group">
                 {gi > 0 ? <hr className="material_divider" /> : null}
-                <h3
-                  className="material_title"
-                  id={`material-${group.materialId}`}
-                  onClick={() => {
-                    navigate(`/materials/completed/${group.materialId}`);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      navigate(`/materials/completed/${group.materialId}`);
-                    }
-                  }}
-                  role="presentation"
-                  title="Click to open the material"
-                >
-                  {" "}
-                  «{data.titles[group.materialId] ?? "Without material"}» ({notesCount}){" "}
+                <h3 className="material_title" id={`material-${group.materialId}`}>
+                  <Link
+                    className="plain-link"
+                    to={`/materials/completed/${group.materialId}`}
+                    title="Open the material"
+                  >
+                    «{data.titles[group.materialId] ?? "Without material"}» ({notesCount})
+                  </Link>
                 </h3>
                 {group.chapters.map((ch) => (
                   <div key={`${group.materialId}-${ch.chapter}`}>
@@ -487,15 +481,17 @@ export function SearchNotesPage() {
                             {" "}
                             {idx} / {notesCount}{" "}
                           </p>
-                          <p
-                            className="little-text note-id-row hover"
-                            role="presentation"
-                            onClick={() => {
-                              void copyNoteId(note.note_id);
-                            }}
-                          >
-                            {" "}
-                            Note id: {note.note_id}{" "}
+                          <p className="little-text note-id-row hover">
+                            <button
+                              type="button"
+                              className="plain-button"
+                              title="Copy the note id"
+                              onClick={() => {
+                                void copyNoteId(note.note_id);
+                              }}
+                            >
+                              Note id: {note.note_id}
+                            </button>
                           </p>
                           {note.title ? (
                             <p className="note-title large-text"> «{note.title}» </p>

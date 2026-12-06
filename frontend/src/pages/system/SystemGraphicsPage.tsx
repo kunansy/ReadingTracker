@@ -162,6 +162,7 @@ export function SystemGraphicsPage() {
           </ComboboxRoot>
 
           <input
+            aria-label="Days"
             id="last-days-input"
             className="input"
             type="number"

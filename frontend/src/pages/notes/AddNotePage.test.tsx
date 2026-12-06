@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup } from "@testing-library/react";
-import { afterEach, beforeEach, describe, it, vi } from "vitest";
+import { cleanup, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   FULL_TAGS,
@@ -11,6 +11,7 @@ import {
   stubGetRoutes,
 } from "../../test/tagInput";
 import { AddNotePage } from "./AddNotePage";
+import { unlabelledFields } from "../../test/labels";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -35,6 +36,15 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe("AddNotePage form", () => {
+  it("names every form field", async () => {
+    renderPage(<AddNotePage />, "/notes/add");
+    await screen.findByPlaceholderText("Enter tags");
+
+    expect(unlabelledFields()).toEqual([]);
+  });
 });
 
 describe("AddNotePage tags", () => {

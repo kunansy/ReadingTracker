@@ -77,6 +77,7 @@ export function ListReadingLogsPage() {
             }}
           >
             <ComboboxInput
+              aria-label="Material"
               placeholder="Choose a material"
               className="input"
               title="ID of the material"

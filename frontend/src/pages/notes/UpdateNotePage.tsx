@@ -13,6 +13,7 @@ import { noteKeys, useNote, useNoteTags } from "../../notes/queries";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 import { NO_TITLES } from "../../materials/queries";
+import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
 
 export function UpdateNotePage() {
   const qc = useQueryClient();
@@ -143,10 +144,15 @@ export function UpdateNotePage() {
               }}
               getOptionLabel={(id) => titles[id] ?? ""}
             >
-              <ComboboxInput className="input" placeholder="Choose a material" />
+              <ComboboxInput
+                aria-label="Material"
+                className="input"
+                placeholder="Choose a material"
+              />
               <ComboboxList />
             </ComboboxRoot>
             <input
+              aria-label="Title"
               className="input"
               placeholder="Enter a title"
               value={title}
@@ -156,6 +162,8 @@ export function UpdateNotePage() {
             />
 
             <SpellTextarea
+              aria-label="Content"
+              required
               className="input note-content-input"
               placeholder="Enter a content"
               value={content}
@@ -174,10 +182,11 @@ export function UpdateNotePage() {
               toCreated={toTag}
               maxSelected={TAGS_MAX_ITEMS}
             >
-              <ComboboxInput placeholder="Enter tags" />
+              <ComboboxInput aria-label="Tags" placeholder="Enter tags" />
               <ComboboxList />
             </ComboboxRoot>
             <input
+              aria-label="Linked note id"
               className="input"
               placeholder="Enter a link"
               value={linkId}
@@ -186,6 +195,8 @@ export function UpdateNotePage() {
               }}
             />
             <input
+              aria-label="Chapter"
+              maxLength={CHAPTER_MAX_LENGTH}
               className="input"
               placeholder="Enter a chapter"
               value={chapter}
@@ -194,6 +205,10 @@ export function UpdateNotePage() {
               }}
             />
             <input
+              aria-label="Page"
+              min={NOTE_PAGE_MIN}
+              step={1}
+              inputMode="numeric"
               className="input"
               type="number"
               placeholder="Enter a page number"
@@ -202,8 +217,8 @@ export function UpdateNotePage() {
                 setPage(e.target.value);
               }}
             />
-            <CelebrateButton type="submit" className="submit-button">
-              Save
+            <CelebrateButton type="submit" className="submit-button" disabled={updateMut.isPending}>
+              {updateMut.isPending ? "Pending..." : "Save"}
             </CelebrateButton>
           </fieldset>
         </form>
@@ -217,16 +232,17 @@ export function UpdateNotePage() {
       {possibleLinksQ.data?.items.length ? (
         <div className="links-list">
           {possibleLinksQ.data.items.map((link) => (
-            <div
+            <button
+              type="button"
               key={link.note_id}
-              className="links-list-item"
+              className="plain-button links-list-item"
               title={link.title ?? undefined}
               onClick={() => {
                 setLinkId(link.note_id);
               }}
             >
               {link.content}
-            </div>
+            </button>
           ))}
         </div>
       ) : null}

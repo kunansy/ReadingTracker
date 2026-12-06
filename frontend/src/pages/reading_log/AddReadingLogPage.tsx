@@ -15,6 +15,7 @@ import {
 import { readingLogKeys } from "../../reading_log/queries";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
+import { READING_LOG_COUNT_MIN } from "../../api/constraints";
 
 interface HintButtonProps {
   label: string;
@@ -151,6 +152,7 @@ export function AddReadingLogPage() {
               onChange={setMaterialId}
             >
               <ComboboxInput
+                aria-label="Material"
                 placeholder="Choose a material"
                 className="input"
                 title="ID of the material"
@@ -170,6 +172,8 @@ export function AddReadingLogPage() {
             ) : null}
 
             <input
+              aria-label="Date"
+              required
               className="input"
               type="date"
               placeholder="Enter the date"
@@ -189,6 +193,11 @@ export function AddReadingLogPage() {
               />
             </div>
             <input
+              aria-label="Completed items"
+              required
+              min={READING_LOG_COUNT_MIN}
+              step={1}
+              inputMode="numeric"
               className="input"
               type="number"
               placeholder="Enter a count of items"
@@ -217,8 +226,8 @@ export function AddReadingLogPage() {
                 />
               )}
             </div>
-            <CelebrateButton type="submit" className="submit-button">
-              Add
+            <CelebrateButton type="submit" className="submit-button" disabled={addMut.isPending}>
+              {addMut.isPending ? "Pending..." : "Add"}
             </CelebrateButton>
           </fieldset>
         </form>

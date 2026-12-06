@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { api, PAGE_SIZE, unwrap } from "../../api/client";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
@@ -16,7 +16,6 @@ import { NO_TITLES } from "../../materials/queries";
 export function ListCardsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const materialId = searchParams.get("material_id") ?? "";
-  const navigate = useNavigate();
   const pagination = useCursorPagination(PAGE_SIZE, materialId, "desc");
   const nextToken = pagination.cursor;
 
@@ -83,6 +82,7 @@ export function ListCardsPage() {
             getOptionLabel={(id) => materialsTitles[id] ?? ""}
           >
             <ComboboxInput
+              aria-label="Material"
               className="input"
               placeholder="Choose a material"
               title="ID of the material"
@@ -133,13 +133,10 @@ export function ListCardsPage() {
                     </p>
                     <p className="txt material-page"> Chapter: {item.note_chapter} </p>
                     <p className="txt material-page"> Page: {item.note_page} </p>
-                    <p
-                      className="txt note-id"
-                      onClick={() => {
-                        navigate(`/notes/${item.note_id}`);
-                      }}
-                    >
-                      Note ID: {item.note_id}
+                    <p className="txt note-id">
+                      <Link className="plain-link" to={`/notes/${item.note_id}`}>
+                        Note ID: {item.note_id}
+                      </Link>
                     </p>
                   </details>
                 </div>

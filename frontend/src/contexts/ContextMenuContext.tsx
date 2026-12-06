@@ -153,6 +153,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
             id="context-menu"
             className="context-menu"
             role="menu"
+            tabIndex={-1}
             style={{ left: menu.x, top: menu.y }}
             onKeyDown={onKeyDown}
           >

@@ -13,6 +13,13 @@ import { CelebrateButton } from "../../components/CelebrateButton";
 import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
+import { materialParser } from "../../materials/parser";
+import { LINK_MAX_LENGTH, MATERIAL_PAGES_MIN } from "../../api/constraints";
+
+const PARSE_ENDPOINTS = {
+  habr: "/api/v1/materials/parse/habr",
+  youtube: "/api/v1/materials/parse/youtube",
+} as const;
 
 export function AddMaterialPage() {
   const [title, setTitle] = useState("");
@@ -30,10 +37,11 @@ export function AddMaterialPage() {
 
   const parseMut = useMutation({
     mutationFn: async (url: string) => {
-      const endpoint = url.includes("habr")
-        ? "/api/v1/materials/parse/habr"
-        : "/api/v1/materials/parse/youtube";
-      return unwrap(api.POST(endpoint, { body: { link: url } }));
+      const parser = materialParser(url);
+      if (parser === null) {
+        throw new Error("Only Habr and YouTube links can be parsed");
+      }
+      return unwrap(api.POST(PARSE_ENDPOINTS[parser], { body: { link: url } }));
     },
     onSuccess: (data) => {
       setTitle(data.title);
@@ -98,6 +106,8 @@ export function AddMaterialPage() {
         <fieldset className="fieldset">
           <legend className="legend"> Parse youtube or habr </legend>
           <input
+            aria-label="Habr or YouTube URL"
+            maxLength={LINK_MAX_LENGTH}
             id="parse-url"
             className="input"
             type="url"
@@ -111,6 +121,7 @@ export function AddMaterialPage() {
             id="parse-btn"
             type="button"
             className="submit-button"
+            disabled={parseMut.isPending}
             onClick={() => {
               setError(null);
               if (!parseUrl.trim()) {
@@ -135,6 +146,8 @@ export function AddMaterialPage() {
           <fieldset className="fieldset">
             <legend className="legend"> Add a material </legend>
             <input
+              aria-label="Title"
+              required
               id="input-title"
               className="input altch"
               type="text"
@@ -154,11 +167,16 @@ export function AddMaterialPage() {
               allowCreate
               multiple
             >
-              <ComboboxInput placeholder="Enter a material authors" />
+              <ComboboxInput aria-label="Authors" placeholder="Enter a material authors" />
               <ComboboxList />
             </ComboboxRoot>
 
             <input
+              aria-label="Pages"
+              required
+              min={MATERIAL_PAGES_MIN}
+              step={1}
+              inputMode="numeric"
               id="input-duration"
               className="input"
               type="number"
@@ -178,7 +196,7 @@ export function AddMaterialPage() {
               }}
               options={materialTypesEnumValues}
             >
-              <ComboboxInput placeholder="Enter a material type" />
+              <ComboboxInput aria-label="Material type" placeholder="Enter a material type" />
               <ComboboxList />
             </ComboboxRoot>
 
@@ -192,11 +210,13 @@ export function AddMaterialPage() {
               toCreated={toTag}
               maxSelected={TAGS_MAX_ITEMS}
             >
-              <ComboboxInput placeholder="Enter tags" />
+              <ComboboxInput aria-label="Tags" placeholder="Enter tags" />
               <ComboboxList />
             </ComboboxRoot>
 
             <input
+              aria-label="Link"
+              maxLength={LINK_MAX_LENGTH}
               id="input-link"
               className="input"
               type="text"
@@ -214,7 +234,11 @@ export function AddMaterialPage() {
           </fieldset>
         </form>
       </div>
-      {error ? <p className="error">{error}</p> : null}
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
     </>
   );
 }
