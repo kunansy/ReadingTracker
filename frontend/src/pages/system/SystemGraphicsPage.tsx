@@ -7,6 +7,7 @@ import type { GetImageResponse, SpanStatsResponse } from "../../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { useMaterialReadingNow, useReadMaterialTitles } from "../../materials/queries";
 import { systemKeys } from "../../system/queries";
+import { NO_TITLES } from "../../materials/queries";
 
 function SvgImg({ b64, title }: { b64: string; title: string }) {
   return (
@@ -90,7 +91,7 @@ export function SystemGraphicsPage() {
     staleTime: 30_000,
   });
 
-  const titles = materialsTitlesQ.data?.items ?? {};
+  const titles = materialsTitlesQ.data?.items ?? NO_TITLES;
   const materialOptions = useMemo(() => {
     return Object.keys(titles).sort((a, b) =>
       (titles[a] ?? "").localeCompare(titles[b] ?? ""),

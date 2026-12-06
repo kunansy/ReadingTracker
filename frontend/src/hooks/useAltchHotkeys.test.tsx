@@ -51,7 +51,7 @@ describe("useAltchHotkeys Ctrl+K", () => {
     pressCtrlK();
 
     await waitFor(() =>
-      expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toContain(
+      expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toContain(
         `[[${NOTE_ID}]]`,
       ),
     );

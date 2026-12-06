@@ -23,7 +23,7 @@ function parseEntry(raw: string): Entry | null {
   return isEntry(parsed) ? parsed : null;
 }
 
-export function saveWithTtl<T>(key: string, value: T, ttlMs: number): void {
+export function saveWithTtl(key: string, value: unknown, ttlMs: number): void {
   const entry: Entry = { value, expiresAt: Date.now() + ttlMs };
   try {
     localStorage.setItem(key, JSON.stringify(entry));

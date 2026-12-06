@@ -7,7 +7,7 @@ import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
-import {CelebrateButton} from "../../components/CelebrateButton.tsx";
+import {CelebrateButton} from "../../components/CelebrateButton";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { dateInputValue } from "../../utils/dateInputValue";
 import { PageNav } from "../../components/PageNav";
@@ -87,7 +87,7 @@ export function ListMaterialsQueuePage() {
     return <PageLoadError pagination={pagination} error={q.error} />;
   }
   const data = q.data;
-  if (!data?.estimates?.length) {
+  if (!data?.estimates.length) {
     return <NotFoundMaterials kind="materials" />;
   }
 

@@ -85,7 +85,7 @@ describe("useSpellChecker", () => {
     await passDebounce();
 
     act(() => {
-      result.current.replaceWord(result.current.spellErrors[0], "кит");
+      result.current.replaceWord(result.current.spellErrors[0]!, "кит");
     });
 
     expect(setContent).toHaveBeenCalledWith("кит и котёнок, кит.");
@@ -98,7 +98,7 @@ describe("useSpellChecker", () => {
     await passDebounce();
 
     act(() => {
-      result.current.replaceWord(result.current.spellErrors[0], "ab");
+      result.current.replaceWord(result.current.spellErrors[0]!, "ab");
     });
 
     expect(setContent).toHaveBeenCalledWith("ab axb");

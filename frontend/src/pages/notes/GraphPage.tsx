@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import type { FormEvent } from "react";
+import type { SubmitEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { api, unwrap } from "../../api/client";
 import { noteKeys } from "../../notes/queries";
+import { formText } from "../../utils/formText";
 
 export function GraphPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -19,10 +20,10 @@ export function GraphPage() {
       ),
   });
 
-  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const onSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    const mid = String(fd.get("material_id") ?? "").trim();
+    const mid = formText(fd, "material_id").trim();
     if (mid) {
       setSearchParams({ material_id: mid });
     } else {

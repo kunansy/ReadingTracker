@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { materialTypesEnumValues } from "./api/schema";
-import { isMaterialType } from "./types.ts";
+import { isMaterialType } from "./types";
 
 describe("isMaterialType", () => {
   test.each(materialTypesEnumValues)("accepts '%s'", (value) => {

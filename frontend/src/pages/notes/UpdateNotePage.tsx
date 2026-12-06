@@ -5,13 +5,14 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, errorMessage, unwrap, unwrapEmpty } from "../../api/client";
 import type { UpdateNoteRequest } from "../../api/schema";
 import { CelebrateButton } from "../../components/CelebrateButton";
-import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox.tsx";
-import {isUuid} from "../../utils/isUuid.ts";
-import {SpellTextarea} from "../../components/SpellTextrea.tsx";
+import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import {isUuid} from "../../utils/isUuid";
+import {SpellTextarea} from "../../components/SpellTextarea";
 import { useMaterialTitles } from "../../materials/queries";
 import { noteKeys, useNote, useNoteTags } from "../../notes/queries";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
+import { NO_TITLES } from "../../materials/queries";
 
 
 export function UpdateNotePage() {
@@ -85,7 +86,7 @@ export function UpdateNotePage() {
     },
   });
 
-  const titles = materialTitlesQ.data?.items ?? {};
+  const titles = materialTitlesQ.data?.items ?? NO_TITLES;
   const materialOptions = useMemo(() => {
     return Object.keys(titles).sort((a, b) =>
         (titles[a] ?? "").localeCompare(titles[b] ?? ""),
@@ -102,10 +103,10 @@ export function UpdateNotePage() {
     setMaterialId(n.material_id);
     setTitle(n.title ?? "");
     setContent(n.content);
-    setTags(n.tags ?? []);
+    setTags(n.tags);
     setLinkId(n.link_id ?? "");
-    setChapter(n.chapter ?? "");
-    setPage(String(n.page ?? 0));
+    setChapter(n.chapter);
+    setPage(String(n.page));
   }, [q.data, q.isFetching, noteId, loadedNoteId]);
 
   if (!noteId) {

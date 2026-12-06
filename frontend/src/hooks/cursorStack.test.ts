@@ -7,7 +7,7 @@ import {
   popCursor,
   pushCursor,
   reconcileKey,
-} from "./cursorStack.ts";
+} from "./cursorStack";
 
 type QueueCursor = { nextToken: string; startDate: string };
 

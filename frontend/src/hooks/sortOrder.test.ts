@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { reverseOrder } from "./sortOrder.ts";
+import { reverseOrder } from "./sortOrder";
 
 describe("reverseOrder", () => {
   test("flips asc and desc", () => {

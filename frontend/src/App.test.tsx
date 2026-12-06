@@ -233,7 +233,7 @@ describe("authentication", () => {
     localStorage.setItem("unrelated", "kept");
     renderAt("/cards");
 
-    fireEvent.click((await screen.findAllByRole("button", { name: "Log out" }))[0]);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Log out" }))[0]!);
 
     await expectLocation("/login");
     expect(callsTo("POST", LOGOUT).length).toBe(1);
@@ -255,7 +255,7 @@ describe("authentication", () => {
     localStorage.setItem("link-ref-1", "note text");
     renderAt("/cards");
 
-    fireEvent.click((await screen.findAllByRole("button", { name: "Log out" }))[0]);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Log out" }))[0]!);
 
     expect((await screen.findByRole("alert")).textContent).toBe("boom");
     expect(callsTo("POST", LOGOUT).length).toBe(1);

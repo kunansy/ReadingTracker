@@ -132,6 +132,22 @@ asset_headers() {
     site_curl "$@" --dump-header - --output /dev/null https://kunansy.ru/assets/app.js | tr '[:upper:]' '[:lower:]'
 }
 
+headers_of() {
+    site_curl --dump-header - --output /dev/null "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+# The server-level headers reach a location only through add_header_inherit merge.
+check_security_headers() {
+    local where=$1 headers
+
+    headers=$(headers_of "$2")
+    check "$where has HSTS" "strict-transport-security: max-age=63072000" "$headers"
+    check "$where forbids type sniffing" "x-content-type-options: nosniff" "$headers"
+    check "$where forbids foreign framing" "x-frame-options: sameorigin" "$headers"
+    check "$where has a referrer policy" "referrer-policy: strict-origin-when-cross-origin" "$headers"
+    check "$where has a permissions policy" "permissions-policy: camera=(), microphone=(), geolocation=()" "$headers"
+}
+
 status_of() {
     site_curl --output /dev/null --write-out '%{http_code}' "$@"
 }
@@ -223,6 +239,12 @@ run_checks() {
     check "asset keeps its type" "content-type: application/javascript" "$(asset_headers --header 'Accept-Encoding: br')"
     check "web manifest has its type" "content-type: application/manifest+json" \
         "$(site_curl --dump-header - --output /dev/null https://kunansy.ru/manifest.webmanifest | tr '[:upper:]' '[:lower:]')"
+    check "asset is cached for a year" "cache-control: public, max-age=31536000, immutable" "$(asset_headers)"
+    check "index is revalidated" "cache-control: no-cache" "$(headers_of https://kunansy.ru/)"
+    check_security_headers "index" https://kunansy.ru/
+    check_security_headers "asset" https://kunansy.ru/assets/app.js
+    check_security_headers "api" https://kunansy.ru/api/v1/x
+    check_security_headers "links graph" 'https://kunansy.ru/api/v1/notes/links-network?note_id=1'
     check "dot files are 404" 404 "$(status_of https://kunansy.ru/.git/config)"
 
     check "http redirects to https" "location: https://kunansy.ru/notes/1" \

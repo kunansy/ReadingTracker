@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { loadWithTtl, saveWithTtl } from "./ttlStorage.ts";
+import { loadWithTtl, saveWithTtl } from "./ttlStorage";
 
 const KEY = "test-key";
 const TTL_MS = 1000;

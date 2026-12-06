@@ -5,7 +5,7 @@ import { api, errorMessage, unwrap } from "../../api/client";
 import { type CreateMaterialRequest, type MaterialTypesEnum, materialTypesEnumValues } from "../../api/schema";
 import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox";
 import { isMaterialType } from "../../types";
-import {CelebrateButton} from "../../components/CelebrateButton.tsx";
+import {CelebrateButton} from "../../components/CelebrateButton";
 import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";

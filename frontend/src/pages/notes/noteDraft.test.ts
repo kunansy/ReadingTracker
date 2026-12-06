@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { parseNoteDraft, resolveNoteDraft } from "./noteDraft.ts";
+import { parseNoteDraft, resolveNoteDraft } from "./noteDraft";
 
 const MATERIAL_A = "11111111-1111-1111-1111-111111111111";
 const MATERIAL_B = "22222222-2222-2222-2222-222222222222";

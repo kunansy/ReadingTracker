@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { ErrorBoundary } from "./ErrorBoundary";
+
+function Broken({ isBroken }: { isBroken: boolean }) {
+  if (isBroken) {
+    throw new Error("render failed");
+  }
+  return <p>page content</p>;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("ErrorBoundary", () => {
+  it("shows its children while they render", () => {
+    render(
+      <ErrorBoundary resetKey="/a">
+        <Broken isBroken={false} />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByText("page content")).toBeTruthy();
+  });
+
+  it("replaces a page that failed to render by an error message", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    render(
+      <ErrorBoundary resetKey="/a">
+        <Broken isBroken />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain("render failed");
+    expect(screen.queryByText("page content")).toBeNull();
+  });
+
+  it("shows the next page after navigation", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { rerender } = render(
+      <ErrorBoundary resetKey="/a">
+        <Broken isBroken />
+      </ErrorBoundary>,
+    );
+
+    rerender(
+      <ErrorBoundary resetKey="/b">
+        <Broken isBroken={false} />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByText("page content")).toBeTruthy();
+  });
+
+  it("reloads the application on retry when the code of the page did not load", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const reload = vi.fn();
+    const Unloaded = () => {
+      throw new TypeError("Failed to fetch dynamically imported module: /assets/NotePage-1.js");
+    };
+    render(
+      <ErrorBoundary resetKey="/a" reload={reload}>
+        <Unloaded />
+      </ErrorBoundary>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the page again on retry", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { rerender } = render(
+      <ErrorBoundary resetKey="/a">
+        <Broken isBroken />
+      </ErrorBoundary>,
+    );
+    rerender(
+      <ErrorBoundary resetKey="/a">
+        <Broken isBroken={false} />
+      </ErrorBoundary>,
+    );
+    expect(screen.queryByText("page content")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(screen.getByText("page content")).toBeTruthy();
+  });
+});

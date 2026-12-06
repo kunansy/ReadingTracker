@@ -123,7 +123,7 @@ describe("ListMaterialsQueuePage", () => {
     renderPage();
     await screen.findByText(/Second/);
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Start" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Start" })[0]!);
     const confirm = document.querySelector<HTMLButtonElement>("#start-material-confirm");
     if (!confirm) {
       throw new Error("confirm button not found");
@@ -143,7 +143,7 @@ describe("ListMaterialsQueuePage", () => {
     renderPage();
     await screen.findByText(/Second/);
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Actions" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Actions" })[0]!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
 
     expect((await screen.findByTestId("from")).textContent).toBe("/materials/queue?order=asc");

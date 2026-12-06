@@ -5,16 +5,17 @@ import { useSearchParams } from "react-router-dom";
 import { api, errorMessage, unwrap } from "../../api/client";
 import type { AddNoteRequest } from "../../api/schema";
 import { CelebrateButton } from "../../components/CelebrateButton";
-import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox.tsx";
-import {isUuid} from "../../utils/isUuid.ts";
-import {SpellTextarea} from "../../components/SpellTextrea.tsx";
-import { loadWithTtl, saveWithTtl } from "../../lib/ttlStorage.ts";
-import { NoteDraft, parseNoteDraft, resolveNoteDraft } from "./noteDraft.ts";
+import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import {isUuid} from "../../utils/isUuid";
+import {SpellTextarea} from "../../components/SpellTextarea";
+import { loadWithTtl, saveWithTtl } from "../../lib/ttlStorage";
+import { NoteDraft, parseNoteDraft, resolveNoteDraft } from "./noteDraft";
 import { useMaterial, useMaterialTitles } from "../../materials/queries";
 import { useNoteTags } from "../../notes/queries";
 import { NOTE_DRAFT_KEY } from "../../notes/storage";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
+import { NO_TITLES } from "../../materials/queries";
 
 type AddNoteForm = NoteDraft & {
   title: string;
@@ -90,7 +91,8 @@ export function AddNotePage() {
     onSuccess: (data, request) => {
       setSuccessId(data.note_id);
       const { materialId, chapter, page } = request;
-      saveWithTtl<NoteDraft>(NOTE_DRAFT_KEY, { materialId, chapter, page }, NOTE_DRAFT_TTL_MS);
+      const draft: NoteDraft = { materialId, chapter, page };
+      saveWithTtl(NOTE_DRAFT_KEY, draft, NOTE_DRAFT_TTL_MS);
       // Fields edited while the request was in flight were not submitted, so they are kept.
       setFormData(prev => ({
         ...prev,
@@ -106,7 +108,7 @@ export function AddNotePage() {
     },
   });
 
-  const titles = titlesQ.data?.items ?? {};
+  const titles = titlesQ.data?.items ?? NO_TITLES;
   const hasTitles = Object.keys(titles).length > 0;
   const availableTags = tagListQ.data?.tags ?? [];
 
@@ -114,7 +116,7 @@ export function AddNotePage() {
     return Object.keys(titles).sort((a, b) =>
         (titles[a] ?? "").localeCompare(titles[b] ?? ""),
     );
-  }, [titlesQ]);
+  }, [titles]);
 
   const loadError = titlesQ.error || tagListQ.error;
   if (loadError) {

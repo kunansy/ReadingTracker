@@ -33,7 +33,7 @@ describe("GraphPage", () => {
 
     renderPage(<GraphPage />, "/");
 
-    const frame = (await screen.findByTitle("Notes graph")) as HTMLIFrameElement;
+    const frame = await screen.findByTitle<HTMLIFrameElement>("Notes graph");
     expect(frame.getAttribute("srcdoc")).toBe(GRAPH_HTML);
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
   });

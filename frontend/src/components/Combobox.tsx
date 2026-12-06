@@ -301,8 +301,9 @@ export function ComboboxInput({
                     setHighlight(0);
                 }}
                 onKeyDown={(e) => {
-                    if (e.key === "Backspace" && multiple && !input && selected.length) {
-                        remove(selected[selected.length - 1]);
+                    const lastSelected = selected.at(-1);
+                    if (e.key === "Backspace" && multiple && !input && lastSelected !== undefined) {
+                        remove(lastSelected);
                     }
 
                     if (!open) return;

@@ -61,7 +61,7 @@ export function ListReadingMaterialsPage() {
     (materialId: string): MenuItem[] => [
         {
           label: "Edit",
-          action: async () => {
+          action: () => {
             navigate(`/materials/update?material_id=${materialId}`, {
               state: { from: location.pathname + location.search },
             })
@@ -69,25 +69,25 @@ export function ListReadingMaterialsPage() {
         },
         {
           label: "Open notes",
-          action: async () => {
+          action: () => {
             navigate(`/notes?material_id=${materialId}`);
           },
         },
         {
           label: "Open reading log",
-          action: async () => {
+          action: () => {
             navigate(`/reading_logs?material_id=${materialId}#header`);
           },
         },
         {
           label: "Add note",
-          action: async () => {
+          action: () => {
             navigate(`/notes/add?material_id=${materialId}`);
           },
         },
         {
           label: "Add reading log",
-          action: async () => {
+          action: () => {
             navigate(`/reading_logs/add?material_id=${materialId}#header`, {
               state: { from: location.pathname + location.search },
             });

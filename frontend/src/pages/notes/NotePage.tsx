@@ -7,8 +7,8 @@ import type { GetMaterialResponse, GetNoteLinksResponse, GetNoteResponse } from 
 import { NetworkIframe } from "../../components/NetworkIframe";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { QueryStateFromResult } from "../../components/QueryState";
-import {parseMarkdown} from "../../utils/parseMarkdown.ts";
-import {isUuid} from "../../utils/isUuid.ts";
+import {parseMarkdown} from "../../utils/parseMarkdown";
+import {isUuid} from "../../utils/isUuid";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
@@ -166,7 +166,7 @@ export function NotePage() {
                     <>
                       <PageNav
                         pagination={linksPagination}
-                        nextToken={linksFromResponse?.next_token}
+                        nextToken={linksFromResponse.next_token}
                         isBusy={noteLinksQ.isPlaceholderData}
                       />
                       {links_from.length ? (
@@ -183,7 +183,7 @@ export function NotePage() {
                       ) : null}
                       <PageNav
                         pagination={linksPagination}
-                        nextToken={linksFromResponse?.next_token}
+                        nextToken={linksFromResponse.next_token}
                         isBusy={noteLinksQ.isPlaceholderData}
                       />
                     </>

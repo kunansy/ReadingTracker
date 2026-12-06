@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { dateInputValue } from "./dateInputValue.ts";
+import { dateInputValue } from "./dateInputValue";
 
 describe("dateInputValue", () => {
   beforeEach(() => {

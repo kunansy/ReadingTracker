@@ -36,11 +36,11 @@ describe("NetworkIframe", () => {
 
     renderPage(<NetworkIframe noteId={NOTE_ID} title="Note links network" />, "/");
 
-    const frame = (await screen.findByTitle("Note links network")) as HTMLIFrameElement;
+    const frame = await screen.findByTitle<HTMLIFrameElement>("Note links network");
     expect(frame.getAttribute("srcdoc")).toBe(GRAPH_HTML);
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
     expect(frame.hasAttribute("src")).toBe(false);
-    const url = new URL(fetchMock.mock.calls[0][0].url);
+    const url = new URL(fetchMock.mock.calls[0]![0].url);
     expect(`${url.pathname}${url.search}`).toBe(
       `/api/v1/notes/links-network?note_id=${NOTE_ID}`,
     );

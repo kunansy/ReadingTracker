@@ -6,7 +6,7 @@ import { api, errorMessage, unwrap } from "../../api/client";
 import type { SearchNotesItem } from "../../api/schema";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
-import {parseMarkdown} from "../../utils/parseMarkdown.ts";
+import {parseMarkdown} from "../../utils/parseMarkdown";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
@@ -14,8 +14,9 @@ import { PageLoadError } from "../../components/PageLoadError";
 import { useNoteActions } from "./useNoteActions";
 import { noteKeys, noteQueryOptions, useNotesMeta } from "../../notes/queries";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
-import { useDebounce } from "../../lib/debounce.ts";
+import { useDebounce } from "../../lib/debounce";
 import { sanitizeTagsQuery } from "../../tags";
+import { formText } from "../../utils/formText";
 
 const SEARCH_PAGE_SIZE = 10;
 const AUTOCOMPLETE_LIMIT = 5;
@@ -120,9 +121,10 @@ export function SearchNotesPage() {
 
   const searchData = searchQ.data;
 
+  const foundNotes = searchData?.notes;
   const grouped = useMemo(
-    () => (searchData?.notes ? groupNotesByMaterialAndChapter(searchData.notes) : []),
-    [searchData?.notes],
+    () => (foundNotes ? groupNotesByMaterialAndChapter(foundNotes) : []),
+    [foundNotes],
   );
 
   const indexByNoteId = useMemo(() => {
@@ -229,7 +231,7 @@ export function SearchNotesPage() {
       }
       const onEnter = async () => {
         try {
-          const { note } = await queryClient.fetchQuery(noteQueryOptions(linkId));
+          const { note } = await queryClient.query(noteQueryOptions(linkId));
           if (note.content) {
             el.title = note.content;
           }
@@ -237,9 +239,12 @@ export function SearchNotesPage() {
           el.title = `Preview unavailable: ${errorMessage(err)}`;
         }
       };
-      el.addEventListener("mouseenter", onEnter);
+      const listener = () => {
+        void onEnter();
+      };
+      el.addEventListener("mouseenter", listener);
       cleanups.push(() => {
-        el.removeEventListener("mouseenter", onEnter);
+        el.removeEventListener("mouseenter", listener);
       });
     }
     return () => {
@@ -304,9 +309,9 @@ export function SearchNotesPage() {
             e.preventDefault();
             const fd = new FormData(e.currentTarget);
             const next = new URLSearchParams();
-            const mid = String(fd.get("material_id") ?? "").trim();
-            const q = String(fd.get("query") ?? "").trim();
-            const tags = sanitizeTagsQuery(String(fd.get("tags_query") ?? ""));
+            const mid = formText(fd, "material_id").trim();
+            const q = formText(fd, "query").trim();
+            const tags = sanitizeTagsQuery(formText(fd, "tags_query"));
             const tq = tags.value;
             setTagsNotice(tags.notice);
             if (mid) {

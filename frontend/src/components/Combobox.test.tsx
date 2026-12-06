@@ -43,7 +43,7 @@ function TagsField({
 }
 
 function type(value: string) {
-  const input = screen.getByPlaceholderText("tags") as HTMLInputElement;
+  const input = screen.getByPlaceholderText<HTMLInputElement>("tags");
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value } });
   return input;
@@ -176,7 +176,7 @@ describe("Combobox", () => {
     }
 
     function typeFruit(value: string) {
-      const input = screen.getByPlaceholderText("fruit") as HTMLInputElement;
+      const input = screen.getByPlaceholderText<HTMLInputElement>("fruit");
       fireEvent.focus(input);
       fireEvent.change(input, { target: { value } });
       return input;

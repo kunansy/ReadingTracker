@@ -4,11 +4,13 @@ import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
 import { CelebrateButton } from "../../components/CelebrateButton";
-import {isUuid} from "../../utils/isUuid.ts";
-import {dateInputValue} from "../../utils/dateInputValue.ts";
-import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox.tsx";
+import {isUuid} from "../../utils/isUuid";
+import {dateInputValue} from "../../utils/dateInputValue";
+import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox";
 import { materialKeys, useMaterialReadingNow, useReadingMaterialTitles } from "../../materials/queries";
 import { readingLogKeys } from "../../reading_log/queries";
+import { statePath } from "../../utils/statePath";
+import { NO_TITLES } from "../../materials/queries";
 
 interface HintButtonProps {
   label: string;
@@ -47,7 +49,7 @@ export function AddReadingLogPage() {
   const qc = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
-  const from = location.state?.from || "/materials/reading";
+  const from = statePath(location.state, "/materials/reading");
 
   const materialReadingNowQ = useMaterialReadingNow();
 
@@ -112,7 +114,7 @@ export function AddReadingLogPage() {
   const allHint = pagesTotal === undefined ? undefined : String(pagesTotal);
   const remainsHint = pagesRemain === undefined || pagesRemain <= 0 ? undefined : String(pagesRemain);
 
-  const titles = readingMaterialsTitles?.items ?? {};
+  const titles = readingMaterialsTitles?.items ?? NO_TITLES;
   const materialOptions = useMemo(() => {
     return Object.keys(titles).sort((a, b) =>
         (titles[a] ?? "").localeCompare(titles[b] ?? ""),
