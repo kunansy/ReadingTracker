@@ -683,80 +683,6 @@
         "title": "GetNotesMetaResponse",
         "type": "object"
       },
-      "GetSpanReportRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "start": {
-            "format": "date",
-            "title": "Start",
-            "type": "string"
-          },
-          "stop": {
-            "format": "date",
-            "title": "Stop",
-            "type": "string"
-          }
-        },
-        "required": [
-          "start"
-        ],
-        "title": "GetSpanReportRequest",
-        "type": "object"
-      },
-      "GetSpanReportResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "completed_materials": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "propertyNames": {
-              "$ref": "#/components/schemas/MaterialTypesEnum"
-            },
-            "title": "Completed Materials",
-            "type": "object"
-          },
-          "notes": {
-            "$ref": "#/components/schemas/_SpanStats"
-          },
-          "read_items": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "propertyNames": {
-              "$ref": "#/components/schemas/MaterialTypesEnum"
-            },
-            "title": "Read Items",
-            "type": "object"
-          },
-          "reading": {
-            "$ref": "#/components/schemas/_SpanStats"
-          },
-          "repeat_materials_count": {
-            "title": "Repeat Materials Count",
-            "type": "integer"
-          },
-          "repeats_total": {
-            "title": "Repeats Total",
-            "type": "integer"
-          },
-          "total_materials_completed": {
-            "title": "Total Materials Completed",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "completed_materials",
-          "total_materials_completed",
-          "read_items",
-          "reading",
-          "notes",
-          "repeats_total",
-          "repeat_materials_count"
-        ],
-        "title": "GetSpanReportResponse",
-        "type": "object"
-      },
       "GetSystemSummaryResponse": {
         "additionalProperties": false,
         "properties": {
@@ -795,20 +721,6 @@
           "outlined_materials_trend"
         ],
         "title": "GetSystemSummaryResponse",
-        "type": "object"
-      },
-      "IsMaterialReadingResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "is_reading": {
-            "title": "Is Reading",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "is_reading"
-        ],
-        "title": "IsMaterialReadingResponse",
         "type": "object"
       },
       "ListCardsResponse": {
@@ -1328,6 +1240,7 @@
         "additionalProperties": false,
         "properties": {
           "added_at": {
+            "format": "date-time",
             "title": "Added At",
             "type": "string"
           },
@@ -2300,45 +2213,6 @@
           "amount"
         ],
         "title": "_MinMaxRecord",
-        "type": "object"
-      },
-      "_SpanStats": {
-        "additionalProperties": false,
-        "properties": {
-          "lost_count": {
-            "title": "Lost Count",
-            "type": "integer"
-          },
-          "mean": {
-            "title": "Mean",
-            "type": "number"
-          },
-          "median": {
-            "title": "Median",
-            "type": "number"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          },
-          "would_be_total": {
-            "title": "Would Be Total",
-            "type": "integer"
-          },
-          "zero_days": {
-            "title": "Zero Days",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "total",
-          "median",
-          "mean",
-          "lost_count",
-          "zero_days",
-          "would_be_total"
-        ],
-        "title": "_SpanStats",
         "type": "object"
       },
       "_SpanStatsResponse": {
@@ -3807,129 +3681,6 @@
           }
         },
         "summary": "Get Completed Material",
-        "tags": [
-          "materials-api"
-        ]
-      }
-    },
-    "/api/v1/materials/is-reading": {
-      "get": {
-        "operationId": "is_material_reading_api_v1_materials_is_reading_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "material_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Material Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IsMaterialReadingResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Is Material Reading",
         "tags": [
           "materials-api"
         ]
@@ -9330,128 +9081,6 @@
           }
         },
         "summary": "Graphic Total Read",
-        "tags": [
-          "system-api"
-        ]
-      }
-    },
-    "/api/v1/system/report": {
-      "post": {
-        "description": "Get analytics for the time span",
-        "operationId": "get_span_report_api_v1_system_report_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GetSpanReportRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetSpanReportResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Get Span Report",
         "tags": [
           "system-api"
         ]

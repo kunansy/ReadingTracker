@@ -18,6 +18,7 @@ from tracker.common.schemas import (
     MinMax,
     Tags,
     TagsSearchParams,
+    UtcDatetime,
 )
 from tracker.models import enums, models
 from tracker.models.enums import MaterialTypesEnum
@@ -31,7 +32,7 @@ class GetMaterialItem(CustomBaseModel):
     material_type: enums.MaterialTypesEnum
     tags: list[str]
     link: HttpUrl | None = None
-    added_at: datetime.datetime
+    added_at: UtcDatetime
     is_outlined: bool
 
 
@@ -71,8 +72,8 @@ class RepeatingQueueItem(CustomBaseModel):
     notes_count: NonNegativeInt
     cards_count: NonNegativeInt
     repeats_count: NonNegativeInt
-    completed_at: datetime.datetime | None
-    last_repeated_at: datetime.datetime | None
+    completed_at: UtcDatetime | None
+    last_repeated_at: UtcDatetime | None
     priority_days: int
     priority_months: float
 
@@ -146,10 +147,6 @@ class SearchParams(TagsSearchParams):
         if isinstance(self.material_type, enums.MaterialTypesEnum):
             return self.material_type
         return None
-
-
-class IsMaterialReadingResponse(CustomBaseModel):
-    is_reading: bool
 
 
 class GetMaterialTagsResponse(CustomBaseModel):

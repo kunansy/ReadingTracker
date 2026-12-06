@@ -14,6 +14,7 @@ import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useMaterial } from "../../materials/queries";
 import { isLinksKeyOf, noteKeys, useNote } from "../../notes/queries";
+import { formatDateTime } from "../../utils/formatDate";
 
 export function NotePage() {
   const { noteId: noteIdParam } = useParams();
@@ -118,7 +119,7 @@ export function NotePage() {
                   <p className="medium-text">
                     {pageName}: {note.page} of {materialQ.data?.material.pages}
                   </p>
-                  <p className="medium-text">Added at: {note.added_at}</p>
+                  <p className="medium-text">Added at: {formatDateTime(note.added_at)}</p>
                   <hr />
 
                   <QueryStateFromResult

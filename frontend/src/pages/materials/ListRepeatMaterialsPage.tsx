@@ -14,6 +14,7 @@ import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { materialKeys } from "../../materials/queries";
+import { formatDate } from "../../utils/formatDate";
 
 export function ListRepeatMaterialsPage() {
   const qc = useQueryClient();
@@ -127,9 +128,7 @@ export function ListRepeatMaterialsPage() {
         rows.map((repeat, idx) => {
           const il = itemsLabel(repeat.material_type);
           const isOutlined = repeat.is_outlined ? "Yes" : "No";
-          const lastRepeated = repeat.last_repeated_at
-            ? repeat.last_repeated_at.slice(0, 10)
-            : "No";
+          const lastRepeated = repeat.last_repeated_at ? formatDate(repeat.last_repeated_at) : "No";
           const notesPath = `/notes?material_id=${repeat.material_id}`;
           return (
             // The title link is the control; a click anywhere else on the card is a mouse shortcut for it.
@@ -162,7 +161,7 @@ export function ListRepeatMaterialsPage() {
               </p>
               <p> Is outlined: {isOutlined} </p>
               <hr title="Analytics" />
-              <p> Completed at: {repeat.completed_at?.slice(0, 10) ?? ""} </p>
+              <p> Completed at: {repeat.completed_at ? formatDate(repeat.completed_at) : ""} </p>
               <p> Notes count: {repeat.notes_count} notes </p>
               <p> Cards count: {repeat.cards_count} cards </p>
               <p> Repeats count: {repeat.repeats_count} repeats </p>

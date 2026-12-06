@@ -21,6 +21,16 @@ MAX_TAG_LENGTH: Final[int] = 128
 MAX_TAGS: Final[int] = 32
 
 
+def _as_utc(value: datetime.datetime) -> datetime.datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=datetime.UTC)
+    return value.astimezone(datetime.UTC)
+
+
+# The database keeps naive UTC; without the zone a client reads it as local time.
+UtcDatetime = Annotated[datetime.datetime, AfterValidator(_as_utc)]
+
+
 class CustomBaseModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

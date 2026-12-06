@@ -1,10 +1,9 @@
-import datetime
 from uuid import UUID
 
 from pydantic import Field
 
 from tracker.common.pagination import PageResponse
-from tracker.common.schemas import CustomBaseModel
+from tracker.common.schemas import CustomBaseModel, UtcDatetime
 from tracker.models import enums
 from tracker.models.models import MAX_CARD_TEXT_LENGTH
 
@@ -15,7 +14,7 @@ class _ListCardsItem(CustomBaseModel):
     material_id: UUID
     question: str
     answer: str | None
-    added_at: datetime.datetime
+    added_at: UtcDatetime
     note_title: str | None
     note_content: str
     note_chapter: str

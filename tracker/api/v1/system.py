@@ -156,22 +156,3 @@ async def restore_api(background_tasks: BackgroundTasks):
 
     background_tasks.add_task(workers.reload_workers)
     return response
-
-
-@router.post(
-    "/report",
-    response_model=schemas.GetSpanReportResponse,
-    description="Get analytics for the time span",
-)
-async def get_span_report(span: schemas.GetSpanReportRequest):
-    span_analysis = await trends.get_span_analytics(span)
-
-    return {
-        "completed_materials": span_analysis.materials_analytics.stats,
-        "total_materials_completed": span_analysis.materials_analytics.total,
-        "read_items": span_analysis.reading_analytics.stats,
-        "reading": span_analysis.reading.dump(),
-        "notes": span_analysis.notes.dump(),
-        "repeats_total": span_analysis.repeat_analytics.repeats_count,
-        "repeat_materials_count": span_analysis.repeat_analytics.unique_materials_count,
-    }

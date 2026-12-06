@@ -467,119 +467,13 @@ async def test_negative_counter_is_a_server_error(lenient_client, service, endpo
     assert response.status_code == 500
 
 
-@pytest.fixture
-def get_span_analytics(mocker):
-    analysis = trends.SpanAnalysis(
-        reading=_span(10, 0, 20),
-        notes=_span(0, 0, 0),
-        materials_analytics=trends._MaterialAnalytics(
-            stats={enums.MaterialTypesEnum.book: 1, enums.MaterialTypesEnum.article: 2},
-            total=3,
-        ),
-        reading_analytics=trends._MaterialAnalytics(
-            stats={enums.MaterialTypesEnum.book: 30}, total=30
-        ),
-        repeat_analytics=trends._RepeatAnalytics(
-            repeats_count=4, unique_materials_count=2
-        ),
-    )
-    return mocker.patch.object(
-        trends, "get_span_analytics", mocker.AsyncMock(return_value=analysis)
-    )
 
 
-async def test_report(client, get_span_analytics):
-    response = await client.post(
-        f"{BASE}/report", json={"start": "2026-01-01", "stop": "2026-01-03"}
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "completed_materials": {"book": 1, "article": 2},
-        "total_materials_completed": 3,
-        "read_items": {"book": 30},
-        "reading": {
-            "total": 30,
-            "median": 10.0,
-            "mean": 10.0,
-            "lost_count": 10,
-            "zero_days": 1,
-            "would_be_total": 40,
-        },
-        "notes": {
-            "total": 0,
-            "median": 0.0,
-            "mean": 0.0,
-            "lost_count": 0,
-            "zero_days": 3,
-            "would_be_total": 0,
-        },
-        "repeats_total": 4,
-        "repeat_materials_count": 2,
-    }
-    get_span_analytics.assert_awaited_once_with(
-        schemas.GetSpanReportRequest(
-            start=datetime.date(2026, 1, 1), stop=datetime.date(2026, 1, 3)
-        ),
-    )
-    assert isinstance(get_span_analytics.return_value.reading.mean, Decimal)
 
 
-async def test_report_accepts_a_two_day_span(client, get_span_analytics):
-    response = await client.post(
-        f"{BASE}/report", json={"start": "2026-01-01", "stop": "2026-01-02"}
-    )
-
-    assert response.status_code == 200
-    assert get_span_analytics.await_args.args[0].size == 2
 
 
-@pytest.mark.parametrize(
-    ("body", "detail"),
-    [
-        (
-            {"start": "2026-01-02", "stop": "2026-01-01"},
-            "body.stop: Value error, Start must not be after stop",
-        ),
-        ({"start": "garbage"}, "body.start: Input should be a valid date"),
-        (
-            {"start": "2026-01-01", "stop": "garbage"},
-            "body.stop: Input should be a valid date",
-        ),
-        (
-            {"start": "2026-01-01", "stop": "2026-01-03", "size": 3},
-            "body.size: Extra inputs are not permitted",
-        ),
-        ({"start": None, "stop": None}, "body.start: Input should be a valid date"),
-    ],
-    ids=["stop-before-start", "bad-start", "bad-stop", "extra", "nulls"],
-)
-async def test_report_rejects_invalid_body(client, get_span_analytics, body, detail):
-    response = await client.post(f"{BASE}/report", json=body)
-
-    assert response.status_code == 422
-    assert response.json()["detail"].startswith(detail)
-    get_span_analytics.assert_not_awaited()
 
 
-async def test_report_accepts_a_one_day_span(client, get_span_analytics):
-    response = await client.post(
-        f"{BASE}/report", json={"start": "2026-01-01", "stop": "2026-01-01"}
-    )
-
-    assert response.status_code == 200
-    assert get_span_analytics.await_args.args[0].size == 1
 
 
-@pytest.mark.parametrize(
-    "body",
-    [{"stop": "2026-01-03"}, {"start": "garbage", "stop": "2026-01-03"}],
-    ids=["start-missing", "start-invalid"],
-)
-async def test_report_rejects_a_stop_without_a_valid_start(
-    lenient_client, get_span_analytics, body
-):
-    response = await lenient_client.post(f"{BASE}/report", json=body)
-
-    assert response.status_code == 422
-    assert response.json()["detail"].startswith("body.start: ")

@@ -1,3 +1,4 @@
+import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -208,7 +209,11 @@ def test_list_cards_response_validates_items_and_pagination_fields():
 def test_list_item_matches_the_db_card_model():
     card = db.Card(**_card_fields())
 
-    assert schemas._ListCardsItem(**card.model_dump()).model_dump() == card.model_dump()
+    item = schemas._ListCardsItem(**card.model_dump())
+
+    assert item.model_dump() == card.model_dump() | {
+        "added_at": card.added_at.replace(tzinfo=datetime.UTC),
+    }
 
 
 def test_simple_card_responses():

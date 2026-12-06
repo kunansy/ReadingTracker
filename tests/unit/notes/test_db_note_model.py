@@ -19,11 +19,6 @@ class TestTags:
 
 
 class TestSerialization:
-    def test_added_at_is_serialized_with_settings_format(self):
-        note = build_note(1, added_at=datetime.datetime(2024, 12, 31, 23, 59, 59, 999))  # noqa: DTZ001
-
-        assert note.model_dump()["added_at"] == "2024-12-31 23:59:59"
-
     def test_json_dump_keeps_native_types(self):
         note = build_note(1, link=2, tags={"b", "a"}, title="Title", links_count=4)
 
@@ -36,7 +31,7 @@ class TestSerialization:
             "material_id": str(MATERIAL_ID),
             "title": "Title",
             "content": "note 1",
-            "added_at": "2024-01-02 03:04:05",
+            "added_at": "2024-01-02T03:04:05",
             "chapter": "1",
             "page": 1,
             "is_deleted": False,
