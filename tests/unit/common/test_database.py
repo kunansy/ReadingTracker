@@ -189,7 +189,7 @@ async def test_session_turns_unique_violation_into_already_exists(
         async with real_database_api.session():
             raise error
 
-    assert exc_info.value.args == (("duplicate key value", "uix_material"),)
+    assert exc_info.value.args == ("The record already exists",)
     assert exc_info.value.__cause__ is None
     fake_session.commit.assert_not_awaited()
     fake_session.close.assert_awaited_once_with()
@@ -627,4 +627,3 @@ def test_min_max_requires_count_and_date():
         ("count",),
         ("date",),
     ]
-

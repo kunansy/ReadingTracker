@@ -10,7 +10,11 @@ import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { useMaterialTitles } from "../../materials/queries";
 import { noteKeys, useNote, useNoteTags } from "../../notes/queries";
-import { TAGS_MAX_ITEMS } from "../../api/constraints";
+import {
+  NOTE_CONTENT_MAX_LENGTH,
+  NOTE_TITLE_MAX_LENGTH,
+  TAGS_MAX_ITEMS,
+} from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 import { NO_TITLES } from "../../materials/queries";
 import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
@@ -153,6 +157,7 @@ export function UpdateNotePage() {
             </ComboboxRoot>
             <input
               aria-label="Title"
+              maxLength={NOTE_TITLE_MAX_LENGTH}
               className="input"
               placeholder="Enter a title"
               value={title}
@@ -163,6 +168,7 @@ export function UpdateNotePage() {
 
             <SpellTextarea
               aria-label="Content"
+              maxLength={NOTE_CONTENT_MAX_LENGTH}
               required
               className="input note-content-input"
               placeholder="Enter a content"

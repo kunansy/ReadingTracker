@@ -1,9 +1,12 @@
 import datetime
 from uuid import UUID
 
+from pydantic import Field
+
 from tracker.common.pagination import PageResponse
 from tracker.common.schemas import CustomBaseModel
 from tracker.models import enums
+from tracker.models.models import MAX_CARD_TEXT_LENGTH
 
 
 class _ListCardsItem(CustomBaseModel):
@@ -29,8 +32,8 @@ class ListCardsResponse(PageResponse):
 class CreateCardRequest(CustomBaseModel):
     material_id: UUID
     note_id: UUID
-    question: str
-    answer: str | None = None
+    question: str = Field(min_length=1, max_length=MAX_CARD_TEXT_LENGTH)
+    answer: str | None = Field(default=None, max_length=MAX_CARD_TEXT_LENGTH)
 
 
 class CreateCardResponse(CustomBaseModel):

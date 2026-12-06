@@ -130,15 +130,15 @@ async def test_queue_rejects_invalid_query(
     estimate_page.assert_not_awaited()
 
 
-async def test_queue_maps_invalid_token_to_422(
+async def test_queue_maps_invalid_token_to_400(
     lenient_client, estimate_page, get_means, today
 ):
     estimate_page.side_effect = database.InvalidNextTokenException("Invalid nextToken")
 
     response = await lenient_client.get(f"{BASE}/queue", params={"next_token": "garbage"})
 
-    assert response.status_code == 422
-    assert response.json() == {"detail": "InvalidNextToken: Invalid nextToken"}
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid nextToken"}
 
 
 @pytest.mark.parametrize(
@@ -271,7 +271,7 @@ async def test_completed_rejects_invalid_query(client, mocker, params):
         ("repeat", "get_repeating_queue_page"),
     ],
 )
-async def test_listing_maps_invalid_token_to_422(client, mocker, path, db_function):
+async def test_listing_maps_invalid_token_to_400(client, mocker, path, db_function):
     _patch(
         mocker,
         db_function,
@@ -280,8 +280,8 @@ async def test_listing_maps_invalid_token_to_422(client, mocker, path, db_functi
 
     response = await client.get(f"{BASE}/{path}", params={"next_token": "garbage"})
 
-    assert response.status_code == 422
-    assert response.json() == {"detail": "InvalidNextToken: Invalid nextToken"}
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid nextToken"}
 
 
 async def test_get_completed_material(client, mocker):

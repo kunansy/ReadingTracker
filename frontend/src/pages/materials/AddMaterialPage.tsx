@@ -11,7 +11,7 @@ import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Comb
 import { isMaterialType } from "../../types";
 import { CelebrateButton } from "../../components/CelebrateButton";
 import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
-import { TAGS_MAX_ITEMS } from "../../api/constraints";
+import { MATERIAL_TITLE_MAX_LENGTH, TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 import { materialParser } from "../../materials/parser";
 import { LINK_MAX_LENGTH, MATERIAL_PAGES_MIN } from "../../api/constraints";
@@ -147,6 +147,7 @@ export function AddMaterialPage() {
             <legend className="legend"> Add a material </legend>
             <input
               aria-label="Title"
+              maxLength={MATERIAL_TITLE_MAX_LENGTH}
               required
               id="input-title"
               className="input altch"

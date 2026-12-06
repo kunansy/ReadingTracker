@@ -19,7 +19,11 @@ from tracker.common.schemas import (
     TagsSearchParams,
 )
 from tracker.models.enums import MaterialTypesEnum
-from tracker.models.models import MAX_CHAPTER_LENGTH
+from tracker.models.models import (
+    MAX_CHAPTER_LENGTH,
+    MAX_NOTE_CONTENT_LENGTH,
+    MAX_NOTE_TITLE_LENGTH,
+)
 
 
 PUNCTUATION_MAPPING = {
@@ -97,6 +101,8 @@ def demark_note(string: str) -> str:
 
 
 type Chapter = Annotated[str, Field(max_length=MAX_CHAPTER_LENGTH)]
+type NoteTitle = Annotated[str, Field(max_length=MAX_NOTE_TITLE_LENGTH)]
+type NoteContent = Annotated[str, Field(max_length=MAX_NOTE_CONTENT_LENGTH)]
 
 
 class _NoteBody(CustomBaseModel):
@@ -112,11 +118,19 @@ class _NoteBody(CustomBaseModel):
     def fix_double_spaces(cls, content: str) -> str:
         return " ".join(word for word in content.split(" ") if word)
 
+    # Declared last: the formatters above can lengthen what the field limit let in.
+    @field_validator("content", check_fields=False)
+    def check_formatted_length(cls, content: str) -> str:
+        if len(content) > MAX_NOTE_CONTENT_LENGTH:
+            msg = f"at most {MAX_NOTE_CONTENT_LENGTH} characters after formatting"
+            raise ValueError(msg)
+        return content
+
 
 class AddNoteRequest(_NoteBody):
     material_id: UUID
-    title: str | None = None
-    content: str
+    title: NoteTitle | None = None
+    content: NoteContent
     tags: Tags = Field(default_factory=list)
     link_id: UUID | None = None
     chapter: Chapter = ""
@@ -130,8 +144,8 @@ class AddNoteResponse(CustomBaseModel):
 class UpdateNoteRequest(_NoteBody):
     material_id: UUID
     link_id: UUID | None
-    title: str | None
-    content: str
+    title: NoteTitle | None
+    content: NoteContent
     tags: Tags = Field(default_factory=list)
     chapter: Chapter = ""
     page: NonNegativeInt = 0

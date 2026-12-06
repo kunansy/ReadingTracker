@@ -131,13 +131,6 @@ def test_create_material_request_requires_field(field):
     assert [(e["loc"], e["type"]) for e in exc_info.value.errors()] == [((field,), "missing")]
 
 
-@pytest.mark.parametrize("field", ["title", "authors"])
-def test_create_material_request_accepts_blank_text_current_behaviour(field):
-    request = schemas.CreateMaterialRequest(**_create_payload(**{field: "   "}))
-
-    assert getattr(request, field) == ""
-
-
 def test_update_material_request_requires_material_id():
     model = schemas.UpdateMaterialRequest
     with pytest.raises(ValidationError) as exc_info:

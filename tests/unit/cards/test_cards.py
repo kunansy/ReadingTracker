@@ -186,17 +186,6 @@ def test_create_card_request_requires_field(field):
     assert [(e["loc"], e["type"]) for e in exc_info.value.errors()] == [((field,), "missing")]
 
 
-@pytest.mark.parametrize("question", ["", "   "], ids=["empty", "blank"])
-def test_create_card_request_accepts_blank_question_current_behaviour(question):
-    assert schemas.CreateCardRequest(**_create_request(question=question)).question == ""
-
-
-def test_create_card_request_has_no_length_limit_current_behaviour():
-    question = "я" * 100_000
-
-    assert schemas.CreateCardRequest(**_create_request(question=question)).question == question
-
-
 def test_list_cards_response_validates_items_and_pagination_fields():
     response = schemas.ListCardsResponse(
         next_token="t",

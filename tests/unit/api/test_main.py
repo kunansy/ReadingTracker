@@ -44,8 +44,8 @@ def _body(response) -> dict:
     [
         (
             database.InvalidNextTokenException("Invalid nextToken"),
-            422,
-            "InvalidNextToken: Invalid nextToken",
+            400,
+            "Invalid nextToken",
         ),
         (
             database.AlreadyExistsException("Card exists"),
@@ -149,8 +149,8 @@ async def test_exception_group_is_answered_by_its_first_error():
 
     response = await main.exception_group_handler(_request(), group)
 
-    assert response.status_code == 422
-    assert _body(response) == {"detail": "InvalidNextToken: Invalid nextToken"}
+    assert response.status_code == 400
+    assert _body(response) == {"detail": "Invalid nextToken"}
 
 
 async def test_exception_group_is_answered_by_a_sync_handler(monkeypatch):
@@ -167,13 +167,13 @@ async def test_exception_group_is_answered_by_a_sync_handler(monkeypatch):
     assert response is answer
 
 
-async def test_exception_group_reraises_an_error_without_a_handler():
-    leaf = RuntimeError("boom")
+async def test_exception_group_with_an_unexpected_error_is_a_json_500():
+    group = ExceptionGroup("failed", [RuntimeError("boom")])
 
-    with pytest.raises(RuntimeError) as raised:
-        await main.exception_group_handler(_request(), ExceptionGroup("failed", [leaf]))
+    response = await main.exception_group_handler(_request(), group)
 
-    assert raised.value is leaf
+    assert response.status_code == 500
+    assert _body(response) == {"detail": "Internal server error"}
 
 
 async def test_unexpected_error_is_500(lenient_client, mocker):
@@ -340,7 +340,7 @@ async def test_readiness_probe_that_raises_is_500_current_behaviour(
     response = await lenient_client.get("/readiness")
 
     assert response.status_code == 500
-    assert response.text == "Internal Server Error"
+    assert response.json() == {"detail": "Internal server error"}
 
 
 async def test_init_creates_the_database_before_the_search_index(mocker):
@@ -387,3 +387,54 @@ def test_service_routes_are_hidden_from_the_schema():
     paths = main.app.openapi()["paths"]
 
     assert not {"/liveness", "/readiness", "/{path}"} & paths.keys()
+
+
+async def test_unexpected_error_is_a_json_500_that_hides_the_cause(
+    lenient_client, mocker, tracker_log
+):
+    mocker.patch.object(
+        notes_db, "count_links_to", mocker.AsyncMock(side_effect=RuntimeError("secret"))
+    )
+
+    response = await lenient_client.delete(NOTE_PATH)
+
+    assert response.status_code == 500
+    assert response.headers["content-type"] == "application/json"
+    assert response.json() == {"detail": "Internal server error"}
+    assert len(tracker_log(logging.ERROR)) == 1
+
+
+def _api_operations() -> list[tuple[str, dict]]:
+    return [
+        (f"{method.upper()} {path}", operation)
+        for path, operations in main.app.openapi()["paths"].items()
+        for method, operation in operations.items()
+    ]
+
+
+@pytest.mark.parametrize(
+    "status", ["400", "401", "403", "404", "409", "422", "429", "500", "503"]
+)
+def test_every_operation_declares_the_error_body(status):
+    error_ref = {"$ref": "#/components/schemas/ErrorResponse"}
+
+    undeclared = [
+        name
+        for name, operation in _api_operations()
+        if operation["responses"]
+        .get(status, {})
+        .get("content", {})
+        .get("application/json", {})
+        .get("schema")
+        != error_ref
+    ]
+
+    assert undeclared == []
+
+
+def test_error_body_is_a_single_message():
+    schema = main.app.openapi()["components"]["schemas"]["ErrorResponse"]
+
+    assert schema["required"] == ["detail"]
+    assert schema["properties"]["detail"]["type"] == "string"
+    assert "HTTPValidationError" not in main.app.openapi()["components"]["schemas"]

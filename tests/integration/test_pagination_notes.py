@@ -204,6 +204,7 @@ async def test_search_token_anchors_on_the_first_row_of_the_next_page():
     page = await _search()(params)
 
     assert helpers.decode_token(page.next_token) == {
+        "v": 1,
         "params": {
             "order": "asc",
             "max_items": str(PAGE_SIZE),
@@ -223,6 +224,7 @@ async def test_links_token_anchors_on_the_first_row_of_the_next_page():
     # descending: the page holds the three highest note numbers (6, 5, 4), the anchor is number 3
     anchor = links[1]
     assert helpers.decode_token(page.next_token) == {
+        "v": 1,
         "params": {"order": "desc", "max_items": str(PAGE_SIZE), "note_id": str(target)},
         "continue_from": {"cursor": f"0000000003$${await _sort_key(anchor)}"},
     }
@@ -259,7 +261,7 @@ async def test_token_is_url_safe(name):
 
     assert page.next_token is not None
     assert set(page.next_token) <= set(
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=",
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=.",
     )
 
 

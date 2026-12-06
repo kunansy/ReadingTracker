@@ -18,6 +18,7 @@ import { stripHtml } from "../../utils/stripHtml";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
 import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
+import { CARD_TEXT_MAX_LENGTH } from "../../api/constraints";
 
 const NOTES_PAGE_SIZE = 100;
 
@@ -312,6 +313,7 @@ export function AddCardPage() {
 
           <SpellTextarea
             aria-label="Question"
+            maxLength={CARD_TEXT_MAX_LENGTH}
             required
             value={question}
             onChange={setQuestion}
@@ -322,6 +324,7 @@ export function AddCardPage() {
 
           <SpellTextarea
             aria-label="Answer"
+            maxLength={CARD_TEXT_MAX_LENGTH}
             value={answer}
             onChange={setAnswer}
             className="input"

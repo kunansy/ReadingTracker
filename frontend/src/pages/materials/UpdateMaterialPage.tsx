@@ -13,7 +13,11 @@ import { useAltchHotkeys } from "../../hooks/useAltchHotkeys";
 import { isMaterialType } from "../../types";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { materialKeys, useMaterial, useMaterialTags } from "../../materials/queries";
-import { TAGS_MAX_ITEMS } from "../../api/constraints";
+import {
+  MATERIAL_AUTHORS_MAX_LENGTH,
+  MATERIAL_TITLE_MAX_LENGTH,
+  TAGS_MAX_ITEMS,
+} from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 import { statePath } from "../../utils/statePath";
 import { LINK_MAX_LENGTH, MATERIAL_PAGES_MIN } from "../../api/constraints";
@@ -138,6 +142,7 @@ export function UpdateMaterialPage() {
             <legend className="legend"> Update a material </legend>
             <input
               aria-label="Title"
+              maxLength={MATERIAL_TITLE_MAX_LENGTH}
               required
               ref={titleRef}
               className="input altch"
@@ -152,6 +157,7 @@ export function UpdateMaterialPage() {
             />
             <input
               aria-label="Authors"
+              maxLength={MATERIAL_AUTHORS_MAX_LENGTH}
               required
               className="input"
               type="text"

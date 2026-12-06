@@ -23,41 +23,17 @@ type FetchResult<T> =
 
 export const api = createClient<paths>({ credentials: "same-origin" });
 
-type ValidationIssue = { loc: (string | number)[]; msg: string };
-
-function isValidationIssue(value: unknown): value is ValidationIssue {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "loc" in value &&
-    Array.isArray(value.loc) &&
-    "msg" in value &&
-    typeof value.msg === "string"
-  );
-}
-
-function formatDetail(detail: unknown): string {
-  if (typeof detail === "string") {
-    return detail;
-  }
-  if (Array.isArray(detail) && detail.length > 0 && detail.every(isValidationIssue)) {
-    return detail
-      .map(({ loc, msg }) => {
-        // FastAPI prefixes loc with the request part: "body", "query" or "path".
-        const field = loc.slice(1).join(".");
-        return field ? `${field}: ${msg}` : msg;
-      })
-      .join("; ");
-  }
-  return JSON.stringify(detail);
-}
-
 function errorDetail(error: unknown, status: number): string {
   if (typeof error === "string") {
     return error.slice(0, MAX_ERROR_TEXT_LENGTH) || `HTTP ${status}`;
   }
-  if (error !== null && typeof error === "object" && "detail" in error) {
-    return formatDetail(error.detail);
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    "detail" in error &&
+    typeof error.detail === "string"
+  ) {
+    return error.detail;
   }
   return `HTTP ${status}`;
 }

@@ -133,7 +133,9 @@ asset_headers() {
 }
 
 headers_of() {
-    site_curl --dump-header - --output /dev/null "$1" | tr '[:upper:]' '[:lower:]'
+    local url=$1
+    shift
+    site_curl "$@" --dump-header - --output /dev/null "$url" | tr '[:upper:]' '[:lower:]'
 }
 
 # The server-level headers reach a location only through add_header_inherit merge.
@@ -245,6 +247,13 @@ run_checks() {
     check_security_headers "asset" https://kunansy.ru/assets/app.js
     check_security_headers "api" https://kunansy.ru/api/v1/x
     check_security_headers "links graph" 'https://kunansy.ru/api/v1/notes/links-network?note_id=1'
+    # The frontend is same-origin, so no other origin is invited to read the API.
+    check_absent "api sends no CORS headers" "access-control-" \
+        "$(headers_of https://kunansy.ru/api/v1/x --header 'Origin: https://other.example')"
+    check_absent "login sends no CORS headers" "access-control-" \
+        "$(site_curl --request POST --header 'Origin: https://other.example' --dump-header - --output /dev/null "$LOGIN_URL" | tr '[:upper:]' '[:lower:]')"
+    check "preflight reaches the backend instead of being answered by nginx" 501 \
+        "$(status_of --request OPTIONS --header 'Origin: https://other.example' https://kunansy.ru/api/v1/x)"
     check "dot files are 404" 404 "$(status_of https://kunansy.ru/.git/config)"
 
     check "http redirects to https" "location: https://kunansy.ru/notes/1" \

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 from tracker.common import database, manticoresearch
+from tracker.common.errors import JSON_ERROR_RESPONSES
 from tracker.common.pagination import PageParams
 from tracker.materials import db as materials_db
 from tracker.notes import db, schemas
@@ -176,7 +177,11 @@ async def list_possible_note_links(note_id: UUID):
     return {"items": possible_links}
 
 
-@router.get("/links-network", response_class=HTMLResponse)
+@router.get(
+    "/links-network",
+    response_class=HTMLResponse,
+    responses=JSON_ERROR_RESPONSES,
+)
 async def get_note_links_network(note_id: UUID):
     await db.get_note(note_id=note_id)
     # TODO: try to refactor without full listing

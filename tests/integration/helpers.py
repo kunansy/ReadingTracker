@@ -12,7 +12,7 @@ from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Row
 
-from tracker.common import database
+from tracker.common import database, pagination
 from tracker.common.pagination import Order, Page, PageParams
 
 
@@ -84,11 +84,12 @@ def page_items[T](pages: list[Page[T]]) -> list[T]:
 
 
 def decode_token(token: str) -> dict[str, Any]:
-    return json.loads(base64.urlsafe_b64decode(token))
+    return json.loads(base64.urlsafe_b64decode(token.partition(".")[0]))
 
 
 def encode_token(payload: object) -> str:
-    return base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+    """Sign any payload as the server would, to reach the checks behind the signature."""
+    return pagination.sign_token_payload(payload)
 
 
 def with_cursor(token: str, cursor: str) -> str:

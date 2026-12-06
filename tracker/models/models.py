@@ -22,6 +22,13 @@ from tracker.models import enums
 
 
 MAX_CHAPTER_LENGTH: Final[int] = 256
+MAX_MATERIAL_TITLE_LENGTH: Final[int] = 256
+MAX_MATERIAL_AUTHORS_LENGTH: Final[int] = 256
+MAX_MATERIAL_LINK_LENGTH: Final[int] = 2048
+MAX_NOTE_TITLE_LENGTH: Final[int] = 4096
+MAX_NOTE_CONTENT_LENGTH: Final[int] = 65_536
+# The card columns are unbounded; the API bounds them like a note.
+MAX_CARD_TEXT_LENGTH: Final[int] = 65_536
 
 
 def Column(*args, **kwargs) -> sqlalchemy.Column:
@@ -70,8 +77,8 @@ Materials = Table(
     "materials",
     metadata,
     PrimaryKey("material_id"),
-    Column("title", Unicode(256)),
-    Column("authors", Unicode(256)),
+    Column("title", Unicode(MAX_MATERIAL_TITLE_LENGTH)),
+    Column("authors", Unicode(MAX_MATERIAL_AUTHORS_LENGTH)),
     Column("pages", Integer),
     Column(
         "material_type",
@@ -79,7 +86,7 @@ Materials = Table(
         default=enums.MaterialTypesEnum.book,
     ),
     Column("tags", JSONB, nullable=False, server_default=EMPTY_TAGS),
-    Column("link", Unicode(2048), nullable=True),
+    Column("link", Unicode(MAX_MATERIAL_LINK_LENGTH), nullable=True),
     Column("added_at", DateTime, default=_utc_now),
     Column("is_outlined", Boolean, default=False),
     Column("started_at", DateTime, nullable=True),
@@ -132,8 +139,8 @@ Notes = Table(
         nullable=True,
         comment="By Zettelkasten method",
     ),
-    Column("title", Unicode(4096), nullable=True, unique=True),
-    Column("content", Unicode(65_536)),
+    Column("title", Unicode(MAX_NOTE_TITLE_LENGTH), nullable=True, unique=True),
+    Column("content", Unicode(MAX_NOTE_CONTENT_LENGTH)),
     Column("added_at", DateTime, default=_utc_now),
     Column("chapter", Unicode(MAX_CHAPTER_LENGTH)),
     Column("page", Integer),

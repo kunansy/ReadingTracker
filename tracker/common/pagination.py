@@ -1,5 +1,8 @@
 import base64
+import binascii
 import datetime
+import hashlib
+import hmac
 import json
 import re
 from collections.abc import Callable, Sequence
@@ -13,7 +16,7 @@ from sqlalchemy import Text
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tracker.common import database, sort_keys
+from tracker.common import database, settings, sort_keys
 from tracker.common.schemas import CustomBaseModel
 
 
@@ -27,6 +30,11 @@ _MAX_ITEMS_PARAM: Final[str] = "max_items"
 _CONTINUE_CURSOR_KEY: Final[str] = "cursor"
 _PARAMS_KEY: Final[str] = "params"
 _CONTINUE_FROM_KEY: Final[str] = "continue_from"
+_VERSION_KEY: Final[str] = "v"
+# Bump on any change of what a token encodes: an old token must be refused, not misread.
+_TOKEN_VERSION: Final[int] = 1
+_SIGNATURE_SEPARATOR: Final[str] = "."
+_SIGNING_KEY_CONTEXT: Final[bytes] = b"pagination-token"
 _INT4_PATTERN: Final = re.compile(r"[0-9]+")
 _MAX_INT4: Final[int] = 2**31 - 1
 
@@ -39,10 +47,42 @@ class Order(StrEnum):
 type TokenMap = dict[str, str]
 
 
-def encode_next_token(params: TokenMap, continue_from: TokenMap) -> str:
-    payload = {_PARAMS_KEY: params, _CONTINUE_FROM_KEY: continue_from}
+def _signature(body: str) -> str:
+    # A key of its own, so that a token can never stand in for a session cookie.
+    key = hmac.digest(
+        settings.AUTH_SECRET_KEY.encode(),
+        _SIGNING_KEY_CONTEXT,
+        hashlib.sha256,
+    )
+    mac = hmac.digest(key, body.encode(), hashlib.sha256)
+    return base64.urlsafe_b64encode(mac).decode().rstrip("=")
+
+
+def sign_token_payload(payload: object) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return base64.urlsafe_b64encode(raw.encode()).decode()
+    body = base64.urlsafe_b64encode(raw.encode()).decode()
+    return f"{body}{_SIGNATURE_SEPARATOR}{_signature(body)}"
+
+
+# The token is signed and not encrypted: the application has one tenant, and the
+# payload repeats the caller's own filters next to the sort key of a row they were shown.
+def encode_next_token(params: TokenMap, continue_from: TokenMap) -> str:
+    return sign_token_payload(
+        {
+            _VERSION_KEY: _TOKEN_VERSION,
+            _PARAMS_KEY: params,
+            _CONTINUE_FROM_KEY: continue_from,
+        },
+    )
+
+
+def _verified_payload(token: str) -> object:
+    body, separator, signature = token.partition(_SIGNATURE_SEPARATOR)
+    # Compared as bytes: compare_digest refuses a non-ASCII str, which a client can send.
+    is_signed = hmac.compare_digest(signature.encode(), _signature(body).encode())
+    if not separator or not is_signed:
+        raise ValueError("bad signature")
+    return json.loads(base64.b64decode(body, altchars=b"-_", validate=True))
 
 
 def _is_postgres_text(value: str) -> bool:
@@ -66,12 +106,14 @@ def _is_token_map(value: object) -> TypeGuard[TokenMap]:
 def decode_and_check_next_token(token: str, params: TokenMap) -> TokenMap:
     """Return the `continue_from` of the token issued for exactly these `params`."""
     try:
-        payload = json.loads(base64.b64decode(token, altchars=b"-_", validate=True))
-    except ValueError as e:
+        payload = _verified_payload(token)
+    except (ValueError, binascii.Error) as e:
         raise database.InvalidNextTokenException(database.INVALID_NEXT_TOKEN_MSG) from e
 
-    expected_keys = {_PARAMS_KEY, _CONTINUE_FROM_KEY}
+    expected_keys = {_VERSION_KEY, _PARAMS_KEY, _CONTINUE_FROM_KEY}
     if not isinstance(payload, dict) or payload.keys() != expected_keys:
+        raise database.InvalidNextTokenException(database.INVALID_NEXT_TOKEN_MSG)
+    if payload[_VERSION_KEY] != _TOKEN_VERSION or isinstance(payload[_VERSION_KEY], bool):
         raise database.InvalidNextTokenException(database.INVALID_NEXT_TOKEN_MSG)
 
     token_params, continue_from = payload[_PARAMS_KEY], payload[_CONTINUE_FROM_KEY]
