@@ -46,7 +46,7 @@ export function renderPage(page: ReactElement, url: string): QueryClient {
 }
 
 export async function typeTag(value: string): Promise<HTMLInputElement> {
-  const input = (await screen.findByPlaceholderText(TAGS_PLACEHOLDER)) as HTMLInputElement;
+  const input = await screen.findByPlaceholderText<HTMLInputElement>(TAGS_PLACEHOLDER);
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value } });
   return input;

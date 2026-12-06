@@ -11,7 +11,7 @@ import { api, PAGE_SIZE, unwrap } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
-import { useDebounce } from "../../lib/debounce.ts";
+import { useDebounce } from "../../lib/debounce";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { CompletedMaterialCard } from "./CompletedMaterialCard";
@@ -29,23 +29,23 @@ function readOutlinedParam(value: string | null): OutlinedParam {
   return value === "true" || value === "false" ? value : "";
 }
 
+function readTagsParam(value: string | null): string[] {
+  return value ? value.split(" ") : [];
+}
+
 export function ListCompletedMaterialsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [formState, setFormState] = useState({
     material_type: searchParams.get("material_type") ?? "",
-    tags_query: searchParams.get("tags_query")
-      ? searchParams.get("tags_query")!.split(" ")
-      : [],
+    tags_query: readTagsParam(searchParams.get("tags_query")),
     is_outlined: readOutlinedParam(searchParams.get("is_outlined")),
   });
 
   useEffect(() => {
     setFormState({
       material_type: searchParams.get("material_type") ?? "",
-      tags_query: searchParams.get("tags_query")
-        ? searchParams.get("tags_query")!.split(" ")
-        : [],
+      tags_query: readTagsParam(searchParams.get("tags_query")),
       is_outlined: readOutlinedParam(searchParams.get("is_outlined")),
       });
   }, [searchParams]);
@@ -63,7 +63,7 @@ export function ListCompletedMaterialsPage() {
   const nextToken = pagination.cursor;
 
   const q = useQuery({
-    queryKey: materialKeys.completedList(filtersKey, nextToken, pagination.order),
+    queryKey: materialKeys.completedList(filters, nextToken, pagination.order),
     placeholderData: keepPreviousData,
     queryFn: () =>
       unwrap(
@@ -96,7 +96,7 @@ export function ListCompletedMaterialsPage() {
       [setSearchParams]
   );
 
-  const onSubmit = (e: React.FormEvent) => {
+  const onSubmit = (e: React.SubmitEvent) => {
       e.preventDefault();
       updateURL(formState);
   };

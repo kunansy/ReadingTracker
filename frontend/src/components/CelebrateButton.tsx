@@ -23,7 +23,7 @@ export function CelebrateButton({
       className={className}
       onMouseEnter={(e) => {
         // Touch screens fire mouseenter on tap, which would burst on every submit.
-        if (window.matchMedia?.("(hover: hover)").matches) {
+        if (typeof window.matchMedia === "function" && window.matchMedia("(hover: hover)").matches) {
           timeoutRef.current = setTimeout(() => {
             celebrateAtEvent(e);
           }, 150);

@@ -1,7 +1,7 @@
 import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 
 import { api, unwrap } from "../api/client";
-import { isUuid } from "../utils/isUuid.ts";
+import { isUuid } from "../utils/isUuid";
 
 const META_STALE_TIME_MS = 10 * 60 * 1000;
 

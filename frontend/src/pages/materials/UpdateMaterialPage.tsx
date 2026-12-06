@@ -15,6 +15,7 @@ import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combob
 import { materialKeys, useMaterial, useMaterialTags } from "../../materials/queries";
 import { TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
+import { statePath } from "../../utils/statePath";
 
 export function UpdateMaterialPage() {
   const [searchParams] = useSearchParams();
@@ -36,7 +37,7 @@ export function UpdateMaterialPage() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const from = location.state?.from || "/materials/queue";
+  const from = statePath(location.state, "/materials/queue");
 
   const q = useMaterial(materialId);
   const materialTagsQ = useMaterialTags();

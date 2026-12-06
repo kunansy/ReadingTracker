@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { SpellError } from "../types.ts";
+import { SpellError } from "../types";
 
 const DEBOUNCE_MS = 750;
 const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
@@ -8,6 +8,27 @@ const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 function wholeWord(word: string): RegExp {
     const escaped = word.replace(REGEXP_SPECIAL, "\\$&");
     return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "gu");
+}
+
+function isStringArray(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+/** The speller answers with a list of `{ word, s: suggestions }`; anything else reads as no errors. */
+function parseErrata(body: unknown): SpellError[] {
+    if (!Array.isArray(body)) {
+        return [];
+    }
+    return body.flatMap((item: unknown) => {
+        if (item === null || typeof item !== "object" || !("word" in item)) {
+            return [];
+        }
+        if (typeof item.word !== "string") {
+            return [];
+        }
+        const suggestions = "s" in item && isStringArray(item.s) ? item.s : [];
+        return [{ word: item.word, suggestions }];
+    });
 }
 
 export function useSpellChecker(
@@ -40,7 +61,7 @@ export function useSpellChecker(
             return;
         }
 
-        debounceRef.current = window.setTimeout(async () => {
+        const check = async () => {
             const controller = new AbortController();
             spellAbortRef.current = controller;
 
@@ -52,21 +73,19 @@ export function useSpellChecker(
 
                 if (!resp.ok) throw new Error(`Spell checker failed: ${resp.status}`);
 
-                const errata: Array<{ word: string; s?: string[] }> = await resp.json();
+                const errata = parseErrata(await resp.json());
 
                 if (!controller.signal.aborted) {
-                    setSpellErrors(
-                        (errata ?? []).map((e) => ({
-                            word: e.word,
-                            suggestions: e.s ?? [],
-                        }))
-                    );
+                    setSpellErrors(errata);
                 }
             } catch (e: unknown) {
                 if (!(e instanceof DOMException && e.name === "AbortError")) setSpellErrors([]);
             } finally {
                 if (spellAbortRef.current === controller) spellAbortRef.current = null;
             }
+        };
+        debounceRef.current = window.setTimeout(() => {
+            void check();
         }, DEBOUNCE_MS);
 
         return () => {

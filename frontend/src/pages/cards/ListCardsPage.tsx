@@ -2,15 +2,16 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {useNavigate, useSearchParams} from "react-router-dom";
 
 import { api, PAGE_SIZE, unwrap } from "../../api/client";
-import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox.tsx";
+import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox";
 import {useMemo} from "react";
-import {parseMarkdown} from "../../utils/parseMarkdown.ts";
+import {parseMarkdown} from "../../utils/parseMarkdown";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { cardKeys } from "../../cards/queries";
 import { useMaterialsWithCardsTitles } from "../../materials/queries";
+import { NO_TITLES } from "../../materials/queries";
 
 
 export function ListCardsPage() {
@@ -40,7 +41,7 @@ export function ListCardsPage() {
             ),
     });
 
-    const materialsTitles = materialsTitlesQ.data?.items ?? {};
+    const materialsTitles = materialsTitlesQ.data?.items ?? NO_TITLES;
     const data = cardsQ.data?.items ?? [];
 
     const materialOptions = useMemo(() => {
@@ -137,7 +138,7 @@ export function ListCardsPage() {
                       <p className="txt material-page"> Page: { item.note_page } </p>
                       <p
                           className="txt note-id"
-                          onClick={async () => {
+                          onClick={() => {
                             navigate(`/notes/${item.note_id}`);
                           }}
                       >

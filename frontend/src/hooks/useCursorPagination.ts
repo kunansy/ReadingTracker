@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
-import { FIRST_PAGE, KeyedStack, popCursor, pushCursor, reconcileKey } from "./cursorStack.ts";
-import { reverseOrder, SortOrder } from "./sortOrder.ts";
+import { FIRST_PAGE, KeyedStack, popCursor, pushCursor, reconcileKey } from "./cursorStack";
+import { reverseOrder, SortOrder } from "./sortOrder";
 
 export interface CursorPagination {
   /** `next_token` of the shown page; `undefined` on the first page. */

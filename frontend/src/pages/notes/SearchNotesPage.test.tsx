@@ -423,7 +423,7 @@ describe("SearchNotesPage search request", () => {
       expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
     });
 
-    const input = screen.getByPlaceholderText("Enter tags") as HTMLInputElement;
+    const input = screen.getByPlaceholderText<HTMLInputElement>("Enter tags");
     fireEvent.change(input, { target: { value: "c++ #Тег" } });
     fireEvent.submit(input.form as HTMLFormElement);
 

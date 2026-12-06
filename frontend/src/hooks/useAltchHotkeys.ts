@@ -26,11 +26,11 @@ function findWordBounds(value: string, caret: number) {
   let start = caret;
   let end = caret;
 
-  while (start > 0 && !STOP_CHARS.has(value[start - 1])) {
+  while (start > 0 && !STOP_CHARS.has(value.charAt(start - 1))) {
     start--;
   }
 
-  while (end < value.length && !STOP_CHARS.has(value[end])) {
+  while (end < value.length && !STOP_CHARS.has(value.charAt(end))) {
     end++;
   }
 
@@ -71,9 +71,10 @@ export function useAltchHotkeys(
     onChange: (value: string) => void,
     options: HotkeyOptions = {},
 ) {
+  const { disabled, readOnly, onError } = options;
   useEffect(() => {
     const field = ref.current;
-    if (!field || options.disabled || options.readOnly) return;
+    if (!field || disabled || readOnly) return;
 
     const applyValue = (
         nextValue: string,
@@ -163,7 +164,7 @@ export function useAltchHotkeys(
           text = (await navigator.clipboard.readText()).trim();
         } catch (error) {
           const reason = error instanceof Error ? error.message : "unknown error";
-          options.onError?.(`Cannot read the clipboard: ${reason}`);
+          onError?.(`Cannot read the clipboard: ${reason}`);
           return;
         }
         if (UUID_RE.test(text)) {
@@ -180,9 +181,12 @@ export function useAltchHotkeys(
     };
 
     const target: HTMLElement = field;
-    target.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      target.removeEventListener("keydown", onKeyDown, true);
+    const listener = (e: KeyboardEvent) => {
+      void onKeyDown(e);
     };
-  }, [ref, value, onChange, options.disabled, options.readOnly, options.onError]);
+    target.addEventListener("keydown", listener, true);
+    return () => {
+      target.removeEventListener("keydown", listener, true);
+    };
+  }, [ref, value, onChange, disabled, readOnly, onError]);
 }

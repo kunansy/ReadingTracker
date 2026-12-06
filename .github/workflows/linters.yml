@@ -115,13 +115,15 @@ jobs:
     - name: Check the generated API client is up to date
       run: |
         make gen-api
-        git diff --exit-code frontend/openapi.json frontend/src/api/schema.ts
+        git diff --exit-code frontend/openapi.json frontend/src/api/schema.ts frontend/src/api/constraints.ts
 
-    - name: Typecheck and test
+    - name: Lint, typecheck and test
       working-directory: frontend
       run: |
+        npm run lint
+        npm run format:check
         npm run typecheck
-        npm test
+        npm run test:coverage
 
     - name: Install Playwright browsers
       working-directory: frontend

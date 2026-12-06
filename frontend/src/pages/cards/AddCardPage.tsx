@@ -15,13 +15,17 @@ import {
   ComboboxList,
   ComboboxRoot,
 } from "../../components/Combobox";
-import {isUuid} from "../../utils/isUuid.ts";
-import {SpellTextarea} from "../../components/SpellTextrea.tsx";
-import {parseMarkdown} from "../../utils/parseMarkdown.ts";
+import {isUuid} from "../../utils/isUuid";
+import {SpellTextarea} from "../../components/SpellTextarea";
+import {parseMarkdown} from "../../utils/parseMarkdown";
 import { stripHtml } from "../../utils/stripHtml";
+import { statePath } from "../../utils/statePath";
+import { NO_TITLES } from "../../materials/queries";
 
 const NOTES_PAGE_SIZE = 100;
 
+
+const NO_NOTES: SearchNotesItem[] = [];
 
 export function AddCardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -37,7 +41,7 @@ export function AddCardPage() {
   const qc = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
-  const from = location.state?.from || "/cards";
+  const from = statePath(location.state, "/cards");
 
   useEffect(() => {
     setMaterialId(initialMaterialId);
@@ -123,8 +127,8 @@ export function AddCardPage() {
     },
   });
 
-  const materialsTitles = metaQ.data?.titles ?? {};
-  const notes = notesQ.data?.notes ?? [];
+  const materialsTitles = metaQ.data?.titles ?? NO_TITLES;
+  const notes = notesQ.data?.notes ?? NO_NOTES;
   const notesWithCards = useMemo(() => {
     return new Set((notesWithCardsQ.data?.items ?? []).map((x) => x.trim()));
   }, [notesWithCardsQ.data?.items]);

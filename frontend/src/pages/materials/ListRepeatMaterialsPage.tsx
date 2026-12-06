@@ -51,7 +51,7 @@ export function ListRepeatMaterialsPage() {
     },
   });
 
-  const onFilterSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const onFilterSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const checked = fd.get("only_outlined") === "on";

@@ -3,13 +3,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { api, PAGE_SIZE, unwrap } from "../../api/client";
-import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox.tsx";
+import {ComboboxInput, ComboboxList, ComboboxRoot} from "../../components/Combobox";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useReadMaterialTitles } from "../../materials/queries";
 import { readingLogKeys } from "../../reading_log/queries";
+import { NO_TITLES } from "../../materials/queries";
 
 export function ListReadingLogsPage() {
     const [searchParams, setSearchParams] = useSearchParams();
@@ -37,7 +38,7 @@ export function ListReadingLogsPage() {
             ),
     });
 
-    const materialsTitles = materialsTitlesQ.data?.items ?? {};
+    const materialsTitles = materialsTitlesQ.data?.items ?? NO_TITLES;
     const data = logsQ.data?.items ?? [];
 
     const materialOptions = useMemo(() => {

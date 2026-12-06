@@ -27,7 +27,7 @@ export function useNoteActions(): NoteActions {
     onError: (err: unknown, _noteId: string, started: number | undefined) => {
       setFailure({ seq: started ?? seq.current, message: errorMessage(err) });
     },
-    onSuccess: (_data: void, _noteId: string, started: number) => {
+    onSuccess: (_data: unknown, _noteId: string, started: number) => {
       setFailure((prev) => (prev && prev.seq < started ? null : prev));
     },
   };

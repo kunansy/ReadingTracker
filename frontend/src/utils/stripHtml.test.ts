@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { stripHtml } from "./stripHtml";
 
@@ -9,19 +9,11 @@ describe("stripHtml", () => {
   });
 
   it("does not create elements in the page document", () => {
-    const created: string[] = [];
-    const original = document.createElement.bind(document);
-    document.createElement = ((tag: string) => {
-      created.push(tag);
-      return original(tag);
-    }) as typeof document.createElement;
+    const createElement = vi.spyOn(document, "createElement");
 
-    try {
-      stripHtml('<img src="x" onerror="window.hacked = true">text');
-    } finally {
-      document.createElement = original;
-    }
+    stripHtml('<img src="x" onerror="window.hacked = true">text');
 
-    expect(created).toEqual([]);
+    expect(createElement).not.toHaveBeenCalled();
+    createElement.mockRestore();
   });
 });

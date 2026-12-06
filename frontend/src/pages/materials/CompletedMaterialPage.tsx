@@ -5,7 +5,7 @@ import { api, ApiError, unwrap } from "../../api/client";
 import { materialKeys } from "../../materials/queries";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ScrollArrows } from "../../components/ScrollArrows";
-import { isUuid } from "../../utils/isUuid.ts";
+import { isUuid } from "../../utils/isUuid";
 import { CompletedMaterialCard } from "./CompletedMaterialCard";
 
 const HTTP_NOT_FOUND = 404;

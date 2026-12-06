@@ -4,6 +4,9 @@ import { api, unwrap } from "../api/client";
 
 const LOOKUP_STALE_TIME_MS = 5 * 60 * 1000;
 
+/** A stable stand-in for titles that are not loaded yet, so that memos depending on them hold. */
+export const NO_TITLES: Readonly<Record<string, string>> = {};
+
 export const materialKeys = {
   all: ["materials"],
   tags: ["materials", "tags"],
@@ -23,8 +26,8 @@ export const materialKeys = {
   completionInfo: (materialId: string) => ["materials", materialId, "completion-info"] as const,
   repeat: (query: object) => ["materials", "repeat", query] as const,
   completedItem: (materialId: string) => ["materials", "completed", "item", materialId] as const,
-  completedList: (filtersKey: string, nextToken: string | undefined, order: string) =>
-    ["materials", "completed", "list", filtersKey, nextToken, order] as const,
+  completedList: (filters: object, nextToken: string | undefined, order: string) =>
+    ["materials", "completed", "list", filters, nextToken, order] as const,
 } as const;
 
 export function useMaterialTags() {

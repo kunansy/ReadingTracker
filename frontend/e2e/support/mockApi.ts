@@ -52,7 +52,11 @@ const openapi = JSON.parse(
 ) as OpenApi;
 
 function pick<T>(values: readonly T[], index: number): T {
-  return values[index % values.length] as T;
+  const value = values[index % values.length];
+  if (value === undefined) {
+    throw new Error("Cannot pick from an empty list");
+  }
+  return value;
 }
 
 function hash(text: string): number {
@@ -148,7 +152,7 @@ function mockValue(schema: Schema, ctx: Context): unknown {
 }
 
 function mockObject(schema: Schema, ctx: Context): Record<string, unknown> {
-  const fields = Object.entries(schema.properties ?? {}).map(([prop, child]) => [
+  const fields = Object.entries(schema.properties ?? {}).map(([prop, child]): [string, unknown] => [
     prop,
     mockValue(child, { prop, index: ctx.index }),
   ]);
@@ -156,7 +160,7 @@ function mockObject(schema: Schema, ctx: Context): Record<string, unknown> {
   if (typeof extra !== "object") {
     return Object.fromEntries(fields);
   }
-  const keyed = Array.from({ length: ITEMS_PER_LIST }, (_, index) => [
+  const keyed = Array.from({ length: ITEMS_PER_LIST }, (_, index): [string, unknown] => [
     mockUuid("material", index),
     mockValue(extra, { prop: ctx.prop, index }),
   ]);
