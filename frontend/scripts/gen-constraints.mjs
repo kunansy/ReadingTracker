@@ -37,7 +37,15 @@ const tag = schemas.Tag;
 if (typeof tag?.pattern !== "string") {
   fail("components.schemas.Tag needs pattern");
 }
-const linkMaxLength = schemas.ParseLinkRequest?.properties?.link?.maxLength;
+
+function maxLengthOf(schemaName, property) {
+  const where = `components.schemas.${schemaName}.properties.${property}.maxLength`;
+  return integer(schemas[schemaName]?.properties?.[property]?.maxLength, where);
+}
+
+function maxLengthOfType(schemaName) {
+  return integer(schemas[schemaName]?.maxLength, `components.schemas.${schemaName}.maxLength`);
+}
 
 writeFileSync(
   output,
@@ -45,8 +53,13 @@ writeFileSync(
 export const TAG_PATTERN = ${JSON.stringify(tag.pattern)};
 export const TAG_MAX_LENGTH = ${integer(tag.maxLength, "components.schemas.Tag.maxLength")};
 export const TAGS_MAX_ITEMS = ${integer(schemas.Tags?.maxItems, "components.schemas.Tags.maxItems")};
-export const CHAPTER_MAX_LENGTH = ${integer(schemas.Chapter?.maxLength, "components.schemas.Chapter.maxLength")};
-export const LINK_MAX_LENGTH = ${integer(linkMaxLength, "components.schemas.ParseLinkRequest.properties.link.maxLength")};
+export const CHAPTER_MAX_LENGTH = ${maxLengthOfType("Chapter")};
+export const LINK_MAX_LENGTH = ${maxLengthOfType("MaterialLink")};
+export const MATERIAL_TITLE_MAX_LENGTH = ${maxLengthOf("CreateMaterialRequest", "title")};
+export const MATERIAL_AUTHORS_MAX_LENGTH = ${maxLengthOf("CreateMaterialRequest", "authors")};
+export const NOTE_TITLE_MAX_LENGTH = ${maxLengthOfType("NoteTitle")};
+export const NOTE_CONTENT_MAX_LENGTH = ${maxLengthOfType("NoteContent")};
+export const CARD_TEXT_MAX_LENGTH = ${maxLengthOf("CreateCardRequest", "question")};
 export const MATERIAL_PAGES_MIN = ${minOf("CreateMaterialRequest", "pages")};
 export const NOTE_PAGE_MIN = ${minOf("AddNoteRequest", "page")};
 export const READING_LOG_COUNT_MIN = ${minOf("CreateReadingLogsRequest", "count")};

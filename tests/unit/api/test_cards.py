@@ -119,13 +119,13 @@ async def test_list_cards_rejects_invalid_query(client, get_cards_page, params, 
     get_cards_page.assert_not_awaited()
 
 
-async def test_list_cards_maps_invalid_token_to_422(client, get_cards_page):
+async def test_list_cards_maps_invalid_token_to_400(client, get_cards_page):
     get_cards_page.side_effect = database.InvalidNextTokenException("Invalid nextToken")
 
     response = await client.get(URL, params={"next_token": "garbage"})
 
-    assert response.status_code == 422
-    assert response.json() == {"detail": "InvalidNextToken: Invalid nextToken"}
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid nextToken"}
 
 
 @pytest.fixture

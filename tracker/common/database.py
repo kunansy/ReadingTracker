@@ -114,7 +114,13 @@ async def session(**kwargs) -> AsyncGenerator[AsyncSession]:
         await new_session.commit()
     except IntegrityError as e:
         if getattr(e.orig, "pgcode", None) == PG_UNIQUE_VIOLATION:
-            raise AlreadyExistsException(getattr(e.orig, "args", "")) from None
+            # Only the constraint: the driver message quotes the conflicting row.
+            diag = getattr(e.orig, "diag", None)
+            logger.info(
+                "Unique violation, constraint=%r",
+                getattr(diag, "constraint_name", None),
+            )
+            raise AlreadyExistsException("The record already exists") from None
 
         await new_session.rollback()
         raise DatabaseException(e) from e

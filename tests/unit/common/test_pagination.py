@@ -20,17 +20,28 @@ PARAMS = {"order": "asc", "max_items": "20", "material_id": ""}
 # base64url of the canonical JSON; a change of the wire format must redden these
 PINNED_TOKEN = (
     "eyJjb250aW51ZV9mcm9tIjp7ImN1cnNvciI6IjIwMjQtMDEtMDJUMDM6MDQ6MDUuMDAwMDA2JCR4In0s"
-    "InBhcmFtcyI6eyJtYXRlcmlhbF9pZCI6IiIsIm1heF9pdGVtcyI6IjIwIiwib3JkZXIiOiJhc2MifX0="
+    "InBhcmFtcyI6eyJtYXRlcmlhbF9pZCI6IiIsIm1heF9pdGVtcyI6IjIwIiwib3JkZXIiOiJhc2MifSwi"
+    "diI6MX0=.Mv6dBKH0O7dyCYXXksPveWJ1NeYIxv0z99e4-tlqGAY"
 )
 PINNED_CONTINUE_FROM = {"cursor": "2024-01-02T03:04:05.000006$$x"}
 PINNED_URLSAFE_TOKEN = (
     "eyJjb250aW51ZV9mcm9tIjp7ImN1cnNvciI6Ilx1MDBmNj8-Iiwic3RhcnRfZGF0ZSI6IjIwMjQtMDEt"
-    "MDIifSwicGFyYW1zIjp7Im1heF9pdGVtcyI6IjUiLCJvcmRlciI6ImRlc2MifX0="
+    "MDIifSwicGFyYW1zIjp7Im1heF9pdGVtcyI6IjUiLCJvcmRlciI6ImRlc2MifSwidiI6MX0=."
+    "jQmzkKUSuRqtsIbe5sJmLnQ3cEXr8YJdJhus8LXa2Lo"
 )
 
 
+def _signed(body: str) -> str:
+    return f"{body}.{pagination._signature(body)}"
+
+
+def _versioned(payload: object) -> object:
+    return {"v": 1} | payload if isinstance(payload, dict) else payload
+
+
 def _raw_token(payload: object) -> str:
-    return base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+    """A correctly signed token of any payload: what only the server can issue."""
+    return _signed(base64.urlsafe_b64encode(json.dumps(payload).encode()).decode())
 
 
 def _request(
@@ -160,7 +171,7 @@ def test_decode_rejects_bad_base64(token):
     with pytest.raises(
         database.InvalidNextTokenException, match="^Invalid nextToken$"
     ):
-        pagination.decode_and_check_next_token(token, PARAMS)
+        pagination.decode_and_check_next_token(_signed(token), PARAMS)
 
 
 @pytest.mark.parametrize(
@@ -175,7 +186,7 @@ def test_decode_rejects_bad_base64(token):
     ids=["invalid-utf8", "continuation-byte", "plain-text", "truncated", "deep-nesting"],
 )
 def test_decode_rejects_bad_json(raw):
-    token = base64.urlsafe_b64encode(raw).decode()
+    token = _signed(base64.urlsafe_b64encode(raw).decode())
 
     with pytest.raises(
         database.InvalidNextTokenException, match="^Invalid nextToken$"
@@ -212,7 +223,7 @@ def test_decode_rejects_wrong_shape(payload):
     with pytest.raises(
         database.InvalidNextTokenException, match="^Invalid nextToken$"
     ):
-        pagination.decode_and_check_next_token(_raw_token(payload), PARAMS)
+        pagination.decode_and_check_next_token(_raw_token(_versioned(payload)), PARAMS)
 
 
 @pytest.mark.parametrize(
@@ -244,7 +255,7 @@ def test_decode_rejects_non_string_maps(payload):
     with pytest.raises(
         database.InvalidNextTokenException, match="^Invalid nextToken$"
     ):
-        pagination.decode_and_check_next_token(_raw_token(payload), PARAMS)
+        pagination.decode_and_check_next_token(_raw_token(_versioned(payload)), PARAMS)
 
 
 @pytest.mark.parametrize(
@@ -275,7 +286,7 @@ def test_decode_rejects_token_issued_for_other_params(request_params):
     ids=["empty", "other-key", "wrong-case"],
 )
 def test_decode_rejects_token_without_cursor(continue_from):
-    token = _raw_token({"params": PARAMS, "continue_from": continue_from})
+    token = _raw_token({"v": 1, "params": PARAMS, "continue_from": continue_from})
 
     with pytest.raises(
         database.InvalidNextTokenException, match="^Invalid nextToken$"
@@ -283,19 +294,68 @@ def test_decode_rejects_token_without_cursor(continue_from):
         pagination.decode_and_check_next_token(token, PARAMS)
 
 
-def test_decode_accepts_standard_base64_alphabet_current_behaviour():
-    payload = {"params": {}, "continue_from": {"cursor": "~~~???>>>"}}
-    token = base64.b64encode(json.dumps(payload).encode()).decode()
-    assert "+" in token
-    assert "/" in token
+def test_decode_accepts_a_signed_payload_of_the_current_version():
+    payload = {"v": 1, "params": {}, "continue_from": {"cursor": "~~~???>>>"}}
 
-    result = pagination.decode_and_check_next_token(token, {})
+    result = pagination.decode_and_check_next_token(_raw_token(payload), {})
 
     assert result == {"cursor": "~~~???>>>"}
 
 
+@pytest.mark.parametrize("version", [0, 2, "1", True, None], ids=repr)
+def test_decode_rejects_another_version(version):
+    payload = {"v": version, "params": PARAMS, "continue_from": {"cursor": "x"}}
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        pagination.decode_and_check_next_token(_raw_token(payload), PARAMS)
+
+
+def test_decode_rejects_a_payload_without_a_version():
+    payload = {"params": PARAMS, "continue_from": {"cursor": "x"}}
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        pagination.decode_and_check_next_token(_raw_token(payload), PARAMS)
+
+
+def test_decode_rejects_a_token_without_a_signature():
+    body = PINNED_TOKEN.partition(".")[0]
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        pagination.decode_and_check_next_token(body, PARAMS)
+
+
+def test_decode_rejects_a_payload_changed_after_signing():
+    _, _, signature = PINNED_TOKEN.partition(".")
+    forged = {"v": 1, "params": PARAMS, "continue_from": {"cursor": "9999"}}
+    body = base64.urlsafe_b64encode(json.dumps(forged).encode()).decode()
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        pagination.decode_and_check_next_token(f"{body}.{signature}", PARAMS)
+
+
+@pytest.mark.parametrize(
+    "signature",
+    ["", "AAAA", "Mv6dBKH0O7dyCYXXksPveWJ1NeYIxv0z99e4-tlqGAZ", "ö"],
+    ids=["empty", "short", "one-symbol-off", "non-ascii"],
+)
+def test_decode_rejects_a_wrong_signature(signature):
+    body = PINNED_TOKEN.partition(".")[0]
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        pagination.decode_and_check_next_token(f"{body}.{signature}", PARAMS)
+
+
+def test_signing_key_is_not_the_session_secret(mocker):
+    token = pagination.encode_next_token(PARAMS, PINNED_CONTINUE_FROM)
+    mocker.patch.object(pagination.settings, "AUTH_SECRET_KEY", "another secret " * 4)
+
+    with pytest.raises(database.InvalidNextTokenException):
+        pagination.decode_and_check_next_token(token, PARAMS)
+    assert pagination.encode_next_token(PARAMS, PINNED_CONTINUE_FROM) != token
+
+
 def test_decode_rejects_cursor_that_cannot_be_encoded_as_utf8():
-    token = _raw_token({"params": PARAMS, "continue_from": {"cursor": "\ud800"}})
+    token = _raw_token({"v": 1, "params": PARAMS, "continue_from": {"cursor": "\ud800"}})
 
     with pytest.raises(database.InvalidNextTokenException):
         pagination.decode_and_check_next_token(token, PARAMS)

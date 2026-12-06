@@ -17,6 +17,7 @@ from tracker.auth.config import get_auth_config
 from tracker.auth.middleware import AuthMiddleware
 from tracker.backup import client as backup_client
 from tracker.common import database, manticoresearch, settings
+from tracker.common.errors import ERROR_RESPONSES
 from tracker.common.logger import logger
 
 
@@ -25,6 +26,7 @@ app = FastAPI(
     description="Reading queue, logging the reading, keep some notes",
     version=settings.API_VERSION,
     debug=settings.API_DEBUG,
+    responses=ERROR_RESPONSES,
 )
 
 app.add_middleware(
@@ -59,7 +61,6 @@ def _validation_detail(exc: RequestValidationError) -> str:
 
 
 _CLIENT_DATABASE_ERRORS: dict[type[database.DatabaseException], tuple[int, str]] = {
-    database.InvalidNextTokenException: (422, "InvalidNextToken"),
     database.AlreadyExistsException: (409, "AlreadyExistsError"),
     database.NotFoundException: (404, "NotFoundError"),
     database.ConflictException: (409, "ConflictError"),
@@ -68,6 +69,14 @@ _CLIENT_DATABASE_ERRORS: dict[type[database.DatabaseException], tuple[int, str]]
 
 @app.exception_handler(database.DatabaseException)
 async def database_exception_handler(request: Request, exc: database.DatabaseException):
+    if isinstance(exc, database.InvalidNextTokenException):
+        logger.info("Invalid next token, (%s)", request.url)
+        # One message for every cause: a reply that varies by cause is an oracle.
+        return JSONResponse(
+            status_code=400,
+            content={"detail": database.INVALID_NEXT_TOKEN_MSG},
+        )
+
     for exc_type, (status_code, prefix) in _CLIENT_DATABASE_ERRORS.items():
         if isinstance(exc, exc_type):
             logger.info("%s, (%s), %s", prefix, request.url, str(exc))
@@ -137,6 +146,16 @@ async def http_exception_handler(request: Request, exc: HTTPException):
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": _http_detail(exc)},
+    )
+
+
+@app.exception_handler(Exception)
+async def unexpected_exception_handler(request: Request, exc: Exception):
+    logger.error("Unexpected exception occurred, (%s)", request.url, exc_info=exc)
+
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error"},
     )
 
 

@@ -17,7 +17,7 @@ ARTICLE = enums.MaterialTypesEnum.article
 
 
 def _decode(token: str) -> dict:
-    return json.loads(base64.urlsafe_b64decode(token))
+    return json.loads(base64.urlsafe_b64decode(token.partition(".")[0]))
 
 
 @pytest.fixture
@@ -136,6 +136,7 @@ async def test_next_token_carries_cursor_and_the_next_start_date(fetch_rows, mea
 
     assert page.total_count == 5
     assert _decode(page.next_token) == {
+        "v": 1,
         "params": {"order": "desc", "max_items": "1", "start_date": ""},
         "continue_from": {"cursor": "next-cursor", "start_date": "2024-03-16"},
     }

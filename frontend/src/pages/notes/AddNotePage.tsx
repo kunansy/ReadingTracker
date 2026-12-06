@@ -13,7 +13,11 @@ import { NoteDraft, parseNoteDraft, resolveNoteDraft } from "./noteDraft";
 import { useMaterial, useMaterialTitles } from "../../materials/queries";
 import { useNoteTags } from "../../notes/queries";
 import { NOTE_DRAFT_KEY } from "../../notes/storage";
-import { TAGS_MAX_ITEMS } from "../../api/constraints";
+import {
+  NOTE_CONTENT_MAX_LENGTH,
+  NOTE_TITLE_MAX_LENGTH,
+  TAGS_MAX_ITEMS,
+} from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 import { NO_TITLES } from "../../materials/queries";
 import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
@@ -169,6 +173,7 @@ export function AddNotePage() {
 
             <input
               aria-label="Title"
+              maxLength={NOTE_TITLE_MAX_LENGTH}
               className="input"
               placeholder="Enter a title"
               value={formData.title}
@@ -178,6 +183,7 @@ export function AddNotePage() {
 
             <SpellTextarea
               aria-label="Content"
+              maxLength={NOTE_CONTENT_MAX_LENGTH}
               required
               className="input note-content-input"
               placeholder="Enter a content"

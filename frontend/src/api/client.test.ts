@@ -55,26 +55,12 @@ describe("unwrap", () => {
     expect(err.status).toBe(404);
   });
 
-  test("formats FastAPI validation errors", async () => {
-    const detail = [
-      { loc: ["query", "page_size"], msg: "Input should be less than or equal to 100", type: "x" },
-      { loc: ["body"], msg: "Field required", type: "missing" },
-    ];
-    const { client } = clientReturning(json(422, { detail }));
-
-    const err = await rejection(unwrap(client.GET("/api/v1/materials/tags")));
-
-    expect(err.message).toBe(
-      "page_size: Input should be less than or equal to 100; Field required",
-    );
-  });
-
-  test("serializes an unknown detail shape", async () => {
+  test("falls back to the status when the detail is not the message the API declares", async () => {
     const { client } = clientReturning(json(400, { detail: { code: 7 } }));
 
     const err = await rejection(unwrap(client.GET("/api/v1/materials/tags")));
 
-    expect(err.message).toBe('{"code":7}');
+    expect(err.message).toBe("HTTP 400");
   });
 
   test("uses the raw text when the body is not JSON", async () => {

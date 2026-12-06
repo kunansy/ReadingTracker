@@ -1,9 +1,16 @@
 import datetime
 import typing
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, HttpUrl, NonNegativeFloat, NonNegativeInt, PositiveInt
+from pydantic import (
+    Field,
+    HttpUrl,
+    NonNegativeFloat,
+    NonNegativeInt,
+    PositiveInt,
+    UrlConstraints,
+)
 
 from tracker.common.pagination import PageResponse
 from tracker.common.schemas import (
@@ -12,7 +19,7 @@ from tracker.common.schemas import (
     Tags,
     TagsSearchParams,
 )
-from tracker.models import enums
+from tracker.models import enums, models
 from tracker.models.enums import MaterialTypesEnum
 
 
@@ -95,13 +102,19 @@ class GetMaterialResponse(CustomBaseModel):
     material: GetMaterialItem
 
 
+type MaterialLink = Annotated[
+    HttpUrl,
+    UrlConstraints(max_length=models.MAX_MATERIAL_LINK_LENGTH),
+]
+
+
 class CreateMaterialRequest(CustomBaseModel):
-    title: str
-    authors: str
+    title: str = Field(min_length=1, max_length=models.MAX_MATERIAL_TITLE_LENGTH)
+    authors: str = Field(min_length=1, max_length=models.MAX_MATERIAL_AUTHORS_LENGTH)
     pages: PositiveInt
     material_type: enums.MaterialTypesEnum
     tags: Tags = Field(default_factory=list)
-    link: HttpUrl | None = None
+    link: MaterialLink | None = None
 
     def get_link(self) -> str | None:
         if link := self.link:
@@ -157,7 +170,7 @@ class CompleteMaterialRequest(CustomBaseModel):
 
 
 class ParseLinkRequest(CustomBaseModel):
-    link: HttpUrl
+    link: MaterialLink
 
 
 class ListMaterialTitlesResponse(CustomBaseModel):

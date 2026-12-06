@@ -340,6 +340,7 @@ async def test_token_holds_the_request_and_the_first_row_of_the_next_page(
     page = await listing.fetch(PageParams(page_size=2, order=Order.ASC))
 
     assert helpers.decode_token(page.next_token) == {
+        "v": 1,
         "params": {"order": "asc", "max_items": "2"} | params,
         "continue_from": {"cursor": cursor_of(rows[ids[2]])},
     }
@@ -356,6 +357,7 @@ async def test_estimate_token_also_holds_the_start_date_of_the_next_page(clock):
 
     # 1 and 2 pages at one page a day: 2024-04-01..02 and 2024-04-03..05
     assert helpers.decode_token(page.next_token) == {
+        "v": 1,
         "params": {"order": "asc", "max_items": "2", "start_date": ""},
         "continue_from": {"cursor": third["sort_key"], "start_date": "2024-04-06"},
     }

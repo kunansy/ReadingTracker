@@ -16,6 +16,7 @@ type SpellTextareaProps = {
   id?: string;
   "aria-label"?: string;
   required?: boolean;
+  maxLength?: number;
 };
 
 export function SpellTextarea({
@@ -30,6 +31,7 @@ export function SpellTextarea({
   id,
   "aria-label": ariaLabel,
   required,
+  maxLength,
 }: SpellTextareaProps) {
   const contentRef = useRef<HTMLTextAreaElement>(null);
 
@@ -55,6 +57,7 @@ export function SpellTextarea({
         name={name}
         id={id}
         required={required}
+        maxLength={maxLength}
       />
 
       <label className="spell-textarea__toggle">

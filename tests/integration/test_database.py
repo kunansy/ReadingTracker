@@ -101,7 +101,7 @@ async def test_session_turns_a_unique_violation_into_already_exists():
                 _material_insert(uuid.uuid4(), title="Same", material_type="book"),
             )
 
-    assert "uix_material" in str(exc_info.value)
+    assert str(exc_info.value) == "The record already exists"
     assert exc_info.value.__cause__ is None
     assert await factories.count_rows(models.Materials) == 1
 
