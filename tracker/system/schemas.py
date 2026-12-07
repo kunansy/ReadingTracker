@@ -38,16 +38,12 @@ class GetImageResponse(CustomBaseModel):
     image: str
 
 
-class GetSystemSummaryRequest(CustomBaseModel):
-    last_days: PositiveInt
-
-
 class _MinMaxRecord(CustomBaseModel):
     date: datetime.date
     amount: NonNegativeInt
 
 
-class _SpanStatsResponse(CustomBaseModel):
+class SpanStatsResponse(CustomBaseModel):
     total: NonNegativeInt
     would_be_total: NonNegativeInt
     zero_days: NonNegativeInt
@@ -59,11 +55,10 @@ class _SpanStatsResponse(CustomBaseModel):
 
 class GetSystemSummaryResponse(CustomBaseModel):
     tracker_statistics: TrackerStatistics | None
-    reading_trend: _SpanStatsResponse
-    notes_trend: _SpanStatsResponse
-    completed_materials_trend: _SpanStatsResponse
-    repeated_materials_trend: _SpanStatsResponse
-    outlined_materials_trend: _SpanStatsResponse
+
+
+class GetTrendGraphicResponse(GetImageResponse):
+    summary: SpanStatsResponse
 
 
 class GetReadingProgressGraphicRequest(CustomBaseModel):

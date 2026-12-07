@@ -54,11 +54,6 @@ const SUMMARY_RESPONSE = {
     lost_time_percent: 33.33,
     would_be_total_percent: 150,
   },
-  reading_trend: SPAN,
-  notes_trend: SPAN,
-  completed_materials_trend: SPAN,
-  repeated_materials_trend: SPAN,
-  outlined_materials_trend: SPAN,
 };
 
 function reply({ status, body }: Reply): Promise<Response> {
@@ -172,6 +167,31 @@ describe("SystemGraphicsPage tracker statistics", () => {
     expect(await screen.findByText("Reading log is empty.")).not.toBeNull();
     expect(screen.getByText("Tracker statistics")).not.toBeNull();
     expect(screen.queryByText(/First record date/)).toBeNull();
+  });
+});
+
+describe("SystemGraphicsPage trend summaries", () => {
+  it("shows the summary that comes with the trend graphic", async () => {
+    stubFetch({
+      "/api/v1/system/graphics/notes-trend": {
+        status: 200,
+        body: { image: "aW1hZ2U=", summary: { ...SPAN, total: 4321 } },
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText("Total: 4321")).not.toBeNull();
+  });
+
+  it("asks for the summary without a span, which it no longer depends on", async () => {
+    const fetchMock = stubFetch();
+    renderPage("/system/graphics?last_days=30");
+
+    await screen.findByText("Tracker statistics");
+    const summaries = fetchMock.mock.calls
+      .map(([request]) => new URL(request.url))
+      .filter((url) => url.pathname === "/api/v1/system/summary");
+    expect(summaries.map((url) => url.search)).toEqual([""]);
   });
 });
 

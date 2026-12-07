@@ -1116,12 +1116,13 @@ export interface components {
         };
         /** GetSystemSummaryResponse */
         GetSystemSummaryResponse: {
-            completed_materials_trend: components["schemas"]["_SpanStatsResponse"];
-            notes_trend: components["schemas"]["_SpanStatsResponse"];
-            outlined_materials_trend: components["schemas"]["_SpanStatsResponse"];
-            reading_trend: components["schemas"]["_SpanStatsResponse"];
-            repeated_materials_trend: components["schemas"]["_SpanStatsResponse"];
             tracker_statistics: components["schemas"]["TrackerStatistics"] | null;
+        };
+        /** GetTrendGraphicResponse */
+        GetTrendGraphicResponse: {
+            /** Image */
+            image: string;
+            summary: components["schemas"]["SpanStatsResponse"];
         };
         /** ListCardsResponse */
         ListCardsResponse: {
@@ -1437,6 +1438,21 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** SpanStatsResponse */
+        SpanStatsResponse: {
+            max_record: components["schemas"]["_MinMaxRecord"];
+            /** Mean */
+            mean: number;
+            /** Median */
+            median: number;
+            min_record: components["schemas"]["_MinMaxRecord"];
+            /** Total */
+            total: number;
+            /** Would Be Total */
+            would_be_total: number;
+            /** Zero Days */
+            zero_days: number;
+        };
         /** StartMaterialRequest */
         StartMaterialRequest: {
             /** Started At */
@@ -1600,21 +1616,6 @@ export interface components {
              */
             date: string;
         };
-        /** _SpanStatsResponse */
-        _SpanStatsResponse: {
-            max_record: components["schemas"]["_MinMaxRecord"];
-            /** Mean */
-            mean: number;
-            /** Median */
-            median: number;
-            min_record: components["schemas"]["_MinMaxRecord"];
-            /** Total */
-            total: number;
-            /** Would Be Total */
-            would_be_total: number;
-            /** Zero Days */
-            zero_days: number;
-        };
         /** MinMax */
         tracker__common__database__MinMax: {
             /** Count */
@@ -1696,6 +1697,7 @@ export type GetNoteResponse = components['schemas']['GetNoteResponse'];
 export type GetNotesGraphResponse = components['schemas']['GetNotesGraphResponse'];
 export type GetNotesMetaResponse = components['schemas']['GetNotesMetaResponse'];
 export type GetSystemSummaryResponse = components['schemas']['GetSystemSummaryResponse'];
+export type GetTrendGraphicResponse = components['schemas']['GetTrendGraphicResponse'];
 export type ListCardsResponse = components['schemas']['ListCardsResponse'];
 export type ListCompletedMaterialsResponse = components['schemas']['ListCompletedMaterialsResponse'];
 export type ListMaterialTitlesResponse = components['schemas']['ListMaterialTitlesResponse'];
@@ -1724,6 +1726,7 @@ export type RestoreResponse = components['schemas']['RestoreResponse'];
 export type SearchNotesItem = components['schemas']['SearchNotesItem'];
 export type SearchNotesResponse = components['schemas']['SearchNotesResponse'];
 export type SessionResponse = components['schemas']['SessionResponse'];
+export type SpanStatsResponse = components['schemas']['SpanStatsResponse'];
 export type StartMaterialRequest = components['schemas']['StartMaterialRequest'];
 export type Tag = components['schemas']['Tag'];
 export type Tags = components['schemas']['Tags'];
@@ -1734,7 +1737,6 @@ export type Username = components['schemas']['Username'];
 export type ListCardsItem = components['schemas']['_ListCardsItem'];
 export type ListLogRecordItem = components['schemas']['_ListLogRecordItem'];
 export type MinMaxRecord = components['schemas']['_MinMaxRecord'];
-export type SpanStatsResponse = components['schemas']['_SpanStatsResponse'];
 export type TrackerCommonDatabaseMinMax = components['schemas']['tracker__common__database__MinMax'];
 export type TrackerCommonSchemasMinMax = components['schemas']['tracker__common__schemas__MinMax'];
 export type $defs = Record<string, never>;
@@ -6308,7 +6310,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GetImageResponse"];
+                    "application/json": components["schemas"]["GetTrendGraphicResponse"];
                 };
             };
             /** @description The request is refused */
@@ -6411,7 +6413,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GetImageResponse"];
+                    "application/json": components["schemas"]["GetTrendGraphicResponse"];
                 };
             };
             /** @description The request is refused */
@@ -6615,7 +6617,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GetImageResponse"];
+                    "application/json": components["schemas"]["GetTrendGraphicResponse"];
                 };
             };
             /** @description The request is refused */
@@ -6822,7 +6824,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GetImageResponse"];
+                    "application/json": components["schemas"]["GetTrendGraphicResponse"];
                 };
             };
             /** @description The request is refused */
@@ -6925,7 +6927,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GetImageResponse"];
+                    "application/json": components["schemas"]["GetTrendGraphicResponse"];
                 };
             };
             /** @description The request is refused */
@@ -7217,9 +7219,7 @@ export interface operations {
     };
     get_system_summary_api_v1_system_summary_get: {
         parameters: {
-            query: {
-                last_days: number;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
