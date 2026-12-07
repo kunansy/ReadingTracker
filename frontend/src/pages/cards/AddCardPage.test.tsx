@@ -1,0 +1,207 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { SearchNotesItem } from "../../api/schema";
+import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
+import { AddCardPage } from "./AddCardPage";
+
+vi.mock("../../api/client", async (importOriginal) => {
+  const { withAbsoluteApi } = await import("../../test/apiClient");
+  return withAbsoluteApi(importOriginal<typeof import("../../api/client")>);
+});
+
+const MATERIAL_ID = "11111111-1111-4111-8111-111111111111";
+const NOTE_ID = "22222222-2222-4222-8222-222222222222";
+const NOTE_WITH_CARD_ID = "33333333-3333-4333-8333-333333333333";
+const SEARCH_PATH = "/api/v1/notes/search";
+const ADD_CARD = "POST /api/v1/cards/";
+
+function note(noteId: string, content: string): SearchNotesItem {
+  return {
+    note_id: noteId,
+    material_id: MATERIAL_ID,
+    title: null,
+    content,
+    tags: [],
+    link_id: null,
+    chapter: "1",
+    chapter_int: 1,
+    page: 7,
+    links_count: 0,
+    is_deleted: false,
+  };
+}
+
+const ROUTES: Record<string, Reply> = {
+  "/api/v1/notes/meta": {
+    body: {
+      titles: { [MATERIAL_ID]: "War and Peace" },
+      tags: [],
+      material_types: { [MATERIAL_ID]: "book" },
+      material_notes: { [MATERIAL_ID]: 2 },
+    },
+  },
+  [SEARCH_PATH]: {
+    body: {
+      notes: [note(NOTE_ID, "Plain <b>note</b>"), note(NOTE_WITH_CARD_ID, "Second note")],
+      chapters: {},
+      total_count: 2,
+      next_token: null,
+    },
+  },
+  "/api/v1/cards/notes-with-cards": { body: { items: [NOTE_WITH_CARD_ID] } },
+  // The spell checker of the textareas: nothing to correct.
+  "/services/spellservice.json/checkText": { body: [] },
+};
+
+function renderPage(routes: Record<string, Reply> = {}, url = "/cards/add") {
+  const fetchMock = stubApi({ ...ROUTES, ...routes });
+  renderAt(
+    <Routes>
+      <Route path="/cards/add" element={<AddCardPage />} />
+      <Route path="/cards" element={<p>Cards page</p>} />
+    </Routes>,
+    url,
+  );
+  return fetchMock;
+}
+
+function sentCards(fetchMock: ReturnType<typeof stubApi>): Promise<unknown>[] {
+  return fetchMock.mock.calls
+    .map(([request]) => request)
+    .filter((request) => request.method === "POST")
+    .map((request) => request.json());
+}
+
+function question(): HTMLTextAreaElement {
+  return screen.getByLabelText<HTMLTextAreaElement>("Question");
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("AddCardPage notes", () => {
+  it("lists the notes and marks those that already have a card", async () => {
+    renderPage();
+
+    expect(await screen.findByText("Search notes | 2 items")).toBeTruthy();
+    expect(document.getElementById(`note-${NOTE_ID}`)?.classList.contains("without_card")).toBe(
+      true,
+    );
+    expect(
+      document.getElementById(`note-${NOTE_WITH_CARD_ID}`)?.classList.contains("with_card"),
+    ).toBe(true);
+  });
+
+  it("asks for the notes of the material in the URL", async () => {
+    const fetchMock = renderPage({}, `/cards/add?material_id=${MATERIAL_ID}`);
+
+    expect(await screen.findByText("«War and Peace»")).toBeTruthy();
+    expect(requestsTo(fetchMock, SEARCH_PATH)[0]?.searchParams.get("material_id")).toBe(
+      MATERIAL_ID,
+    );
+  });
+
+  it("takes the note and its text as the question when a note is chosen", async () => {
+    renderPage();
+    await screen.findByText("Search notes | 2 items");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Choose" })[0]!);
+    const chosen = await screen.findByRole("button", { name: "Chosen" });
+
+    expect(question().value).toBe("Plain note");
+    expect(chosen.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps a question that was already typed when a note is chosen", async () => {
+    renderPage();
+    await screen.findByText("Search notes | 2 items");
+    fireEvent.change(question(), { target: { value: "My own question" } });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Choose" })[0]!);
+    // Choosing a note narrows the list to its material, which reloads the page.
+    await screen.findByRole("button", { name: "Chosen" });
+
+    expect(question().value).toBe("My own question");
+  });
+
+  it("shows why the notes did not load and keeps the form", async () => {
+    renderPage({ [SEARCH_PATH]: { status: 500, body: { detail: "Database error" } } });
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Database error");
+    expect(question()).toBeTruthy();
+  });
+});
+
+describe("AddCardPage form", () => {
+  async function chooseFirstNote() {
+    await screen.findByText("Search notes | 2 items");
+    fireEvent.click(screen.getAllByRole("button", { name: "Choose" })[0]!);
+    // Choosing a note narrows the list to its material, which reloads the page.
+    await screen.findByRole("button", { name: "Chosen" });
+  }
+
+  it("creates the card and returns to the cards", async () => {
+    const fetchMock = renderPage({ [ADD_CARD]: { status: 201, body: { card_id: NOTE_ID } } });
+    await chooseFirstNote();
+    fireEvent.change(question(), { target: { value: "  What is it?  " } });
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "A note" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    expect(await screen.findByText("Cards page")).toBeTruthy();
+    expect(await Promise.all(sentCards(fetchMock))).toEqual([
+      { material_id: MATERIAL_ID, note_id: NOTE_ID, question: "What is it?", answer: "A note" },
+    ]);
+  });
+
+  it("sends no answer when the answer is left empty", async () => {
+    const fetchMock = renderPage({ [ADD_CARD]: { status: 201, body: { card_id: NOTE_ID } } });
+    await chooseFirstNote();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await screen.findByText("Cards page");
+    expect(await Promise.all(sentCards(fetchMock))).toEqual([
+      { material_id: MATERIAL_ID, note_id: NOTE_ID, question: "Plain note", answer: null },
+    ]);
+  });
+
+  it("asks for a note before sending anything", async () => {
+    const fetchMock = renderPage({}, `/cards/add?material_id=${MATERIAL_ID}`);
+    await screen.findByText("Search notes | 2 items");
+    fireEvent.change(question(), { target: { value: "What is it?" } });
+
+    fireEvent.submit(question().closest("form")!);
+
+    expect(await screen.findByText("Choose a valid note (UUID)")).toBeTruthy();
+    expect(sentCards(fetchMock)).toEqual([]);
+  });
+
+  it("asks for a material before sending anything", async () => {
+    const fetchMock = renderPage();
+    await screen.findByText("Search notes | 2 items");
+
+    fireEvent.submit(question().closest("form")!);
+
+    expect(await screen.findByText("Choose a valid material (UUID)")).toBeTruthy();
+    expect(sentCards(fetchMock)).toEqual([]);
+  });
+
+  it("shows the refusal of the server and stays on the form", async () => {
+    renderPage({ [ADD_CARD]: { status: 409, body: { detail: "The record already exists" } } });
+    await chooseFirstNote();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    expect(await screen.findByText("The record already exists")).toBeTruthy();
+    expect(screen.queryByText("Cards page")).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add" }).disabled).toBe(false);
+    });
+  });
+});

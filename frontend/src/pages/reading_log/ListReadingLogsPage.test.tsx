@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { ListReadingLogsResponse } from "../../api/schema";
+import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
+import { ListReadingLogsPage } from "./ListReadingLogsPage";
+
+vi.mock("../../api/client", async (importOriginal) => {
+  const { withAbsoluteApi } = await import("../../test/apiClient");
+  return withAbsoluteApi(importOriginal<typeof import("../../api/client")>);
+});
+
+const MATERIAL_ID = "11111111-1111-4111-8111-111111111111";
+const LOGS_PATH = "/api/v1/reading_logs/";
+const TITLES_PATH = "/api/v1/materials/read-titles";
+
+function log(date: string, count: number, logId: string) {
+  return { log_id: logId, material_id: MATERIAL_ID, date, count };
+}
+
+const PAGE_SIZE = 20;
+
+function day(index: number): string {
+  return `2026-01-${String(PAGE_SIZE + 1 - index).padStart(2, "0")}`;
+}
+
+function logId(index: number): string {
+  return `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+}
+
+const FIRST_PAGE: ListReadingLogsResponse = {
+  items: Array.from({ length: PAGE_SIZE }, (_, index) => log(day(index), 30 + index, logId(index))),
+  total_count: PAGE_SIZE + 1,
+  next_token: "page-2",
+};
+const SECOND_PAGE: ListReadingLogsResponse = {
+  items: [log(day(PAGE_SIZE), 7, logId(PAGE_SIZE))],
+  total_count: PAGE_SIZE + 1,
+  next_token: null,
+};
+
+function stub(logs: Reply | ((request: Request) => Reply), titles: Reply = TITLES) {
+  return stubApi({ [LOGS_PATH]: logs, [TITLES_PATH]: titles });
+}
+
+const TITLES: Reply = { body: { items: { [MATERIAL_ID]: "War and Peace" } } };
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("ListReadingLogsPage", () => {
+  it("lists the records with their place in the whole log", async () => {
+    stub({ body: FIRST_PAGE });
+    renderAt(<ListReadingLogsPage />, "/reading_log");
+
+    expect(await screen.findByText("Date: 2026-01-21")).toBeTruthy();
+    expect(screen.getByText("1 / 21")).toBeTruthy();
+    expect(screen.getByText("20 / 21")).toBeTruthy();
+    expect(screen.getByText("Count: 30")).toBeTruthy();
+    expect(screen.getAllByText("Title: «War and Peace»")).toHaveLength(PAGE_SIZE);
+  });
+
+  it("continues the numbering on the next page", async () => {
+    const fetchMock = stub((request) =>
+      new URL(request.url).searchParams.get("next_token") === "page-2"
+        ? { body: SECOND_PAGE }
+        : { body: FIRST_PAGE },
+    );
+    renderAt(<ListReadingLogsPage />, "/reading_log");
+    await screen.findByText("Date: 2026-01-21");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Next »" })[0]!);
+
+    expect(await screen.findByText("Date: 2026-01-01")).toBeTruthy();
+    expect(screen.getByText("21 / 21")).toBeTruthy();
+    expect(requestsTo(fetchMock, LOGS_PATH)).toHaveLength(2);
+  });
+
+  it("asks for the log of the material in the URL", async () => {
+    const fetchMock = stub({ body: FIRST_PAGE });
+    renderAt(<ListReadingLogsPage />, `/reading_log?material_id=${MATERIAL_ID}`);
+
+    await screen.findByText("Date: 2026-01-21");
+
+    expect(requestsTo(fetchMock, LOGS_PATH)[0]?.searchParams.get("material_id")).toBe(MATERIAL_ID);
+    expect(screen.getByLabelText<HTMLInputElement>("Material").value).toBe("War and Peace");
+  });
+
+  it("says so when there are no records", async () => {
+    stub({ body: { items: [], total_count: 0, next_token: null } });
+    renderAt(<ListReadingLogsPage />, "/reading_log");
+
+    expect(await screen.findByText("No reading logs found")).toBeTruthy();
+  });
+
+  it("shows why the log did not load", async () => {
+    stub({ status: 500, body: { detail: "Database error" } });
+    renderAt(<ListReadingLogsPage />, "/reading_log");
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Database error");
+    expect(screen.queryByText("No reading logs found")).toBeNull();
+  });
+
+  it("shows why the material titles did not load", async () => {
+    stub({ body: FIRST_PAGE }, { status: 500, body: { detail: "Database error" } });
+    renderAt(<ListReadingLogsPage />, "/reading_log");
+
+    expect(await screen.findByText("Error: Database error")).toBeTruthy();
+  });
+});
