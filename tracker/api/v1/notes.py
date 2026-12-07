@@ -18,35 +18,23 @@ router = APIRouter(prefix="/notes", tags=["notes-api"])
 MAX_AUTOCOMPLETION_LIMIT = 50
 
 
-# TODO: split the request
-@router.get("/search", response_model=schemas.SearchNotesResponse)
-async def notes_search_json(
-    search: Annotated[schemas.SearchParams, Depends()],
-    params: Annotated[PageParams, Depends()],
-):
-    # TODO: get cards count
-    ctx = await build_notes_search_result(search=search, params=params)
-    notes = ctx["notes"]
-    chapters = ctx["chapters"]
-    titles = ctx["titles"]
-    material_types = ctx["material_types"]
-    material_notes = ctx["material_notes"]
+@router.get(
+    "/meta",
+    response_model=schemas.GetNotesMetaResponse,
+    description="Dictionaries the notes pages need whatever the search is",
+)
+async def get_notes_meta(material_id: UUID | None = None):
+    async with asyncio.TaskGroup() as tg:
+        get_titles_task = tg.create_task(db.get_material_titles())
+        get_tags_task = tg.create_task(db.get_sorted_tags(material_id=material_id))
+        get_material_types_task = tg.create_task(db.get_material_types())
+        get_material_notes_task = tg.create_task(db.get_all_notes_count())
 
     return {
-        "notes": [
-            schemas.SearchNotesItem.model_validate(n, from_attributes=True) for n in notes
-        ],
-        "total_count": ctx["total_count"],
-        "titles": titles,
-        "material_types": material_types,
-        "material_notes": material_notes,
-        "chapters": chapters,
-        "query": ctx["query"],
-        "tags": ctx["tags"],
-        "tags_query": ctx["tags_query"],
-        "next_token": ctx["next_token"],
-        "page_size": ctx["page_size"],
-        "material_id": ctx["material_id"],
+        "titles": get_titles_task.result(),
+        "tags": get_tags_task.result(),
+        "material_types": get_material_types_task.result(),
+        "material_notes": get_material_notes_task.result(),
     }
 
 
@@ -86,16 +74,19 @@ async def notes_graph_json(material_id: UUID | None = None):
     }
 
 
-# TODO: split the request
-@router.get("/meta", response_model=schemas.GetNotesMetaResponse, deprecated=True)
-async def get_notes_meta(material_id: UUID | None = None):
-    async with asyncio.TaskGroup() as tg:
-        get_titles_task = tg.create_task(db.get_material_titles())
-        get_tags_task = tg.create_task(db.get_sorted_tags(material_id=material_id))
+@router.get("/search", response_model=schemas.SearchNotesResponse)
+async def notes_search_json(
+    search: Annotated[schemas.SearchParams, Depends()],
+    params: Annotated[PageParams, Depends()],
+):
+    result = await build_notes_search_result(search=search, params=params)
 
     return {
-        "titles": get_titles_task.result(),
-        "tags": get_tags_task.result(),
+        **result,
+        "notes": [
+            schemas.SearchNotesItem.model_validate(note, from_attributes=True)
+            for note in result["notes"]
+        ],
     }
 
 

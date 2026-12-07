@@ -395,7 +395,6 @@ async def test_delete_note_of_the_only_note_empties_the_material_reads(material_
 
     assert await notes_db.get_notes(material_id=material_id) == []
     assert await notes_db.get_all_notes_count() == {}
-    assert await notes_db.get_material_with_notes_titles() == {}
 
 
 async def test_restore_note_makes_it_visible_again(material_id):
@@ -609,23 +608,8 @@ async def test_get_material_titles_on_an_empty_database_is_empty():
     assert await notes_db.get_material_titles() == {}
 
 
-async def test_get_material_with_notes_titles_lists_only_materials_with_live_notes():
-    with_notes = await factories.insert_material(title="With notes")
-    only_deleted = await factories.insert_material(title="Only deleted notes")
-    await factories.insert_material(title="No notes")
-    await factories.insert_note(material_id=with_notes)
-    await factories.insert_note(material_id=with_notes)
-    deleted = await factories.insert_note(material_id=only_deleted)
-    await notes_db.delete_note(note_id=deleted)
-    await factories.insert_note(material_id=MISSING_ID)
-
-    titles = await notes_db.get_material_with_notes_titles()
-
-    assert titles == {with_notes: "With notes"}
 
 
-async def test_get_material_with_notes_titles_on_an_empty_database_is_empty():
-    assert await notes_db.get_material_with_notes_titles() == {}
 
 
 async def test_get_tags_returns_the_union_of_all_note_tags(material_id):

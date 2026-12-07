@@ -194,6 +194,8 @@ class NoteTagsResponse(CustomBaseModel):
 class GetNotesMetaResponse(CustomBaseModel):
     tags: list[str]
     titles: dict[UUID, str]
+    material_types: dict[UUID, MaterialTypesEnum]
+    material_notes: dict[UUID, int]
 
 
 class GetNotesGraphResponse(CustomBaseModel):
@@ -218,15 +220,7 @@ class SearchNotesItem(CustomBaseModel):
 
 class SearchNotesResponse(PageResponse):
     notes: list[SearchNotesItem]
-    titles: dict[UUID, str]
-    material_types: dict[UUID, MaterialTypesEnum]
-    material_notes: dict[UUID, int]
     chapters: dict[UUID, list[str]]
-    query: str | None
-    tags: list[str]
-    tags_query: str | None
-    page_size: int
-    material_id: UUID | None
 
 
 class ListPossibleLinksItem(CustomBaseModel):

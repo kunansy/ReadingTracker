@@ -53,19 +53,16 @@ function note(
 const SEARCH_RESPONSE = {
   notes: [note(ACTIVE_NOTE_ID, false, ["тег"], LINKED_NOTE_ID), note(DELETED_NOTE_ID, true)],
   total_count: 2,
-  titles: { [MATERIAL_ID]: "Material" },
-  material_types: { [MATERIAL_ID]: "book" },
-  material_notes: { [MATERIAL_ID]: 2 },
   chapters: { [MATERIAL_ID]: ["1"] },
-  query: null,
-  tags: [],
-  tags_query: null,
   next_token: null,
-  page_size: 10,
-  material_id: null,
 };
 
-const META_RESPONSE = { titles: { [MATERIAL_ID]: "Material" }, tags: [] };
+const META_RESPONSE = {
+  titles: { [MATERIAL_ID]: "Material" },
+  tags: ["known_tag"],
+  material_types: { [MATERIAL_ID]: "book" },
+  material_notes: { [MATERIAL_ID]: 7 },
+};
 
 function reply({ status, body }: Reply): Promise<Response> {
   const payload = body === undefined ? null : JSON.stringify(body);
@@ -134,6 +131,17 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe("SearchNotesPage dictionaries", () => {
+  it("takes the notes count and the known tags from the meta, not from the page of notes", async () => {
+    stubFetch();
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: "«Material» (7)" })).toBeTruthy();
+    const tags = document.querySelectorAll("#tags option");
+    expect(Array.from(tags, (option) => option.getAttribute("value"))).toEqual(["known_tag"]);
+  });
 });
 
 describe("SearchNotesPage note references", () => {
@@ -231,7 +239,7 @@ describe("SearchNotesPage note id", () => {
     stubFetch();
     renderPage();
 
-    const link = await screen.findByRole("link", { name: /«Material» \(2\)/ });
+    const link = await screen.findByRole("link", { name: /«Material» \(7\)/ });
 
     expect(link.getAttribute("href")).toBe(`/materials/completed/${MATERIAL_ID}`);
   });

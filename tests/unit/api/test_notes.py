@@ -27,10 +27,6 @@ def _patch(mocker, name: str, **kwargs):
 def search_db(mocker):
     side_queries = {
         "get_distinct_chapters": {},
-        "get_material_with_notes_titles": {},
-        "get_material_types": {},
-        "get_all_notes_count": {},
-        "get_sorted_tags": [],
     }
     mocks = {
         name: _patch(mocker, name, return_value=value)
@@ -52,16 +48,8 @@ async def test_search_without_filters_returns_an_empty_page(client, search_db):
     assert response.json() == {
         "notes": [],
         "total_count": 0,
-        "titles": {},
-        "material_types": {},
-        "material_notes": {},
         "chapters": {},
-        "query": None,
-        "tags": [],
-        "tags_query": None,
         "next_token": None,
-        "page_size": 20,
-        "material_id": None,
     }
     search_db["search"].assert_not_awaited()
     search_db["search_notes_page"].assert_awaited_once_with(
@@ -73,7 +61,7 @@ async def test_search_without_filters_returns_an_empty_page(client, search_db):
     )
 
 
-async def test_search_serializes_notes_and_side_data(client, search_db):
+async def test_search_serializes_notes_and_chapters(client, search_db):
     linked = factories.note(
         title="Заголовок",
         link_id=factories.OTHER_NOTE_ID,
@@ -89,14 +77,6 @@ async def test_search_serializes_notes_and_side_data(client, search_db):
         items=[linked, plain], next_token="next", total_count=22
     )
     search_db["get_distinct_chapters"].return_value = {factories.MATERIAL_ID: ["", "1.2"]}
-    search_db["get_material_with_notes_titles"].return_value = {
-        factories.MATERIAL_ID: "Война и мир"
-    }
-    search_db["get_material_types"].return_value = {
-        factories.MATERIAL_ID: enums.MaterialTypesEnum.book
-    }
-    search_db["get_all_notes_count"].return_value = {factories.MATERIAL_ID: 22}
-    search_db["get_sorted_tags"].return_value = ["tag", "тег"]
 
     response = await client.get(
         f"{BASE}/search",
@@ -139,16 +119,8 @@ async def test_search_serializes_notes_and_side_data(client, search_db):
             },
         ],
         "total_count": 22,
-        "titles": {key: "Война и мир"},
-        "material_types": {key: "book"},
-        "material_notes": {key: 22},
         "chapters": {key: ["", "1.2"]},
-        "query": None,
-        "tags": ["tag", "тег"],
-        "tags_query": "tag тег",
         "next_token": "next",
-        "page_size": 2,
-        "material_id": key,
     }
     search_db["search_notes_page"].assert_awaited_once_with(
         material_id=factories.MATERIAL_ID,
@@ -156,9 +128,6 @@ async def test_search_serializes_notes_and_side_data(client, search_db):
         tags={"tag", "тег"},
         note_ids=None,
         params=pagination.PageParams(page_size=2),
-    )
-    search_db["get_sorted_tags"].assert_awaited_once_with(
-        material_id=factories.MATERIAL_ID
     )
 
 
@@ -176,7 +145,6 @@ async def test_search_with_query_highlights_the_found_notes(client, search_db):
 
     assert response.status_code == 200
     body = response.json()
-    assert body["query"] == "мир"
     assert [n["content"] for n in body["notes"]] == ["Война и <b>мир</b>"]
     search_db["search"].assert_awaited_once_with("мир")
     kwargs = search_db["search_notes_page"].await_args.kwargs
@@ -400,15 +368,28 @@ async def test_meta(client, mocker, params, material_id):
         mocker, "get_material_titles", return_value={factories.MATERIAL_ID: "Война и мир"}
     )
     get_tags = _patch(mocker, "get_sorted_tags", return_value=["b", "a"])
+    get_types = _patch(
+        mocker,
+        "get_material_types",
+        return_value={factories.MATERIAL_ID: enums.MaterialTypesEnum.book},
+    )
+    get_counts = _patch(
+        mocker, "get_all_notes_count", return_value={factories.MATERIAL_ID: 22}
+    )
 
     response = await client.get(f"{BASE}/meta", params=params)
 
     assert response.status_code == 200
+    key = str(factories.MATERIAL_ID)
     assert response.json() == {
-        "titles": {str(factories.MATERIAL_ID): "Война и мир"},
+        "titles": {key: "Война и мир"},
         "tags": ["b", "a"],
+        "material_types": {key: "book"},
+        "material_notes": {key: 22},
     }
     get_titles.assert_awaited_once_with()
+    get_types.assert_awaited_once_with()
+    get_counts.assert_awaited_once_with()
     get_tags.assert_awaited_once_with(material_id=material_id)
 
 

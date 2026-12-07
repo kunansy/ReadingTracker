@@ -658,6 +658,26 @@
       "GetNotesMetaResponse": {
         "additionalProperties": false,
         "properties": {
+          "material_notes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Material Notes",
+            "type": "object"
+          },
+          "material_types": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MaterialTypesEnum"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Material Types",
+            "type": "object"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -678,7 +698,9 @@
         },
         "required": [
           "tags",
-          "titles"
+          "titles",
+          "material_types",
+          "material_notes"
         ],
         "title": "GetNotesMetaResponse",
         "type": "object"
@@ -1670,38 +1692,6 @@
             "title": "Chapters",
             "type": "object"
           },
-          "material_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material Id"
-          },
-          "material_notes": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "propertyNames": {
-              "format": "uuid"
-            },
-            "title": "Material Notes",
-            "type": "object"
-          },
-          "material_types": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/MaterialTypesEnum"
-            },
-            "propertyNames": {
-              "format": "uuid"
-            },
-            "title": "Material Types",
-            "type": "object"
-          },
           "next_token": {
             "anyOf": [
               {
@@ -1720,49 +1710,6 @@
             "title": "Notes",
             "type": "array"
           },
-          "page_size": {
-            "title": "Page Size",
-            "type": "integer"
-          },
-          "query": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Query"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tags",
-            "type": "array"
-          },
-          "tags_query": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tags Query"
-          },
-          "titles": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "propertyNames": {
-              "format": "uuid"
-            },
-            "title": "Titles",
-            "type": "object"
-          },
           "total_count": {
             "title": "Total Count",
             "type": "integer"
@@ -1772,15 +1719,7 @@
           "next_token",
           "total_count",
           "notes",
-          "titles",
-          "material_types",
-          "material_notes",
-          "chapters",
-          "query",
-          "tags",
-          "tags_query",
-          "page_size",
-          "material_id"
+          "chapters"
         ],
         "title": "SearchNotesResponse",
         "type": "object"
@@ -6520,7 +6459,7 @@
     },
     "/api/v1/notes/meta": {
       "get": {
-        "deprecated": true,
+        "description": "Dictionaries the notes pages need whatever the search is",
         "operationId": "get_notes_meta_api_v1_notes_meta_get",
         "parameters": [
           {
