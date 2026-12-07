@@ -2,7 +2,7 @@ import asyncio
 from typing import Any
 from uuid import UUID
 
-from tracker.common import manticoresearch, pagination, settings
+from tracker.common import manticoresearch, pagination
 from tracker.notes import db, schemas
 
 
@@ -45,10 +45,6 @@ async def build_notes_search_result(
                 note_ids=note_ids,
             ),
         )
-        get_titles_task = tg.create_task(db.get_material_with_notes_titles())
-        get_material_types_task = tg.create_task(db.get_material_types())
-        get_tags_task = tg.create_task(db.get_sorted_tags(material_id=material_id))
-        get_material_notes_task = tg.create_task(db.get_all_notes_count())
 
     page = get_notes_task.result()
     if search_results is not None:
@@ -58,14 +54,5 @@ async def build_notes_search_result(
         "notes": page.items,
         "total_count": page.total_count,
         "next_token": page.next_token,
-        "titles": get_titles_task.result(),
-        "material_types": get_material_types_task.result(),
-        "material_notes": get_material_notes_task.result(),
         "chapters": get_chapters_task.result(),
-        "query": search.query,
-        "tags": get_tags_task.result(),
-        "tags_query": search.tags_query,
-        "page_size": params.page_size,
-        "material_id": material_id,
-        "DATE_FORMAT": settings.DATE_FORMAT,
     }

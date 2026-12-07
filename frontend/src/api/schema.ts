@@ -537,7 +537,7 @@ export interface paths {
         };
         /**
          * Get Notes Meta
-         * @deprecated
+         * @description Dictionaries the notes pages need whatever the search is
          */
         get: operations["get_notes_meta_api_v1_notes_meta_get"];
         put?: never;
@@ -1099,6 +1099,14 @@ export interface components {
         };
         /** GetNotesMetaResponse */
         GetNotesMetaResponse: {
+            /** Material Notes */
+            material_notes: {
+                [key: string]: number;
+            };
+            /** Material Types */
+            material_types: {
+                [key: string]: components["schemas"]["MaterialTypesEnum"];
+            };
             /** Tags */
             tags: string[];
             /** Titles */
@@ -1417,32 +1425,10 @@ export interface components {
             chapters: {
                 [key: string]: string[];
             };
-            /** Material Id */
-            material_id: string | null;
-            /** Material Notes */
-            material_notes: {
-                [key: string]: number;
-            };
-            /** Material Types */
-            material_types: {
-                [key: string]: components["schemas"]["MaterialTypesEnum"];
-            };
             /** Next Token */
             next_token: string | null;
             /** Notes */
             notes: components["schemas"]["SearchNotesItem"][];
-            /** Page Size */
-            page_size: number;
-            /** Query */
-            query: string | null;
-            /** Tags */
-            tags: string[];
-            /** Tags Query */
-            tags_query: string | null;
-            /** Titles */
-            titles: {
-                [key: string]: string;
-            };
             /** Total Count */
             total_count: number;
         };

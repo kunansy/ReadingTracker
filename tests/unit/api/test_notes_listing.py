@@ -56,10 +56,6 @@ def test_highlight_snippets_fails_on_a_note_without_a_result_current_behaviour()
 
 SIDE_QUERIES = {
     "get_distinct_chapters": {factories.MATERIAL_ID: ["1", "2"]},
-    "get_material_with_notes_titles": {factories.MATERIAL_ID: "Война и мир"},
-    "get_material_types": {factories.MATERIAL_ID: "book"},
-    "get_sorted_tags": ["tag"],
-    "get_all_notes_count": {factories.MATERIAL_ID: 2},
 }
 
 
@@ -97,16 +93,7 @@ async def test_search_without_query_skips_full_text_search(mocker, db_mocks):
         "notes": [note],
         "total_count": 21,
         "next_token": "next",
-        "titles": {factories.MATERIAL_ID: "Война и мир"},
-        "material_types": {factories.MATERIAL_ID: "book"},
-        "material_notes": {factories.MATERIAL_ID: 2},
         "chapters": {factories.MATERIAL_ID: ["1", "2"]},
-        "query": None,
-        "tags": ["tag"],
-        "tags_query": "a b",
-        "page_size": 1,
-        "material_id": factories.MATERIAL_ID,
-        "DATE_FORMAT": "%Y-%m-%d",
     }
     assert note.content == "Content #tag"
     db_mocks["search_notes_page"].assert_awaited_once_with(
@@ -119,12 +106,6 @@ async def test_search_without_query_skips_full_text_search(mocker, db_mocks):
     db_mocks["get_distinct_chapters"].assert_awaited_once_with(
         material_id=factories.MATERIAL_ID, tags={"a", "b"}, note_ids=None
     )
-    db_mocks["get_sorted_tags"].assert_awaited_once_with(
-        material_id=factories.MATERIAL_ID
-    )
-    db_mocks["get_material_with_notes_titles"].assert_awaited_once_with()
-    db_mocks["get_material_types"].assert_awaited_once_with()
-    db_mocks["get_all_notes_count"].assert_awaited_once_with()
 
 
 @pytest.mark.parametrize("query", [None, ""], ids=["none", "empty"])
@@ -136,9 +117,6 @@ async def test_search_treats_an_empty_query_as_no_query(mocker, db_mocks, query)
     )
 
     search.assert_not_awaited()
-    assert result["query"] == query
-    assert result["material_id"] is None
-    assert result["page_size"] == pagination.DEFAULT_PAGE_SIZE
     kwargs = db_mocks["search_notes_page"].await_args.kwargs
     assert kwargs["note_ids"] is None
     assert kwargs["tags"] == set()
@@ -164,7 +142,6 @@ async def test_search_with_query_filters_by_found_ids_and_highlights(mocker, db_
     )
 
     search.assert_awaited_once_with("war")
-    assert result["query"] == "war"
     assert [n.content for n in result["notes"]] == ["about <b>war</b>"]
     page_kwargs = db_mocks["search_notes_page"].await_args.kwargs
     assert page_kwargs["query"] == "war"

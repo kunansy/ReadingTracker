@@ -170,29 +170,6 @@ async def get_material_titles() -> dict[UUID, str]:
     return titles
 
 
-async def get_material_with_notes_titles() -> dict[UUID, str]:
-    """Get materials that have a note."""
-    logger.debug("Getting material with note titles")
-
-    stmt = (
-        sa.select(
-            sa.text("distinct on (materials.material_id) materials.material_id"),
-            models.Materials.c.title,
-        )
-        .join(models.Notes, models.Notes.c.material_id == models.Materials.c.material_id)
-        .where(~models.Notes.c.is_deleted)
-    )
-
-    async with database.session() as ses:
-        titles = {
-            row.material_id: row.title
-            for row in (await ses.execute(stmt)).mappings().all()
-        }
-
-    logger.debug("Material with note titles got")
-    return titles
-
-
 def _get_note_stmt(
     *,
     note_id: UUID | str | None = None,

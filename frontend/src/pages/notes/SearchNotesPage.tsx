@@ -281,8 +281,9 @@ export function SearchNotesPage() {
   }
 
   const chaptersMenu = data.chapters;
-  const materialTypes = data.material_types;
-  const materialNotes = data.material_notes;
+  const materialTypes = metaQ.data?.material_types ?? {};
+  const materialNotes = metaQ.data?.material_notes ?? {};
+  const knownTags = metaQ.data?.tags ?? [];
 
   return (
     <>
@@ -369,7 +370,7 @@ export function SearchNotesPage() {
             {tagsNotice}
           </small>
           <datalist id="tags">
-            {data.tags.map((tag) => (
+            {knownTags.map((tag) => (
               <option key={tag} value={tag}>
                 {" "}
                 #{tag}{" "}
@@ -410,7 +411,7 @@ export function SearchNotesPage() {
                           {" "}
                           <a className="title-link" href={`#material-${mid}`}>
                             {" "}
-                            «{data.titles[mid] ?? "Without material"}»{" "}
+                            «{titles[mid] ?? "Without material"}»{" "}
                           </a>{" "}
                         </summary>
                         <div className="chapters">
@@ -455,7 +456,7 @@ export function SearchNotesPage() {
                     to={`/materials/completed/${group.materialId}`}
                     title="Open the material"
                   >
-                    «{data.titles[group.materialId] ?? "Without material"}» ({notesCount})
+                    «{titles[group.materialId] ?? "Without material"}» ({notesCount})
                   </Link>
                 </h3>
                 {group.chapters.map((ch) => (
