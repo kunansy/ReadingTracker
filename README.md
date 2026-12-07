@@ -5,7 +5,7 @@
 | Name                       |    Stmts |     Miss |   Branch |   BrPart |      Cover |   Missing |
 |--------------------------- | -------: | -------: | -------: | -------: | ---------: | --------: |
 | tracker/reading\_log/db.py |      152 |        1 |       50 |        1 |     99.01% |       208 |
-| **TOTAL**                  | **3549** |    **1** |  **454** |    **1** | **99.95%** |           |
+| **TOTAL**                  | **3552** |    **1** |  **456** |    **1** | **99.95%** |           |
 
 73 files skipped due to complete coverage.
 
