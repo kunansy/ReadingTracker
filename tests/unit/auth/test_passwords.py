@@ -196,6 +196,12 @@ async def test_cancelled_verification_keeps_its_slot_until_the_hashing_ends():
     release.set()
 
     assert await waiting is True
+    # The other abandoned thread may finish after `waiting`: its slot frees only then.
+    for _ in range(passwords._MAX_PARALLEL_VERIFICATIONS):
+        await asyncio.wait_for(passwords._gate._running.acquire(), timeout=5)
+    for _ in range(passwords._MAX_PARALLEL_VERIFICATIONS):
+        passwords._gate._running.release()
+
     assert started_while_both_slots_hash == 2
     assert started == 3
     assert passwords._gate._pending == 0
