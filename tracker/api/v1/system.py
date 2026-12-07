@@ -18,36 +18,8 @@ router = APIRouter(prefix="/system", tags=["system-api"])
 
 
 @router.get("/summary", response_model=schemas.GetSystemSummaryResponse)
-async def get_system_summary(r: Annotated[schemas.GetSystemSummaryRequest, Depends()]):
-    last_days = r.last_days
-
-    async with asyncio.TaskGroup() as tg:
-        tracker_statistics_task = tg.create_task(statistics.get_tracker_statistics())
-
-        reading_trend_task = tg.create_task(
-            trends.get_span_reading_statistics(span_size=last_days),
-        )
-        notes_trend_task = tg.create_task(
-            trends.get_span_notes_statistics(span_size=last_days),
-        )
-        completed_materials_trend_task = tg.create_task(
-            trends.get_span_completed_materials_statistics(span_size=last_days),
-        )
-        repeated_materials_trend_task = tg.create_task(
-            trends.get_span_repeated_materials_statistics(span_size=last_days),
-        )
-        outlined_materials_trend_task = tg.create_task(
-            trends.get_span_outlined_materials_statistics(span_size=last_days),
-        )
-
-    return {
-        "tracker_statistics": tracker_statistics_task.result(),
-        "reading_trend": reading_trend_task.result(),
-        "notes_trend": notes_trend_task.result(),
-        "completed_materials_trend": completed_materials_trend_task.result(),
-        "repeated_materials_trend": repeated_materials_trend_task.result(),
-        "outlined_materials_trend": outlined_materials_trend_task.result(),
-    }
+async def get_system_summary():
+    return {"tracker_statistics": await statistics.get_tracker_statistics()}
 
 
 @router.get("/graphics/reading-progress", response_model=schemas.GetImageResponse)
@@ -68,7 +40,7 @@ async def graphic_outline_percentage():
     return {"image": image}
 
 
-@router.get("/graphics/reading-trend", response_model=schemas.GetImageResponse)
+@router.get("/graphics/reading-trend", response_model=schemas.GetTrendGraphicResponse)
 async def graphic_reading_trend(
     r: Annotated[schemas.GetReadingTrendGraphicRequest, Depends()],
 ):
@@ -77,51 +49,58 @@ async def graphic_reading_trend(
             trends.get_span_reading_statistics(span_size=r.last_days),
         )
         completion_dates_task = tg.create_task(logs_db.get_completion_dates())
+    stat = stat_task.result()
     image = trends.create_reading_graphic(
-        stat_task.result(),
+        stat,
         completion_dates=completion_dates_task.result(),
     )
 
-    return {"image": image}
+    return {"image": image, "summary": stat}
 
 
-@router.get("/graphics/notes-trend", response_model=schemas.GetImageResponse)
+@router.get("/graphics/notes-trend", response_model=schemas.GetTrendGraphicResponse)
 async def graphic_notes_trend(
     r: Annotated[schemas.GetNotesTrendGraphicRequest, Depends()],
 ):
     stat = await trends.get_span_notes_statistics(span_size=r.last_days)
 
-    return {"image": trends.create_notes_graphic(stat)}
+    return {"image": trends.create_notes_graphic(stat), "summary": stat}
 
 
 @router.get(
     "/graphics/completed-materials-trend",
-    response_model=schemas.GetImageResponse,
+    response_model=schemas.GetTrendGraphicResponse,
 )
 async def graphic_completed_materials_trend(
     r: Annotated[schemas.GetCompletedMaterialsTrendGraphicRequest, Depends()],
 ):
     stat = await trends.get_span_completed_materials_statistics(span_size=r.last_days)
 
-    return {"image": trends.create_completed_materials_graphic(stat)}
+    return {"image": trends.create_completed_materials_graphic(stat), "summary": stat}
 
 
-@router.get("/graphics/repeated-materials-trend", response_model=schemas.GetImageResponse)
+@router.get(
+    "/graphics/repeated-materials-trend",
+    response_model=schemas.GetTrendGraphicResponse,
+)
 async def graphic_repeated_materials_trend(
     r: Annotated[schemas.GetRepeatedMaterialsTrendGraphicRequest, Depends()],
 ):
     stat = await trends.get_span_repeated_materials_statistics(span_size=r.last_days)
 
-    return {"image": trends.create_repeated_materials_graphic(stat)}
+    return {"image": trends.create_repeated_materials_graphic(stat), "summary": stat}
 
 
-@router.get("/graphics/outlined-materials-trend", response_model=schemas.GetImageResponse)
+@router.get(
+    "/graphics/outlined-materials-trend",
+    response_model=schemas.GetTrendGraphicResponse,
+)
 async def graphic_outlined_materials_trend(
     r: Annotated[schemas.GetOutlinedMaterialsTrendGraphicRequest, Depends()],
 ):
     stat = await trends.get_span_outlined_materials_statistics(span_size=r.last_days)
 
-    return {"image": trends.create_outlined_materials_graphic(stat)}
+    return {"image": trends.create_outlined_materials_graphic(stat), "summary": stat}
 
 
 @router.get("/graphics/total-read", response_model=schemas.GetImageResponse)

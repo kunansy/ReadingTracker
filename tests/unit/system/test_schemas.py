@@ -20,7 +20,6 @@ def frozen_now(mocker):
 
 
 LAST_DAYS_REQUESTS = [
-    schemas.GetSystemSummaryRequest,
     schemas.GetReadingTrendGraphicRequest,
     schemas.GetNotesTrendGraphicRequest,
     schemas.GetCompletedMaterialsTrendGraphicRequest,
@@ -109,8 +108,8 @@ def test_span_stats_response_rejects_negative_values():
         "min_record": record,
     }
 
-    assert schemas._SpanStatsResponse(**values).max_record.amount == 0
+    assert schemas.SpanStatsResponse(**values).max_record.amount == 0
     with pytest.raises(ValidationError, match="mean"):
-        schemas._SpanStatsResponse(**(values | {"mean": -0.01}))
+        schemas.SpanStatsResponse(**(values | {"mean": -0.01}))
     with pytest.raises(ValidationError, match="amount"):
-        schemas._SpanStatsResponse(**(values | {"min_record": record | {"amount": -1}}))
+        schemas.SpanStatsResponse(**(values | {"min_record": record | {"amount": -1}}))

@@ -21,13 +21,7 @@ from tracker.system import (
 
 BASE = "/api/v1/system"
 DAY = datetime.date(2026, 1, 3)
-SPAN_TRENDS = {
-    "get_span_reading_statistics": "reading_trend",
-    "get_span_notes_statistics": "notes_trend",
-    "get_span_completed_materials_statistics": "completed_materials_trend",
-    "get_span_repeated_materials_statistics": "repeated_materials_trend",
-    "get_span_outlined_materials_statistics": "outlined_materials_trend",
-}
+IMAGE = "aW1hZ2U="
 TABLES_STAT = {
     "materials_count": 5,
     "reading_log_count": 40,
@@ -50,6 +44,12 @@ def _span(*amounts: int) -> trends.SpanStatistics:
     )
 
 
+def _summary_of(stat: trends.SpanStatistics) -> dict:
+    return schemas.SpanStatsResponse.model_validate(stat, from_attributes=True).model_dump(
+        mode="json"
+    )
+
+
 def _tracker_statistics() -> statistics.TrackerStatistics:
     return statistics.TrackerStatistics(
         started_at=DAY,
@@ -69,33 +69,19 @@ def _tracker_statistics() -> statistics.TrackerStatistics:
 
 @pytest.fixture
 def summary(mocker):
-    mocks = {
-        name: mocker.patch.object(
-            trends, name, mocker.AsyncMock(return_value=_span(1, 0, 1))
-        )
-        for name in SPAN_TRENDS
+    return {
+        "get_tracker_statistics": mocker.patch.object(
+            statistics,
+            "get_tracker_statistics",
+            mocker.AsyncMock(return_value=_tracker_statistics()),
+        ),
     }
-    mocks["get_tracker_statistics"] = mocker.patch.object(
-        statistics,
-        "get_tracker_statistics",
-        mocker.AsyncMock(return_value=_tracker_statistics()),
-    )
-    return mocks
 
 
 async def test_summary(client, summary):
-    response = await client.get(f"{BASE}/summary", params={"last_days": 3})
+    response = await client.get(f"{BASE}/summary")
 
     assert response.status_code == 200
-    trend = {
-        "total": 2,
-        "would_be_total": 3,
-        "zero_days": 1,
-        "mean": 0.67,
-        "median": 1.0,
-        "max_record": {"date": "2026-01-01", "amount": 1},
-        "min_record": {"date": "2026-01-01", "amount": 1},
-    }
     assert response.json() == {
         "tracker_statistics": {
             "started_at": "2026-01-03",
@@ -116,42 +102,20 @@ async def test_summary(client, summary):
             "lost_time_percent": 0.0,
             "would_be_total_percent": 150.0,
         },
-        **dict.fromkeys(SPAN_TRENDS.values(), trend),
     }
     summary["get_tracker_statistics"].assert_awaited_once_with()
-    for name in SPAN_TRENDS:
-        summary[name].assert_awaited_once_with(span_size=3)
 
 
 async def test_summary_of_an_empty_reading_log_has_no_tracker_statistics(client, summary):
     summary["get_tracker_statistics"].return_value = None
 
-    response = await client.get(f"{BASE}/summary", params={"last_days": 3})
+    response = await client.get(f"{BASE}/summary")
 
     assert response.status_code == 200
-    assert response.json()["tracker_statistics"] is None
-
-
-async def test_summary_of_an_all_zero_span(client, summary):
-    for name in SPAN_TRENDS:
-        summary[name].return_value = _span(0)
-
-    response = await client.get(f"{BASE}/summary", params={"last_days": 1})
-
-    assert response.status_code == 200
-    assert response.json()["notes_trend"] == {
-        "total": 0,
-        "would_be_total": 0,
-        "zero_days": 1,
-        "mean": 0.0,
-        "median": 0.0,
-        "max_record": {"date": "2026-01-03", "amount": 0},
-        "min_record": {"date": "2026-01-03", "amount": 0},
-    }
+    assert response.json() == {"tracker_statistics": None}
 
 
 LAST_DAYS_ENDPOINTS = [
-    "summary",
     "graphics/reading-trend",
     "graphics/notes-trend",
     "graphics/completed-materials-trend",
@@ -175,11 +139,11 @@ async def test_last_days_must_be_a_positive_integer(client, path, params):
 
 
 async def test_summary_reports_a_database_failure_as_json(lenient_client, summary):
-    summary["get_span_notes_statistics"].side_effect = trends.TrendException(
-        "Wrong span size"
+    summary["get_tracker_statistics"].side_effect = database.DatabaseException(
+        "connection lost"
     )
 
-    response = await lenient_client.get(f"{BASE}/summary", params={"last_days": 3})
+    response = await lenient_client.get(f"{BASE}/summary")
 
     assert response.status_code == 500
     assert response.text == '{"detail":"Database error"}'
@@ -277,7 +241,10 @@ async def test_reading_trend_graphic(client, reading_trend):
     response = await client.get(f"{BASE}/graphics/reading-trend", params={"last_days": 2})
 
     assert response.status_code == 200
-    assert response.json() == {"image": "aW1hZ2U="}
+    assert response.json() == {
+        "image": IMAGE,
+        "summary": _summary_of(reading_trend["stat"]),
+    }
     reading_trend["get_stat"].assert_awaited_once_with(span_size=2)
     reading_trend["get_dates"].assert_awaited_once_with()
     reading_trend["create"].assert_called_once_with(
@@ -299,6 +266,23 @@ async def test_reading_trend_graphic_reports_a_database_failure_as_json(
     reading_trend["create"].assert_not_called()
 
 
+async def test_total_read_graphic(client, mocker):
+    stat = {DAY: 10}
+    get_stat = mocker.patch.object(
+        trends, "get_span_total_read_statistics", mocker.AsyncMock(return_value=stat)
+    )
+    create = mocker.patch.object(
+        trends, "create_total_read_graphic", mocker.Mock(return_value=IMAGE)
+    )
+
+    response = await client.get(f"{BASE}/graphics/total-read", params={"last_days": 3})
+
+    assert response.status_code == 200
+    assert response.json() == {"image": IMAGE}
+    get_stat.assert_awaited_once_with(span_size=3)
+    create.assert_called_once_with(stat)
+
+
 @pytest.mark.parametrize(
     ("path", "get_statistics", "create_graphic"),
     [
@@ -318,7 +302,6 @@ async def test_reading_trend_graphic_reports_a_database_failure_as_json(
             "get_span_outlined_materials_statistics",
             "create_outlined_materials_graphic",
         ),
-        ("total-read", "get_span_total_read_statistics", "create_total_read_graphic"),
     ],
 )
 class TestTrendGraphic:
@@ -336,9 +319,40 @@ class TestTrendGraphic:
         response = await client.get(f"{BASE}/graphics/{path}", params={"last_days": 3})
 
         assert response.status_code == 200
-        assert response.json() == {"image": "aW1hZ2U="}
+        assert response.json() == {
+            "image": IMAGE,
+            "summary": {
+                "total": 6,
+                "would_be_total": 6,
+                "zero_days": 0,
+                "mean": 2.0,
+                "median": 2.0,
+                "max_record": {"date": "2026-01-03", "amount": 3},
+                "min_record": {"date": "2026-01-01", "amount": 1},
+            },
+        }
         get_stat.assert_awaited_once_with(span_size=3)
         create.assert_called_once_with(stat)
+
+    async def test_summary_of_an_all_zero_span(
+        self, client, mocker, path, get_statistics, create_graphic
+    ):
+        mocker.patch.object(
+            trends, get_statistics, mocker.AsyncMock(return_value=_span(0))
+        )
+        mocker.patch.object(trends, create_graphic, mocker.Mock(return_value=IMAGE))
+
+        response = await client.get(f"{BASE}/graphics/{path}", params={"last_days": 1})
+
+        assert response.json()["summary"] == {
+            "total": 0,
+            "would_be_total": 0,
+            "zero_days": 1,
+            "mean": 0.0,
+            "median": 0.0,
+            "max_record": {"date": "2026-01-03", "amount": 0},
+            "min_record": {"date": "2026-01-03", "amount": 0},
+        }
 
     async def test_reports_a_trend_failure(
         self, client, mocker, path, get_statistics, create_graphic

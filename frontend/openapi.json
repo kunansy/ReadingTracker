@@ -708,21 +708,6 @@
       "GetSystemSummaryResponse": {
         "additionalProperties": false,
         "properties": {
-          "completed_materials_trend": {
-            "$ref": "#/components/schemas/_SpanStatsResponse"
-          },
-          "notes_trend": {
-            "$ref": "#/components/schemas/_SpanStatsResponse"
-          },
-          "outlined_materials_trend": {
-            "$ref": "#/components/schemas/_SpanStatsResponse"
-          },
-          "reading_trend": {
-            "$ref": "#/components/schemas/_SpanStatsResponse"
-          },
-          "repeated_materials_trend": {
-            "$ref": "#/components/schemas/_SpanStatsResponse"
-          },
           "tracker_statistics": {
             "anyOf": [
               {
@@ -735,14 +720,27 @@
           }
         },
         "required": [
-          "tracker_statistics",
-          "reading_trend",
-          "notes_trend",
-          "completed_materials_trend",
-          "repeated_materials_trend",
-          "outlined_materials_trend"
+          "tracker_statistics"
         ],
         "title": "GetSystemSummaryResponse",
+        "type": "object"
+      },
+      "GetTrendGraphicResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "title": "Image",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SpanStatsResponse"
+          }
+        },
+        "required": [
+          "image",
+          "summary"
+        ],
+        "title": "GetTrendGraphicResponse",
         "type": "object"
       },
       "ListCardsResponse": {
@@ -1738,6 +1736,53 @@
         "title": "SessionResponse",
         "type": "object"
       },
+      "SpanStatsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "max_record": {
+            "$ref": "#/components/schemas/_MinMaxRecord"
+          },
+          "mean": {
+            "minimum": 0.0,
+            "title": "Mean",
+            "type": "number"
+          },
+          "median": {
+            "minimum": 0.0,
+            "title": "Median",
+            "type": "number"
+          },
+          "min_record": {
+            "$ref": "#/components/schemas/_MinMaxRecord"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "would_be_total": {
+            "minimum": 0.0,
+            "title": "Would Be Total",
+            "type": "integer"
+          },
+          "zero_days": {
+            "minimum": 0.0,
+            "title": "Zero Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "would_be_total",
+          "zero_days",
+          "mean",
+          "median",
+          "max_record",
+          "min_record"
+        ],
+        "title": "SpanStatsResponse",
+        "type": "object"
+      },
       "StartMaterialRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2152,53 +2197,6 @@
           "amount"
         ],
         "title": "_MinMaxRecord",
-        "type": "object"
-      },
-      "_SpanStatsResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "max_record": {
-            "$ref": "#/components/schemas/_MinMaxRecord"
-          },
-          "mean": {
-            "minimum": 0.0,
-            "title": "Mean",
-            "type": "number"
-          },
-          "median": {
-            "minimum": 0.0,
-            "title": "Median",
-            "type": "number"
-          },
-          "min_record": {
-            "$ref": "#/components/schemas/_MinMaxRecord"
-          },
-          "total": {
-            "minimum": 0.0,
-            "title": "Total",
-            "type": "integer"
-          },
-          "would_be_total": {
-            "minimum": 0.0,
-            "title": "Would Be Total",
-            "type": "integer"
-          },
-          "zero_days": {
-            "minimum": 0.0,
-            "title": "Zero Days",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "total",
-          "would_be_total",
-          "zero_days",
-          "mean",
-          "median",
-          "max_record",
-          "min_record"
-        ],
-        "title": "_SpanStatsResponse",
         "type": "object"
       },
       "tracker__common__database__MinMax": {
@@ -8063,7 +8061,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GetImageResponse"
+                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
                 }
               }
             },
@@ -8186,7 +8184,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GetImageResponse"
+                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
                 }
               }
             },
@@ -8420,7 +8418,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GetImageResponse"
+                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
                 }
               }
             },
@@ -8676,7 +8674,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GetImageResponse"
+                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
                 }
               }
             },
@@ -8799,7 +8797,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GetImageResponse"
+                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
                 }
               }
             },
@@ -9139,18 +9137,6 @@
     "/api/v1/system/summary": {
       "get": {
         "operationId": "get_system_summary_api_v1_system_summary_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "last_days",
-            "required": true,
-            "schema": {
-              "exclusiveMinimum": 0,
-              "title": "Last Days",
-              "type": "integer"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {

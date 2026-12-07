@@ -3,7 +3,7 @@ import { useMemo, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { api, unwrap } from "../../api/client";
-import type { GetImageResponse, SpanStatsResponse } from "../../api/schema";
+import type { SpanStatsResponse } from "../../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { useMaterialReadingNow, useReadMaterialTitles } from "../../materials/queries";
 import { systemKeys } from "../../system/queries";
@@ -44,12 +44,10 @@ function GraphicBlock({
   title,
   queryKey,
   load,
-  spanSummary,
 }: {
   title: string;
   queryKey: readonly unknown[];
-  load: () => Promise<GetImageResponse>;
-  spanSummary?: SpanStatsResponse;
+  load: () => Promise<{ image: string; summary?: SpanStatsResponse }>;
 }) {
   const q = useQuery({
     queryKey,
@@ -75,7 +73,7 @@ function GraphicBlock({
       </div>
       {q.data?.image ? <SvgImg b64={q.data.image} title={title} /> : null}
       {!q.isLoading && !q.error && !q.data?.image ? <p>No graphic data available</p> : null}
-      {spanSummary ? <SpanStatsBlock s={spanSummary} /> : null}
+      {q.data?.summary ? <SpanStatsBlock s={q.data.summary} /> : null}
     </section>
   );
 }
@@ -94,9 +92,8 @@ export function SystemGraphicsPage() {
   }, [materialId, materialReadingNowQ.data?.material_id]);
 
   const summaryQ = useQuery({
-    queryKey: systemKeys.summary(lastDays),
-    queryFn: () =>
-      unwrap(api.GET("/api/v1/system/summary", { params: { query: { last_days: lastDays } } })),
+    queryKey: systemKeys.summary,
+    queryFn: () => unwrap(api.GET("/api/v1/system/summary")),
     staleTime: 30_000,
   });
 
@@ -279,7 +276,6 @@ export function SystemGraphicsPage() {
                 }),
               )
             }
-            spanSummary={summaryQ.data.reading_trend}
           />
 
           <GraphicBlock
@@ -310,7 +306,6 @@ export function SystemGraphicsPage() {
                 }),
               )
             }
-            spanSummary={summaryQ.data.notes_trend}
           />
 
           <GraphicBlock
@@ -323,7 +318,6 @@ export function SystemGraphicsPage() {
                 }),
               )
             }
-            spanSummary={summaryQ.data.completed_materials_trend}
           />
 
           <GraphicBlock
@@ -336,7 +330,6 @@ export function SystemGraphicsPage() {
                 }),
               )
             }
-            spanSummary={summaryQ.data.repeated_materials_trend}
           />
 
           <GraphicBlock
@@ -349,7 +342,6 @@ export function SystemGraphicsPage() {
                 }),
               )
             }
-            spanSummary={summaryQ.data.outlined_materials_trend}
           />
         </>
       )}
