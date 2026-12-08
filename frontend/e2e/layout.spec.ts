@@ -49,8 +49,7 @@ function findSmallTargets(page: Page): Promise<SmallTarget[]> {
         ) {
           small.push({
             tag: el.tagName.toLowerCase(),
-            text:
-              (el.textContent ?? "").trim().slice(0, 40) || el.getAttribute("placeholder") || "",
+            text: el.textContent.trim().slice(0, 40) || el.getAttribute("placeholder") || "",
             width: Math.round(hitBox.width),
             height: Math.round(hitBox.height),
           });
