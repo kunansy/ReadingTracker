@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from collections.abc import Mapping
 
 from tracker.auth import db, tokens
@@ -9,7 +9,7 @@ def read_session(
     request_cookies: Mapping[str, str],
     *,
     config: AuthConfig,
-    now: datetime.datetime,
+    now: dt.datetime,
 ) -> tokens.Session | None:
     return tokens.verify(
         request_cookies.get(config.cookie_name, ""),

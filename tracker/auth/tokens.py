@@ -1,6 +1,6 @@
 import base64
 import binascii
-import datetime
+import datetime as dt
 import hashlib
 import hmac
 from dataclasses import dataclass
@@ -21,8 +21,8 @@ class Session:
     user_id: UUID
     username: str
     session_version: int
-    issued_at: datetime.datetime
-    expires_at: datetime.datetime
+    issued_at: dt.datetime
+    expires_at: dt.datetime
 
 
 def _encode(raw: bytes) -> str:
@@ -37,12 +37,12 @@ def _signature(payload: str, *, secret: bytes) -> bytes:
     return hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest()
 
 
-def _to_timestamp(naive_utc: datetime.datetime) -> int:
-    return int(naive_utc.replace(tzinfo=datetime.UTC).timestamp())
+def _to_timestamp(naive_utc: dt.datetime) -> int:
+    return int(naive_utc.replace(tzinfo=dt.UTC).timestamp())
 
 
-def _from_timestamp(timestamp: int) -> datetime.datetime:
-    return datetime.datetime.fromtimestamp(timestamp, datetime.UTC).replace(tzinfo=None)
+def _from_timestamp(timestamp: int) -> dt.datetime:
+    return dt.datetime.fromtimestamp(timestamp, dt.UTC).replace(tzinfo=None)
 
 
 def _strict_int(value: object) -> int:
@@ -83,7 +83,7 @@ def _parse(payload: str) -> Session | None:
         return None
 
 
-def verify(token: str, *, secret: bytes, now: datetime.datetime) -> Session | None:
+def verify(token: str, *, secret: bytes, now: dt.datetime) -> Session | None:
     """Return the session of a token signed with `secret` that has not expired at `now`.
 
     Every failure is None.

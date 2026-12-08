@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from uuid import UUID
 
 from pydantic import NonNegativeInt, PositiveInt
@@ -12,7 +12,7 @@ class _ListLogRecordItem(CustomBaseModel):
     material_id: UUID
     # because of 'without material' notes
     count: NonNegativeInt
-    date: datetime.date
+    date: dt.date
 
 
 class ListReadingLogsResponse(PageResponse):
@@ -26,7 +26,7 @@ class CreateReadingLogsResponse(CustomBaseModel):
 class CreateReadingLogsRequest(CustomBaseModel):
     material_id: UUID
     count: PositiveInt
-    date: datetime.date
+    date: dt.date
 
 
 class GetReadingLogResponse(CustomBaseModel):

@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from typing import Final
@@ -51,7 +51,7 @@ class AuthMiddleware:
         app: ASGIApp,
         *,
         config: AuthConfig,
-        clock: Callable[[], datetime.datetime],
+        clock: Callable[[], dt.datetime],
         is_session_current: Callable[[tokens.Session], Awaitable[bool]],
     ) -> None:
         self._app = app

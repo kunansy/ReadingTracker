@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from uuid import UUID
 
 from pydantic import NonNegativeFloat, NonNegativeInt, PositiveInt
@@ -39,7 +39,7 @@ class GetImageResponse(CustomBaseModel):
 
 
 class _MinMaxRecord(CustomBaseModel):
-    date: datetime.date
+    date: dt.date
     amount: NonNegativeInt
 
 

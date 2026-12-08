@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import functools
 from dataclasses import dataclass
 
@@ -9,7 +9,7 @@ from tracker.common import settings
 @dataclass(frozen=True, slots=True)
 class AuthConfig:
     secret: bytes
-    session_ttl: datetime.timedelta
+    session_ttl: dt.timedelta
     is_cookie_secure: bool
 
     @property

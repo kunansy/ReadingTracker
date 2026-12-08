@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import typing
 from typing import Annotated, Literal
 from uuid import UUID
@@ -38,14 +38,14 @@ class GetMaterialItem(CustomBaseModel):
 
 class MaterialEstimate(CustomBaseModel):
     material: GetMaterialItem
-    will_be_started: datetime.date
-    will_be_completed: datetime.date
+    will_be_started: dt.date
+    will_be_completed: dt.date
     expected_duration: PositiveInt
 
 
 class MaterialStatistics(CustomBaseModel):
     material: GetMaterialItem
-    started_at: datetime.date
+    started_at: dt.date
     duration: int
     lost_time: NonNegativeInt
     total: int
@@ -55,11 +55,11 @@ class MaterialStatistics(CustomBaseModel):
     notes_count: NonNegativeInt
     remaining_pages: NonNegativeInt | None = None
     remaining_days: NonNegativeInt | None = None
-    completed_at: datetime.date | None = None
+    completed_at: dt.date | None = None
     total_reading_duration: str | None = None
     # date when the material would be completed
     # according to mean read pages count
-    would_be_completed: datetime.date | None = None
+    would_be_completed: dt.date | None = None
     percent_completed: float
 
 
@@ -140,7 +140,7 @@ class ParsedMaterialResponse(CustomBaseModel):
 
 
 class SearchParams(TagsSearchParams):
-    material_type: enums.MaterialTypesEnum | None | Literal[""] = None
+    material_type: enums.MaterialTypesEnum | Literal[""] | None = None
     is_outlined: bool | None = None
 
     def get_material_type(self) -> enums.MaterialTypesEnum | None:
@@ -158,11 +158,11 @@ class GetAuthorsResponse(CustomBaseModel):
 
 
 class StartMaterialRequest(CustomBaseModel):
-    started_at: datetime.date | None = None
+    started_at: dt.date | None = None
 
 
 class CompleteMaterialRequest(CustomBaseModel):
-    completed_at: datetime.date | None = None
+    completed_at: dt.date | None = None
     is_outlined: bool = False
 
 

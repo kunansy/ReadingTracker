@@ -1,5 +1,5 @@
 import asyncio
-import datetime
+import datetime as dt
 import statistics
 from uuid import UUID
 
@@ -31,8 +31,8 @@ class LogStatistics(CustomBaseModel):
 class TrackerStatistics(CustomBaseModel):
     # total tracker statistics
     # TODO: some fields should be computed inside the model
-    started_at: datetime.date
-    finished_at: datetime.date
+    started_at: dt.date
+    finished_at: dt.date
     duration: int
     lost_time: int
     mean: float
@@ -107,7 +107,7 @@ async def calculate_materials_stat(material_ids: set[UUID]) -> dict[UUID, LogSta
     return stat
 
 
-def _calc_started_at(logs: list[db.LogRecord]) -> datetime.date:
+def _calc_started_at(logs: list[db.LogRecord]) -> dt.date:
     if not logs:
         raise ValueError("Could not find start date, no records found")
 
@@ -115,7 +115,7 @@ def _calc_started_at(logs: list[db.LogRecord]) -> datetime.date:
     return first_record.date
 
 
-def _calc_finished_at(logs: list[db.LogRecord]) -> datetime.date:
+def _calc_finished_at(logs: list[db.LogRecord]) -> dt.date:
     if not logs:
         raise ValueError("Could not find last date, no records found")
 
@@ -123,7 +123,7 @@ def _calc_finished_at(logs: list[db.LogRecord]) -> datetime.date:
     return last_record.date
 
 
-def _calc_log_duration(started_at: datetime.date, finished_at: datetime.date) -> int:
+def _calc_log_duration(started_at: dt.date, finished_at: dt.date) -> int:
     return (finished_at - started_at).days + 1
 
 

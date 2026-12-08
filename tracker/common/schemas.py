@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -21,14 +21,14 @@ MAX_TAG_LENGTH: Final[int] = 128
 MAX_TAGS: Final[int] = 32
 
 
-def _as_utc(value: datetime.datetime) -> datetime.datetime:
+def _as_utc(value: dt.datetime) -> dt.datetime:
     if value.tzinfo is None:
-        return value.replace(tzinfo=datetime.UTC)
-    return value.astimezone(datetime.UTC)
+        return value.replace(tzinfo=dt.UTC)
+    return value.astimezone(dt.UTC)
 
 
 # The database keeps naive UTC; without the zone a client reads it as local time.
-UtcDatetime = Annotated[datetime.datetime, AfterValidator(_as_utc)]
+UtcDatetime = Annotated[dt.datetime, AfterValidator(_as_utc)]
 
 
 class CustomBaseModel(BaseModel):
@@ -40,7 +40,7 @@ class MinMax(CustomBaseModel):
     material_id: UUID
     material_title: str
     count: NonNegativeInt
-    date: datetime.date
+    date: dt.date
 
 
 def _canonical_tag(value: object) -> object:

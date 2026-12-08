@@ -1,5 +1,5 @@
 import asyncio
-import datetime
+import datetime as dt
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
@@ -72,7 +72,7 @@ def _dump_extension(info: backup_pb2.BackupInfo) -> str:
     return extension
 
 
-def get_dump_filename(*, prefix: str, extension: str, now: datetime.datetime) -> Path:
+def get_dump_filename(*, prefix: str, extension: str, now: dt.datetime) -> Path:
     filename = f"{prefix}_{now.strftime(DUMP_TIME_FORMAT)}.{extension}"
     return settings.DATA_DIR / filename
 
@@ -134,7 +134,7 @@ async def backup() -> str:
 async def download_latest(
     *,
     prefix: str = "last_dump",
-    clock: Callable[[], datetime.datetime] = database.utcnow,
+    clock: Callable[[], dt.datetime] = database.utcnow,
 ) -> Path:
     """Save the latest backup to DATA_DIR: `.pgdump`, or `.json` server-decompressed."""
     partial = settings.DATA_DIR / f".{prefix}.partial"

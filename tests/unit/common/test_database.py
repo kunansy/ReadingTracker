@@ -55,7 +55,7 @@ class _FixedDatetime(datetime.datetime):
 @pytest.fixture
 def frozen_clock(mocker):
     fake_module = SimpleNamespace(datetime=_FixedDatetime, UTC=datetime.UTC)
-    mocker.patch.object(database, "datetime", fake_module)
+    mocker.patch.object(database, "dt", fake_module)
 
 
 def test_utcnow_is_naive_utc(frozen_clock):
@@ -76,7 +76,7 @@ def test_utcnow_asks_the_clock_for_utc(mocker):
     )
     mocker.patch.object(
         database,
-        "datetime",
+        "dt",
         SimpleNamespace(datetime=clock, UTC=datetime.UTC),
     )
 

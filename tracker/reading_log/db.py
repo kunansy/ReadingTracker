@@ -1,5 +1,5 @@
 import asyncio
-import datetime
+import datetime as dt
 from collections import defaultdict
 from collections.abc import AsyncGenerator
 from uuid import UUID
@@ -15,7 +15,7 @@ from tracker.models import models
 
 class LogRecord(CustomBaseModel):
     log_id: UUID | None = None
-    date: datetime.date
+    date: dt.date
     count: int
     # None on an empty day when no material is being read
     material_id: UUID | None
@@ -32,8 +32,8 @@ def _safe_list_get[T](lst: list[T], index: int, default: T | None = None) -> T |
 def _list_log_records_stmt(
     *,
     material_id: UUID | None = None,
-    from_date: datetime.date | None = None,
-    to_date: datetime.date | None = None,
+    from_date: dt.date | None = None,
+    to_date: dt.date | None = None,
 ) -> sa.Select:
     stmt = sa.select(models.ReadingLog).order_by(models.ReadingLog.c.date.desc())
 
@@ -49,8 +49,8 @@ def _list_log_records_stmt(
 async def list_log_records(
     *,
     material_id: UUID | None = None,
-    from_date: datetime.date | None = None,
-    to_date: datetime.date | None = None,
+    from_date: dt.date | None = None,
+    to_date: dt.date | None = None,
 ) -> list[LogRecord]:
     logger.debug("Getting all log records")
 
@@ -110,7 +110,7 @@ async def get_log_record(*, log_id: UUID) -> LogRecord:
     raise database.NotFoundException(msg)
 
 
-async def get_completion_dates() -> dict[UUID | None, datetime.datetime]:
+async def get_completion_dates() -> dict[UUID | None, dt.datetime]:
     logger.debug("Getting completion dates")
 
     stmt = sa.select(
@@ -131,8 +131,8 @@ async def get_completion_dates() -> dict[UUID | None, datetime.datetime]:
 async def data(
     *,
     log_records: list[LogRecord] | None = None,
-    completion_dates: dict[UUID | None, datetime.datetime] | None = None,
-) -> AsyncGenerator[tuple[datetime.date, LogRecord]]:
+    completion_dates: dict[UUID | None, dt.datetime] | None = None,
+) -> AsyncGenerator[tuple[dt.date, LogRecord]]:
     """Get pairs: (date, info) of all days from start to stop.
 
     If the day is empty, material_id is supposed
@@ -149,14 +149,14 @@ async def data(
         await get_completion_dates() if completion_dates is None else completion_dates
     )
 
-    log_records_dict: defaultdict[datetime.date, list[LogRecord]] = defaultdict(list)
+    log_records_dict: defaultdict[dt.date, list[LogRecord]] = defaultdict(list)
     for log_record in log_records:
         log_records_dict[log_record.date].append(log_record)
 
     # stack for materials
     materials: list[UUID | None] = []
 
-    step = datetime.timedelta(days=1)
+    step = dt.timedelta(days=1)
     iter_over_dates = min(log_records_dict.keys())
 
     while iter_over_dates <= database.utcnow().date():
@@ -243,7 +243,7 @@ async def insert_log_record(
     *,
     material_id: str | UUID,
     count: int,
-    date: datetime.date,
+    date: dt.date,
 ) -> UUID:
     logger.debug(
         "Inserting log material_id=%s, count=%s, date=%s",
@@ -278,7 +278,7 @@ async def insert_log_record(
 async def check_record_correct(
     *,
     material_id: UUID,
-    date: datetime.date,
+    date: dt.date,
     count: int,
 ) -> None:
     if date > database.utcnow().date():
@@ -315,8 +315,8 @@ async def check_record_correct(
 
 async def records_sum(
     *,
-    from_date: datetime.date | None = None,
-    to_date: datetime.date | None = None,
+    from_date: dt.date | None = None,
+    to_date: dt.date | None = None,
 ) -> int:
     stmt = sa.select(sa.func.sum(models.ReadingLog.c.count))
 
