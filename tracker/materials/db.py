@@ -480,7 +480,7 @@ async def get_material_tags() -> list[str]:
 async def get_authors() -> tuple[str]:
     logger.info("Getting material authors")
 
-    stmt = sa.select(models.Materials.c.authors.distinct())
+    stmt = sa.select(models.Materials.c.authors).distinct()
 
     async with database.session() as ses:
         authors = tuple(await ses.scalars(stmt))

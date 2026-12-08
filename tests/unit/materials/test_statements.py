@@ -104,7 +104,7 @@ def test_completed_materials_all_filters():
 
     assert sql.endswith(
         "WHERE materials.completed_at IS NOT NULL "
-        "AND materials.material_type = %(material_type_1)s "
+        "AND materials.material_type = %(material_type_1)s::VARCHAR "
         "AND materials.is_outlined = false "
         "AND materials.tags @> %(tags_1)s::JSONB ORDER BY materials.completed_at",
     )
