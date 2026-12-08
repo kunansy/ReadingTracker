@@ -4,9 +4,8 @@ import logging
 
 import httpx
 import pytest
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 from starlette.responses import JSONResponse
-from starlette.routing import Route
 
 from tests.unit.helpers import NOW, SESSION, SESSION_COOKIE_NAME, session_cookies
 from tracker.auth import db as auth_db, middleware, sessions, tokens
@@ -27,8 +26,8 @@ FORBIDDEN = {"detail": "Cross-origin request"}
 
 def _routes() -> list[tuple[str, str]]:
     cases = []
-    for route in app.routes:
-        assert isinstance(route, Route), route
+    for route in iter_route_contexts(app.routes):
+        assert route.path, route
         path = route.path.replace("{", "").replace("}", "")
         cases.extend((method, path) for method in sorted(route.methods or ()))
     return cases
@@ -51,7 +50,12 @@ def test_the_route_walk_covers_the_api_and_the_docs():
     paths = {path for _, path in PRIVATE_ROUTES}
 
     assert {"/docs", "/redoc", "/openapi.json", "/api/v1/auth/me"} <= paths
-    assert sum(isinstance(route, APIRoute) for route in app.routes) > 40
+    api_routes = [
+        route
+        for route in iter_route_contexts(app.routes)
+        if isinstance(route.original_route, APIRoute)
+    ]
+    assert len(api_routes) > 40
 
 
 @pytest.mark.parametrize(("method", "path"), PRIVATE_ROUTES)
