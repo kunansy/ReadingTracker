@@ -28,7 +28,7 @@ class Card(CustomBaseModel):
 async def get_notes_with_cards(*, material_id: UUID | None = None) -> set[UUID]:
     logger.info("Getting notes with cards")
 
-    stmt = sa.select(models.Cards.c.note_id.distinct())
+    stmt = sa.select(models.Cards.c.note_id).distinct()
 
     if material_id:
         stmt = stmt.where(models.Cards.c.material_id == str(material_id))
