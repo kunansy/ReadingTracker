@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from uuid import UUID
@@ -20,7 +20,7 @@ class ManticoreException(Exception):
 class Note(CustomBaseModel):
     note_id: UUID
     content: str
-    added_at: datetime.datetime
+    added_at: dt.datetime
 
 
 class SearchResult(CustomBaseModel):
@@ -111,10 +111,10 @@ async def _create_table() -> None:
         await cur.execute(CREATE_TABLE_QUERY)
 
 
-def _to_unix_time(value: datetime.datetime) -> int:
+def _to_unix_time(value: dt.datetime) -> int:
     # Manticore `timestamp` stores 0 for a datetime string; naive values are UTC.
     if value.tzinfo is None:
-        value = value.replace(tzinfo=datetime.UTC)
+        value = value.replace(tzinfo=dt.UTC)
     return int(value.timestamp())
 
 
@@ -165,7 +165,7 @@ async def insert_note(
     *,
     note_id: UUID,
     content: str,
-    added_at: datetime.datetime,
+    added_at: dt.datetime,
 ) -> None:
     note = Note(note_id=note_id, content=content, added_at=added_at)
     await _insert_all(note)
@@ -175,7 +175,7 @@ async def update_content(
     *,
     note_id: UUID | str,
     content: str,
-    added_at: datetime.datetime,
+    added_at: dt.datetime,
 ) -> None:
     logger.debug("Updating note=%s", note_id)
 

@@ -1,5 +1,5 @@
 import asyncio
-import datetime
+import datetime as dt
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any, Final, cast
@@ -53,7 +53,7 @@ class MinMax(CustomBaseModel):
     material_id: UUID | str = ""
     material_title: str = ""
     count: int
-    date: datetime.date
+    date: dt.date
 
 
 def _json_serializer(value: Any) -> str:
@@ -73,11 +73,11 @@ engine = create_async_engine(
 )
 
 
-def utcnow() -> datetime.datetime:
-    return datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+def utcnow() -> dt.datetime:
+    return dt.datetime.now(dt.UTC).replace(tzinfo=None)
 
 
-def utc_today() -> datetime.date:
+def utc_today() -> dt.date:
     return utcnow().date()
 
 

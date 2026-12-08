@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -51,7 +51,7 @@ async def add_user(
     *,
     username: str,
     password_hash: str,
-    created_at: datetime.datetime,
+    created_at: dt.datetime,
 ) -> UUID:
     user_id = models.generate_id()
     stmt = models.Users.insert().values(

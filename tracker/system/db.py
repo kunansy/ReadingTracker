@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from typing import NamedTuple
 from uuid import UUID
 
@@ -18,7 +18,7 @@ from tracker.system import figures
 
 class ReadingData(NamedTuple):
     counts: list[int]
-    dates: list[datetime.date]
+    dates: list[dt.date]
 
 
 async def _get_graphic_data(*, material_id: UUID, last_days: int) -> ReadingData:
@@ -36,7 +36,7 @@ async def _get_graphic_data(*, material_id: UUID, last_days: int) -> ReadingData
 
 
 def _set_plot_style() -> None:
-    if datetime.datetime.now(tz=datetime.UTC).time() >= settings.EX_DARKMODE_ENABLE:
+    if dt.datetime.now(tz=dt.UTC).time() >= settings.EX_DARKMODE_ENABLE:
         plt.style.use("dark_background")
     else:
         plt.style.use("default")

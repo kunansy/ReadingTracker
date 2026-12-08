@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from typing import Final
 
 import sqlalchemy
@@ -67,8 +67,8 @@ def SortKey() -> sqlalchemy.Column:
 EMPTY_TAGS: Final = sqlalchemy.text("'[]'::jsonb")
 
 
-def _utc_now() -> datetime.datetime:
-    return datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+def _utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC).replace(tzinfo=None)
 
 
 metadata = MetaData()

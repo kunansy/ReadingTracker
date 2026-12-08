@@ -1,5 +1,5 @@
 import asyncio
-import datetime
+import datetime as dt
 import re
 import time
 from collections.abc import Mapping
@@ -37,22 +37,22 @@ class Material(CustomBaseModel):
     material_type: enums.MaterialTypesEnum
     tags: list[str]
     link: str | None
-    added_at: datetime.datetime
+    added_at: dt.datetime
     is_outlined: bool
-    started_at: datetime.datetime | None = None
-    completed_at: datetime.datetime | None = None
+    started_at: dt.datetime | None = None
+    completed_at: dt.datetime | None = None
 
 
 class MaterialEstimate(CustomBaseModel):
     material: Material
-    will_be_started: datetime.date
-    will_be_completed: datetime.date
+    will_be_started: dt.date
+    will_be_completed: dt.date
     expected_duration: int
 
 
 class MaterialStatistics(CustomBaseModel):
     material: Material
-    started_at: datetime.date
+    started_at: dt.date
     duration: int
     lost_time: int
     total: int
@@ -62,11 +62,11 @@ class MaterialStatistics(CustomBaseModel):
     notes_count: int
     remaining_pages: int | None = None
     remaining_days: int | None = None
-    completed_at: datetime.date | None = None
+    completed_at: dt.date | None = None
     total_reading_duration: str | None = None
     # date when the material would be completed
     # according to mean read pages count
-    would_be_completed: datetime.date | None = None
+    would_be_completed: dt.date | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -79,7 +79,7 @@ class MaterialStatistics(CustomBaseModel):
 
 class RepeatAnalytics(CustomBaseModel):
     repeats_count: int
-    last_repeated_at: datetime.datetime | None
+    last_repeated_at: dt.datetime | None
     # total days since last seen
     priority_days: int
 
@@ -105,8 +105,8 @@ class RepeatingQueue(CustomBaseModel):
     notes_count: int
     cards_count: int
     repeats_count: int
-    completed_at: datetime.datetime | None
-    last_repeated_at: datetime.datetime | None
+    completed_at: dt.datetime | None
+    last_repeated_at: dt.datetime | None
     priority_days: int
     priority_months: float
 
@@ -264,8 +264,8 @@ async def get_last_material_started() -> UUID | None:
     return None
 
 
-def _convert_duration_to_period(duration: datetime.timedelta | int) -> str:
-    if isinstance(duration, datetime.timedelta):
+def _convert_duration_to_period(duration: dt.timedelta | int) -> str:
+    if isinstance(duration, dt.timedelta):
         total_days = duration.days
     else:
         total_days = duration
@@ -283,11 +283,11 @@ def _convert_duration_to_period(duration: datetime.timedelta | int) -> str:
 
 def _get_total_reading_duration(
     *,
-    started_at: datetime.datetime,
-    completed_at: datetime.datetime | None,
+    started_at: dt.datetime,
+    completed_at: dt.datetime | None,
 ) -> str:
     completion_date = completed_at or database.utcnow()
-    duration = completion_date - started_at + datetime.timedelta(days=1)
+    duration = completion_date - started_at + dt.timedelta(days=1)
 
     return _convert_duration_to_period(duration)
 
@@ -318,11 +318,8 @@ def _get_material_statistics(
     if material.completed_at is None:
         remaining_pages = material.pages - total
         remaining_days = round(remaining_pages / mean)
-        would_be_completed: datetime.date | None = (
-            database.utcnow().date()
-            + datetime.timedelta(
-                days=remaining_days,
-            )
+        would_be_completed: dt.date | None = database.utcnow().date() + dt.timedelta(
+            days=remaining_days,
         )
     else:
         would_be_completed = remaining_days = remaining_pages = None
@@ -579,7 +576,7 @@ async def update_material(
 async def start_material(
     *,
     material_id: UUID,
-    started_at: datetime.date | None = None,
+    started_at: dt.date | None = None,
 ) -> None:
     started_at = started_at or database.utcnow().date()
     logger.debug("Starting material_id=%s", material_id)
@@ -605,7 +602,7 @@ async def start_material(
 async def is_completion_request_valid(
     *,
     material_id: UUID,
-    completed_at: datetime.date | None = None,
+    completed_at: dt.date | None = None,
 ) -> None:
     from tracker.reading_log.db import list_log_records
 
@@ -632,7 +629,7 @@ async def is_completion_request_valid(
 async def complete_material(
     *,
     material_id: UUID,
-    completed_at: datetime.date | None = None,
+    completed_at: dt.date | None = None,
     is_outlined: bool = False,
 ) -> None:
     logger.debug("Completing material_id=%s, is_outlined=%s", material_id, is_outlined)
@@ -694,16 +691,16 @@ async def repeat_material(*, material_id: UUID) -> None:
     logger.debug("Material repeated")
 
 
-async def _end_of_reading() -> datetime.date:
+async def _end_of_reading() -> dt.date:
     remaining_days = sum(stat.remaining_days or 0 for stat in await reading_statistics())
-    return database.utcnow().date() + datetime.timedelta(days=remaining_days)
+    return database.utcnow().date() + dt.timedelta(days=remaining_days)
 
 
 async def estimate_page(
     *,
-    start_date: datetime.date,
+    start_date: dt.date,
     params: pagination.PageParams,
-    requested_start_date: datetime.date | None = None,
+    requested_start_date: dt.date | None = None,
 ) -> pagination.Page[MaterialEstimate]:
     """Get a page of the queue with estimated time to read.
 
@@ -713,7 +710,7 @@ async def estimate_page(
     `start_date`: the default is today and would change at midnight mid-walk.
     """
     logger.info("Estimating materials page started")
-    step = datetime.timedelta(days=1)
+    step = dt.timedelta(days=1)
     request = pagination.page_request(
         params,
         default_order=pagination.Order.DESC,
@@ -735,7 +732,7 @@ async def estimate_page(
     for material in materials:
         mean_ = mean.get(material.material_type, 1)
         expected_duration = round(material.pages / mean_)
-        expected_end = last_date + datetime.timedelta(days=expected_duration)
+        expected_end = last_date + dt.timedelta(days=expected_duration)
         # [start; stop]
         expected_duration += 1
 
@@ -762,9 +759,9 @@ async def estimate_page(
     )
 
 
-def _token_start_date(continue_from: pagination.TokenMap) -> datetime.date:
+def _token_start_date(continue_from: pagination.TokenMap) -> dt.date:
     try:
-        return datetime.date.fromisoformat(continue_from[_START_DATE_KEY])
+        return dt.date.fromisoformat(continue_from[_START_DATE_KEY])
     except (KeyError, ValueError) as e:
         raise database.InvalidNextTokenException(database.INVALID_NEXT_TOKEN_MSG) from e
 
@@ -784,11 +781,11 @@ def _calculate_priority_months(
     return (days - priority_limit) / DAYS_IN_MONTH
 
 
-def _get_priority_days(priority_days: datetime.timedelta | None) -> int:
+def _get_priority_days(priority_days: dt.timedelta | None) -> int:
     return getattr(priority_days, "days", 0)
 
 
-def _utc_today_param() -> sa.ColumnElement[datetime.date]:
+def _utc_today_param() -> sa.ColumnElement[dt.date]:
     # `now()` would give the date in the session time zone, not in UTC.
     return sa.literal(database.utc_today(), type_=Date)
 

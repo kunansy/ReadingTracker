@@ -5,7 +5,7 @@ and ends with the row id, so keys are unique. The SQL backfill in
 migrations/alembic/versions/0002_sort_key.py must produce identical values.
 """
 
-import datetime
+import datetime as dt
 import string
 from typing import Final
 from uuid import UUID
@@ -35,20 +35,20 @@ def chapter_int(chapter: str | None) -> int:
     return int(chapter_digits(chapter))
 
 
-def material_sort_key(*, added_at: datetime.datetime, material_id: UUID | str) -> str:
+def material_sort_key(*, added_at: dt.datetime, material_id: UUID | str) -> str:
     return join(added_at.strftime(DATETIME_FORMAT), str(material_id))
 
 
 def reading_log_sort_key(
     *,
     material_id: UUID | str,
-    date: datetime.date,
+    date: dt.date,
     log_id: UUID | str,
 ) -> str:
     return join(str(material_id), date.strftime(DATE_FORMAT), str(log_id))
 
 
-def card_sort_key(*, added_at: datetime.datetime, card_id: UUID | str) -> str:
+def card_sort_key(*, added_at: dt.datetime, card_id: UUID | str) -> str:
     return join(added_at.strftime(DATETIME_FORMAT), str(card_id))
 
 

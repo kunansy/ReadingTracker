@@ -1,6 +1,6 @@
 import argparse
 import asyncio
-import datetime
+import datetime as dt
 import getpass
 import sys
 from collections.abc import Callable, Sequence
@@ -54,7 +54,7 @@ async def run(
     *,
     prompt: Callable[[str], str],
     hasher: passwords.Hasher,
-    clock: Callable[[], datetime.datetime],
+    clock: Callable[[], dt.datetime],
 ) -> int:
     args = _parse_args(argv)
 

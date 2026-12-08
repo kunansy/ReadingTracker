@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from typing import Final
 
 from fastapi import Response
@@ -18,7 +18,7 @@ def set_session_cookie(
     response: Response,
     *,
     token: str,
-    ttl: datetime.timedelta,
+    ttl: dt.timedelta,
     is_secure: bool,
 ) -> None:
     _write(response, value=token, max_age=int(ttl.total_seconds()), is_secure=is_secure)

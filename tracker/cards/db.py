@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from uuid import UUID
 
 import sqlalchemy.sql as sa
@@ -15,7 +15,7 @@ class Card(CustomBaseModel):
     material_id: UUID
     question: str
     answer: str | None
-    added_at: datetime.datetime
+    added_at: dt.datetime
     note_title: str | None
     note_content: str
     note_chapter: str

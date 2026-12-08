@@ -1,5 +1,5 @@
 import asyncio
-import datetime
+import datetime as dt
 from collections import defaultdict
 from collections.abc import Collection, Iterable
 from typing import Any
@@ -24,7 +24,7 @@ class Note(CustomBaseModel):
     material_id: UUID
     title: str | None = None
     content: str
-    added_at: datetime.datetime
+    added_at: dt.datetime
     chapter: str
     page: int
     tags: list[str]

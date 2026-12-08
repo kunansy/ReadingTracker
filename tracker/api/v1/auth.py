@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -21,7 +21,7 @@ async def login(
     response: Response,
     hasher: Annotated[passwords.Hasher, Depends(get_hasher)],
     config: Annotated[AuthConfig, Depends(get_auth_config)],
-    now: Annotated[datetime.datetime, Depends(database.utcnow)],
+    now: Annotated[dt.datetime, Depends(database.utcnow)],
 ):
     user = await db.find_user(username=credentials.username)
     try:
@@ -65,7 +65,7 @@ async def logout(
     request: Request,
     response: Response,
     config: Annotated[AuthConfig, Depends(get_auth_config)],
-    now: Annotated[datetime.datetime, Depends(database.utcnow)],
+    now: Annotated[dt.datetime, Depends(database.utcnow)],
 ):
     # The path is public, so the middleware has not read the cookie.
     session = sessions.read_session(request.cookies, config=config, now=now)

@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import logging
 import os
 from pathlib import Path
@@ -31,7 +31,7 @@ with env.prefixed("AUTH_"):
         "SECRET_KEY",
         validate=Length(min=32, error="the secret key must be at least 32 characters"),
     )
-    AUTH_SESSION_TTL = env.timedelta("SESSION_TTL", datetime.timedelta(days=30))
+    AUTH_SESSION_TTL = env.timedelta("SESSION_TTL", dt.timedelta(days=30))
     AUTH_COOKIE_SECURE = env.bool("COOKIE_SECURE", True)
 
 with env.prefixed("DB_"):
@@ -82,7 +82,7 @@ with env.prefixed("YOUTUBE_API_"):
 
 # experiment funcs
 with env.prefixed("EX_"):
-    EX_DARKMODE_ENABLE = env.time("DARKMODE_ENABLE", datetime.time(hour=15))
+    EX_DARKMODE_ENABLE = env.time("DARKMODE_ENABLE", dt.time(hour=15))
 
 path = os.environ.get("PATH")
 

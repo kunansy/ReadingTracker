@@ -129,7 +129,7 @@ class TestSetPlotStyle:
         mocker.patch.object(settings, "EX_DARKMODE_ENABLE", datetime.time(15, 0, 0))
         mocker.patch.object(
             db,
-            "datetime",
+            "dt",
             frozen_datetime_module(datetime.datetime.combine(D(2024, 1, 1), now)),
         )
         use_style = mocker.patch.object(plt.style, "use")

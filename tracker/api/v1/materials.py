@@ -1,5 +1,5 @@
 import asyncio
-import datetime
+import datetime as dt
 from typing import Annotated
 from uuid import UUID
 
@@ -23,8 +23,8 @@ YOUTUBE_SHORT_HOSTS = frozenset({"youtu.be", "www.youtu.be"})
 @router.get("/queue", response_model=schemas.ListMaterialsQueueResponse)
 async def list_materials_queue(
     params: Annotated[PageParams, Depends()],
-    today: Annotated[datetime.date, Depends(database.utc_today)],
-    start_date: datetime.date | None = None,
+    today: Annotated[dt.date, Depends(database.utc_today)],
+    start_date: dt.date | None = None,
 ):
     async with asyncio.TaskGroup() as tg:
         estimates_task = tg.create_task(

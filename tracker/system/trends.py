@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import statistics
 from collections.abc import Generator, Iterator
 from decimal import Decimal
@@ -21,7 +21,7 @@ class TrendException(database.DatabaseException):
 
 
 class DayStatistics(CustomBaseModel):
-    date: datetime.date
+    date: dt.date
     amount: int
 
     def format(self) -> str:
@@ -45,14 +45,14 @@ class SpanStatistics(CustomBaseModel):
         return data
 
     @property
-    def start(self) -> datetime.date:
+    def start(self) -> dt.date:
         if not self.data:
             raise TrendException("Span statistics is empty")
 
         return self.data[0].date
 
     @property
-    def stop(self) -> datetime.date:
+    def stop(self) -> dt.date:
         if not self.data:
             raise TrendException("Span statistics is empty")
 
@@ -126,8 +126,8 @@ class SpanStatistics(CustomBaseModel):
 
 
 class TimeSpan(CustomBaseModel):
-    start: datetime.date
-    stop: datetime.date
+    start: dt.date
+    stop: dt.date
     span_size: NonNegativeInt
 
     @model_validator(mode="before")
@@ -154,9 +154,9 @@ class TimeSpan(CustomBaseModel):
             f"{self.stop.strftime(settings.DATE_FORMAT)}"
         )
 
-    def iter(self) -> Iterator[datetime.date]:
+    def iter(self) -> Iterator[dt.date]:
         for days in range(self.span_size):
-            yield self.start + datetime.timedelta(days=days)
+            yield self.start + dt.timedelta(days=days)
 
     def __str__(self) -> str:
         return (
@@ -167,7 +167,7 @@ class TimeSpan(CustomBaseModel):
 
 def _get_span(size: int) -> TimeSpan:
     now = database.utcnow().date()
-    start = now - datetime.timedelta(days=size - 1)
+    start = now - dt.timedelta(days=size - 1)
 
     return TimeSpan(start=start, stop=now, span_size=size)
 
@@ -176,13 +176,13 @@ def _iterate_over_span(
     span: TimeSpan,
     *,
     size: int,
-) -> Generator[datetime.date]:
+) -> Generator[dt.date]:
     start = span.start
     for day in range(size):
-        yield start + datetime.timedelta(days=day)
+        yield start + dt.timedelta(days=day)
 
 
-async def _calculate_span_reading_statistics(span: TimeSpan) -> dict[datetime.date, int]:
+async def _calculate_span_reading_statistics(span: TimeSpan) -> dict[dt.date, int]:
     logger.debug("Calculating span reading statistics")
 
     stmt = (
@@ -203,7 +203,7 @@ async def _calculate_span_reading_statistics(span: TimeSpan) -> dict[datetime.da
     return {row.date: row.cnt for row in rows}
 
 
-async def _calculate_span_notes_statistics(span: TimeSpan) -> dict[datetime.date, int]:
+async def _calculate_span_notes_statistics(span: TimeSpan) -> dict[dt.date, int]:
     logger.debug("Calculating span notes statistics")
 
     stmt = (
@@ -227,7 +227,7 @@ async def _calculate_span_notes_statistics(span: TimeSpan) -> dict[datetime.date
 
 async def _calculate_span_completed_materials_statistics(
     span: TimeSpan,
-) -> dict[datetime.date, int]:
+) -> dict[dt.date, int]:
     logger.debug("Calculating span completed materials statistics")
 
     stmt = (
@@ -250,7 +250,7 @@ async def _calculate_span_completed_materials_statistics(
 
 async def _calculate_span_repeated_materials_statistics(
     span: TimeSpan,
-) -> dict[datetime.date, int]:
+) -> dict[dt.date, int]:
     logger.debug("Calculating span repeated materials statistics")
 
     stmt = (
@@ -273,7 +273,7 @@ async def _calculate_span_repeated_materials_statistics(
 
 async def _calculate_span_outlined_materials_statistics(
     span: TimeSpan,
-) -> dict[datetime.date, int]:
+) -> dict[dt.date, int]:
     logger.debug("Calculating span outlined materials statistics")
 
     last_inserted_notes_stmt = (
@@ -311,14 +311,14 @@ async def _calculate_span_outlined_materials_statistics(
 async def _calculate_span_total_read(
     *,
     span: TimeSpan,
-) -> dict[datetime.date, int]:
+) -> dict[dt.date, int]:
     logger.debug("Calculating span total read statistics")
 
     records = await logs_db.list_log_records(from_date=span.start, to_date=span.stop)
-    sum_before_date = span.start - datetime.timedelta(days=1)
+    sum_before_date = span.start - dt.timedelta(days=1)
     sum_before = await logs_db.records_sum(to_date=sum_before_date)
 
-    date_to_count: dict[datetime.date, int] = {}
+    date_to_count: dict[dt.date, int] = {}
     for r in records:
         date_to_count[r.date] = date_to_count.get(r.date, 0) + r.count
 
@@ -332,7 +332,7 @@ async def _calculate_span_total_read(
 
 def _get_span_statistics(
     *,
-    stat: dict[datetime.date, int],
+    stat: dict[dt.date, int],
     span: TimeSpan,
     span_size: int,
 ) -> SpanStatistics:
@@ -382,13 +382,13 @@ async def get_span_outlined_materials_statistics(*, span_size: int) -> SpanStati
     return _get_span_statistics(stat=stat, span=span, span_size=span_size)
 
 
-async def get_span_total_read_statistics(*, span_size: int) -> dict[datetime.date, int]:
+async def get_span_total_read_statistics(*, span_size: int) -> dict[dt.date, int]:
     span = _get_span(span_size)
     return await _calculate_span_total_read(span=span)
 
 
 def _get_colors(
-    completion_dates: dict[Any, datetime.datetime] | None,
+    completion_dates: dict[Any, dt.datetime] | None,
     days: list[str],
 ) -> list[str] | None:
     """Mark the days when a material completed with green."""
@@ -406,7 +406,7 @@ def _create_graphic(
     stat: SpanStatistics,
     title: str = "Total items completed",
     show_mean_line: bool = True,
-    completion_dates: dict[Any, datetime.datetime] | None = None,
+    completion_dates: dict[Any, dt.datetime] | None = None,
 ) -> str:
     logger.debug("Creating graphic started")
 
@@ -442,7 +442,7 @@ def _create_graphic(
 def create_reading_graphic(
     stat: SpanStatistics,
     *,
-    completion_dates: dict[Any, datetime.datetime] | None = None,
+    completion_dates: dict[Any, dt.datetime] | None = None,
 ) -> str:
     logger.info("Creating reading graphic")
 
@@ -486,7 +486,7 @@ def create_outlined_materials_graphic(
 
 
 def create_total_read_graphic(
-    stat: dict[datetime.date, int],
+    stat: dict[dt.date, int],
 ) -> str:
     logger.info("Creating total pages read graphic")
 

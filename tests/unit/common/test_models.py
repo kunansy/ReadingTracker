@@ -76,7 +76,7 @@ def test_utc_now_is_naive_utc(mocker):
     clock.now.return_value = datetime.datetime(2024, 2, 29, 23, 59, 59, 1, datetime.UTC)
     mocker.patch.object(
         models,
-        "datetime",
+        "dt",
         SimpleNamespace(datetime=clock, UTC=datetime.UTC),
     )
 
@@ -311,7 +311,7 @@ def test_timestamp_columns_default_to_utc_now(column):
 def test_reading_log_date_defaults_to_a_datetime_current_behaviour(mocker):
     mocker.patch.object(
         models,
-        "datetime",
+        "dt",
         SimpleNamespace(
             datetime=SimpleNamespace(
                 now=lambda tz: datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=tz),

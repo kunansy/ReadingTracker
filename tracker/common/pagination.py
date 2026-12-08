@@ -1,6 +1,6 @@
 import base64
 import binascii
-import datetime
+import datetime as dt
 import hashlib
 import hmac
 import json
@@ -233,12 +233,12 @@ class KeyPart:
     is_separator_safe: bool = True
 
 
-def _parse_datetime(value: str) -> datetime.datetime:
-    return datetime.datetime.strptime(value, sort_keys.DATETIME_FORMAT)  # noqa: DTZ007
+def _parse_datetime(value: str) -> dt.datetime:
+    return dt.datetime.strptime(value, sort_keys.DATETIME_FORMAT)  # noqa: DTZ007
 
 
-def _parse_date(value: str) -> datetime.date:
-    return datetime.datetime.strptime(value, sort_keys.DATE_FORMAT).date()  # noqa: DTZ007
+def _parse_date(value: str) -> dt.date:
+    return dt.datetime.strptime(value, sort_keys.DATE_FORMAT).date()  # noqa: DTZ007
 
 
 def date_key(column: sa.ColumnElement[Any]) -> KeyPart:

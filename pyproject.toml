@@ -24,7 +24,9 @@ ignore = [
     # ternary op, setattr with const, imports not on top level
     "SIM108", "B010", "PLC0415",
     # type-checking block
-    "TC001", "TC002", "TC003"
+    "TC001", "TC002", "TC003",
+    # copyrights
+    "CPY001"
 ]
 
 
@@ -161,7 +163,7 @@ argon2-cffi = "~25.1"
 mypy = "~2.4.1"
 bumpversion = "~0.6.0"
 greenlet = "~3.2.0"
-ruff = "~0.15.4"
+ruff = "~0.17.6"
 pytest = "~8.4.2"
 pytest-asyncio = "~1.5.0"
 coverage = "~7.10.0"
