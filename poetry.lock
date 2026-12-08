@@ -1744,6 +1744,9 @@ files = [
     {file = "gunicorn-27.0.1.tar.gz", hash = "sha256:b1514965361c8b7e8107a80aa2a92636878df1ccfac6dd204a676426e04d9e3e"},
 ]
 
+[package.dependencies]
+gunicorn_h1c = {version = ">=0.6.14", optional = true, markers = "extra == \"fast\""}
+
 [package.extras]
 fast = ["gunicorn_h1c (>=0.6.14)"]
 gevent = ["gevent (>=24.10.1)", "packaging"]
@@ -1751,6 +1754,21 @@ http2 = ["h2 (>=4.4.1)"]
 setproctitle = ["setproctitle"]
 testing = ["coverage", "gevent (>=24.10.1)", "h2 (>=4.4.1)", "httpx[http2] (>=0.23.0)", "inotify (>=0.2.10) ; sys_platform == \"linux\"", "packaging", "pytest (>=9.0.3)", "pytest-asyncio", "pytest-cov", "uvloop (>=0.19.0) ; platform_python_implementation != \"PyPy\""]
 tornado = ["tornado (>=6.5.7)"]
+
+[[package]]
+name = "gunicorn-h1c"
+version = "0.6.14"
+description = "Fast HTTP/1.1 parser for Gunicorn using picohttpparser"
+optional = false
+python-versions = ">=3.9"
+groups = ["main"]
+files = [
+    {file = "gunicorn_h1c-0.6.14-cp314-cp314-macosx_26_0_arm64.whl", hash = "sha256:cec1de61356ce7ba2280befcd1d7e1d1ec3a003f0ec7375f6a3643e17a61bf85"},
+    {file = "gunicorn_h1c-0.6.14.tar.gz", hash = "sha256:afddb1f706bfe28c69fbf050107a5a157a34ea1d6af0ea1fbfd98ca2b5ca4eb0"},
+]
+
+[package.extras]
+test = ["pytest (>=7.0)", "pytest-benchmark"]
 
 [[package]]
 name = "h11"
@@ -4898,4 +4916,4 @@ propcache = ">=0.2.1"
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.14.2"
-content-hash = "718eaacbee76171f42018279fab4d00eb514a518f06520e8d31b7c5a42da60c2"
+content-hash = "9c3011fd47247c03f1b5284422e9dbdf7d19b42f2cfd7b4a65ee64714c5f7d6c"

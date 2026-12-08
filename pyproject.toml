@@ -146,7 +146,7 @@ fastapi = "~0.165.2"
 uvloop = "~0.23.0"
 matplotlib = "~3.11.2"
 orjson = "~3.13.0"
-gunicorn = "~27.0.1"
+gunicorn = { version = "~27.0.1", extras = ["fast"] }
 aiomysql = "~0.3.2"
 networkx = "~3.7"
 pyvis = "~0.3.2"
