@@ -24,13 +24,15 @@ from tracker.models.models import (
 )
 
 
-PUNCTUATION_MAPPING = {
-    "--": "—",
-    "–": "—",  # noqa: RUF001
-    "<->": "↔",
-    "->": "→",
-    "<-": "←",
-}
+PUNCTUATION_MAPPING = frozendict(
+    {
+        "--": "—",
+        "–": "—",  # noqa: RUF001
+        "<->": "↔",
+        "->": "→",
+        "<-": "←",
+    },
+)
 UP_INDEX_PATTERN = re.compile(r"(\S)\^(\S+)(\s)")
 
 LINK_PATTERN = re.compile(
