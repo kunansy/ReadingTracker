@@ -11,6 +11,7 @@ lazy from matplotlib import ticker
 from tracker.common import database, settings
 from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
+from tracker.common.theme import Theme
 from tracker.models import models
 from tracker.reading_log import db as logs_db
 from tracker.system import figures
@@ -390,20 +391,22 @@ async def get_span_total_read_statistics(*, span_size: int) -> dict[dt.date, int
 def _get_colors(
     completion_dates: dict[Any, dt.datetime] | None,
     days: list[str],
+    palette: figures.Palette,
 ) -> list[str] | None:
-    """Mark the days when a material completed with green."""
+    """Highlight the days when a material was completed."""
     if not completion_dates:
         return None
 
     dates = {
         date.date().strftime(settings.DATE_FORMAT) for date in completion_dates.values()
     }
-    return ["green" if day in dates else "steelblue" for day in days]
+    return [palette.highlighted_bar if day in dates else palette.bar for day in days]
 
 
 def _create_graphic(
     *,
     stat: SpanStatistics,
+    theme: Theme,
     title: str = "Total items completed",
     show_mean_line: bool = True,
     completion_dates: dict[Any, dt.datetime] | None = None,
@@ -411,15 +414,15 @@ def _create_graphic(
     logger.debug("Creating graphic started")
 
     days = stat.days
-    # set completion dates color to green
-    colors = _get_colors(completion_dates, days)
+    palette = figures.PALETTES[theme]
+    colors = _get_colors(completion_dates, days, palette)
 
-    fig, ax = figures.create_figure()
-    bar = ax.barh(days, stat.values, edgecolor="white", color=colors)
-    ax.bar_label(bar)
+    fig, ax = figures.create_figure(theme)
+    bar = ax.barh(days, stat.values, edgecolor=palette.background, color=colors)
+    ax.bar_label(bar, color=palette.text)
 
     if show_mean_line:
-        line = ax.axvline(x=float(stat.mean), color="black", linestyle="-")
+        line = ax.axvline(x=float(stat.mean), color=palette.marker_line, linestyle="-")
         line.set_label(f"Mean {stat.mean} items")
 
     a_percent = stat.max_record.amount / 100
@@ -433,7 +436,7 @@ def _create_graphic(
         ax.legend()
     ax.invert_yaxis()
 
-    image = figures.render_svg_base64(fig)
+    image = figures.render_themed_svg_base64(fig, theme)
 
     logger.debug("Creating graphic completed")
     return image
@@ -442,12 +445,14 @@ def _create_graphic(
 def create_reading_graphic(
     stat: SpanStatistics,
     *,
+    theme: Theme,
     completion_dates: dict[Any, dt.datetime] | None = None,
 ) -> str:
     logger.info("Creating reading graphic")
 
     return _create_graphic(
         stat=stat,
+        theme=theme,
         title="Total pages read",
         completion_dates=completion_dates,
     )
@@ -455,54 +460,65 @@ def create_reading_graphic(
 
 def create_notes_graphic(
     stat: SpanStatistics,
+    *,
+    theme: Theme,
 ) -> str:
     logger.info("Creating notes graphic")
 
-    return _create_graphic(stat=stat, title="Total notes inserted")
+    return _create_graphic(stat=stat, theme=theme, title="Total notes inserted")
 
 
 def create_completed_materials_graphic(
     stat: SpanStatistics,
+    *,
+    theme: Theme,
 ) -> str:
     logger.info("Creating completed materials graphic")
 
-    return _create_graphic(stat=stat, title="Total materials completed")
+    return _create_graphic(stat=stat, theme=theme, title="Total materials completed")
 
 
 def create_repeated_materials_graphic(
     stat: SpanStatistics,
+    *,
+    theme: Theme,
 ) -> str:
     logger.info("Creating repeated materials graphic")
 
-    return _create_graphic(stat=stat, title="Total materials repeated")
+    return _create_graphic(stat=stat, theme=theme, title="Total materials repeated")
 
 
 def create_outlined_materials_graphic(
     stat: SpanStatistics,
+    *,
+    theme: Theme,
 ) -> str:
     logger.info("Creating outlined materials graphic")
 
-    return _create_graphic(stat=stat, title="Total materials outlined")
+    return _create_graphic(stat=stat, theme=theme, title="Total materials outlined")
 
 
 def create_total_read_graphic(
     stat: dict[dt.date, int],
+    *,
+    theme: Theme,
 ) -> str:
     logger.info("Creating total pages read graphic")
 
     keys = [d.strftime(settings.DATE_FORMAT) for d in stat]
-    fig, ax = figures.create_figure()
+    text_color = figures.PALETTES[theme].text
+    fig, ax = figures.create_figure(theme)
     ax.plot(keys, list(stat.values()))
     ax.set_yscale("log")
 
     ax.yaxis.set_major_formatter(ticker.FuncFormatter(lambda x, _: f"{int(x)}"))
 
     for i, v in enumerate(stat.values()):
-        ax.text(i, v + 10, str(v), ha="center")
+        ax.text(i, v + 10, str(v), ha="center", color=text_color)
 
     ax.legend()
 
-    image = figures.render_svg_base64(fig)
+    image = figures.render_themed_svg_base64(fig, theme)
 
     logger.debug("Creating graphic completed")
     return image

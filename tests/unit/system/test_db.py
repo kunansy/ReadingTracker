@@ -4,9 +4,11 @@ from uuid import UUID
 
 import matplotlib.pyplot as plt
 import pytest
+from matplotlib.colors import to_hex
 
-from tests.unit.system.conftest import decode_svg, frozen_datetime_module
-from tracker.common import database, settings
+from tests.unit.system.conftest import decode_svg
+from tracker.common import database
+from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
 from tracker.models import enums
 from tracker.reading_log import db as logs_db
@@ -114,39 +116,7 @@ class TestGetGraphicData:
         assert result.counts == [10, 10, 10]
 
 
-class TestSetPlotStyle:
-    @pytest.mark.parametrize(
-        ("now", "style"),
-        [
-            (datetime.time(0, 0, 0), "default"),
-            (datetime.time(14, 59, 59), "default"),
-            (datetime.time(15, 0, 0), "dark_background"),
-            (datetime.time(23, 59, 59), "dark_background"),
-        ],
-        ids=["midnight", "second-before", "exactly-at", "end-of-day"],
-    )
-    def test_dark_style_starts_at_the_configured_time(self, mocker, now, style):
-        mocker.patch.object(settings, "EX_DARKMODE_ENABLE", datetime.time(15, 0, 0))
-        mocker.patch.object(
-            db,
-            "dt",
-            frozen_datetime_module(datetime.datetime.combine(D(2024, 1, 1), now)),
-        )
-        use_style = mocker.patch.object(plt.style, "use")
-
-        db._set_plot_style()
-
-        use_style.assert_called_once_with(style)
-
-    def test_pinned_setting(self):
-        assert settings.EX_DARKMODE_ENABLE == datetime.time(15, 0, 0)
-
-
 class TestCreateReadingGraphic:
-    @pytest.fixture(autouse=True)
-    def plot_style(self, mocker):
-        return mocker.patch.object(db, "_set_plot_style")
-
     @pytest.fixture
     def material(self, mocker):
         def install(pages: int):
@@ -158,17 +128,20 @@ class TestCreateReadingGraphic:
 
         return install
 
-    async def test_returns_base64_svg(self, material, reading_log, plot_style):
+    async def test_returns_base64_svg(self, material, reading_log):
         get_material = material(100)
         reading_log([_record(1, 10), _record(2, 20)])
 
-        image = await db.create_reading_graphic(material_id=MATERIAL_ID, last_days=7)
+        image = await db.create_reading_graphic(
+            material_id=MATERIAL_ID,
+            last_days=7,
+            theme=Theme.light,
+        )
 
         svg = decode_svg(image)
         assert svg.startswith("<?xml")
         assert "<svg" in svg
         get_material.assert_awaited_once_with(material_id=MATERIAL_ID)
-        plot_style.assert_called_once_with()
 
     async def test_unfinished_material_shows_remaining_pages(
         self,
@@ -179,7 +152,11 @@ class TestCreateReadingGraphic:
         material(100)
         reading_log([_record(1, 10), _record(2, 20)])
 
-        await db.create_reading_graphic(material_id=MATERIAL_ID, last_days=7)
+        await db.create_reading_graphic(
+            material_id=MATERIAL_ID,
+            last_days=7,
+            theme=Theme.light,
+        )
 
         ax = axes()
         assert [bar.get_height() for bar in ax.patches] == [10, 30]
@@ -203,7 +180,11 @@ class TestCreateReadingGraphic:
         material(pages)
         reading_log([_record(1, 10), _record(2, 20)])
 
-        await db.create_reading_graphic(material_id=MATERIAL_ID, last_days=7)
+        await db.create_reading_graphic(
+            material_id=MATERIAL_ID,
+            last_days=7,
+            theme=Theme.light,
+        )
 
         legend = axes().get_legend()
         assert [text.get_text() for text in legend.get_texts()] == [f"Overall {pages} items"]
@@ -217,17 +198,77 @@ class TestCreateReadingGraphic:
         material(100)
         reading_log([_record(1, 10), _record(2, 20), _record(3, 30)])
 
-        await db.create_reading_graphic(material_id=MATERIAL_ID, last_days=1)
+        await db.create_reading_graphic(
+            material_id=MATERIAL_ID,
+            last_days=1,
+            theme=Theme.light,
+        )
 
         ax = axes()
         assert [bar.get_height() for bar in ax.patches] == [60]
         assert ax.get_legend().get_texts()[1].get_text() == "40 items remains"
 
+    @pytest.mark.parametrize(
+        ("theme", "limit_line", "marker_line", "background"),
+        [
+            (Theme.light, "#ff0000", "#000000", "#ffffff"),
+            (Theme.dark, "#ff6b6b", "#e6e6e6", "#121416"),
+        ],
+    )
+    async def test_lines_and_bars_follow_the_theme(
+        self,
+        material,
+        reading_log,
+        axes,
+        theme,
+        limit_line,
+        marker_line,
+        background,
+    ):
+        material(100)
+        reading_log([_record(1, 10), _record(2, 20)])
+
+        image = await db.create_reading_graphic(
+            material_id=MATERIAL_ID,
+            last_days=7,
+            theme=theme,
+        )
+
+        ax = axes()
+        [limit] = ax.lines
+        [marker] = ax.collections
+        assert to_hex(limit.get_color()) == limit_line
+        assert [to_hex(color) for color in marker.get_colors()] == [marker_line]
+        assert {to_hex(bar.get_edgecolor()) for bar in ax.patches} == {background}
+        svg = decode_svg(image)
+        assert f"stroke: {limit_line}" in svg
+        assert f"stroke: {marker_line}" in svg
+        assert svg.count(f"fill: {background}") == 3
+
+    async def test_dark_graphic_has_no_light_theme_colors(self, material, reading_log):
+        material(100)
+        reading_log([_record(1, 10), _record(2, 20)])
+
+        image = await db.create_reading_graphic(
+            material_id=MATERIAL_ID,
+            last_days=7,
+            theme=Theme.dark,
+        )
+
+        svg = decode_svg(image)
+        assert "#ff0000" not in svg
+        assert "#000000" not in svg
+        assert "#ffffff" not in svg
+
     async def test_material_without_logs_is_rendered(self, material, reading_log):
         material(100)
         reading_log([])
 
-        image = await db.create_reading_graphic(material_id=MATERIAL_ID, last_days=7)
+        image = await db.create_reading_graphic(
+            material_id=MATERIAL_ID,
+            last_days=7,
+            theme=Theme.light,
+        )
 
         assert "<svg" in decode_svg(image)
 
@@ -240,13 +281,21 @@ class TestCreateReadingGraphic:
         reading_log([])
 
         with pytest.raises(ValueError, match="not found"):
-            await db.create_reading_graphic(material_id=MATERIAL_ID, last_days=7)
+            await db.create_reading_graphic(
+                material_id=MATERIAL_ID,
+                last_days=7,
+                theme=Theme.light,
+            )
 
     async def test_figure_is_not_registered_in_pyplot(self, material, reading_log):
         material(100)
         reading_log([_record(1, 10)])
 
-        await db.create_reading_graphic(material_id=MATERIAL_ID, last_days=7)
+        await db.create_reading_graphic(
+            material_id=MATERIAL_ID,
+            last_days=7,
+            theme=Theme.light,
+        )
 
         assert plt.get_fignums() == []
 
@@ -256,10 +305,6 @@ def _every_type(counts: dict[bool, int]) -> dict[Types, dict[bool, int]]:
 
 
 class TestCreateOutlinePercentageGraphic:
-    @pytest.fixture(autouse=True)
-    def plot_style(self, mocker):
-        return mocker.patch.object(db, "_set_plot_style")
-
     @pytest.fixture
     def outline(self, mocker):
         def install(stat: dict[Types, dict[bool, int]]):
@@ -278,15 +323,14 @@ class TestCreateOutlinePercentageGraphic:
             for container in ax.containers
         }
 
-    async def test_returns_base64_svg(self, outline, plot_style):
+    async def test_returns_base64_svg(self, outline):
         outline(_every_type({True: 1, False: 3}))
 
-        image = await db.create_outline_percentage_graphic()
+        image = await db.create_outline_percentage_graphic(theme=Theme.light)
 
         svg = decode_svg(image)
         assert svg.startswith("<?xml")
         assert "<svg" in svg
-        plot_style.assert_called_once_with()
 
     async def test_bars_are_percentages_per_material_type_in_name_order(self, outline, axes):
         outline(
@@ -299,7 +343,7 @@ class TestCreateOutlinePercentageGraphic:
             },
         )
 
-        await db.create_outline_percentage_graphic()
+        await db.create_outline_percentage_graphic(theme=Theme.light)
 
         ax = axes()
         assert [label.get_text() for label in ax.get_xticklabels()] == [
@@ -317,7 +361,7 @@ class TestCreateOutlinePercentageGraphic:
     async def test_type_with_only_outlined_materials_is_100_percent(self, outline, axes):
         outline(_every_type({True: 1, False: 1}) | {Types.book: {True: 5}})
 
-        await db.create_outline_percentage_graphic()
+        await db.create_outline_percentage_graphic(theme=Theme.light)
 
         bars = self._bars(axes())
         assert bars["outlined"] == pytest.approx([50, 50, 100, 50, 50])
@@ -326,7 +370,7 @@ class TestCreateOutlinePercentageGraphic:
     async def test_type_with_only_not_outlined_materials_is_0_percent(self, outline, axes):
         outline(_every_type({True: 1, False: 1}) | {Types.book: {False: 5}})
 
-        await db.create_outline_percentage_graphic()
+        await db.create_outline_percentage_graphic(theme=Theme.light)
 
         bars = self._bars(axes())
         assert bars["outlined"] == pytest.approx([50, 50, 0, 50, 50])
@@ -335,7 +379,7 @@ class TestCreateOutlinePercentageGraphic:
     async def test_type_without_completed_materials_has_empty_bars(self, outline, axes):
         outline({Types.book: {True: 1, False: 3}})
 
-        await db.create_outline_percentage_graphic()
+        await db.create_outline_percentage_graphic(theme=Theme.light)
 
         bars = self._bars(axes())
         assert bars["outlined"] == pytest.approx([0, 0, 25, 0, 0])
@@ -344,21 +388,51 @@ class TestCreateOutlinePercentageGraphic:
     async def test_only_first_type_completed_does_not_fill_other_types(self, outline, axes):
         outline({Types.article: {True: 1, False: 3}})
 
-        await db.create_outline_percentage_graphic()
+        await db.create_outline_percentage_graphic(theme=Theme.light)
 
         assert self._bars(axes())["outlined"] == pytest.approx([25, 0, 0, 0, 0])
+
+    @pytest.mark.parametrize(
+        ("theme", "outlined", "not_outlined", "background", "label"),
+        [
+            (Theme.light, "#1f77b4", "#ff7f0e", "#ffffff", "#000000"),
+            (Theme.dark, "#6cb6e6", "#f2a65a", "#121416", "#121416"),
+        ],
+    )
+    async def test_series_and_background_follow_the_theme(
+        self,
+        outline,
+        axes,
+        theme,
+        outlined,
+        not_outlined,
+        background,
+        label,
+    ):
+        outline(_every_type({True: 1, False: 3}))
+
+        image = await db.create_outline_percentage_graphic(theme=theme)
+
+        colors = {
+            container.get_label(): {to_hex(bar.get_facecolor()) for bar in container}
+            for container in axes().containers
+        }
+        assert colors == {"outlined": {outlined}, "not_outlined": {not_outlined}}
+        assert to_hex(axes().get_facecolor()) == background
+        assert {to_hex(text.get_color()) for text in axes().texts} == {label}
+        assert f"fill: {background}" in decode_svg(image)
 
     async def test_no_completed_materials_are_rendered(self, outline):
         outline({})
 
-        image = await db.create_outline_percentage_graphic()
+        image = await db.create_outline_percentage_graphic(theme=Theme.light)
 
         assert "<svg" in decode_svg(image)
 
     async def test_figure_is_not_registered_in_pyplot(self, outline):
         outline(_every_type({True: 1, False: 3}))
 
-        await db.create_outline_percentage_graphic()
+        await db.create_outline_percentage_graphic(theme=Theme.light)
 
         assert plt.get_fignums() == []
 

@@ -7,6 +7,7 @@ from fastapi.params import Depends
 from tracker.backup import client as backup_client
 from tracker.common import workers
 from tracker.common.logger import logger
+from tracker.common.theme import DEFAULT_THEME, Theme
 from tracker.reading_log import (
     db as logs_db,
     statistics,
@@ -29,14 +30,15 @@ async def graphic_reading_progress(
     image = await db.create_reading_graphic(
         material_id=r.material_id,
         last_days=r.last_days,
+        theme=r.theme,
     )
 
     return {"image": image}
 
 
 @router.get("/graphics/outline-percentage", response_model=schemas.GetImageResponse)
-async def graphic_outline_percentage():
-    image = await db.create_outline_percentage_graphic()
+async def graphic_outline_percentage(theme: Theme = DEFAULT_THEME):
+    image = await db.create_outline_percentage_graphic(theme=theme)
     return {"image": image}
 
 
@@ -52,6 +54,7 @@ async def graphic_reading_trend(
     stat = stat_task.result()
     image = trends.create_reading_graphic(
         stat,
+        theme=r.theme,
         completion_dates=completion_dates_task.result(),
     )
 
@@ -64,7 +67,7 @@ async def graphic_notes_trend(
 ):
     stat = await trends.get_span_notes_statistics(span_size=r.last_days)
 
-    return {"image": trends.create_notes_graphic(stat), "summary": stat}
+    return {"image": trends.create_notes_graphic(stat, theme=r.theme), "summary": stat}
 
 
 @router.get(
@@ -76,7 +79,10 @@ async def graphic_completed_materials_trend(
 ):
     stat = await trends.get_span_completed_materials_statistics(span_size=r.last_days)
 
-    return {"image": trends.create_completed_materials_graphic(stat), "summary": stat}
+    return {
+        "image": trends.create_completed_materials_graphic(stat, theme=r.theme),
+        "summary": stat,
+    }
 
 
 @router.get(
@@ -88,7 +94,10 @@ async def graphic_repeated_materials_trend(
 ):
     stat = await trends.get_span_repeated_materials_statistics(span_size=r.last_days)
 
-    return {"image": trends.create_repeated_materials_graphic(stat), "summary": stat}
+    return {
+        "image": trends.create_repeated_materials_graphic(stat, theme=r.theme),
+        "summary": stat,
+    }
 
 
 @router.get(
@@ -100,14 +109,17 @@ async def graphic_outlined_materials_trend(
 ):
     stat = await trends.get_span_outlined_materials_statistics(span_size=r.last_days)
 
-    return {"image": trends.create_outlined_materials_graphic(stat), "summary": stat}
+    return {
+        "image": trends.create_outlined_materials_graphic(stat, theme=r.theme),
+        "summary": stat,
+    }
 
 
 @router.get("/graphics/total-read", response_model=schemas.GetImageResponse)
 async def graphic_total_read(r: Annotated[schemas.GetTotalReadGraphicRequest, Depends()]):
     stat = await trends.get_span_total_read_statistics(span_size=r.last_days)
 
-    return {"image": trends.create_total_read_graphic(stat)}
+    return {"image": trends.create_total_read_graphic(stat, theme=r.theme)}
 
 
 @router.post("/backup", response_model=schemas.BackupResponse)

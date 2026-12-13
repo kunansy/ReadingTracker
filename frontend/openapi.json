@@ -1814,6 +1814,15 @@
         "maxItems": 32,
         "type": "array"
       },
+      "Theme": {
+        "description": "The colour theme a client asks server-rendered graphics in.",
+        "enum": [
+          "light",
+          "dark"
+        ],
+        "title": "Theme",
+        "type": "string"
+      },
       "TrackerStatistics": {
         "additionalProperties": false,
         "properties": {
@@ -6054,6 +6063,15 @@
               ],
               "title": "Material Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
+            }
           }
         ],
         "responses": {
@@ -6344,6 +6362,15 @@
               "format": "uuid",
               "title": "Note Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
             }
           }
         ],
@@ -8054,6 +8081,15 @@
               "title": "Last Days",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
+            }
           }
         ],
         "responses": {
@@ -8177,6 +8213,15 @@
               "title": "Last Days",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
+            }
           }
         ],
         "responses": {
@@ -8290,6 +8335,17 @@
     "/api/v1/system/graphics/outline-percentage": {
       "get": {
         "operationId": "graphic_outline_percentage_api_v1_system_graphics_outline_percentage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8411,6 +8467,15 @@
               "title": "Last Days",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
+            }
           }
         ],
         "responses": {
@@ -8527,22 +8592,31 @@
         "parameters": [
           {
             "in": "query",
-            "name": "material_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Material Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "last_days",
             "required": true,
             "schema": {
               "exclusiveMinimum": 0,
               "title": "Last Days",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
+            }
+          },
+          {
+            "in": "query",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
             }
           }
         ],
@@ -8667,6 +8741,15 @@
               "title": "Last Days",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
+            }
           }
         ],
         "responses": {
@@ -8790,6 +8873,15 @@
               "title": "Last Days",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
+            }
           }
         ],
         "responses": {
@@ -8912,6 +9004,15 @@
               "exclusiveMinimum": 0,
               "title": "Last Days",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "theme",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Theme",
+              "default": "light"
             }
           }
         ],

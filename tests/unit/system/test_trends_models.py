@@ -7,7 +7,8 @@ import pytest
 
 from tests.unit.system.conftest import build_statistics
 from tracker.common import database
-from tracker.system import trends
+from tracker.common.theme import Theme
+from tracker.system import figures, trends
 
 
 D = datetime.date
@@ -371,10 +372,11 @@ class TestGetSpanStatistics:
 
 class TestGetColors:
     DAYS = ["2024-01-01", "2024-01-02", "2024-01-03"]
+    LIGHT = figures.PALETTES[Theme.light]
 
     @pytest.mark.parametrize("completion_dates", [None, {}])
     def test_no_completion_dates_give_no_colors(self, completion_dates):
-        assert trends._get_colors(completion_dates, self.DAYS) is None
+        assert trends._get_colors(completion_dates, self.DAYS, self.LIGHT) is None
 
     def test_completion_days_are_green(self):
         completion_dates = {
@@ -383,16 +385,27 @@ class TestGetColors:
             "c": datetime.datetime(2025, 1, 1),  # noqa: DTZ001
         }
 
-        colors = trends._get_colors(completion_dates, self.DAYS)
+        colors = trends._get_colors(completion_dates, self.DAYS, self.LIGHT)
 
         assert colors == ["steelblue", "green", "steelblue"]
 
     def test_completion_outside_the_days_colors_nothing_green(self):
         completion_dates = {"a": datetime.datetime(2023, 1, 1)}  # noqa: DTZ001
 
-        assert trends._get_colors(completion_dates, self.DAYS) == ["steelblue"] * 3
+        assert trends._get_colors(completion_dates, self.DAYS, self.LIGHT) == ["steelblue"] * 3
 
     def test_no_days_give_empty_colors(self):
         completion_dates = {"a": datetime.datetime(2024, 1, 1)}  # noqa: DTZ001
 
-        assert trends._get_colors(completion_dates, []) == []
+        assert trends._get_colors(completion_dates, [], self.LIGHT) == []
+
+    def test_dark_palette_colors(self):
+        completion_dates = {"a": datetime.datetime(2024, 1, 2)}  # noqa: DTZ001
+
+        colors = trends._get_colors(
+            completion_dates,
+            self.DAYS,
+            figures.PALETTES[Theme.dark],
+        )
+
+        assert colors == ["#6cb6e6", "#6fcf7c", "#6cb6e6"]

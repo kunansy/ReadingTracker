@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse
 from tracker.common import database, manticoresearch
 from tracker.common.errors import JSON_ERROR_RESPONSES
 from tracker.common.pagination import PageParams
+from tracker.common.theme import DEFAULT_THEME, Theme
 from tracker.materials import db as materials_db
 from tracker.notes import db, schemas
 from tracker.notes.listing import build_notes_search_result
@@ -39,7 +40,10 @@ async def get_notes_meta(material_id: UUID | None = None):
 
 
 @router.get("/graph", response_model=schemas.GetNotesGraphResponse)
-async def notes_graph_json(material_id: UUID | None = None):
+async def notes_graph_json(
+    material_id: UUID | None = None,
+    theme: Theme = DEFAULT_THEME,
+):
     async with asyncio.TaskGroup() as tg:
         get_notes_task = tg.create_task(db.get_notes())
         get_titles_task = tg.create_task(db.get_material_titles())
@@ -62,11 +66,12 @@ async def notes_graph_json(material_id: UUID | None = None):
             material_id=material_id,
             material_notes=material_notes,
             notes=notes_dict,
+            highlight_color=db.GRAPH_PALETTES[theme].highlight,
         )
     else:
         graph = db.link_all_notes(notes)
 
-    iframe_srcdoc = db.create_graphic(graph, height="80vh")
+    iframe_srcdoc = db.create_graphic(graph, theme=theme, height="80vh")
     return {
         "iframe_srcdoc": iframe_srcdoc,
         "titles": titles,
@@ -173,12 +178,16 @@ async def list_possible_note_links(note_id: UUID):
     response_class=HTMLResponse,
     responses=JSON_ERROR_RESPONSES,
 )
-async def get_note_links_network(note_id: UUID):
+async def get_note_links_network(note_id: UUID, theme: Theme = DEFAULT_THEME):
     await db.get_note(note_id=note_id)
     # TODO: try to refactor without full listing
     notes = {note.note_id: note for note in await db.get_notes()}
-    graph = db.link_notes(note_id=note_id, notes=notes)
-    return db.create_graphic(graph)
+    graph = db.link_notes(
+        note_id=note_id,
+        notes=notes,
+        color=db.GRAPH_PALETTES[theme].highlight,
+    )
+    return db.create_graphic(graph, theme=theme)
 
 
 @router.get("/links", response_model=schemas.GetNoteLinksResponse)

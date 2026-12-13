@@ -1460,6 +1460,12 @@ export interface components {
         };
         Tag: string;
         Tags: components["schemas"]["Tag"][];
+        /**
+         * Theme
+         * @description The colour theme a client asks server-rendered graphics in.
+         * @enum {string}
+         */
+        Theme: "light" | "dark";
         /** TrackerStatistics */
         TrackerStatistics: {
             /** Duration */
@@ -1730,6 +1736,7 @@ export type SpanStatsResponse = components['schemas']['SpanStatsResponse'];
 export type StartMaterialRequest = components['schemas']['StartMaterialRequest'];
 export type Tag = components['schemas']['Tag'];
 export type Tags = components['schemas']['Tags'];
+export type Theme = components['schemas']['Theme'];
 export type TrackerStatistics = components['schemas']['TrackerStatistics'];
 export type UpdateMaterialRequest = components['schemas']['UpdateMaterialRequest'];
 export type UpdateNoteRequest = components['schemas']['UpdateNoteRequest'];
@@ -4745,6 +4752,7 @@ export interface operations {
         parameters: {
             query?: {
                 material_id?: string | null;
+                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -4954,6 +4962,7 @@ export interface operations {
         parameters: {
             query: {
                 note_id: string;
+                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -6297,6 +6306,7 @@ export interface operations {
         parameters: {
             query: {
                 last_days: number;
+                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -6400,6 +6410,7 @@ export interface operations {
         parameters: {
             query: {
                 last_days: number;
+                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -6501,7 +6512,9 @@ export interface operations {
     };
     graphic_outline_percentage_api_v1_system_graphics_outline_percentage_get: {
         parameters: {
-            query?: never;
+            query?: {
+                theme?: components["schemas"]["Theme"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6604,6 +6617,7 @@ export interface operations {
         parameters: {
             query: {
                 last_days: number;
+                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -6706,8 +6720,9 @@ export interface operations {
     graphic_reading_progress_api_v1_system_graphics_reading_progress_get: {
         parameters: {
             query: {
-                material_id: string;
                 last_days: number;
+                theme?: components["schemas"]["Theme"];
+                material_id: string;
             };
             header?: never;
             path?: never;
@@ -6811,6 +6826,7 @@ export interface operations {
         parameters: {
             query: {
                 last_days: number;
+                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -6914,6 +6930,7 @@ export interface operations {
         parameters: {
             query: {
                 last_days: number;
+                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -7017,6 +7034,7 @@ export interface operations {
         parameters: {
             query: {
                 last_days: number;
+                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -7329,3 +7347,4 @@ type ReadonlyArray<T> = [
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
 export const materialTypesEnumValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MaterialTypesEnum"]> = ["book", "article", "course", "lecture", "audiobook"];
 export const orderValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Order"]> = ["asc", "desc"];
+export const themeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Theme"]> = ["light", "dark"];

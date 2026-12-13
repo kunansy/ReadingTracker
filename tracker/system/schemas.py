@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import NonNegativeFloat, NonNegativeInt, PositiveInt
 
 from tracker.common.schemas import CustomBaseModel
+from tracker.common.theme import DEFAULT_THEME, Theme
 from tracker.reading_log.statistics import TrackerStatistics
 
 
@@ -61,30 +62,34 @@ class GetTrendGraphicResponse(GetImageResponse):
     summary: SpanStatsResponse
 
 
-class GetReadingProgressGraphicRequest(CustomBaseModel):
+class _GraphicRequest(CustomBaseModel):
+    last_days: PositiveInt
+    theme: Theme = DEFAULT_THEME
+
+
+class GetReadingProgressGraphicRequest(_GraphicRequest):
     material_id: UUID
-    last_days: PositiveInt
 
 
-class GetReadingTrendGraphicRequest(CustomBaseModel):
-    last_days: PositiveInt
+class GetReadingTrendGraphicRequest(_GraphicRequest):
+    pass
 
 
-class GetNotesTrendGraphicRequest(CustomBaseModel):
-    last_days: PositiveInt
+class GetNotesTrendGraphicRequest(_GraphicRequest):
+    pass
 
 
-class GetCompletedMaterialsTrendGraphicRequest(CustomBaseModel):
-    last_days: PositiveInt
+class GetCompletedMaterialsTrendGraphicRequest(_GraphicRequest):
+    pass
 
 
-class GetRepeatedMaterialsTrendGraphicRequest(CustomBaseModel):
-    last_days: PositiveInt
+class GetRepeatedMaterialsTrendGraphicRequest(_GraphicRequest):
+    pass
 
 
-class GetOutlinedMaterialsTrendGraphicRequest(CustomBaseModel):
-    last_days: PositiveInt
+class GetOutlinedMaterialsTrendGraphicRequest(_GraphicRequest):
+    pass
 
 
-class GetTotalReadGraphicRequest(CustomBaseModel):
-    last_days: PositiveInt
+class GetTotalReadGraphicRequest(_GraphicRequest):
+    pass

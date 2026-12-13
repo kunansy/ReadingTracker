@@ -80,10 +80,6 @@ with env.prefixed("YOUTUBE_API_"):
     YOUTUBE_API_URL = env("URL", "https://youtube.googleapis.com/youtube/v3/videos")
     YOUTUBE_API_KEY = env("KEY")
 
-# experiment funcs
-with env.prefixed("EX_"):
-    EX_DARKMODE_ENABLE = env.time("DARKMODE_ENABLE", dt.time(hour=15))
-
 path = os.environ.get("PATH")
 
 os.environ.clear()

@@ -66,7 +66,6 @@ def test_reload_with_test_environment_gives_pinned_values(load_settings):
     assert loaded.BACKUP_TARGET == "127.0.0.1:1"
     assert loaded.YOUTUBE_API_URL == "https://youtube.test/v3/videos"
     assert loaded.YOUTUBE_API_KEY == "test-youtube-key"
-    assert loaded.EX_DARKMODE_ENABLE == datetime.time(15)
 
 
 def test_optional_variables_fall_back_to_defaults(load_settings):
@@ -82,7 +81,6 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
             "MANTICORE_MYSQL_PORT",
             "MANTICORE_MYSQL_DB_NAME",
             "YOUTUBE_API_URL",
-            "EX_DARKMODE_ENABLE",
         ),
     )
 
@@ -96,7 +94,6 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
     assert loaded.MANTICORE_MYSQL_PORT == 9306
     assert loaded.MANTICORE_MYSQL_DB_NAME == "Manticore"
     assert loaded.YOUTUBE_API_URL == "https://youtube.googleapis.com/youtube/v3/videos"
-    assert loaded.EX_DARKMODE_ENABLE == datetime.time(15)
 
 
 def test_values_are_parsed_from_environment(load_settings):
@@ -106,14 +103,12 @@ def test_values_are_parsed_from_environment(load_settings):
         DB_PASSWORD="p@ss:word/1",
         DB_ISOLATION_LEVEL="SERIALIZABLE",
         LOGGER_LEVEL="WARNING",
-        EX_DARKMODE_ENABLE="07:30:15",
     )
 
     assert loaded.API_DEBUG is True
     assert loaded.DB_PORT == 5432
     assert loaded.DB_ISOLATION_LEVEL == "SERIALIZABLE"
     assert loaded.LOGGER_LEVEL == logging.WARNING
-    assert loaded.EX_DARKMODE_ENABLE == datetime.time(7, 30, 15)
 
 
 def test_db_uri_does_not_escape_the_password_current_behaviour(load_settings):
@@ -178,10 +173,9 @@ def test_missing_required_variable_is_an_error(load_settings, name):
         ("DB_TIMEOUT", "1.5"),
         ("API_DEBUG", "maybe"),
         ("LOGGER_LEVEL", "LOUD"),
-        ("EX_DARKMODE_ENABLE", "25:00:00"),
         ("MANTICORE_MYSQL_PORT", ""),
     ],
-    ids=["port", "timeout", "bool", "log-level", "time", "empty-port"],
+    ids=["port", "timeout", "bool", "log-level", "empty-port"],
 )
 def test_unparsable_value_is_an_error(load_settings, name, value):
     with pytest.raises(environs.EnvError, match=name):

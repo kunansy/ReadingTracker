@@ -5,6 +5,7 @@ import pytest
 
 from tests.unit.api import factories
 from tracker.common import database, manticoresearch, pagination
+from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
 from tracker.models import enums
 from tracker.notes import db as notes_db
@@ -276,7 +277,7 @@ async def test_graph_of_all_notes(client, graph_db):
     }
     graph_db["get_notes"].assert_awaited_once_with()
     graph, kwargs = _drawn_graph(graph_db)
-    assert kwargs == {"height": "80vh"}
+    assert kwargs == {"theme": Theme.light, "height": "80vh"}
     assert set(graph.nodes) == {
         str(factories.NOTE_ID),
         str(factories.OTHER_NOTE_ID),
@@ -321,10 +322,50 @@ async def test_graph_of_one_material_marks_foreign_notes(client, graph_db, mocke
         mocker.call(material_id=factories.MATERIAL_ID),
     ]
     graph, kwargs = _drawn_graph(graph_db)
-    assert kwargs == {"height": "80vh"}
+    assert kwargs == {"theme": Theme.light, "height": "80vh"}
     assert len(graph.nodes) == 3
     assert graph.nodes[str(OTHER_MATERIAL_NOTE_ID)]["color"] == "black"
     assert graph.nodes[str(factories.NOTE_ID)].get("color") is None
+
+
+@pytest.mark.parametrize(
+    ("query", "theme", "highlight"),
+    [
+        ({}, Theme.light, "black"),
+        ({"theme": "light"}, Theme.light, "black"),
+        ({"theme": "dark"}, Theme.dark, "#e6e6e6"),
+    ],
+    ids=["omitted", "light", "dark"],
+)
+async def test_graph_of_one_material_is_drawn_in_the_theme(
+    client, graph_db, query, theme, highlight
+):
+    response = await client.get(
+        f"{BASE}/graph", params={"material_id": str(factories.MATERIAL_ID)} | query
+    )
+
+    assert response.status_code == 200
+    graph, kwargs = _drawn_graph(graph_db)
+    assert kwargs == {"theme": theme, "height": "80vh"}
+    assert graph.nodes[str(OTHER_MATERIAL_NOTE_ID)]["color"] == highlight
+
+
+async def test_dark_graph_of_all_notes_is_drawn_in_the_theme(client, graph_db):
+    response = await client.get(f"{BASE}/graph", params={"theme": "dark"})
+
+    assert response.status_code == 200
+    _, kwargs = _drawn_graph(graph_db)
+    assert kwargs == {"theme": Theme.dark, "height": "80vh"}
+
+
+@pytest.mark.parametrize("theme", ["sepia", "Dark", ""], ids=["unknown", "case", "empty"])
+async def test_graph_rejects_an_unknown_theme(client, graph_db, theme):
+    response = await client.get(f"{BASE}/graph", params={"theme": theme})
+
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("query.theme: ")
+    graph_db["get_notes"].assert_not_awaited()
+    graph_db["create_graphic"].assert_not_called()
 
 
 async def test_graph_of_a_material_without_notes_is_empty(lenient_client, graph_db):
@@ -858,9 +899,55 @@ async def test_links_network_draws_the_linked_notes(client, mocker):
     get_note.assert_awaited_once_with(note_id=factories.NOTE_ID)
     get_notes.assert_awaited_once_with()
     (graph,), kwargs = create_graphic.call_args
-    assert kwargs == {}
+    assert kwargs == {"theme": Theme.light}
+    assert graph.nodes[str(factories.NOTE_ID)]["color"] == "black"
     assert set(graph.nodes) == {str(factories.NOTE_ID), str(factories.OTHER_NOTE_ID)}
     assert set(graph.edges) == {(str(factories.OTHER_NOTE_ID), str(factories.NOTE_ID))}
+
+
+@pytest.mark.parametrize(
+    ("query", "theme", "highlight"),
+    [
+        ({}, Theme.light, "black"),
+        ({"theme": "light"}, Theme.light, "black"),
+        ({"theme": "dark"}, Theme.dark, "#e6e6e6"),
+    ],
+    ids=["omitted", "light", "dark"],
+)
+async def test_links_network_is_drawn_in_the_theme(client, mocker, query, theme, highlight):
+    root = factories.note()
+    child = factories.note(note_id=factories.OTHER_NOTE_ID, link_id=root.note_id)
+    _patch(mocker, "get_note", return_value=root)
+    _patch(mocker, "get_notes", return_value=[root, child])
+    create_graphic = mocker.patch.object(
+        notes_db, "create_graphic", mocker.Mock(return_value="<html>network</html>")
+    )
+
+    response = await client.get(
+        f"{BASE}/links-network", params={"note_id": str(factories.NOTE_ID)} | query
+    )
+
+    assert response.status_code == 200
+    (graph,), kwargs = create_graphic.call_args
+    assert kwargs == {"theme": theme}
+    assert graph.nodes[str(factories.NOTE_ID)]["color"] == highlight
+    assert graph.nodes[str(factories.OTHER_NOTE_ID)].get("color") is None
+
+
+@pytest.mark.parametrize("theme", ["sepia", "Dark", ""], ids=["unknown", "case", "empty"])
+async def test_links_network_rejects_an_unknown_theme(client, mocker, theme):
+    get_note = _patch(mocker, "get_note", return_value=factories.note())
+    create_graphic = mocker.patch.object(notes_db, "create_graphic", mocker.Mock())
+
+    response = await client.get(
+        f"{BASE}/links-network",
+        params={"note_id": str(factories.NOTE_ID), "theme": theme},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("query.theme: ")
+    get_note.assert_not_awaited()
+    create_graphic.assert_not_called()
 
 
 async def test_links_network_of_a_missing_note_is_404(lenient_client, mocker):
