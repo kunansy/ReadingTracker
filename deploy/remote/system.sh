@@ -89,9 +89,17 @@ configure_fail2ban() {
     sudo systemctl reload fail2ban
 }
 
+# install_system_files (in configure_repositories) drops in the SSH hardening config.
+# Validate before reload so a broken drop-in is caught here, not at the next sshd start.
+configure_ssh() {
+    sudo sshd -t || die "sshd config is invalid after installing the hardening drop-in"
+    sudo systemctl reload ssh
+}
+
 configure_system() {
     configure_repositories
     configure_fail2ban
+    configure_ssh
 }
 
 purge_removed_packages() {
