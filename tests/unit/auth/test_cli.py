@@ -45,6 +45,11 @@ def set_password(mocker):
 
 
 @pytest.fixture
+def find_user(mocker):
+    return mocker.patch.object(auth_db, "find_user", mocker.AsyncMock(return_value=None))
+
+
+@pytest.fixture
 def errors(caplog):
     caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
     return lambda: [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
@@ -117,6 +122,58 @@ async def test_mismatched_passwords_are_rejected(add_user, errors):
     assert code == 2
     assert errors() == ["The passwords do not match"]
     add_user.assert_not_awaited()
+
+
+async def test_create_if_missing_adds_a_missing_user(add_user, find_user):
+    code = await _run(
+        "create", "reader", "--if-missing", prompt=_prompt(PASSWORD, PASSWORD)
+    )
+
+    assert code == 0
+    find_user.assert_awaited_once_with(username="reader")
+    add_user.assert_awaited_once_with(
+        username="reader", password_hash=f"hash:{PASSWORD}", created_at=NOW
+    )
+
+
+async def test_create_if_missing_leaves_an_existing_user_as_is(
+    add_user, find_user, mocker, errors
+):
+    find_user.return_value = mocker.Mock()
+    prompt = _prompt()
+
+    code = await _run("create", "reader", "--if-missing", prompt=prompt)
+
+    assert code == 0
+    assert prompt.asked == []
+    assert errors() == []
+    add_user.assert_not_awaited()
+
+
+async def test_create_if_missing_reports_a_failed_lookup(add_user, find_user, errors):
+    find_user.side_effect = database.DatabaseException("connection refused")
+    prompt = _prompt()
+
+    code = await _run("create", "reader", "--if-missing", prompt=prompt)
+
+    assert code == 1
+    assert prompt.asked == []
+    assert errors() == ["Could not look up user 'reader'"]
+    add_user.assert_not_awaited()
+
+
+async def test_create_without_the_flag_does_not_look_the_user_up(add_user, find_user):
+    await _run("create", "reader", prompt=_prompt(PASSWORD, PASSWORD))
+
+    find_user.assert_not_awaited()
+
+
+def test_set_password_takes_no_if_missing_flag(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        cli._parse_args(["set-password", "reader", "--if-missing"])
+
+    assert exit_info.value.code == 2
+    assert "unrecognized arguments: --if-missing" in capsys.readouterr().err
 
 
 async def test_existing_user_is_reported_without_a_traceback(add_user, errors, caplog):
