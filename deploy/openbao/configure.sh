@@ -6,7 +6,7 @@ set -eu
 readonly POLICY_DIR="${POLICY_DIR:-/openbao/setup/policies}"
 readonly DEPLOYER=deployer
 # The deploy renews its token on every use; it expires after this long without one.
-readonly DEPLOYER_TOKEN_PERIOD=8760h
+readonly DEPLOYER_TOKEN_PERIOD=2160h
 # A process logs in, reads its secrets once and drops the token.
 readonly SERVICE_TOKEN_TTL=60s
 

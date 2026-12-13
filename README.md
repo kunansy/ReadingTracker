@@ -123,12 +123,12 @@ in `.env.backup` and in what Docker stores about the container `tracker-backup`.
 |---|---|
 | Unseal keys: 3 shares, any 2 open the seal | with the operator, never on the VM |
 | Root token | revoked after the first rollout |
-| Token of the deploy: may only issue and destroy AppRole secret ids, but an id it issues logs in as the service, so it reaches every secret | Keychain of the local machine, item `tracker-openbao-deploy`; or `BAO_DEPLOY_TOKEN` |
+| Token of the deploy: may only issue and destroy AppRole secret ids, but an id it issues logs in as the service, so it reaches every secret | Keychain of the local machine, item `tracker-openbao-deploy`; or `BAO_DEPLOY_TOKEN`. Every deploy of the tracker renews it; after 90 days without one it expires, and `make secrets-deploy-token` issues another |
 | AppRole credentials of the tracker | `/run/tracker-secrets/tracker` on the VM, a tmpfs; issued by every `make deploy-tracker`, which destroys the previous ones |
 
 | Command | Does |
 |---|---|
-| `make deploy-secrets` | starts OpenBao or applies a new version or config of it |
+| `make deploy-secrets` | starts OpenBao or applies a new version or config of it; only this command and `make secrets-configure` upload `deploy/openbao/` |
 | `make secrets-init` | initializes an empty OpenBao; prints the unseal keys and the root token once |
 | `make secrets-unseal` | asks for unseal keys until the seal opens, then brings the tracker back |
 | `make secrets-configure` | writes the policies and AppRoles of `deploy/openbao/`; asks for an administrator token |
@@ -168,7 +168,12 @@ every policy file but `deployer.hcl` gets an AppRole of its name. The service jo
 4. `make secrets-configure`, then `make secrets-deploy-token`, both with the root token.
 5. Store the secrets, on the VM: `docker exec -it tracker-secrets sh`, `export BAO_TOKEN=<root token>`,
    `bao kv put secret/tracker DB_PASSWORD=... AUTH_SECRET_KEY=... YOUTUBE_API_KEY=...`.
-   Values that have been in a plain `.env` are better replaced on this occasion.
+   Store new values, not the ones of `.env`: those have been unencrypted on the disk of the VM, in `.env`
+   and in what Docker stores about the containers. A new `AUTH_SECRET_KEY` is `openssl rand -hex 32` and
+   logs everyone out; a new `YOUTUBE_API_KEY` is issued in the Google Cloud console, where the old one is deleted.
+   A new `DB_PASSWORD` is set in PostgreSQL right before step 7, see [Changing a secret](#changing-a-secret):
+   the tracker that still runs keeps its open connections, but opens no new one until it is deployed.
+   Keep a copy of the three values in a password manager, apart from the unseal keys.
 6. Revoke the root token: `bao token revoke -self` in the same shell.
    A new one is made with the unseal keys: `bao operator generate-root`.
 7. `make deploy-tracker`: from this version on the tracker reads OpenBao and ignores the secrets of `.env`.
@@ -176,8 +181,9 @@ every policy file but `deployer.hcl` gets an AppRole of its name. The service jo
    `docker-compose.yml`: the database restarts once and the site is down for those seconds.
 8. Remove `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` from `~/tracker/.env`.
 
-Steps 1-6 do not touch a running tracker. A volume of OpenBao that is lost takes the three secrets
-with it and nothing else: initialize a new one and store them again.
+Steps 1-6 do not touch a running tracker, but for the new `DB_PASSWORD`. A volume of OpenBao that is lost
+takes the three secrets with it and nothing else: initialize a new one and store them again from the copy
+in the password manager.
 
 ### Authentication
 The backend authenticates every request itself: without a session cookie it answers 401 to everything

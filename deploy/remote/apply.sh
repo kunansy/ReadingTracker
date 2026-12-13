@@ -234,6 +234,21 @@ revoke_secret_ids() {
     done <<<"$2"
 }
 
+# cronn starts the refresher only at its minute, so a running container proves no login:
+# this reads the secrets with the credentials the container was given.
+check_secrets_login() {
+    docker exec "$1" python3 -c 'from tracker.common import settings' ||
+        die "$1 cannot read its secrets from OpenBao; the earlier secret ids are kept"
+}
+
+check_all_secrets_logins() {
+    local service
+
+    for service in "${TRACKER_SERVICES[@]}"; do
+        check_secrets_login "$service"
+    done
+}
+
 has_credentials() {
     sudo test -s "$SECRETS_CREDENTIALS_ROOT/$1/secret_id"
 }
@@ -247,9 +262,10 @@ deploy_tracker() {
     compose pull --quiet "${TRACKER_SERVICES[@]}"
     replaced=$(secret_id_accessors "$TRACKER_ROLE")
     issue_credentials "$TRACKER_ROLE" "$TRACKER_ROLE_SERVICE"
-    # Recreated even when nothing else changed: only a start proves the new secret id logs in.
+    # Recreated even when nothing else changed: the containers must start with the new secret id.
     compose up --detach --no-build --no-deps --force-recreate "${TRACKER_SERVICES[@]}"
     wait_all_healthy "${TRACKER_SERVICES[@]}"
+    check_all_secrets_logins
     revoke_secret_ids "$TRACKER_ROLE" "$replaced"
 }
 
@@ -341,6 +357,7 @@ restore_tracker() {
     fi
     compose restart "${TRACKER_SERVICES[@]}"
     wait_all_healthy "${TRACKER_SERVICES[@]}"
+    check_all_secrets_logins
     revoke_secret_ids "$TRACKER_ROLE" "$replaced"
 }
 
