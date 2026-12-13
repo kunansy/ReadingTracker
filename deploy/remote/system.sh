@@ -10,6 +10,7 @@ readonly KEYRINGS_DIR=/etc/apt/keyrings
 readonly SYSTEM_SOURCE_DIR="$DEPLOY_DIR/system"
 readonly SSH_HARDENING_CONFIG=/etc/ssh/sshd_config.d/10-tracker-hardening.conf
 readonly SYSTEM_BACKUP_DIR=/var/backups/tracker
+readonly DOCKER_DAEMON_CONFIG=/etc/docker/daemon.json
 # Removed packages whose leftover config is safe to purge; anything else may own data.
 readonly LEGACY_NGINX_PACKAGES='^(nginx-common|libnginx-mod-.*)$'
 readonly PURGEABLE_PACKAGES='^(linux-(image|modules|modules-extra|headers)-.*|lib.*|nginx-common|python[0-9.]+-minimal|modemmanager|usb-modeswitch|tcl[0-9.]+)(:.*)?$'
@@ -113,9 +114,25 @@ configure_ssh() {
     sudo systemctl reload ssh || die "sshd did not reload"
 }
 
+# install_system_files has already put daemon.json in place.
+# live-restore keeps the containers running while the daemon restarts or is upgraded:
+# a restarted OpenBao would be sealed, and the tracker down until an operator opens it.
+configure_docker() {
+    sudo dockerd --validate --config-file "$DOCKER_DAEMON_CONFIG" >/dev/null ||
+        die "dockerd refuses $DOCKER_DAEMON_CONFIG"
+    # A reload applies live-restore without a restart of the daemon.
+    sudo systemctl reload docker || die "docker did not reload"
+    docker_keeps_containers || die "docker did not turn live-restore on"
+}
+
+docker_keeps_containers() {
+    [[ $(sudo docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null) == true ]]
+}
+
 configure_system() {
     configure_repositories
     configure_ssh
+    configure_docker
     configure_fail2ban
 }
 

@@ -81,12 +81,12 @@ jobs:
       DB_PORT: 5432
       DB_NAME: tracker
       DB_USERNAME: tracker
-      DB_PASSWORD: tracker
       MANTICORE_MYSQL_HOST: localhost
       BACKUP_HOST: localhost
       BACKUP_PORT: 50051
-      YOUTUBE_API_KEY: dummy
-      AUTH_SECRET_KEY: only-for-the-openapi-dump-in-ci-0000
+      # OpenBao of the dev stand, started below: the settings read the secrets from it.
+      SECRETS_ADDR: http://127.0.0.1:8200
+      SECRETS_CREDENTIALS_DIR: deploy/dev/openbao
     steps:
     - uses: actions/checkout@v4
     - uses: actions/setup-python@v4
@@ -111,6 +111,9 @@ jobs:
     - name: Install frontend dependencies
       working-directory: frontend
       run: npm ci
+
+    - name: Start OpenBao with the dev secrets
+      run: make dev-secrets
 
     - name: Check the generated API client is up to date
       run: |
@@ -152,6 +155,18 @@ jobs:
 
     - name: Check the nginx config of the stand
       run: ./deploy/tests/nginx-smoke.sh
+
+  secrets:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
+
+    - name: Check the OpenBao policies of the stand
+      run: ./deploy/tests/openbao-smoke.sh
 
   shellcheck:
     runs-on: ubuntu-latest

@@ -35,6 +35,7 @@ install_packages() {
 
     sudo usermod --append --groups docker "$(id -un)"
     sudo systemctl enable --now docker nginx
+    configure_docker
     configure_fail2ban
 }
 
@@ -51,13 +52,14 @@ create_layout() {
 }
 
 install_secrets() {
-    [[ -f $DEPLOY_DIR/env ]] || die "deploy.sh did not upload the secrets"
+    [[ -f $DEPLOY_DIR/env && -f $DEPLOY_DIR/env.backup ]] || die "deploy.sh did not upload the env files"
 
     install -m 600 "$DEPLOY_DIR/env" "$PROJECT_DIR/.env"
+    install -m 600 "$DEPLOY_DIR/env.backup" "$PROJECT_DIR/.env.backup"
 }
 
 remove_uploaded_secrets() {
-    rm -f "$DEPLOY_DIR/env"
+    rm -f "$DEPLOY_DIR/env" "$DEPLOY_DIR/env.backup"
 }
 
 obtain_certificate() {
@@ -81,8 +83,8 @@ install_secrets
 obtain_certificate "$1"
 
 cat <<EOF
-The VM is prepared; deploy.sh now deploys every component.
-An empty stand then needs its storage, run on the VM:
+The VM is prepared; deploy.sh now starts OpenBao and creates the database.
+After the first deploy an empty stand needs its storage, run on the VM:
   docker exec -it tracker-app python3 /app/tracker/main.py
   docker exec -it tracker-app python3 -m tracker.backup.main --restore
 Nobody can log in until a user exists:

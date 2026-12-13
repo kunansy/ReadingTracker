@@ -3,14 +3,17 @@
 `tracker.common.settings` reads the environment at import time and then clears it, and
 `environs.read_env` never overrides a variable that is already set. Setting every variable
 here keeps the developer's `.env` (and the database it points to) out of the test run.
+The secrets come from OpenBao at the same moment, so the source is replaced here too.
 """
 
 import os
+from collections.abc import Mapping
+
+from tracker import secret_store
 
 
 TEST_ENVIRONMENT = {
     "API_DEBUG": "false",
-    "AUTH_SECRET_KEY": "test-secret-key-of-at-least-32-characters",
     "AUTH_SESSION_TTL": "2592000",
     # httpx does not send a Secure cookie back over the http:// test transport
     "AUTH_COOKIE_SECURE": "false",
@@ -19,7 +22,6 @@ TEST_ENVIRONMENT = {
     "DB_PORT": "1",
     "DB_NAME": "tracker_unit",
     "DB_USERNAME": "tracker",
-    "DB_PASSWORD": "tracker",
     "DB_TIMEOUT": "5",
     "DB_ISOLATION_LEVEL": "REPEATABLE READ",
     "LOGGER_NAME": "ReadingTrackerTests",
@@ -30,7 +32,24 @@ TEST_ENVIRONMENT = {
     "BACKUP_HOST": "127.0.0.1",
     "BACKUP_PORT": "1",
     "YOUTUBE_API_URL": "https://youtube.test/v3/videos",
+}
+
+TEST_SECRETS = {
+    "AUTH_SECRET_KEY": "test-secret-key-of-at-least-32-characters",
+    "DB_PASSWORD": "tracker",
     "YOUTUBE_API_KEY": "test-youtube-key",
 }
 
+REAL_OPEN_SOURCE = secret_store.open_source
+
+
+class FakeSecretSource:
+    def __init__(self, values: Mapping[str, str]) -> None:
+        self._values = dict(values)
+
+    def read(self) -> Mapping[str, str]:
+        return dict(self._values)
+
+
 os.environ.update(TEST_ENVIRONMENT)
+secret_store.open_source = lambda _env: FakeSecretSource(TEST_SECRETS)

@@ -101,6 +101,7 @@ celerybeat-schedule
 
 # Environments
 .env
+.env.backup
 .venv
 env/
 venv/

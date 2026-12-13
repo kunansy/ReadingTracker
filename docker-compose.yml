@@ -12,12 +12,24 @@ x-backup-img: &backup-img
 x-tracker-img: &tracker-img
   image: kunansy/reading_tracker:${TRACKER_VERSION:?TRACKER_VERSION is not set}
 
+x-secrets-img: &secrets-img
+  image: openbao/openbao:${OPENBAO_VERSION:?OPENBAO_VERSION is not set}
+
+# What a tracker container needs to read its secrets from tracker-secrets.
+x-tracker-secrets-env: &tracker-secrets-env
+  SECRETS_ADDR: http://tracker-secrets:8200
+  SECRETS_CREDENTIALS_DIR: /run/secrets/openbao
+
+# The AppRole credentials a deploy issues; /run is a tmpfs, so a reboot drops them.
+x-tracker-credentials-mount: &tracker-credentials-mount /run/tracker-secrets/tracker:/run/secrets/openbao:ro
+
 services:
   tracker-db:
     <<: *db-img
     environment:
       POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is not set}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set}
+      # Read only when the data volume is empty; the bootstrap passes it that once.
+      POSTGRES_PASSWORD: ${POSTGRES_INIT_PASSWORD:-}
       POSTGRES_DB: ${DB_NAME:?DB_NAME is not set}
     restart: always
     volumes:
@@ -73,7 +85,10 @@ services:
     <<: *backup-img
     restart: always
     container_name: tracker-backup
-    env_file: .env
+    # .env.backup holds its secrets, so that no other container gets them.
+    env_file:
+      - .env
+      - .env.backup
     entrypoint: ["/app/backup-server"]
     ports:
       - "127.0.0.1:${BACKUP_PORT:?BACKUP_PORT is not set}:50051"
@@ -88,10 +103,40 @@ services:
         max-file: "3"
         compress: "true"
 
+  # Holds the secrets of every service; starts sealed, see "Secrets" in README.md.
+  tracker-secrets:
+    <<: *secrets-img
+    container_name: tracker-secrets
+    restart: always
+    command: ["server", "-config=/openbao/setup/config.hcl"]
+    cap_add:
+      - IPC_LOCK
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+    volumes:
+      - ./deploy/openbao:/openbao/setup:ro
+      - secrets-data:/openbao/file
+    networks:
+      - tracker-net
+    healthcheck:
+      # Exits with 2 while sealed: the container is healthy only when it serves secrets.
+      test: ["CMD", "bao", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    # Holds the audit log: larger than the logs of the other services.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+        compress: "true"
+
   tracker-app:
     <<: *tracker-img
     container_name: tracker-app
     env_file: .env
+    environment: *tracker-secrets-env
     restart: always
     ports:
        - "127.0.0.1:${API_PORT:?API_PORT is not set}:8000"
@@ -106,6 +151,7 @@ services:
       - tracker-net
     volumes:
       - ./data:/app/data:rw
+      - *tracker-credentials-mount
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/readiness || exit 1"]
       interval: 10s
@@ -122,10 +168,13 @@ services:
     <<: *tracker-img
     container_name: tracker-matview-refresher
     env_file: .env
+    environment: *tracker-secrets-env
     restart: always
     entrypoint: ["/srv/cronn", "-c", "59 * * * * python3 -m tracker.refresh_view"]
     networks:
       - tracker-net
+    volumes:
+      - *tracker-credentials-mount
     logging:
       driver: json-file
       options:
@@ -136,6 +185,7 @@ services:
 volumes:
   database-volume:
   manticore-data:
+  secrets-data:
 
 networks:
   tracker-net:

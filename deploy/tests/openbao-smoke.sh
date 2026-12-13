@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Starts deploy/openbao in a container and checks what each identity it configures may do.
+set -euo pipefail
+
+readonly READY_TIMEOUT_SECONDS=30
+readonly KEY_SHARES=3
+readonly KEY_THRESHOLD=2
+readonly OTHER_SERVICE=other-service
+
+repo_root=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=deploy/versions.env
+. "$repo_root/deploy/versions.env"
+readonly IMAGE=openbao/openbao:$OPENBAO_VERSION
+
+container=tracker-openbao-smoke-$$
+work=$(mktemp -d)
+failures=0
+
+cleanup() {
+    docker rm --force --volumes "$container" >/dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+die() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+# bao <token> <arguments of bao...>
+bao() {
+    local token=$1
+    shift
+
+    docker exec --env BAO_ADDR=http://127.0.0.1:8200 --env BAO_TOKEN="$token" "$container" bao "$@"
+}
+
+check() {
+    local description=$1
+    shift
+
+    if "$@" >"$work/output" 2>&1; then
+        echo "ok: $description"
+    else
+        echo "FAILED: $description" >&2
+        sed 's/^/    /' "$work/output" >&2
+        failures=$((failures + 1))
+    fi
+}
+
+denied() {
+    ! "$@" >"$work/denied" 2>&1 && grep -q "Code: 403" "$work/denied"
+}
+
+# json_field <name> [index]: a field of the JSON object on stdin, or an item of that list.
+json_field() {
+    python3 -c '
+import json, sys
+value = json.load(sys.stdin)[sys.argv[1]]
+print(value[int(sys.argv[2])] if len(sys.argv) > 2 else value)' "$@"
+}
+
+wait_for_state() {
+    local wanted=$1 status
+    local deadline=$((SECONDS + READY_TIMEOUT_SECONDS))
+
+    while ((SECONDS < deadline)); do
+        status=0
+        bao "" status >/dev/null 2>&1 || status=$?
+        [[ $status == "$wanted" ]] && return 0
+        sleep 1
+    done
+    docker logs --tail 30 "$container" >&2 || true
+    die "OpenBao did not reach the state with exit status $wanted in ${READY_TIMEOUT_SECONDS}s"
+}
+
+start_openbao() {
+    cp -R "$repo_root/deploy/openbao" "$work/setup"
+    sed "s/tracker/$OTHER_SERVICE/g" "$work/setup/policies/tracker.hcl" \
+        >"$work/setup/policies/$OTHER_SERVICE.hcl"
+    chmod -R a+rX "$work"
+
+    # The same mount and command as tracker-secrets in docker-compose.yml.
+    docker run --detach --name "$container" --cap-add IPC_LOCK \
+        --volume "$work/setup:/openbao/setup:ro" \
+        "$IMAGE" server -config=/openbao/setup/config.hcl >/dev/null
+    # `bao status` exits with 2 for a sealed server and with 0 for an unsealed one.
+    wait_for_state 2
+}
+
+login() {
+    local role_id=$1 secret_id=$2
+
+    bao "" write -field=token auth/approle/login role_id="$role_id" secret_id="$secret_id"
+}
+
+start_openbao
+
+bao "" operator init -key-shares="$KEY_SHARES" -key-threshold="$KEY_THRESHOLD" -format=json >"$work/init.json"
+root_token=$(json_field root_token <"$work/init.json")
+for share in $(seq 0 $((KEY_THRESHOLD - 1))); do
+    bao "" operator unseal "$(json_field unseal_keys_b64 "$share" <"$work/init.json")" >/dev/null
+done
+wait_for_state 0
+
+configure() {
+    docker exec --env BAO_TOKEN="$root_token" "$container" sh /openbao/setup/configure.sh
+}
+check "configure.sh configures an empty OpenBao" configure
+check "configure.sh can be rerun" configure
+audit_is_enabled() {
+    grep -q "^stdout/" < <(bao "$root_token" audit list) && grep -q '"type":"response"' < <(docker logs "$container" 2>&1)
+}
+check "the audit device of config.hcl is enabled" audit_is_enabled
+
+bao "$root_token" kv put secret/tracker DB_PASSWORD=of-the-tracker >/dev/null
+bao "$root_token" kv put "secret/$OTHER_SERVICE" DB_PASSWORD=of-the-other-service >/dev/null
+
+deployer_token=$(bao "$root_token" token create -role=deployer -field=token 2>"$work/token-warnings")
+check "the deployer token gets its whole period" test ! -s "$work/token-warnings"
+role_id=$(bao "$deployer_token" read -field=role_id auth/approle/role/tracker/role-id)
+first_secret_id=$(bao "$deployer_token" write -force -field=secret_id auth/approle/role/tracker/secret-id)
+tracker_token=$(login "$role_id" "$first_secret_id")
+
+read_own_secret() {
+    [[ $(bao "$tracker_token" kv get -field=DB_PASSWORD secret/tracker) == of-the-tracker ]]
+}
+check "the tracker reads its own secrets" read_own_secret
+check "the tracker cannot read the secrets of another service" \
+    denied bao "$tracker_token" kv get "secret/$OTHER_SERVICE"
+check "the tracker cannot change its own secrets" \
+    denied bao "$tracker_token" kv put secret/tracker DB_PASSWORD=changed
+check "the tracker cannot issue a secret id" \
+    denied bao "$tracker_token" write -force auth/approle/role/tracker/secret-id
+check "the deployer cannot read a secret" \
+    denied bao "$deployer_token" read secret/data/tracker
+check "the deployer cannot change a policy" \
+    denied bao "$deployer_token" policy write tracker /openbao/setup/policies/deployer.hcl
+check "the deployer renews its own token" \
+    bao "$deployer_token" token renew
+
+batch_token() {
+    [[ $(bao "$tracker_token" token lookup -field=type) == batch ]]
+}
+check "a service token is a batch token" batch_token
+
+# What a deploy does: issue a new secret id, then destroy every other one.
+bao "$deployer_token" list -format=json auth/approle/role/tracker/secret-id >"$work/before.json"
+second_secret_id=$(bao "$deployer_token" write -force -field=secret_id auth/approle/role/tracker/secret-id)
+python3 -c 'import json, sys; print("\n".join(json.load(sys.stdin)))' <"$work/before.json" |
+    while read -r accessor; do
+        bao "$deployer_token" write auth/approle/role/tracker/secret-id-accessor/destroy \
+            secret_id_accessor="$accessor" >/dev/null
+    done
+
+previous_secret_id_is_refused() {
+    ! login "$role_id" "$first_secret_id" >"$work/login" 2>&1 && grep -q "invalid role or secret ID" "$work/login"
+}
+check "a destroyed secret id no longer logs in" previous_secret_id_is_refused
+check "the new secret id logs in" login "$role_id" "$second_secret_id"
+
+if ((failures > 0)); then
+    die "$failures check(s) failed"
+fi
+echo "every check passed"

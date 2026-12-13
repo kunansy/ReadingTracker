@@ -7,7 +7,8 @@ from pathlib import Path
 import environs
 import pytest
 
-from tests.conftest import TEST_ENVIRONMENT
+from tests.conftest import TEST_ENVIRONMENT, TEST_SECRETS, FakeSecretSource
+from tracker import secret_store
 from tracker.common import settings
 
 
@@ -24,10 +25,22 @@ def load_settings(monkeypatch, tmp_path):
     # the developer's .env must never fill the gaps a test leaves on purpose
     monkeypatch.setattr(environs.Env, "read_env", lambda *_args, **_kwargs: False)
 
-    def _load(*, without: tuple[str, ...] = (), **overrides: str):
-        environment = {**TEST_ENVIRONMENT, **overrides}
+    def _load(
+        *,
+        without: tuple[str, ...] = (),
+        stray_environment: dict[str, str] | None = None,
+        **overrides: str,
+    ):
+        """Names of `TEST_SECRETS` go to the secret source, the rest to the environment."""
+        values = {**TEST_ENVIRONMENT, **TEST_SECRETS, **overrides}
         for name in without:
-            del environment[name]
+            del values[name]
+        secrets = {k: v for k, v in values.items() if k in TEST_SECRETS}
+        environment = {k: v for k, v in values.items() if k not in TEST_SECRETS}
+        environment.update(stray_environment or {})
+        monkeypatch.setattr(
+            secret_store, "open_source", lambda _env: FakeSecretSource(secrets)
+        )
 
         os.environ.clear()
         os.environ.update(environment)
@@ -138,7 +151,7 @@ def test_unsupported_isolation_level_is_rejected(load_settings, level):
 
 
 def test_short_auth_secret_key_is_rejected(load_settings):
-    with pytest.raises(environs.EnvValidationError, match="at least 32 characters"):
+    with pytest.raises(secret_store.InvalidSecretError, match="at least 32 characters"):
         load_settings(AUTH_SECRET_KEY="x" * 31)
 
 
@@ -149,21 +162,31 @@ def test_auth_secret_key_of_minimum_length_is_accepted(load_settings):
 @pytest.mark.parametrize(
     "name",
     [
-        "AUTH_SECRET_KEY",
         "DB_HOST",
         "DB_PORT",
         "DB_NAME",
         "DB_USERNAME",
-        "DB_PASSWORD",
         "MANTICORE_MYSQL_HOST",
         "BACKUP_HOST",
         "BACKUP_PORT",
-        "YOUTUBE_API_KEY",
     ],
 )
 def test_missing_required_variable_is_an_error(load_settings, name):
     with pytest.raises(environs.EnvError, match=f'"{name}" not set'):
         load_settings(without=(name,))
+
+
+@pytest.mark.parametrize("name", ["AUTH_SECRET_KEY", "DB_PASSWORD", "YOUTUBE_API_KEY"])
+def test_missing_secret_is_an_error(load_settings, name):
+    with pytest.raises(secret_store.SecretsUnavailableError, match=name):
+        load_settings(without=(name,))
+
+
+@pytest.mark.parametrize("name", ["AUTH_SECRET_KEY", "DB_PASSWORD", "YOUTUBE_API_KEY"])
+def test_secret_in_the_environment_is_ignored(load_settings, name):
+    loaded = load_settings(stray_environment={name: "from-the-environment" * 3})
+
+    assert getattr(loaded, name) == TEST_SECRETS[name]
 
 
 @pytest.mark.parametrize(
