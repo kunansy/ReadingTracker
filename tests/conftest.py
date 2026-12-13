@@ -31,7 +31,6 @@ TEST_ENVIRONMENT = {
     "BACKUP_PORT": "1",
     "YOUTUBE_API_URL": "https://youtube.test/v3/videos",
     "YOUTUBE_API_KEY": "test-youtube-key",
-    "EX_DARKMODE_ENABLE": "15:00:00",
 }
 
 os.environ.update(TEST_ENVIRONMENT)

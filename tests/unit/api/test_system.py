@@ -7,6 +7,7 @@ import pytest
 from tests.unit.api import factories
 from tracker.backup import client as backup_client
 from tracker.common import database, workers
+from tracker.common.theme import Theme
 from tracker.models import enums
 from tracker.reading_log import (
     db as logs_db,
@@ -161,7 +162,9 @@ async def test_reading_progress_graphic(client, mocker):
 
     assert response.status_code == 200
     assert response.json() == {"image": "aW1hZ2U="}
-    create.assert_awaited_once_with(material_id=factories.MATERIAL_ID, last_days=7)
+    create.assert_awaited_once_with(
+        material_id=factories.MATERIAL_ID, last_days=7, theme=Theme.light
+    )
 
 
 @pytest.mark.parametrize(
@@ -213,7 +216,7 @@ async def test_outline_percentage_graphic(client, mocker):
 
     assert response.status_code == 200
     assert response.json() == {"image": "aW1hZ2U="}
-    create.assert_awaited_once_with()
+    create.assert_awaited_once_with(theme=Theme.light)
 
 
 @pytest.fixture
@@ -248,7 +251,9 @@ async def test_reading_trend_graphic(client, reading_trend):
     reading_trend["get_stat"].assert_awaited_once_with(span_size=2)
     reading_trend["get_dates"].assert_awaited_once_with()
     reading_trend["create"].assert_called_once_with(
-        reading_trend["stat"], completion_dates=reading_trend["completion_dates"]
+        reading_trend["stat"],
+        theme=Theme.light,
+        completion_dates=reading_trend["completion_dates"],
     )
 
 
@@ -280,7 +285,7 @@ async def test_total_read_graphic(client, mocker):
     assert response.status_code == 200
     assert response.json() == {"image": IMAGE}
     get_stat.assert_awaited_once_with(span_size=3)
-    create.assert_called_once_with(stat)
+    create.assert_called_once_with(stat, theme=Theme.light)
 
 
 @pytest.mark.parametrize(
@@ -332,7 +337,7 @@ class TestTrendGraphic:
             },
         }
         get_stat.assert_awaited_once_with(span_size=3)
-        create.assert_called_once_with(stat)
+        create.assert_called_once_with(stat, theme=Theme.light)
 
     async def test_summary_of_an_all_zero_span(
         self, client, mocker, path, get_statistics, create_graphic
@@ -369,6 +374,103 @@ class TestTrendGraphic:
         assert response.status_code == 500
         assert response.json() == {"detail": "Database error"}
         create.assert_not_called()
+
+
+PROGRESS_PARAMS = {"material_id": str(factories.MATERIAL_ID), "last_days": 7}
+THEMED_GRAPHICS = [
+    ("reading-progress", PROGRESS_PARAMS, "db.create_reading_graphic"),
+    ("outline-percentage", {}, "db.create_outline_percentage_graphic"),
+    ("reading-trend", {"last_days": 2}, "trends.create_reading_graphic"),
+    ("notes-trend", {"last_days": 2}, "trends.create_notes_graphic"),
+    (
+        "completed-materials-trend",
+        {"last_days": 2},
+        "trends.create_completed_materials_graphic",
+    ),
+    (
+        "repeated-materials-trend",
+        {"last_days": 2},
+        "trends.create_repeated_materials_graphic",
+    ),
+    (
+        "outlined-materials-trend",
+        {"last_days": 2},
+        "trends.create_outlined_materials_graphic",
+    ),
+    ("total-read", {"last_days": 2}, "trends.create_total_read_graphic"),
+]
+
+
+@pytest.fixture
+def graphics(mocker):
+    """Every graphic renderer, keyed like `THEMED_GRAPHICS`, with its statistics stubbed."""
+    for get_statistics in (
+        "get_span_reading_statistics",
+        "get_span_notes_statistics",
+        "get_span_completed_materials_statistics",
+        "get_span_repeated_materials_statistics",
+        "get_span_outlined_materials_statistics",
+    ):
+        mocker.patch.object(
+            trends, get_statistics, mocker.AsyncMock(return_value=_span(4, 5))
+        )
+    mocker.patch.object(
+        trends, "get_span_total_read_statistics", mocker.AsyncMock(return_value={DAY: 10})
+    )
+    mocker.patch.object(logs_db, "get_completion_dates", mocker.AsyncMock(return_value={}))
+
+    renderers = {}
+    for name in ("create_reading_graphic", "create_outline_percentage_graphic"):
+        renderers[f"db.{name}"] = mocker.patch.object(
+            system_db, name, mocker.AsyncMock(return_value=IMAGE)
+        )
+    for name in (
+        "create_reading_graphic",
+        "create_notes_graphic",
+        "create_completed_materials_graphic",
+        "create_repeated_materials_graphic",
+        "create_outlined_materials_graphic",
+        "create_total_read_graphic",
+    ):
+        renderers[f"trends.{name}"] = mocker.patch.object(
+            trends, name, mocker.Mock(return_value=IMAGE)
+        )
+    return renderers
+
+
+@pytest.mark.parametrize(
+    ("path", "params", "renderer"),
+    THEMED_GRAPHICS,
+    ids=[path for path, _, _ in THEMED_GRAPHICS],
+)
+class TestGraphicTheme:
+    @pytest.mark.parametrize(
+        ("query", "theme"),
+        [({}, Theme.light), ({"theme": "light"}, Theme.light), ({"theme": "dark"}, Theme.dark)],
+        ids=["omitted", "light", "dark"],
+    )
+    async def test_theme_is_passed_to_the_renderer(
+        self, client, graphics, path, params, renderer, query, theme
+    ):
+        response = await client.get(f"{BASE}/graphics/{path}", params=params | query)
+
+        assert response.status_code == 200
+        assert response.json()["image"] == IMAGE
+        [call] = graphics[renderer].call_args_list
+        assert call.kwargs["theme"] is theme
+        assert sum(len(mock.call_args_list) for mock in graphics.values()) == 1
+
+    @pytest.mark.parametrize("theme", ["sepia", "Dark", ""], ids=["unknown", "case", "empty"])
+    async def test_unknown_theme_is_rejected(
+        self, client, graphics, path, params, renderer, theme
+    ):
+        response = await client.get(
+            f"{BASE}/graphics/{path}", params=params | {"theme": theme}
+        )
+
+        assert response.status_code == 422
+        assert response.json()["detail"].startswith("query.theme: ")
+        assert [mock.call_count for mock in graphics.values()] == [0] * 8
 
 
 @pytest.fixture

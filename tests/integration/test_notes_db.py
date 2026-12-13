@@ -8,6 +8,7 @@ import sqlalchemy.sql as sa
 from tests.integration import factories, helpers
 from tracker.common import database, sort_keys
 from tracker.common.pagination import PageParams
+from tracker.common.theme import Theme
 from tracker.models import enums, models
 from tracker.notes import db as notes_db
 
@@ -1016,7 +1017,11 @@ async def test_link_notes_collects_the_whole_linked_group_from_any_note(
 ):
     notes = await _notes_by_id()
 
-    graph = notes_db.link_notes(note_id=linked_notes[start], notes=notes)
+    graph = notes_db.link_notes(
+        note_id=linked_notes[start],
+        notes=notes,
+        color="black",
+    )
 
     assert set(graph.nodes) == {
         str(linked_notes[name]) for name in ("root", "child", "grandchild", "foreign")
@@ -1035,7 +1040,11 @@ async def test_link_notes_of_a_note_without_links_is_a_single_node(
 ):
     notes = await _notes_by_id()
 
-    graph = notes_db.link_notes(note_id=linked_notes["lonely"], notes=notes)
+    graph = notes_db.link_notes(
+        note_id=linked_notes["lonely"],
+        notes=notes,
+        color="black",
+    )
 
     assert dict(graph.nodes) == {
         str(linked_notes["lonely"]): {
@@ -1082,6 +1091,7 @@ async def test_create_material_graph_highlights_notes_of_other_materials(
         material_id=material_id,
         material_notes={uuid.UUID(note_id) for note_id in material_notes},
         notes=notes,
+        highlight_color="black",
     )
 
     assert set(graph.nodes) == {str(note_id) for note_id in linked_notes.values()}
@@ -1105,6 +1115,7 @@ async def test_create_material_graph_of_a_material_without_notes_is_empty(
         material_id=material_id,
         material_notes=set(),
         notes=await _notes_by_id(),
+        highlight_color="black",
     )
 
     assert (len(graph.nodes), len(graph.edges)) == (0, 0)
@@ -1113,12 +1124,46 @@ async def test_create_material_graph_of_a_material_without_notes_is_empty(
 async def test_create_graphic_renders_the_graph_of_stored_notes(linked_notes):
     graph = notes_db.link_all_notes(await notes_db.get_notes())
 
-    html = notes_db.create_graphic(graph, height="80vh")
+    html = notes_db.create_graphic(graph, theme=Theme.light, height="80vh")
 
     assert html.lstrip().startswith("<html>")
     for note_id in linked_notes.values():
         assert str(note_id) in html
     assert '"hover": true' in html
+
+
+@pytest.mark.parametrize(
+    ("theme", "background", "font_colour", "highlight"),
+    [
+        pytest.param(Theme.light, "#ffffff", "#343434", "black", id="light"),
+        pytest.param(Theme.dark, "#121416", "#e6e6e6", "#e6e6e6", id="dark"),
+    ],
+)
+async def test_material_graph_of_stored_notes_is_drawn_in_the_theme(
+    linked_notes,
+    material_id,
+    theme,
+    background,
+    font_colour,
+    highlight,
+):
+    notes = await _notes_by_id()
+    graph = notes_db.create_material_graph(
+        material_id=material_id,
+        material_notes={
+            note_id for note_id, note in notes.items() if note.material_id == material_id
+        },
+        notes=notes,
+        highlight_color=notes_db.GRAPH_PALETTES[theme].highlight,
+    )
+
+    html = notes_db.create_graphic(graph, theme=theme, height="80vh")
+
+    assert graph.nodes[str(linked_notes["foreign"])]["color"] == highlight
+    style = f"<style>html, body, .card {{ background-color: {background}; }}"
+    assert html.index("<head>") < html.index(style) < html.index("</head>")
+    assert f"background-color: {background};" in html
+    assert html.count(f'"font": {{"color": "{font_colour}"}}') == len(linked_notes)
 
 
 async def test_stored_note_renders_its_derived_fields(material_id):

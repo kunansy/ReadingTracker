@@ -2,7 +2,7 @@ import asyncio
 import datetime as dt
 from collections import defaultdict
 from collections.abc import Collection, Iterable
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 import sqlalchemy.sql as sa
@@ -14,6 +14,7 @@ lazy from pyvis.network import Network
 from tracker.common import database, pagination, sort_keys
 from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
+from tracker.common.theme import Theme
 from tracker.models import enums, models
 from tracker.notes import schemas
 
@@ -523,7 +524,7 @@ def link_notes(
     *,
     note_id: UUID,
     notes: dict[UUID, Note],
-    color: str | None = "black",
+    color: str | None,
 ) -> nx.DiGraph:
     logger.debug("Linking %s notes from the %s", len(notes), note_id)
 
@@ -568,6 +569,7 @@ def create_material_graph(
     material_id: UUID,
     material_notes: set[UUID],
     notes: dict[UUID, Note],
+    highlight_color: str,
 ) -> nx.DiGraph:
     graph = nx.DiGraph()
     while material_notes:
@@ -579,7 +581,12 @@ def create_material_graph(
 
         graph = nx.compose(graph, note_graph)
 
-    _highlight_other_material_notes(graph=graph, notes=notes, material_id=material_id)
+    _highlight_other_material_notes(
+        graph=graph,
+        notes=notes,
+        material_id=material_id,
+        color=highlight_color,
+    )
 
     return graph
 
@@ -589,7 +596,7 @@ def _highlight_other_material_notes(
     graph: nx.DiGraph,
     material_id: UUID,
     notes: dict[UUID, Note],
-    color: str | None = "black",
+    color: str,
 ) -> None:
     notes_from_other_material = {
         note_id: {"color": color}
@@ -600,23 +607,64 @@ def _highlight_other_material_notes(
     nx.set_node_attributes(graph, notes_from_other_material)
 
 
-def create_graphic(graph: nx.DiGraph, **kwargs) -> str:
+class GraphPalette(NamedTuple):
+    background: str
+    text: str
+    border: str
+    # The colour of the note a graph is built from, or of a note of another material.
+    highlight: str
+
+
+# The dark values mirror the tokens of frontend/src/styles/tokens.css.
+GRAPH_PALETTES: frozendict[Theme, GraphPalette] = frozendict(
+    {
+        Theme.light: GraphPalette(
+            background="#ffffff",
+            text="#343434",
+            border="lightgray",
+            highlight="black",
+        ),
+        Theme.dark: GraphPalette(
+            background="#121416",
+            text="#e6e6e6",
+            border="#3a4047",
+            highlight="#e6e6e6",
+        ),
+    },
+)
+
+
+def _paint_page(html: str, palette: GraphPalette) -> str:
+    """Colour the page around the canvas: pyvis themes the canvas only."""
+    style = (
+        "<style>"
+        f"html, body, .card {{ background-color: {palette.background}; }} "
+        f".card, #mynetwork {{ border-color: {palette.border}; }}"
+        "</style>"
+    )
+    return html.replace("</head>", f"{style}</head>", 1)
+
+
+def create_graphic(graph: nx.DiGraph, *, theme: Theme, **kwargs) -> str:
     logger.debug(
         "Creating graphic for graph with %s nodes, %s edges",
         len(graph.nodes),
         len(graph.edges),
     )
 
+    palette = GRAPH_PALETTES[theme]
     net = Network(
         cdn_resources="remote",
         directed=True,
         neighborhood_highlight=True,
+        bgcolor=palette.background,
+        font_color=palette.text,
         **kwargs,
     )
     net.options = {"interaction": {"hover": True}}
     net.from_nx(graph)
 
-    resp = net.generate_html()
+    resp = _paint_page(net.generate_html(), palette)
 
     logger.debug("Graphic created")
     return resp

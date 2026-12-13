@@ -3,11 +3,11 @@ from typing import NamedTuple
 from uuid import UUID
 
 import sqlalchemy.sql as sa
-lazy import matplotlib.pyplot as plt
 lazy import matplotlib.ticker as mtick
 lazy import numpy as np
 
-from tracker.common import database, settings
+from tracker.common import database
+from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
 from tracker.models import enums, models
 from tracker.reading_log import (
@@ -35,28 +35,26 @@ async def _get_graphic_data(*, material_id: UUID, last_days: int) -> ReadingData
     return ReadingData(counts[-last_days:], dates[-last_days:])
 
 
-def _set_plot_style() -> None:
-    if dt.datetime.now(tz=dt.UTC).time() >= settings.EX_DARKMODE_ENABLE:
-        plt.style.use("dark_background")
-    else:
-        plt.style.use("default")
-
-
-async def create_reading_graphic(*, material_id: UUID, last_days: int) -> str:
+async def create_reading_graphic(
+    *,
+    material_id: UUID,
+    last_days: int,
+    theme: Theme,
+) -> str:
     material = await materials_db.get_material(material_id=material_id)
 
     data = await _get_graphic_data(material_id=material_id, last_days=last_days)
     total_pages_read = data.counts[-1] if data.counts else 0
     material_pages = material.pages
 
-    _set_plot_style()
-    fig, ax = figures.create_figure()
+    palette = figures.PALETTES[theme]
+    fig, ax = figures.create_figure(theme)
 
-    line = ax.axhline(y=material.pages, color="r", linestyle="-")
+    line = ax.axhline(y=material.pages, color=palette.limit_line, linestyle="-")
     line.set_label(f"Overall {material.pages} items")
 
-    bar = ax.bar(data.dates, data.counts, width=1, edgecolor="white")  # type: ignore[arg-type]
-    ax.bar_label(bar)
+    bar = ax.bar(data.dates, data.counts, width=1, edgecolor=palette.background)  # type: ignore[arg-type]
+    ax.bar_label(bar, color=palette.text)
 
     ax.set_title("Total items completed")
     ax.set_ylabel("Items count")
@@ -70,7 +68,7 @@ async def create_reading_graphic(*, material_id: UUID, last_days: int) -> str:
             vline_x,
             ymin=last_rect.get_height(),
             ymax=material.pages,
-            color="black",
+            color=palette.marker_line,
             linestyles="solid",
             label=f"{remains} items remains",
         )
@@ -78,7 +76,7 @@ async def create_reading_graphic(*, material_id: UUID, last_days: int) -> str:
     ax.set(ylim=(0, material_pages + material_pages * 0.1))
     ax.legend()
 
-    return figures.render_svg_base64(fig)
+    return figures.render_themed_svg_base64(fig, theme)
 
 
 async def _calculate_outline_percentage() -> dict[
@@ -106,7 +104,7 @@ async def _calculate_outline_percentage() -> dict[
     return outline_percentage
 
 
-async def create_outline_percentage_graphic() -> str:
+async def create_outline_percentage_graphic(*, theme: Theme) -> str:
     stat = await _calculate_outline_percentage()
     material_types = sorted(enums.MaterialTypesEnum)
     species = [material_type.value for material_type in material_types]
@@ -123,21 +121,21 @@ async def create_outline_percentage_graphic() -> str:
 
     width = 0.6
 
-    _set_plot_style()
-    fig, ax = figures.create_figure()
+    palette = figures.PALETTES[theme]
+    fig, ax = figures.create_figure(theme)
     bottom = np.zeros(len(species))
 
     for label, percents in {"outlined": outlined, "not_outlined": not_outlined}.items():
         p = ax.bar(species, percents, width, label=label, bottom=bottom)
         bottom += percents
 
-        ax.bar_label(p, label_type="center")
+        ax.bar_label(p, label_type="center", color=palette.on_series)
 
     ax.set_title("Outline percentage")
     ax.yaxis.set_major_formatter(mtick.PercentFormatter())
     ax.legend()
 
-    return figures.render_svg_base64(fig)
+    return figures.render_themed_svg_base64(fig, theme)
 
 
 # Exact counts (not reltuples estimates) in one round trip.

@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from tests.unit.system.conftest import frozen_datetime_module
+from tracker.common.theme import Theme
 from tracker.system import schemas
 
 
@@ -44,6 +45,18 @@ class TestLastDaysRequests:
         with pytest.raises(ValidationError, match="last_days"):
             model()
 
+    def test_theme_defaults_to_light(self, model):
+        assert model(last_days=1).theme is Theme.light
+
+    @pytest.mark.parametrize(("value", "theme"), [("light", Theme.light), ("dark", Theme.dark)])
+    def test_theme_is_parsed(self, model, value, theme):
+        assert model(last_days=1, theme=value).theme is theme
+
+    @pytest.mark.parametrize("value", ["sepia", "Dark", "", None])
+    def test_unknown_theme_is_rejected(self, model, value):
+        with pytest.raises(ValidationError, match="theme"):
+            model(last_days=1, theme=value)
+
 
 class TestGetReadingProgressGraphicRequest:
     def test_valid_request(self):
@@ -53,6 +66,31 @@ class TestGetReadingProgressGraphicRequest:
         )
 
         assert (request.material_id, request.last_days) == (UUID(int=1), 1)
+
+    def test_theme_defaults_to_light(self):
+        request = schemas.GetReadingProgressGraphicRequest(
+            material_id=UUID(int=1),
+            last_days=1,
+        )
+
+        assert request.theme is Theme.light
+
+    def test_dark_theme_is_parsed(self):
+        request = schemas.GetReadingProgressGraphicRequest(
+            material_id=UUID(int=1),
+            last_days=1,
+            theme="dark",
+        )
+
+        assert request.theme is Theme.dark
+
+    def test_unknown_theme_is_rejected(self):
+        with pytest.raises(ValidationError, match="theme"):
+            schemas.GetReadingProgressGraphicRequest(
+                material_id=UUID(int=1),
+                last_days=1,
+                theme="sepia",
+            )
 
     @pytest.mark.parametrize("last_days", [0, -1])
     def test_non_positive_last_days_is_rejected(self, last_days):

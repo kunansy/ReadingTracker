@@ -7,6 +7,7 @@ import pytest
 from matplotlib.axes import Axes
 
 from tests.integration import factories, helpers
+from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
 from tracker.models import enums, models
 from tracker.notes import db as notes_db
@@ -384,6 +385,7 @@ async def test_reading_graphic_marks_completion_days_green(mocker):
 
     image = trends.create_reading_graphic(
         stat,
+        theme=Theme.light,
         completion_dates={
             uuid.uuid4(): helpers.at(helpers.day(-1), 18),
             None: helpers.at(DAY_BEFORE),
@@ -398,6 +400,56 @@ async def test_reading_graphic_marks_completion_days_green(mocker):
     assert barh.call_args.kwargs["color"] == ["steelblue", "green", "steelblue"]
 
 
+@pytest.mark.parametrize(
+    ("theme", "completion_colour", "other_colour", "mean_line", "background"),
+    [
+        pytest.param(Theme.light, "green", "steelblue", "#000000", "#ffffff", id="light"),
+        pytest.param(Theme.dark, "#6fcf7c", "#6cb6e6", "#e6e6e6", "#121416", id="dark"),
+    ],
+)
+async def test_reading_graphic_is_drawn_in_the_theme(
+    mocker,
+    theme,
+    completion_colour,
+    other_colour,
+    mean_line,
+    background,
+):
+    await _seed_reading_log()
+    stat = await trends.get_span_reading_statistics(span_size=3)
+    barh = mocker.spy(Axes, "barh")
+    axvline = mocker.spy(Axes, "axvline")
+
+    image = trends.create_reading_graphic(
+        stat,
+        theme=theme,
+        completion_dates={uuid.uuid4(): helpers.at(helpers.day(-1), 18)},
+    )
+
+    assert barh.call_args.kwargs["color"] == [other_colour, completion_colour, other_colour]
+    assert barh.call_args.kwargs["edgecolor"] == background
+    assert axvline.call_args.kwargs["color"] == mean_line
+    svg = base64.b64decode(image, validate=True).decode("utf-8")
+    assert svg.count(f"fill: {background}") == 3
+
+
+@pytest.mark.parametrize("name", ["notes", "completed", "repeated", "outlined", "total-read"])
+async def test_dark_graphics_have_no_light_theme_colours(name):
+    await _seed_reading_log()
+    if name == "total-read":
+        stat = await trends.get_span_total_read_statistics(span_size=3)
+        image = trends.create_total_read_graphic(stat, theme=Theme.dark)
+    else:
+        get_statistics, _, _ = WRAPPERS[name]
+        create_graphic, _ = GRAPHICS[name]
+        image = create_graphic(await get_statistics(span_size=SPAN_SIZE), theme=Theme.dark)
+
+    svg = base64.b64decode(image, validate=True).decode("utf-8")
+    assert "fill: #121416" in svg
+    assert "#ffffff" not in svg
+    assert "#000000" not in svg
+
+
 @pytest.mark.parametrize("completion_dates", [None, {}], ids=["none", "empty"])
 async def test_reading_graphic_without_completion_dates_uses_the_default_colour(
     mocker,
@@ -408,7 +460,11 @@ async def test_reading_graphic_without_completion_dates_uses_the_default_colour(
     barh = mocker.spy(Axes, "barh")
     axvline = mocker.spy(Axes, "axvline")
 
-    image = trends.create_reading_graphic(stat, completion_dates=completion_dates)
+    image = trends.create_reading_graphic(
+        stat,
+        theme=Theme.light,
+        completion_dates=completion_dates,
+    )
 
     assert _is_svg(image)
     assert barh.call_args.kwargs["color"] is None
@@ -434,7 +490,7 @@ async def test_span_graphics_are_drawn_from_the_statistics(mocker, name, is_seed
     set_title = mocker.spy(Axes, "set_title")
     set_xlim = mocker.spy(Axes, "set_xlim")
 
-    image = create_graphic(stat)
+    image = create_graphic(stat, theme=Theme.light)
 
     assert _is_svg(image)
     assert set_title.call_args.args[1] == title
@@ -450,7 +506,7 @@ async def test_total_read_graphic_is_drawn_from_the_statistics(mocker):
     stat = await trends.get_span_total_read_statistics(span_size=3)
     plot = mocker.spy(Axes, "plot")
 
-    image = trends.create_total_read_graphic(stat)
+    image = trends.create_total_read_graphic(stat, theme=Theme.light)
 
     assert _is_svg(image)
     assert plot.call_args.args[1:] == (
@@ -506,7 +562,7 @@ async def test_graphic_without_the_mean_line_has_no_legend(mocker):
     axvline = mocker.spy(Axes, "axvline")
     legend = mocker.spy(Axes, "legend")
 
-    image = trends._create_graphic(stat=stat, show_mean_line=False)
+    image = trends._create_graphic(stat=stat, theme=Theme.light, show_mean_line=False)
 
     assert _is_svg(image)
     assert axvline.call_count == 0
