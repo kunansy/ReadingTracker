@@ -1,5 +1,7 @@
 .complete-material-dialog {
-    border: var(--color-inverse) var(--border-width) solid;
+    border: var(--color-border-strong) var(--border-width) solid;
+    background-color: var(--color-surface);
+    color: var(--color-text);
     border-radius: var(--radius-md);
     padding: var(--space-md) var(--space-lg);
     width: min(32rem, calc(100vw - 2rem));

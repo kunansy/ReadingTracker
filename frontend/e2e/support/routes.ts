@@ -26,5 +26,6 @@ export const APP_ROUTES: readonly AppRoute[] = [
   { name: "system", path: "/system" },
   { name: "system-backup", path: "/system/backup" },
   { name: "system-restore", path: "/system/restore" },
+  { name: "system-settings", path: "/system/settings" },
   { name: "not-found", path: "/no-such-page" },
 ];

@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { chooseTheme } from "../../test/theme";
 import { SystemGraphicsPage } from "./SystemGraphicsPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -109,6 +110,7 @@ function renderPage(url = "/system/graphics") {
 }
 
 afterEach(() => {
+  chooseTheme("system");
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -223,5 +225,50 @@ describe("SystemGraphicsPage material titles", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Failed to load materials: boom");
     expect(await screen.findByText("Tracker statistics")).not.toBeNull();
+  });
+});
+
+describe("SystemGraphicsPage theme", () => {
+  const GRAPHICS = [
+    "reading-progress",
+    "reading-trend",
+    "total-read",
+    "outline-percentage",
+    "notes-trend",
+    "completed-materials-trend",
+    "repeated-materials-trend",
+    "outlined-materials-trend",
+  ];
+
+  function graphicThemes(fetchMock: ReturnType<typeof stubFetch>, theme: string): string[] {
+    return fetchMock.mock.calls
+      .map(([request]) => new URL(request.url))
+      .filter((url) => url.searchParams.get("theme") === theme)
+      .map((url) => url.pathname.replace("/api/v1/system/graphics/", ""))
+      .sort();
+  }
+
+  it("asks for every graphic in the light theme by default", async () => {
+    const fetchMock = stubFetch();
+    renderPage();
+
+    await waitFor(() => {
+      expect(graphicThemes(fetchMock, "light")).toEqual([...GRAPHICS].sort());
+    });
+    expect(graphicThemes(fetchMock, "dark")).toEqual([]);
+  });
+
+  it("asks for every graphic again when the theme changes", async () => {
+    const fetchMock = stubFetch();
+    renderPage();
+    await waitFor(() => {
+      expect(graphicThemes(fetchMock, "light")).toHaveLength(GRAPHICS.length);
+    });
+
+    chooseTheme("dark");
+
+    await waitFor(() => {
+      expect(graphicThemes(fetchMock, "dark")).toEqual([...GRAPHICS].sort());
+    });
   });
 });

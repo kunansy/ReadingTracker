@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap } from "../../api/client";
 import type { GetMaterialResponse, GetNoteLinksResponse, GetNoteResponse } from "../../api/schema";
+import { ArrowLeftIcon } from "../../components/ArrowLeftIcon";
 import { NetworkIframe } from "../../components/NetworkIframe";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { QueryStateFromResult } from "../../components/QueryState";
@@ -102,7 +103,9 @@ export function NotePage() {
                       to={`/notes/${linkTo.note_id}`}
                       title={linkTo.info}
                       aria-label={`Linked note: ${linkTo.info}`}
-                    />
+                    >
+                      <ArrowLeftIcon />
+                    </Link>
                   ) : null}
                 </div>
 
@@ -185,7 +188,9 @@ export function NotePage() {
                                 to={`/notes/${link.note_id}`}
                                 title={link.info}
                                 aria-label={`Note linking here: ${link.info}`}
-                              />
+                              >
+                                <ArrowLeftIcon />
+                              </Link>
                             ))}
                           </div>
                         ) : null}

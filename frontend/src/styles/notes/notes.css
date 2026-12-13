@@ -81,8 +81,8 @@ h4.chapter_number {
 }
 
 .material_divider {
-    color: var(--color-inverse);
-    background-color: var(--color-inverse);
+    color: var(--color-border-strong);
+    background-color: var(--color-border-strong);
     margin-top: var(--space-2xl);
 }
 
@@ -157,10 +157,18 @@ div.note {
 
 .note-link {
     display: block;
-    content: url("../left-arrow.png");
+    color: var(--color-text);
+    line-height: 0;
+    transition: color var(--duration-fast);
+}
+.note-link:focus-visible {
+    color: var(--color-accent);
 }
 
 @media (hover: hover) {
+    .note-link:hover {
+        color: var(--color-accent);
+    }
     div.menu a:hover {
         text-decoration: none;
         color: var(--color-accent);

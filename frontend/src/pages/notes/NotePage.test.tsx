@@ -28,7 +28,9 @@ function json(body: unknown, status = 200): Promise<Response> {
   );
 }
 
-function stubFetch(note: { tags: string[]; link_id: string | null }) {
+const NO_LINKS = { link_to: null, links: [], next_token: null, page_size: 10 };
+
+function stubFetch(note: { tags: string[]; link_id: string | null }, links: object = NO_LINKS) {
   vi.stubGlobal(
     "fetch",
     vi.fn((request: Request) => {
@@ -51,7 +53,7 @@ function stubFetch(note: { tags: string[]; link_id: string | null }) {
         });
       }
       if (path === "/api/v1/notes/links") {
-        return json({ link_to: null, links: [], next_token: null, page_size: 10 });
+        return json(links);
       }
       return json({ detail: "not stubbed" }, 404);
     }),
@@ -100,5 +102,31 @@ describe("NotePage note references", () => {
 
     expect(screen.queryByRole("link", { name: /^#/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /^\[\[/ })).toBeNull();
+  });
+});
+
+describe("NotePage note links", () => {
+  it("draws the notes linked in both directions as named arrows", async () => {
+    const linkingId = "3e4fc59d-5313-4615-9290-e8668abe2fc2";
+    stubFetch(
+      { tags: [], link_id: LINKED_NOTE_ID },
+      {
+        link_to: { note_id: LINKED_NOTE_ID, info: "target note" },
+        links_from: [{ note_id: linkingId, info: "source note" }],
+        next_token: null,
+        page_size: 10,
+      },
+    );
+    renderPage();
+
+    const linkTo = await screen.findByRole("link", { name: "Linked note: target note" });
+    const linkFrom = screen.getByRole("link", { name: "Note linking here: source note" });
+
+    expect(linkTo.getAttribute("href")).toBe(`/notes/${LINKED_NOTE_ID}`);
+    expect(linkFrom.getAttribute("href")).toBe(`/notes/${linkingId}`);
+    for (const link of [linkTo, linkFrom]) {
+      expect(link.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1);
+      expect(link.querySelector("img")).toBeNull();
+    }
   });
 });

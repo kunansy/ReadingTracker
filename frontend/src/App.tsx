@@ -12,6 +12,7 @@ import { NotesLayout } from "./components/NotesLayout";
 import { ReadingLogLayout } from "./components/ReadingLogLayout";
 import { CardsLayout } from "./components/CardsLayout";
 import { SystemLayout } from "./components/SystemLayout";
+import { ThemeSync } from "./theme/ThemeSync";
 
 const AddMaterialPage = lazy(() =>
   import("./pages/materials/AddMaterialPage").then((m) => ({ default: m.AddMaterialPage })),
@@ -82,6 +83,9 @@ const SystemBackupPage = lazy(() =>
 const SystemRestorePage = lazy(() =>
   import("./pages/system/SystemRestorePage").then((m) => ({ default: m.SystemRestorePage })),
 );
+const SystemSettingsPage = lazy(() =>
+  import("./pages/system/SystemSettingsPage").then((m) => ({ default: m.SystemSettingsPage })),
+);
 
 const defaultQueryClient = createQueryClient();
 
@@ -92,6 +96,7 @@ type AppProps = {
 export function App({ queryClient = defaultQueryClient }: AppProps) {
   return (
     <QueryClientProvider client={queryClient}>
+      <ThemeSync />
       <ContextMenuProvider>
         <Routes>
           <Route path="/" element={<Navigate to="/materials" replace />} />
@@ -127,6 +132,7 @@ export function App({ queryClient = defaultQueryClient }: AppProps) {
               <Route index element={<SystemGraphicsPage />} />
               <Route path="backup" element={<SystemBackupPage />} />
               <Route path="restore" element={<SystemRestorePage />} />
+              <Route path="settings" element={<SystemSettingsPage />} />
             </Route>
           </Route>
           <Route path="*" element={<NotFoundPage />} />

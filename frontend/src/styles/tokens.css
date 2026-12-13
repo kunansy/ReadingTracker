@@ -3,23 +3,55 @@
  * viewport, capped at 32px on a native 4K one. Sizes below are rem-based so they follow it.
  */
 :root {
-    --color-text: #000;
-    --color-surface: #fff;
-    --color-inverse: #000;
-    --color-on-inverse: #fff;
-    --color-accent: #004e7c;
-    --color-muted-surface: #f1f1f1;
-    --color-muted-surface-active: #dedede;
-    --color-code-surface: #f6f8fa;
-    --color-backdrop: rgba(0, 0, 0, 0.35);
-    --color-shadow: rgba(0, 0, 0, 0.5);
-    --color-shadow-soft: rgba(0, 0, 0, 0.35);
-    --color-error-surface: #f2dede;
-    --color-error-border: #ebccd1;
-    --color-error-text: #a94442;
-    --color-success-surface: #dff0d8;
-    --color-success-border: #d6e9c6;
-    --color-success-text: #3c763d;
+    color-scheme: light dark;
+
+    --color-text: light-dark(#000, #e6e6e6);
+    --color-muted-text: light-dark(#6c757d, #a3abb3);
+    --color-surface: light-dark(#fff, #121416);
+    --color-field-surface: light-dark(#fff, #1c1f22);
+    --color-field-ring: light-dark(transparent, #3a4047);
+    --color-inverse: light-dark(#000, #e6e6e6);
+    --color-on-inverse: light-dark(#fff, #121416);
+    --color-accent: light-dark(#004e7c, #6cb6e6);
+    --color-link: light-dark(#0069d9, #6cb6e6);
+    --color-link-hover: light-dark(#004a99, #9bd0f5);
+    --color-muted-surface: light-dark(#f1f1f1, #1c1f22);
+    --color-muted-surface-active: light-dark(#dedede, #2a2e32);
+    --color-code-surface: light-dark(#f6f8fa, #1c2024);
+    --color-code-text: light-dark(#212529, #e6e6e6);
+    --color-code-inline: light-dark(#c2255c, #e83e8c);
+    --color-chip-surface: light-dark(#eee, #2a2e32);
+    --color-overlay-muted: light-dark(rgba(220, 220, 220, 0.5), rgba(255, 255, 255, 0.08));
+    --color-menu-text: light-dark(#111, #e6e6e6);
+
+    --color-border: light-dark(#ccc, #3a4047);
+    --color-border-item: light-dark(#333, #5c636b);
+    --color-border-strong: light-dark(#000, #5c636b);
+    --color-divider: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14));
+
+    /* The header and the footer stay dark in both themes. */
+    --color-header-surface: light-dark(#000, #1c1f22);
+    --color-on-header: light-dark(#fff, #e6e6e6);
+    --color-header-outline: rgba(255, 255, 255, 0.35);
+    --color-header-hover: rgba(255, 255, 255, 0.1);
+    --color-header-active: rgba(255, 255, 255, 0.16);
+    --color-header-pressed: rgba(255, 255, 255, 0.24);
+
+    --color-backdrop: light-dark(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.6));
+    --color-shadow: light-dark(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.6));
+    --color-shadow-soft: light-dark(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.6));
+    --color-shadow-fab: light-dark(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.6));
+    --color-shadow-raised: light-dark(rgba(33, 33, 33, 0.5), rgba(140, 170, 200, 0.22));
+
+    --color-error-surface: light-dark(#f2dede, #3a1f21);
+    --color-error-border: light-dark(#ebccd1, #6b3034);
+    --color-error-text: light-dark(#a94442, #f1a9a7);
+    --color-success-surface: light-dark(#dff0d8, #1e3323);
+    --color-success-border: light-dark(#d6e9c6, #35573b);
+    --color-success-text: light-dark(#3c763d, #9fd6a3);
+    --color-warning-surface: light-dark(#fff3cd, #3b3212);
+    --color-warning-border: light-dark(#ffeaa7, #6b5a1e);
+    --color-mark-surface: light-dark(#fcf8e3, #57481a);
 
     --font-body: Roboto, "Open Sans", sans-serif;
     --font-mono:
@@ -52,8 +84,10 @@
     --radius-md: clamp(0.75rem, 1vw, 1.2rem);
     --radius-lg: clamp(1rem, 1.56vw, 1.75rem);
 
-    --shadow-field: 0 0 clamp(0.375rem, 1vw, 1.1rem) var(--color-shadow);
-    --shadow-raised: 0 0 clamp(1rem, 2.6vw, 2.9rem) rgba(33, 33, 33, 0.5);
+    /* The ring is transparent in the light theme; on a dark page a black glow alone is invisible. */
+    --shadow-ring: 0 0 0 1px var(--color-field-ring);
+    --shadow-field: var(--shadow-ring), 0 0 clamp(0.375rem, 1vw, 1.1rem) var(--color-shadow);
+    --shadow-raised: 0 0 clamp(1rem, 2.6vw, 2.9rem) var(--color-shadow-raised);
 
     --z-fab: 10;
     --z-header: 50;
@@ -65,4 +99,11 @@
     --safe-left: env(safe-area-inset-left, 0px);
 
     --duration-fast: 150ms;
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
 }

@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api, errorMessage, unwrap } from "../api/client";
 import { noteKeys } from "../notes/queries";
+import { keepAcrossThemeSwitch } from "../theme/themedQuery";
+import { useResolvedTheme } from "../theme/themePreference";
 
 type NetworkIframeProps = {
   noteId: string;
@@ -18,15 +20,18 @@ export function NetworkIframe({
   className = "iframe",
   title = "Networks graph",
 }: NetworkIframeProps) {
+  const theme = useResolvedTheme();
+  const queryKey = noteKeys.linksNetwork(noteId, theme);
   const graph = useQuery({
-    queryKey: noteKeys.linksNetwork(noteId),
+    queryKey,
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/notes/links-network", {
-          params: { query: { note_id: noteId } },
+          params: { query: { note_id: noteId, theme } },
           parseAs: "text",
         }),
       ),
+    placeholderData: keepAcrossThemeSwitch(queryKey),
   });
 
   if (graph.isPending) {

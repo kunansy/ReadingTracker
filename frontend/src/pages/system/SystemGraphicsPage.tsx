@@ -8,6 +8,8 @@ import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Comb
 import { useMaterialReadingNow, useReadMaterialTitles } from "../../materials/queries";
 import { systemKeys } from "../../system/queries";
 import { NO_TITLES } from "../../materials/queries";
+import { keepAcrossThemeSwitch } from "../../theme/themedQuery";
+import { useResolvedTheme } from "../../theme/themePreference";
 
 function SvgImg({ b64, title }: { b64: string; title: string }) {
   return (
@@ -53,6 +55,7 @@ function GraphicBlock({
     queryKey,
     queryFn: load,
     staleTime: 60_000,
+    placeholderData: keepAcrossThemeSwitch(queryKey),
   });
 
   return (
@@ -82,6 +85,7 @@ export function SystemGraphicsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const materialId = (searchParams.get("material_id") ?? "").trim();
   const lastDays = Number(searchParams.get("last_days") ?? "7") || 7;
+  const theme = useResolvedTheme();
 
   const materialReadingNowQ = useMaterialReadingNow();
 
@@ -248,11 +252,17 @@ export function SystemGraphicsPage() {
           {effectiveMaterialId ? (
             <GraphicBlock
               title="Reading progress"
-              queryKey={systemKeys.graphic("reading-progress", { effectiveMaterialId, lastDays })}
+              queryKey={systemKeys.graphic(
+                "reading-progress",
+                { effectiveMaterialId, lastDays },
+                theme,
+              )}
               load={() =>
                 unwrap(
                   api.GET("/api/v1/system/graphics/reading-progress", {
-                    params: { query: { material_id: effectiveMaterialId, last_days: lastDays } },
+                    params: {
+                      query: { material_id: effectiveMaterialId, last_days: lastDays, theme },
+                    },
                   }),
                 )
               }
@@ -268,11 +278,11 @@ export function SystemGraphicsPage() {
 
           <GraphicBlock
             title="Read pages"
-            queryKey={systemKeys.graphic("reading-trend", { lastDays })}
+            queryKey={systemKeys.graphic("reading-trend", { lastDays }, theme)}
             load={() =>
               unwrap(
                 api.GET("/api/v1/system/graphics/reading-trend", {
-                  params: { query: { last_days: lastDays } },
+                  params: { query: { last_days: lastDays, theme } },
                 }),
               )
             }
@@ -280,11 +290,11 @@ export function SystemGraphicsPage() {
 
           <GraphicBlock
             title="Total read"
-            queryKey={systemKeys.graphic("total-read", { lastDays })}
+            queryKey={systemKeys.graphic("total-read", { lastDays }, theme)}
             load={() =>
               unwrap(
                 api.GET("/api/v1/system/graphics/total-read", {
-                  params: { query: { last_days: lastDays } },
+                  params: { query: { last_days: lastDays, theme } },
                 }),
               )
             }
@@ -292,17 +302,23 @@ export function SystemGraphicsPage() {
 
           <GraphicBlock
             title="Outline percentage"
-            queryKey={systemKeys.graphic("outline-percentage")}
-            load={() => unwrap(api.GET("/api/v1/system/graphics/outline-percentage"))}
+            queryKey={systemKeys.graphic("outline-percentage", {}, theme)}
+            load={() =>
+              unwrap(
+                api.GET("/api/v1/system/graphics/outline-percentage", {
+                  params: { query: { theme } },
+                }),
+              )
+            }
           />
 
           <GraphicBlock
             title="Inserted notes"
-            queryKey={systemKeys.graphic("notes-trend", { lastDays })}
+            queryKey={systemKeys.graphic("notes-trend", { lastDays }, theme)}
             load={() =>
               unwrap(
                 api.GET("/api/v1/system/graphics/notes-trend", {
-                  params: { query: { last_days: lastDays } },
+                  params: { query: { last_days: lastDays, theme } },
                 }),
               )
             }
@@ -310,11 +326,11 @@ export function SystemGraphicsPage() {
 
           <GraphicBlock
             title="Completed materials"
-            queryKey={systemKeys.graphic("completed-materials-trend", { lastDays })}
+            queryKey={systemKeys.graphic("completed-materials-trend", { lastDays }, theme)}
             load={() =>
               unwrap(
                 api.GET("/api/v1/system/graphics/completed-materials-trend", {
-                  params: { query: { last_days: lastDays } },
+                  params: { query: { last_days: lastDays, theme } },
                 }),
               )
             }
@@ -322,11 +338,11 @@ export function SystemGraphicsPage() {
 
           <GraphicBlock
             title="Repeated materials"
-            queryKey={systemKeys.graphic("repeated-materials-trend", { lastDays })}
+            queryKey={systemKeys.graphic("repeated-materials-trend", { lastDays }, theme)}
             load={() =>
               unwrap(
                 api.GET("/api/v1/system/graphics/repeated-materials-trend", {
-                  params: { query: { last_days: lastDays } },
+                  params: { query: { last_days: lastDays, theme } },
                 }),
               )
             }
@@ -334,11 +350,11 @@ export function SystemGraphicsPage() {
 
           <GraphicBlock
             title="Outlined materials"
-            queryKey={systemKeys.graphic("outlined-materials-trend", { lastDays })}
+            queryKey={systemKeys.graphic("outlined-materials-trend", { lastDays }, theme)}
             load={() =>
               unwrap(
                 api.GET("/api/v1/system/graphics/outlined-materials-trend", {
-                  params: { query: { last_days: lastDays } },
+                  params: { query: { last_days: lastDays, theme } },
                 }),
               )
             }
