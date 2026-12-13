@@ -8,6 +8,7 @@ readonly FAIL2BAN_LOGIN_LOG=/var/log/nginx/kunansy.auth.log
 readonly KEYRINGS_DIR=/etc/apt/keyrings
 # deploy/system mirrors the layout of /.
 readonly SYSTEM_SOURCE_DIR="$DEPLOY_DIR/system"
+readonly SSH_HARDENING_CONFIG=/etc/ssh/sshd_config.d/10-tracker-hardening.conf
 readonly SYSTEM_BACKUP_DIR=/var/backups/tracker
 # Removed packages whose leftover config is safe to purge; anything else may own data.
 readonly LEGACY_NGINX_PACKAGES='^(nginx-common|libnginx-mod-.*)$'
@@ -89,17 +90,33 @@ configure_fail2ban() {
     sudo systemctl reload fail2ban
 }
 
-# install_system_files (in configure_repositories) drops in the SSH hardening config.
-# Validate before reload so a broken drop-in is caught here, not at the next sshd start.
+# The settings of the hardening file, spelled the way sshd -T prints them.
+ssh_hardening_settings() {
+    awk '!/^#/ && NF { $1 = tolower($1); print }' "$SYSTEM_SOURCE_DIR$SSH_HARDENING_CONFIG"
+}
+
+# install_system_files has already put the hardening file in place.
 configure_ssh() {
-    sudo sshd -t || die "sshd config is invalid after installing the hardening drop-in"
-    sudo systemctl reload ssh
+    local effective setting
+
+    # A file sshd refuses must not stay: the next start of sshd would fail and lock the VM.
+    if ! sudo sshd -t; then
+        sudo rm -f "$SSH_HARDENING_CONFIG"
+        die "sshd refuses its config with $SSH_HARDENING_CONFIG, the file is removed"
+    fi
+    # sshd keeps the first value it reads, so an earlier file silently wins.
+    effective=$(sudo sshd -T) || die "cannot read the effective sshd config"
+    while IFS= read -r setting; do
+        grep -qixF "$setting" <<<"$effective" ||
+            die "sshd does not apply '$setting', another file overrides $SSH_HARDENING_CONFIG"
+    done < <(ssh_hardening_settings)
+    sudo systemctl reload ssh || die "sshd did not reload"
 }
 
 configure_system() {
     configure_repositories
-    configure_fail2ban
     configure_ssh
+    configure_fail2ban
 }
 
 purge_removed_packages() {

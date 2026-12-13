@@ -150,6 +150,12 @@ fi
 
 ssh ${apply_ssh_options[@]+"${apply_ssh_options[@]}"} "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh $component"
 
+if [[ $component == system ]]; then
+    # ControlPath=none: a multiplexed connection would not meet the reloaded sshd.
+    ssh -o ControlPath=none -o ConnectTimeout=10 "$host" true ||
+        die "no new ssh connection to $host after the system deploy"
+fi
+
 if [[ $component == system && ${REBOOT:-} == 1 ]] && reboot_required; then
     echo "rebooting $host"
     boot_before=$(boot_id) || die "cannot read the boot id of $host"
