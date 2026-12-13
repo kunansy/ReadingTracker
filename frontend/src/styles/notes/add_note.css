@@ -28,8 +28,8 @@
     min-height: 2rem;
     margin: 0 0.25rem 0.25rem 0;
     padding: 0.125rem 0.5rem;
-    background: #fff3cd;
-    border: 1px solid #ffeaa7;
+    background: var(--color-warning-surface);
+    border: 1px solid var(--color-warning-border);
     border-radius: 0.25rem;
     color: var(--color-text);
     font-size: 0.875rem;
@@ -52,7 +52,7 @@
     flex: none;
     width: min(80vw, 22rem);
     padding: 1rem;
-    border: 2px solid #333;
+    border: 2px solid var(--color-border-item);
     border-radius: 0.75rem;
     overflow-wrap: anywhere;
     line-height: 1.4;
@@ -86,7 +86,7 @@
     padding: 0.25rem 0.5rem;
     border: 0;
     border-radius: 0.75rem;
-    background: #eee;
+    background: var(--color-chip-surface);
     color: inherit;
     font: inherit;
     cursor: pointer;
@@ -104,7 +104,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--color-surface);
-    border: 1px solid #ccc;
+    border: 1px solid var(--color-border);
 }
 .combobox__option {
     display: flex;
@@ -117,7 +117,7 @@
     font-style: italic;
 }
 .combobox__option[data-highlighted="true"] {
-    background: #eee;
+    background: var(--color-chip-surface);
 }
 
 @media (pointer: coarse) {

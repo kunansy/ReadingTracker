@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderPage } from "../test/tagInput";
+import { chooseTheme } from "../test/theme";
 import { NetworkIframe } from "./NetworkIframe";
 
 vi.mock("../api/client", async (importOriginal) => {
@@ -25,6 +26,7 @@ function html(status: number, body: string): Response {
 }
 
 afterEach(() => {
+  chooseTheme("system");
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -41,7 +43,25 @@ describe("NetworkIframe", () => {
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
     expect(frame.hasAttribute("src")).toBe(false);
     const url = new URL(fetchMock.mock.calls[0]![0].url);
-    expect(`${url.pathname}${url.search}`).toBe(`/api/v1/notes/links-network?note_id=${NOTE_ID}`);
+    expect(`${url.pathname}${url.search}`).toBe(
+      `/api/v1/notes/links-network?note_id=${NOTE_ID}&theme=light`,
+    );
+  });
+
+  it("asks for the graph in the chosen theme and redraws it in place on a switch", async () => {
+    const fetchMock = vi.fn(async (request: Request) =>
+      html(200, new URL(request.url).searchParams.get("theme") ?? ""),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage(<NetworkIframe noteId={NOTE_ID} />, "/");
+    expect((await screen.findByTitle("Networks graph")).getAttribute("srcdoc")).toBe("light");
+
+    chooseTheme("dark");
+
+    expect(screen.queryByText("Loading network graph…")).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByTitle("Networks graph").getAttribute("srcdoc")).toBe("dark");
+    });
   });
 
   it("shows the loading state before the graph arrives", () => {

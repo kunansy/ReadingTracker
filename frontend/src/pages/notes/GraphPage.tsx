@@ -4,20 +4,25 @@ import { useSearchParams } from "react-router-dom";
 
 import { api, unwrap } from "../../api/client";
 import { noteKeys } from "../../notes/queries";
+import { keepAcrossThemeSwitch } from "../../theme/themedQuery";
+import { useResolvedTheme } from "../../theme/themePreference";
 import { formText } from "../../utils/formText";
 
 export function GraphPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const materialId = searchParams.get("material_id") ?? "";
+  const theme = useResolvedTheme();
 
+  const queryKey = noteKeys.graph(materialId, theme);
   const q = useQuery({
-    queryKey: noteKeys.graph(materialId),
+    queryKey,
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/notes/graph", {
-          params: { query: { material_id: materialId || undefined } },
+          params: { query: { material_id: materialId || undefined, theme } },
         }),
       ),
+    placeholderData: keepAcrossThemeSwitch(queryKey),
   });
 
   const onSubmit = (e: SubmitEvent<HTMLFormElement>) => {

@@ -14,6 +14,37 @@ body {
 
 body {
     font-size: var(--text-base);
+    background-color: var(--color-surface);
+}
+
+/* Bootstrap's reboot paints these for a light page only. */
+a {
+    color: var(--color-link);
+}
+a:hover {
+    color: var(--color-link-hover);
+}
+pre {
+    color: var(--color-code-text);
+}
+code {
+    color: var(--color-code-inline);
+}
+pre code {
+    color: inherit;
+}
+hr {
+    border-top-color: var(--color-divider);
+}
+mark {
+    background-color: var(--color-mark-surface);
+    color: var(--color-text);
+}
+caption {
+    color: var(--color-muted-text);
+}
+.card {
+    background-color: var(--color-surface);
 }
 
 /* iOS Safari zooms the page when a focused control has a font size under 16px. */
@@ -33,7 +64,7 @@ pre {
 }
 
 header {
-    background-color: var(--color-inverse);
+    background-color: var(--color-header-surface);
     padding-top: var(--safe-top);
 }
 
@@ -45,7 +76,7 @@ header {
 }
 nav a {
     text-decoration: none;
-    color: var(--color-on-inverse);
+    color: var(--color-on-header);
     margin: auto;
     font-size: var(--text-lg);
 }
@@ -54,7 +85,7 @@ nav a {
     padding: 0;
     border: 0;
     background: none;
-    color: var(--color-on-inverse);
+    color: var(--color-on-header);
     font-size: var(--text-md);
     cursor: pointer;
 }
@@ -134,7 +165,7 @@ form {
     margin-top: var(--space-sm);
     margin-bottom: var(--space-2xs);
     border-radius: 0;
-    background-color: var(--color-surface);
+    background-color: var(--color-field-surface);
     color: var(--color-text);
 }
 .input:focus-visible {
@@ -184,7 +215,7 @@ div.not-found {
     align-items: center;
     margin: var(--space-xl) auto;
     max-width: 100%;
-    border: var(--color-inverse) var(--border-width) solid;
+    border: var(--color-border-strong) var(--border-width) solid;
     border-radius: var(--radius-md);
 }
 div.not-found p.message {
@@ -250,7 +281,7 @@ span.font-code {
 .page-error {
     margin: var(--space-md) auto;
     padding: var(--space-md);
-    border: 1px solid var(--color-inverse);
+    border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-md);
     max-width: 40rem;
     text-align: center;
@@ -262,7 +293,7 @@ span.font-code {
     text-align: center;
     padding: var(--space-md);
     border-radius: var(--radius-md);
-    border: 1px solid var(--color-inverse);
+    border: 1px solid var(--color-border-strong);
     max-width: 100%;
 }
 
@@ -295,14 +326,14 @@ span.font-code {
     width: var(--tap-min);
     height: var(--tap-min);
     padding: 0;
-    border: 1px solid var(--color-inverse);
+    border: 1px solid var(--color-border-strong);
     border-radius: 50%;
     background-color: var(--color-surface);
     color: var(--color-text);
     font-size: 1.25rem;
     line-height: 1;
     cursor: pointer;
-    box-shadow: 0 0 0.5rem rgba(0, 0, 0, 0.3);
+    box-shadow: 0 0 0.5rem var(--color-shadow-fab);
     transition:
         background-color var(--duration-fast),
         color var(--duration-fast),
@@ -331,13 +362,15 @@ span.font-code {
     padding: 0 var(--space-sm);
     border: none;
     border-radius: 0;
-    background-color: var(--color-surface);
+    background-color: var(--color-field-surface);
     color: var(--color-text);
     font-family: inherit;
     font-size: var(--text-sm);
     line-height: 1.2;
     cursor: pointer;
-    box-shadow: 0 0 0.375rem var(--color-shadow-soft);
+    box-shadow:
+        var(--shadow-ring),
+        0 0 0.375rem var(--color-shadow-soft);
     transition:
         background-color var(--duration-fast),
         color var(--duration-fast),
@@ -375,7 +408,7 @@ p.little-text {
 }
 
 footer {
-    background-color: var(--color-inverse);
+    background-color: var(--color-header-surface);
     min-height: calc(clamp(6rem, 20vw, 20rem) + var(--safe-bottom));
 }
 
@@ -403,7 +436,7 @@ div.record,
 div.note,
 div.card {
     position: relative;
-    border: var(--color-inverse) var(--border-width) solid;
+    border: var(--color-border-strong) var(--border-width) solid;
     margin: var(--space-sm) auto;
     width: var(--content-width);
     max-width: 100%;
@@ -435,8 +468,8 @@ div.note-root-page {
 
 .mobileNav {
     display: none;
-    background-color: var(--color-inverse);
-    color: var(--color-on-inverse);
+    background-color: var(--color-header-surface);
+    color: var(--color-on-header);
 }
 .mobileNav__bar {
     display: flex;
@@ -455,7 +488,7 @@ div.note-root-page {
     height: var(--tap-min);
     padding: 0;
     border-radius: 0.625rem;
-    border: 1px solid rgba(255, 255, 255, 0.35);
+    border: 1px solid var(--color-header-outline);
     background: transparent;
     color: inherit;
     display: inline-flex;
@@ -466,7 +499,7 @@ div.note-root-page {
 }
 .mobileNav__toggle:focus-visible,
 .mobileNav__link:focus-visible {
-    outline: 2px solid var(--color-on-inverse);
+    outline: 2px solid var(--color-on-header);
     outline-offset: 2px;
 }
 .mobileNav__icon {
@@ -506,7 +539,7 @@ div.note-root-page {
     gap: 0.25rem;
 }
 .mobileNav__link {
-    color: var(--color-on-inverse);
+    color: var(--color-on-header);
     text-decoration: none;
     font-size: 1.125rem;
     margin: 0;
@@ -517,10 +550,10 @@ div.note-root-page {
     align-items: center;
 }
 .mobileNav__link.active {
-    background: rgba(255, 255, 255, 0.16);
+    background: var(--color-header-active);
 }
 .mobileNav__link:active {
-    background: rgba(255, 255, 255, 0.24);
+    background: var(--color-header-pressed);
 }
 .mobileNav__logout {
     border: 0;
@@ -574,7 +607,7 @@ div.note-root-page {
     border: 0;
     border-radius: var(--radius-sm);
     background: none;
-    color: #111;
+    color: var(--color-menu-text);
     font-family: inherit;
     font-size: max(1rem, 15px);
     text-align: left;
@@ -603,8 +636,8 @@ div.note-root-page {
         color: var(--color-on-inverse);
     }
     .mobileNav__link:hover {
-        color: var(--color-on-inverse);
-        background: rgba(255, 255, 255, 0.1);
+        color: var(--color-on-header);
+        background: var(--color-header-hover);
     }
     .actions-button:hover,
     .context-menu__item:hover {

@@ -23,5 +23,5 @@ div.outlined-checkbox input {
 }
 
 hr {
-    color: var(--color-inverse);
+    color: var(--color-border-strong);
 }
