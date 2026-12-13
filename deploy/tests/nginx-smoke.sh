@@ -143,7 +143,9 @@ check_security_headers() {
     local where=$1 headers
 
     headers=$(headers_of "$2")
-    check "$where has HSTS" "strict-transport-security: max-age=63072000" "$headers"
+    check "$where has HSTS" "strict-transport-security: max-age=63072000; includesubdomains" "$headers"
+    check "$where isolates its window" "cross-origin-opener-policy: same-origin" "$headers"
+    check "$where refuses foreign embedding" "cross-origin-resource-policy: same-origin" "$headers"
     check "$where forbids type sniffing" "x-content-type-options: nosniff" "$headers"
     check "$where forbids foreign framing" "x-frame-options: sameorigin" "$headers"
     check "$where has a referrer policy" "referrer-policy: strict-origin-when-cross-origin" "$headers"

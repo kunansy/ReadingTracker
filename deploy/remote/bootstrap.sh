@@ -26,6 +26,7 @@ install_packages() {
     add_apt_repository docker https://download.docker.com/linux/ubuntu/gpg \
         "https://download.docker.com/linux/ubuntu $(os_codename) stable"
     configure_repositories
+    configure_ssh
     apt_get install docker-ce docker-ce-cli containerd.io docker-compose-plugin nginx
     require_nginx_version
 
