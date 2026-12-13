@@ -1,8 +1,8 @@
 import datetime as dt
+import uuid
 from typing import Final
 
 import sqlalchemy
-import uuid6
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -57,7 +57,7 @@ class Serial(UserDefinedType):
 
 
 def generate_id() -> str:
-    return str(uuid6.uuid7())
+    return str(uuid.uuid7())
 
 
 def SortKey() -> sqlalchemy.Column:
