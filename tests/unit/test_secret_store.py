@@ -112,6 +112,26 @@ def test_answer_without_secret_data_is_reported_as_unavailable_secrets(
         source.read()
 
 
+def test_read_closes_the_connection(source, client):
+    source.read()
+
+    client.adapter.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("failing", ["login", "read"])
+def test_failed_read_closes_the_connection(source, client, failing):
+    calls = {
+        "login": client.auth.approle.login,
+        "read": client.secrets.kv.v2.read_secret_version,
+    }
+    calls[failing].side_effect = requests.ConnectionError("connection refused")
+
+    with pytest.raises(secret_store.SecretsUnavailableError):
+        source.read()
+
+    client.adapter.close.assert_called_once_with()
+
+
 def test_error_does_not_reveal_the_credentials(source, client):
     client.auth.approle.login.side_effect = hvac.exceptions.InvalidRequest("denied")
 

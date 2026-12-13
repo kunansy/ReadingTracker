@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -75,15 +76,16 @@ class OpenBaoSecretSource:
 
     def read(self) -> Mapping[str, object]:
         try:
-            self._client.auth.approle.login(
-                role_id=self._credentials.role_id,
-                secret_id=self._credentials.secret_id,
-            )
-            response = self._client.secrets.kv.v2.read_secret_version(
-                path=self._path,
-                mount_point=self._mount,
-                raise_on_deleted_version=True,
-            )
+            with closing(self._client.adapter):
+                self._client.auth.approle.login(
+                    role_id=self._credentials.role_id,
+                    secret_id=self._credentials.secret_id,
+                )
+                response = self._client.secrets.kv.v2.read_secret_version(
+                    path=self._path,
+                    mount_point=self._mount,
+                    raise_on_deleted_version=True,
+                )
             return response["data"]["data"]
         except (hvac.exceptions.VaultError, requests.RequestException) as e:
             raise SecretsUnavailableError(

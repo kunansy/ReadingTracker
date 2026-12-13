@@ -111,6 +111,12 @@ services:
     command: ["server", "-config=/openbao/setup/config.hcl"]
     environment:
       BAO_ADDR: http://127.0.0.1:8200
+    # The image runs as the user openbao and writes to its data volume alone.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
     volumes:
       - ./deploy/openbao:/openbao/setup:ro
       - secrets-data:/openbao/file

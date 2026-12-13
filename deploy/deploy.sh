@@ -187,7 +187,15 @@ cp "$repo_root/docker-compose.yml" \
 cp -R "$repo_root/deploy/nginx" "$stage/nginx"
 cp -R "$repo_root/deploy/system" "$stage/system"
 cp -R "$repo_root/deploy/firewall" "$stage/firewall"
-cp -R "$repo_root/deploy/openbao" "$stage/openbao"
+# Only with the components that apply it: any other deploy would leave a config on the VM
+# that the next restart of OpenBao picks up unannounced.
+uploads_openbao=false
+case $component in
+    secrets | secrets-configure | bootstrap)
+        uploads_openbao=true
+        cp -R "$repo_root/deploy/openbao" "$stage/openbao"
+        ;;
+esac
 
 if [[ -n $version ]]; then
     [[ $version =~ ^[0-9A-Za-z._-]+$ ]] || die "invalid version '$version'"
@@ -211,12 +219,17 @@ fi
 
 # openbao is refilled, not replaced: the container of OpenBao mounts that very directory,
 # and it must never be left empty by an upload that breaks off.
+install_openbao=true
+if [[ $uploads_openbao == true ]]; then
+    install_openbao="mkdir -p $REMOTE_DEPLOY_DIR/openbao && find $REMOTE_DEPLOY_DIR/openbao -mindepth 1 -delete \
+        && cp -a $REMOTE_DEPLOY_DIR/openbao.new/. $REMOTE_DEPLOY_DIR/openbao/ && rm -rf $REMOTE_DEPLOY_DIR/openbao.new"
+fi
+
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$stage" -cf - . |
     ssh "$host" "mkdir -p $REMOTE_DEPLOY_DIR && chmod 700 $REMOTE_DEPLOY_DIR \
         && rm -rf $REMOTE_DEPLOY_DIR/nginx $REMOTE_DEPLOY_DIR/system $REMOTE_DEPLOY_DIR/firewall $REMOTE_DEPLOY_DIR/openbao.new \
         && tar -C $REMOTE_DEPLOY_DIR --transform 's,^\./openbao,./openbao.new,' -xf - \
-        && mkdir -p $REMOTE_DEPLOY_DIR/openbao && find $REMOTE_DEPLOY_DIR/openbao -mindepth 1 -delete \
-        && cp -a $REMOTE_DEPLOY_DIR/openbao.new/. $REMOTE_DEPLOY_DIR/openbao/ && rm -rf $REMOTE_DEPLOY_DIR/openbao.new"
+        && $install_openbao"
 
 if [[ $component == bootstrap ]]; then
     ssh "$host" "bash $REMOTE_DEPLOY_DIR/bootstrap.sh ${bootstrap_args[*]}"

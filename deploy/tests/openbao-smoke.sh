@@ -80,8 +80,11 @@ start_openbao() {
         >"$work/setup/policies/$OTHER_SERVICE.hcl"
     chmod -R a+rX "$work"
 
-    # The same mount and command as tracker-secrets in docker-compose.yml.
+    # The same mount, command and restrictions as tracker-secrets in docker-compose.yml;
+    # an anonymous volume stands in for its data volume.
     docker run --detach --name "$container" \
+        --cap-drop ALL --security-opt no-new-privileges:true --read-only \
+        --volume /openbao/file \
         --volume "$work/setup:/openbao/setup:ro" \
         "$IMAGE" server -config=/openbao/setup/config.hcl >/dev/null
     # `bao status` exits with 2 for a sealed server and with 0 for an unsealed one.
