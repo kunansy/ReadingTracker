@@ -157,17 +157,23 @@ require_unsealed_secrets() {
         die "OpenBao is $state and serves no secrets; see \"Secrets\" in README.md"
 }
 
+secrets_token=
+
 # The token arrives on stdin, so it is in no command line and in no file.
 # read_secrets_token [what to say when there is none]
 read_secrets_token() {
-    IFS= read -r BAO_TOKEN || true
-    [[ -n ${BAO_TOKEN:-} ]] || die "${1:-no OpenBao token on stdin}"
-    export BAO_TOKEN
+    IFS= read -r secrets_token || true
+    [[ -n $secrets_token ]] || die "${1:-no OpenBao token on stdin}"
 }
 
-# --env BAO_TOKEN without a value hands over the variable of this shell.
+# with_secrets_token <command of the container...>
+# --env BAO_TOKEN without a value hands over the variable, which only this docker exec gets.
+with_secrets_token() {
+    BAO_TOKEN=$secrets_token docker exec --env BAO_TOKEN "$SECRETS_CONTAINER" "$@"
+}
+
 bao() {
-    docker exec --env BAO_TOKEN "$SECRETS_CONTAINER" bao "$@"
+    with_secrets_token bao "$@"
 }
 
 # One accessor a line, nothing when the role has none; `bao list` exits with 2 then.
@@ -303,7 +309,7 @@ init_database() {
 configure_secrets() {
     require_unsealed_secrets
     read_secrets_token
-    docker exec --env BAO_TOKEN "$SECRETS_CONTAINER" sh /openbao/setup/configure.sh
+    with_secrets_token sh /openbao/setup/configure.sh
 }
 
 issue_deploy_token() {
