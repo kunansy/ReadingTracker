@@ -1,11 +1,11 @@
 import datetime
+import uuid
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 import sqlalchemy
-import uuid6
 from sqlalchemy import Integer, Unicode
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable
@@ -20,8 +20,8 @@ MS = 1_000_000
 @pytest.fixture
 def uuid_clock(mocker, monkeypatch):
     # uuid7 never goes back in time, so the test must start from a clean counter
-    monkeypatch.setattr(uuid6, "_last_v7_timestamp", None)
-    return mocker.patch.object(uuid6.time, "time_ns")
+    monkeypatch.setattr(uuid, "_last_timestamp_v7", None)
+    return mocker.patch.object(uuid.time, "time_ns")
 
 
 def test_generate_id_is_a_uuid7_string(uuid_clock):
