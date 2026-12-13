@@ -40,14 +40,24 @@ ReadingTracker helps you manage your reading workflow:
 
 ### Steps
 1. Clone the repo: `git clone https://github.com/kunansy/ReadingTracker`
-2. Create the `.env` file: `cp env.template .env`, then fill `AUTH_SECRET_KEY` (`openssl rand -hex 32`)
-   and set `AUTH_COOKIE_SECURE=false`: the local stand is served over plain http
-3. Create the Docker network (required by `docker-compose.yml`): `docker network create tracker-net`
-4. Start the services: `docker compose --env-file .env --env-file deploy/versions.env up -d --build`
-5. Initialize storage (creates DB objects and search indexes): `docker exec -it tracker-app python3 /app/tracker/main.py`
-6. Create a user to log in with: `docker exec -it tracker-app python3 -m tracker.auth.cli create <username>`
-7. Start the frontend: `npm --prefix frontend ci && npm --prefix frontend run dev`.
-   The backend serves only the API; the dev server proxies `/api` to `127.0.0.1:8000`, so set `API_PORT=8000` in `.env`.
+2. Start the stand: `make dev`
+3. Create a user to log in with: `make dev-user NAME=<username>`
+4. Open http://127.0.0.1:8001
+
+The stand is described in `docker-compose.dev.yml` and runs entirely in Docker, built from the checkout:
+PostgreSQL, Manticore, the backend and the Vite dev server. It needs no `.env`; a `YOUTUBE_API_KEY` set there is picked up.
+Every start migrates the database and rebuilds the search index. Changes in `tracker/` reload the backend,
+changes in `frontend/` reach the browser through HMR; a changed `poetry.lock` needs `make dev` again.
+There is no backup service, so backup and restore answer 503.
+
+| Command | What it does |
+|---|---|
+| `make dev` | build and start the stand: frontend on `:8001`, API on `:8000`, PostgreSQL on `:7433` |
+| `make dev-logs` | follow the logs of every service |
+| `make dev-down` | stop the stand, keeping its data |
+| `make dev-reset` | stop the stand and drop its database, search index and `node_modules` |
+
+`DEV_API_PORT` and `DEV_DB_PORT` move the API and PostgreSQL to other host ports.
 
 ### Deployment
 The stand is described in this repo: `docker-compose.yml`, the pinned versions in `deploy/versions.env`

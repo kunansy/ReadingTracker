@@ -76,4 +76,23 @@ gen-api:
 run:
 	PYTHONPATH=. gunicorn tracker.main:app --bind 127.0.0.1:9999 --worker-class asgi --asgi-loop uvloop --reload
 
-.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx lint-shell
+DEV_COMPOSE = docker compose -f docker-compose.dev.yml
+
+# the whole stand in Docker, built from this checkout: frontend on :8001, API on :8000
+dev:
+	$(DEV_COMPOSE) up -d --build
+
+dev-down:
+	$(DEV_COMPOSE) down
+
+# also drops the database, the search index and node_modules of the stand
+dev-reset:
+	$(DEV_COMPOSE) down -v
+
+dev-logs:
+	$(DEV_COMPOSE) logs -f
+
+dev-user:
+	$(DEV_COMPOSE) exec app python3 -m tracker.auth.cli create $(NAME)
+
+.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx lint-shell dev dev-down dev-reset dev-logs dev-user

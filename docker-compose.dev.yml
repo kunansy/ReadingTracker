@@ -1,0 +1,127 @@
+# Local debugging stand: `make dev`. Not for deployment, see docker-compose.yml for that.
+name: tracker-dev
+
+x-app: &app
+  build:
+    context: .
+  image: tracker-dev-app
+  environment:
+    DB_HOST: db
+    DB_PORT: 5432
+    DB_NAME: tracker
+    DB_USERNAME: docker
+    DB_PASSWORD: docker
+    MANTICORE_MYSQL_HOST: search
+    # Not a secret: the stand listens on 127.0.0.1 only.
+    AUTH_SECRET_KEY: dev-only-secret-key-not-for-production
+    AUTH_COOKIE_SECURE: "false"
+    API_DEBUG: "true"
+    LOGGER_LEVEL: debug
+    # The stand has no backup service; the settings still require its address.
+    BACKUP_HOST: backup-disabled
+    BACKUP_PORT: 50051
+    YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-dev}
+    PYTHONPATH: /app
+    PYTHONDONTWRITEBYTECODE: 1
+  volumes:
+    - ./tracker:/app/tracker:ro
+    - ./migrations:/app/migrations:ro
+    - ./alembic.ini:/app/alembic.ini:ro
+    - ./gunicorn.conf.py:/app/gunicorn.conf.py:ro
+    - ./VERSION:/app/VERSION:ro
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: docker
+      POSTGRES_PASSWORD: docker
+      POSTGRES_DB: tracker
+    volumes:
+      - db-data:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:${DEV_DB_PORT:-7433}:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "docker", "-q", "-d", "tracker"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  search:
+    build:
+      context: .
+      dockerfile: manticore/Dockerfile
+    image: tracker-dev-search
+    environment:
+      - MCL=1
+      - TELEMETRY=0
+    volumes:
+      - search-data:/var/lib/manticore/
+    ports:
+      - "127.0.0.1:9306:9306"
+      - "127.0.0.1:9308:9308"
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 -P9306 -e 'SHOW STATUS' > /dev/null"]
+      # With MCL=1 the first start downloads the columnar library before searchd listens.
+      start_period: 15m
+      start_interval: 2s
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Migrates the database and rebuilds the search index from the notes.
+  init:
+    <<: *app
+    command: ["python3", "-m", "tracker.main"]
+    depends_on:
+      db:
+        condition: service_healthy
+      search:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    command: ["gunicorn", "tracker.main:app", "--bind", "0.0.0.0:8000", "--workers", "1",
+              "--worker-class", "asgi", "--asgi-loop", "uvloop", "--asgi-lifespan", "on",
+              "--reload", "--access-logfile", "-", "--error-logfile", "-", "--log-level", "debug",
+              "--forwarded-allow-ips", "*"]
+    ports:
+      - "127.0.0.1:${DEV_API_PORT:-8000}:8000"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/readiness || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  matview-refresher:
+    <<: *app
+    entrypoint: ["/srv/cronn", "-c", "59 * * * * python3 -m tracker.refresh_view"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    environment:
+      API_PROXY_TARGET: http://app:8000
+    # node_modules of the host hold binaries for another OS, so the stand keeps its own.
+    command:
+      - sh
+      - -c
+      - "{ [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && exec npm run dev -- --host 0.0.0.0"
+    volumes:
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      - app
+
+volumes:
+  db-data:
+  search-data:
+  frontend-node-modules:
