@@ -60,11 +60,16 @@ def _validation_detail(exc: RequestValidationError) -> str:
     return "; ".join(parts) if parts else repr(exc)
 
 
-_CLIENT_DATABASE_ERRORS: dict[type[database.DatabaseException], tuple[int, str]] = {
-    database.AlreadyExistsException: (409, "AlreadyExistsError"),
-    database.NotFoundException: (404, "NotFoundError"),
-    database.ConflictException: (409, "ConflictError"),
-}
+_CLIENT_DATABASE_ERRORS: frozendict[
+    type[database.DatabaseException],
+    tuple[int, str],
+] = frozendict(
+    {
+        database.AlreadyExistsException: (409, "AlreadyExistsError"),
+        database.NotFoundException: (404, "NotFoundError"),
+        database.ConflictException: (409, "ConflictError"),
+    },
+)
 
 
 @app.exception_handler(database.DatabaseException)

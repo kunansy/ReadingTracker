@@ -18,10 +18,12 @@ lazy from tracker.protos import backup_pb2_grpc
 
 
 LATEST = backup_pb2.BackupRef(latest=True)
-DUMP_EXTENSIONS = {
-    backup_pb2.BACKUP_FORMAT_PG_CUSTOM: "pgdump",
-    backup_pb2.BACKUP_FORMAT_LEGACY_JSON_ZSTD: "json",
-}
+DUMP_EXTENSIONS = frozendict(
+    {
+        backup_pb2.BACKUP_FORMAT_PG_CUSTOM: "pgdump",
+        backup_pb2.BACKUP_FORMAT_LEGACY_JSON_ZSTD: "json",
+    },
+)
 DUMP_TIME_FORMAT = "%Y-%m-%d_%H-%M-%S"
 
 

@@ -7,17 +7,19 @@ class ErrorResponse(BaseModel):
     detail: str
 
 
-_ERROR_STATUSES = {
-    400: "The request is refused",
-    401: "No valid session",
-    403: "The request is forbidden",
-    404: "Not found",
-    409: "Conflict with the stored state",
-    422: "The request is invalid",
-    429: "Too many requests",
-    500: "Server failure",
-    503: "A service the server depends on failed",
-}
+_ERROR_STATUSES = frozendict(
+    {
+        400: "The request is refused",
+        401: "No valid session",
+        403: "The request is forbidden",
+        404: "Not found",
+        409: "Conflict with the stored state",
+        422: "The request is invalid",
+        429: "Too many requests",
+        500: "Server failure",
+        503: "A service the server depends on failed",
+    },
+)
 
 # For an operation whose success body is not JSON: FastAPI would otherwise declare
 # the error model under the media type of the success response.
