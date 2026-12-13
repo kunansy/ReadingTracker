@@ -41,8 +41,9 @@ ReadingTracker helps you manage your reading workflow:
 ### Steps
 1. Clone the repo: `git clone https://github.com/kunansy/ReadingTracker`
 2. Start the stand: `make dev`
-3. Create a user to log in with: `make dev-user NAME=<username>`
-4. Open http://127.0.0.1:8001
+3. Open http://127.0.0.1:8001 and log in as `dev` with the password `1qaz2wsx3edc`
+
+Every start adds the user `dev` unless it already exists; `make dev-user NAME=<username>` adds another one.
 
 The stand is described in `docker-compose.dev.yml` and runs entirely in Docker, built from the checkout:
 PostgreSQL, Manticore, the backend and the Vite dev server. It needs no `.env`; a `YOUTUBE_API_KEY` set there is picked up.
