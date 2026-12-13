@@ -7,18 +7,22 @@ from decimal import Decimal
 from typing import Any, Final, cast
 from uuid import UUID
 
-import aiohttp
-import bs4
 import sqlalchemy.sql as sa
 from pydantic import ConfigDict, computed_field, field_validator
 from sqlalchemy import Date, Integer
 from sqlalchemy.engine import Row
+lazy import aiohttp
+lazy import bs4
 
 from tracker.common import database, pagination, schemas, settings, sort_keys
 from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
 from tracker.models import enums, models
 from tracker.notes import db as notes_db
+lazy from tracker.reading_log import (
+    db as logs_db,
+    statistics as logs_statistics,
+)
 
 
 REPEAT_PERIOD_DAYS: Final[int] = 30
@@ -112,9 +116,7 @@ class RepeatingQueue(CustomBaseModel):
 
 
 async def get_means() -> enums.MEANS:
-    from tracker.reading_log.statistics import get_means
-
-    return await get_means()
+    return await logs_statistics.get_means()
 
 
 async def get_material(*, material_id: UUID) -> Material:
@@ -350,8 +352,6 @@ def _get_material_statistics(
 async def _get_materials_statistics(
     materials: list[Material],
 ) -> list[MaterialStatistics]:
-    from tracker.reading_log.statistics import calculate_materials_stat
-
     start = time.perf_counter()
 
     async with asyncio.TaskGroup() as tg:
@@ -359,7 +359,7 @@ async def _get_materials_statistics(
         all_notes_count_task = tg.create_task(notes_db.get_all_notes_count())
 
     ids = {material.material_id for material in materials}
-    log_stats = await calculate_materials_stat(ids)
+    log_stats = await logs_statistics.calculate_materials_stat(ids)
     all_notes_count = all_notes_count_task.result()
     mean_read_pages = mean_read_pages_task.result()
 
@@ -604,10 +604,8 @@ async def is_completion_request_valid(
     material_id: UUID,
     completed_at: dt.date | None = None,
 ) -> None:
-    from tracker.reading_log.db import list_log_records
-
     reading_logs, material = await asyncio.gather(
-        list_log_records(material_id=material_id),
+        logs_db.list_log_records(material_id=material_id),
         get_material(material_id=material_id),
     )
     completed_at = completed_at or database.utc_today()

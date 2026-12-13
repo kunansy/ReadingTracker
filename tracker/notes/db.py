@@ -5,11 +5,11 @@ from collections.abc import Collection, Iterable
 from typing import Any
 from uuid import UUID
 
-import networkx as nx
 import sqlalchemy.sql as sa
 from fastapi.encoders import jsonable_encoder
-from pyvis.network import Network
 from sqlalchemy.engine import Row
+lazy import networkx as nx
+lazy from pyvis.network import Network
 
 from tracker.common import database, pagination, sort_keys
 from tracker.common.logger import logger

@@ -11,6 +11,7 @@ from tracker.common.logger import logger
 from tracker.common.pagination import PageParams
 from tracker.materials import db, schemas
 from tracker.models import enums
+lazy from tracker.reading_log import db as logs_db
 
 
 router = APIRouter(prefix="/materials", tags=["materials-api"])
@@ -312,8 +313,6 @@ async def repeat_material(material_id: UUID):
     response_model=schemas.GetMaterialCompletionInfoResponse,
 )
 async def get_material_completion_info(material_id: UUID):
-    from tracker.reading_log import db as logs_db
-
     material = await db.get_material(material_id=material_id)
     reading_logs = await logs_db.list_log_records(material_id=material_id)
 

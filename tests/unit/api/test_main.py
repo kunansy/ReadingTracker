@@ -438,3 +438,20 @@ def test_error_body_is_a_single_message():
     assert schema["required"] == ["detail"]
     assert schema["properties"]["detail"]["type"] == "string"
     assert "HTTPValidationError" not in main.app.openapi()["components"]["schemas"]
+
+
+@pytest.mark.parametrize(
+    "module",
+    ["matplotlib", "numpy", "networkx", "pyvis", "grpc", "bs4", "aiohttp", "alembic"],
+)
+def test_importing_the_app_does_not_load_a_library_only_some_routes_use(module):
+    script = f"import sys, tracker.main; sys.exit({module!r} in sys.modules)"
+
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**TEST_ENVIRONMENT, "PATH": os.environ["PATH"]},
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr.decode()

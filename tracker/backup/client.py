@@ -6,14 +6,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import BinaryIO
 
-from grpc.aio import (
+lazy from grpc.aio import (
     AioRpcError,
     insecure_channel as grpc_chan,
 )
 
 from tracker.common import database, settings
 from tracker.common.logger import logger
-from tracker.protos import backup_pb2, backup_pb2_grpc
+from tracker.protos import backup_pb2
+lazy from tracker.protos import backup_pb2_grpc
 
 
 LATEST = backup_pb2.BackupRef(latest=True)
