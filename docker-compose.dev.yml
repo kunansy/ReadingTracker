@@ -33,7 +33,7 @@ x-app: &app
     - ./deploy/dev/openbao:/run/secrets/openbao:ro
 
 x-secrets-img: &secrets-img
-  image: openbao/openbao:2.7.3
+  image: openbao/openbao:${OPENBAO_VERSION:?OPENBAO_VERSION is not set, start the stand with make}
 
 services:
   # OpenBao in dev mode: unsealed, in memory, with the root token "dev".
@@ -43,8 +43,6 @@ services:
     environment:
       BAO_DEV_ROOT_TOKEN_ID: dev
       BAO_ADDR: http://127.0.0.1:8200
-    cap_add:
-      - IPC_LOCK
     ports:
       - "127.0.0.1:${DEV_SECRETS_PORT:-8200}:8200"
     healthcheck:

@@ -30,7 +30,7 @@ class InvalidSecretError(SecretsError):
 
 
 class SecretSource(Protocol):
-    def read(self) -> Mapping[str, str]: ...
+    def read(self) -> Mapping[str, object]: ...
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,7 @@ class OpenBaoSecretSource:
         self._mount = mount
         self._path = path
 
-    def read(self) -> Mapping[str, str]:
+    def read(self) -> Mapping[str, object]:
         try:
             self._client.auth.approle.login(
                 role_id=self._credentials.role_id,
@@ -115,14 +115,14 @@ def open_source(env: Env) -> SecretSource:
 
 
 def require(
-    secrets: Mapping[str, str],
+    secrets: Mapping[str, object],
     name: str,
     *,
     min_length: int = 1,
 ) -> str:
     """Return the secret `name`; the errors never carry a value."""
     value = secrets.get(name)
-    if not value:
+    if value is None or value == "":
         raise SecretsUnavailableError(f"the secret {name} is not stored in OpenBao")
     if not isinstance(value, str):
         raise InvalidSecretError(f"the secret {name} must be a string")

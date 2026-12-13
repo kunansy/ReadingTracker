@@ -109,8 +109,6 @@ services:
     container_name: tracker-secrets
     restart: always
     command: ["server", "-config=/openbao/setup/config.hcl"]
-    cap_add:
-      - IPC_LOCK
     environment:
       BAO_ADDR: http://127.0.0.1:8200
     volumes:

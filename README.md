@@ -110,17 +110,20 @@ creates the database and starts an empty OpenBao. The tracker is deployed after 
 The tracker keeps no secret in `.env`. `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` live in
 [OpenBao](https://openbao.org) (`tracker-secrets` in `docker-compose.yml`), in the KV secret `secret/tracker`,
 encrypted on the disk. Every tracker process logs in with the AppRole `tracker` when it starts, reads them
-once and keeps them in memory. OpenBao listens only inside the docker network and writes every request
+once and keeps them in memory. OpenBao does not lock its memory, so the VM must have no swap, or an encrypted one (`swapon --show`).
+OpenBao listens only inside the docker network and writes every request
 to its audit log: `docker logs tracker-secrets`, the lines that are JSON; docker keeps the last 50 MB.
 
 fastbackup does not use OpenBao yet: `tracker-backup` reads `DB_PASSWORD` and `DRIVE_CREDS` from
 `~/tracker/.env.backup` (see `env.backup.template`), which no other container gets. `.env` holds no secret.
+Until fastbackup reads OpenBao, the password of the database therefore stays unencrypted on the disk of the VM:
+in `.env.backup` and in what Docker stores about the container `tracker-backup`.
 
 | What | Where it lives |
 |---|---|
 | Unseal keys: 3 shares, any 2 open the seal | with the operator, never on the VM |
 | Root token | revoked after the first rollout |
-| Token of the deploy: may only issue and destroy AppRole secret ids | Keychain of the local machine, item `tracker-openbao-deploy`; or `BAO_DEPLOY_TOKEN` |
+| Token of the deploy: may only issue and destroy AppRole secret ids, but an id it issues logs in as the service, so it reaches every secret | Keychain of the local machine, item `tracker-openbao-deploy`; or `BAO_DEPLOY_TOKEN` |
 | AppRole credentials of the tracker | `/run/tracker-secrets/tracker` on the VM, a tmpfs; issued by every `make deploy-tracker`, which destroys the previous ones |
 
 | Command | Does |
@@ -169,6 +172,8 @@ every policy file but `deployer.hcl` gets an AppRole of its name. The service jo
 6. Revoke the root token: `bao token revoke -self` in the same shell.
    A new one is made with the unseal keys: `bao operator generate-root`.
 7. `make deploy-tracker`: from this version on the tracker reads OpenBao and ignores the secrets of `.env`.
+   The first `make deploy-all` after it recreates `tracker-db`, whose `POSTGRES_PASSWORD` has left
+   `docker-compose.yml`: the database restarts once and the site is down for those seconds.
 8. Remove `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` from `~/tracker/.env`.
 
 Steps 1-6 do not touch a running tracker. A volume of OpenBao that is lost takes the three secrets

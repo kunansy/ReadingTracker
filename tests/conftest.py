@@ -44,10 +44,10 @@ REAL_OPEN_SOURCE = secret_store.open_source
 
 
 class FakeSecretSource:
-    def __init__(self, values: Mapping[str, str]) -> None:
+    def __init__(self, values: Mapping[str, object]) -> None:
         self._values = dict(values)
 
-    def read(self) -> Mapping[str, str]:
+    def read(self) -> Mapping[str, object]:
         return dict(self._values)
 
 

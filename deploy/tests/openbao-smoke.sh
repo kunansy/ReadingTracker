@@ -81,7 +81,7 @@ start_openbao() {
     chmod -R a+rX "$work"
 
     # The same mount and command as tracker-secrets in docker-compose.yml.
-    docker run --detach --name "$container" --cap-add IPC_LOCK \
+    docker run --detach --name "$container" \
         --volume "$work/setup:/openbao/setup:ro" \
         "$IMAGE" server -config=/openbao/setup/config.hcl >/dev/null
     # `bao status` exits with 2 for a sealed server and with 0 for an unsealed one.
@@ -136,6 +136,8 @@ check "the deployer cannot read a secret" \
     denied bao "$deployer_token" read secret/data/tracker
 check "the deployer cannot change a policy" \
     denied bao "$deployer_token" policy write tracker /openbao/setup/policies/deployer.hcl
+check "the deployer cannot create a token" \
+    denied bao "$deployer_token" token create -policy=tracker
 check "the deployer renews its own token" \
     bao "$deployer_token" token renew
 

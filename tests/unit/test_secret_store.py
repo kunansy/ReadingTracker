@@ -151,19 +151,24 @@ def test_require_returns_the_value():
     assert secret_store.require(STORED, "DB_PASSWORD") == "p@ss"
 
 
-@pytest.mark.parametrize("stored", [{}, {"DB_PASSWORD": ""}], ids=["absent", "empty"])
+@pytest.mark.parametrize(
+    "stored",
+    [{}, {"DB_PASSWORD": None}, {"DB_PASSWORD": ""}],
+    ids=["absent", "null", "empty"],
+)
 def test_require_rejects_a_missing_value(stored):
     with pytest.raises(secret_store.SecretsUnavailableError, match="DB_PASSWORD"):
         secret_store.require(stored, "DB_PASSWORD")
 
 
-def test_require_rejects_a_value_that_is_not_a_string_without_revealing_it():
+@pytest.mark.parametrize("value", [123456, 0, False, ["p@ss"]])
+def test_require_rejects_a_value_that_is_not_a_string_without_revealing_it(value):
     with pytest.raises(
         secret_store.InvalidSecretError, match="DB_PASSWORD must be a string"
     ) as raised:
-        secret_store.require({"DB_PASSWORD": 123456}, "DB_PASSWORD")
+        secret_store.require({"DB_PASSWORD": value}, "DB_PASSWORD")
 
-    assert "123456" not in str(raised.value)
+    assert str(value) not in str(raised.value)
 
 
 def test_require_min_length_accepts_the_minimum():
