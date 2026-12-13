@@ -10,17 +10,15 @@ x-app: &app
     DB_PORT: 5432
     DB_NAME: tracker
     DB_USERNAME: docker
-    DB_PASSWORD: docker
     MANTICORE_MYSQL_HOST: search
-    # Not a secret: the stand listens on 127.0.0.1 only.
-    AUTH_SECRET_KEY: dev-only-secret-key-not-for-production
+    SECRETS_ADDR: http://secrets:8200
+    SECRETS_CREDENTIALS_DIR: /run/secrets/openbao
     AUTH_COOKIE_SECURE: "false"
     API_DEBUG: "true"
     LOGGER_LEVEL: debug
     # The stand has no backup service; the settings still require its address.
     BACKUP_HOST: backup-disabled
     BACKUP_PORT: 50051
-    YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-dev}
     PYTHONPATH: /app
     PYTHONDONTWRITEBYTECODE: 1
     # Not a secret: the password of the user dev of this stand.
@@ -31,8 +29,49 @@ x-app: &app
     - ./alembic.ini:/app/alembic.ini:ro
     - ./gunicorn.conf.py:/app/gunicorn.conf.py:ro
     - ./VERSION:/app/VERSION:ro
+    # Not secrets: the AppRole credentials of this stand, the same for everyone.
+    - ./deploy/dev/openbao:/run/secrets/openbao:ro
+
+x-secrets-img: &secrets-img
+  image: openbao/openbao:2.7.3
 
 services:
+  # OpenBao in dev mode: unsealed, in memory, with the root token "dev".
+  secrets:
+    <<: *secrets-img
+    command: ["server", "-dev"]
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: dev
+      BAO_ADDR: http://127.0.0.1:8200
+    cap_add:
+      - IPC_LOCK
+    ports:
+      - "127.0.0.1:${DEV_SECRETS_PORT:-8200}:8200"
+    healthcheck:
+      test: ["CMD", "bao", "status"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Configures OpenBao like the deployed one, then stores the dev secrets of the tracker.
+  secrets-init:
+    <<: *secrets-img
+    entrypoint: ["sh", "-c", "sh /openbao/setup/configure.sh && sh /seed_secrets.sh"]
+    environment:
+      BAO_ADDR: http://secrets:8200
+      BAO_TOKEN: dev
+      DB_PASSWORD: docker
+      # Not a secret: the stand listens on 127.0.0.1 only.
+      AUTH_SECRET_KEY: dev-only-secret-key-not-for-production
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-dev}
+    volumes:
+      - ./deploy/openbao:/openbao/setup:ro
+      - ./deploy/dev/seed_secrets.sh:/seed_secrets.sh:ro
+      - ./deploy/dev/openbao:/credentials:ro
+    depends_on:
+      secrets:
+        condition: service_healthy
+
   db:
     image: postgres:18-alpine
     environment:
@@ -86,6 +125,8 @@ services:
         condition: service_healthy
       search:
         condition: service_healthy
+      secrets-init:
+        condition: service_completed_successfully
 
   app:
     <<: *app

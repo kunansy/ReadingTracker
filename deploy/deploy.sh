@@ -8,6 +8,8 @@ readonly REMOTE_DEPLOY_DIR=tracker/deploy
 readonly SITE_URL=https://kunansy.ru
 readonly REBOOT_POLL_SECONDS=5
 readonly REBOOT_TIMEOUT_SECONDS=300
+# The macOS Keychain item that holds the OpenBao token of the deploy.
+readonly DEPLOY_TOKEN_SERVICE=tracker-openbao-deploy
 
 usage() {
     cat >&2 <<'EOF'
@@ -16,20 +18,31 @@ usage: deploy.sh <component> [version]
 components:
   tracker | frontend | backup | search   deploy the version pinned in deploy/versions.env,
                                          or [version] for this run only
+  secrets                                start OpenBao, the secret storage; it starts sealed
+  secrets-init                           initialize an empty OpenBao: prints the unseal keys
+                                         and the root token once
+  secrets-unseal                         ask for unseal keys until OpenBao opens, then restart
+                                         the tracker, with new credentials after a reboot
+  secrets-configure                      write the policies and the AppRoles of deploy/openbao;
+                                         asks for an administrator token
+  secrets-deploy-token                   issue the token deploys log in with and keep it
+                                         in the Keychain; asks for an administrator token
   nginx                                  install the whole nginx config and reload nginx
   firewall                               load the nftables rules; they roll back on their own
                                          unless a new ssh connection and the site still work
   system                                 upgrade the packages of the VM and purge leftovers;
                                          REBOOT=1 reboots when the upgrade requires it
   all                                    tracker, frontend, backup, search and nginx, pinned versions;
-                                         not firewall or system
+                                         not firewall, system or secrets
   status                                 pinned versions against what runs on the VM
   verify                                 status, failing unless everything runs its pinned version
   bootstrap                              prepare a fresh Ubuntu VM, then deploy all;
-                                         needs ENV_FILE and LETSENCRYPT_EMAIL
+                                         needs ENV_FILE, BACKUP_ENV_FILE and LETSENCRYPT_EMAIL
 
 environment:
-  DEPLOY_HOST   ssh host of the VM, "tracker" by default
+  DEPLOY_HOST        ssh host of the VM, "tracker" by default
+  BAO_DEPLOY_TOKEN   OpenBao token of the deploy, for tracker, all and secrets-unseal;
+                     read from the Keychain when unset
 EOF
     exit 2
 }
@@ -78,6 +91,68 @@ boot_id() {
     ssh -o ControlPath=none -o ConnectTimeout=5 "$host" "cat /proc/sys/kernel/random/boot_id"
 }
 
+apply() {
+    ssh ${apply_ssh_options[@]+"${apply_ssh_options[@]}"} "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh $1"
+}
+
+# apply.sh reads the token from stdin: it is in no command line on either machine.
+apply_with_token() {
+    printf '%s\n' "$2" | apply "$1"
+}
+
+# Empty when there is none.
+find_deploy_token() {
+    local token=${BAO_DEPLOY_TOKEN:-}
+
+    if [[ -z $token ]] && command -v security >/dev/null; then
+        token=$(security find-generic-password -s "$DEPLOY_TOKEN_SERVICE" -w 2>/dev/null) || token=
+    fi
+    echo "$token"
+}
+
+deploy_token() {
+    local token
+
+    token=$(find_deploy_token)
+    [[ -n $token ]] ||
+        die "no OpenBao token of the deploy: set BAO_DEPLOY_TOKEN or run 'make secrets-deploy-token'"
+    echo "$token"
+}
+
+# ask_secret <prompt>: read from the terminal without an echo.
+ask_secret() {
+    local value
+
+    read -rs -p "$1: " value
+    echo >&2
+    [[ -n $value ]] || die "nothing entered"
+    echo "$value"
+}
+
+store_deploy_token() {
+    local token=$1
+
+    if command -v security >/dev/null; then
+        # Through stdin: an argument would show the token to every process of this machine.
+        printf 'add-generic-password -U -a "%s" -s "%s" -w "%s"\n' "$USER" "$DEPLOY_TOKEN_SERVICE" "$token" |
+            security -i >/dev/null
+        echo "the token of the deploy is in the Keychain item $DEPLOY_TOKEN_SERVICE"
+    else
+        echo "no Keychain here; pass this token to deploys as BAO_DEPLOY_TOKEN:"
+        echo "$token"
+    fi
+}
+
+# Each run of `bao operator unseal` takes one key share on the terminal.
+unseal_secrets() {
+    local state
+
+    while state=$(apply secrets-state) && [[ $state == sealed ]]; do
+        ssh -t "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh secrets-unseal-share"
+    done
+    [[ $state == unsealed ]] || die "OpenBao is '$state', there is nothing to unseal"
+}
+
 version_variable() {
     case $1 in
         tracker) echo TRACKER_VERSION ;;
@@ -95,6 +170,7 @@ host=${DEPLOY_HOST:-tracker}
 
 case $component in
     tracker | frontend | backup | search | nginx | system | firewall | all | status | verify | bootstrap) ;;
+    secrets | secrets-init | secrets-unseal | secrets-configure | secrets-deploy-token) ;;
     *) usage ;;
 esac
 
@@ -111,6 +187,7 @@ cp "$repo_root/docker-compose.yml" \
 cp -R "$repo_root/deploy/nginx" "$stage/nginx"
 cp -R "$repo_root/deploy/system" "$stage/system"
 cp -R "$repo_root/deploy/firewall" "$stage/firewall"
+cp -R "$repo_root/deploy/openbao" "$stage/openbao"
 
 if [[ -n $version ]]; then
     [[ $version =~ ^[0-9A-Za-z._-]+$ ]] || die "invalid version '$version'"
@@ -124,14 +201,22 @@ apply_ssh_options=()
 bootstrap_args=()
 if [[ $component == bootstrap ]]; then
     [[ -f ${ENV_FILE:-} ]] || die "ENV_FILE must point to the .env of the stand"
+    [[ -f ${BACKUP_ENV_FILE:-} ]] || die "BACKUP_ENV_FILE must point to the .env.backup of the stand"
     [[ ${LETSENCRYPT_EMAIL:-} =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || die "LETSENCRYPT_EMAIL must be an email"
     cp "$ENV_FILE" "$stage/env"
+    cp "$BACKUP_ENV_FILE" "$stage/env.backup"
     bootstrap_args=("$LETSENCRYPT_EMAIL")
+    database_password=$(ask_secret "Password for the user of the new database")
 fi
 
+# openbao is refilled, not replaced: the container of OpenBao mounts that very directory,
+# and it must never be left empty by an upload that breaks off.
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$stage" -cf - . |
     ssh "$host" "mkdir -p $REMOTE_DEPLOY_DIR && chmod 700 $REMOTE_DEPLOY_DIR \
-        && rm -rf $REMOTE_DEPLOY_DIR/nginx $REMOTE_DEPLOY_DIR/system $REMOTE_DEPLOY_DIR/firewall && tar -C $REMOTE_DEPLOY_DIR -xf -"
+        && rm -rf $REMOTE_DEPLOY_DIR/nginx $REMOTE_DEPLOY_DIR/system $REMOTE_DEPLOY_DIR/firewall $REMOTE_DEPLOY_DIR/openbao.new \
+        && tar -C $REMOTE_DEPLOY_DIR --transform 's,^\./openbao,./openbao.new,' -xf - \
+        && mkdir -p $REMOTE_DEPLOY_DIR/openbao && find $REMOTE_DEPLOY_DIR/openbao -mindepth 1 -delete \
+        && cp -a $REMOTE_DEPLOY_DIR/openbao.new/. $REMOTE_DEPLOY_DIR/openbao/ && rm -rf $REMOTE_DEPLOY_DIR/openbao.new"
 
 if [[ $component == bootstrap ]]; then
     ssh "$host" "bash $REMOTE_DEPLOY_DIR/bootstrap.sh ${bootstrap_args[*]}"
@@ -140,15 +225,50 @@ if [[ $component == bootstrap ]]; then
     # Membership in the docker group granted by bootstrap applies to a new connection only,
     # and a multiplexed session reuses the one opened before it.
     apply_ssh_options=(-o ControlPath=none)
-    component=all
-fi
-
-if [[ $component == firewall ]]; then
-    deploy_firewall true
+    apply secrets
+    apply_with_token database-init "$database_password"
+    cat <<'EOF'
+The VM is prepared, the database is empty and OpenBao is not initialized.
+The tracker starts only with its secrets in OpenBao: follow "First rollout" in README.md
+from 'make secrets-init' on, store the password entered above as DB_PASSWORD
+and finish with 'make deploy-all' instead of 'make deploy-tracker'.
+EOF
     exit 0
 fi
 
-ssh ${apply_ssh_options[@]+"${apply_ssh_options[@]}"} "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh $component"
+case $component in
+    firewall)
+        deploy_firewall true
+        exit 0
+        ;;
+    secrets-init)
+        ssh -t "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh secrets-init"
+        exit 0
+        ;;
+    secrets-unseal)
+        unseal_secrets
+        # Needed only when a reboot has dropped the credentials of the tracker.
+        token=$(find_deploy_token)
+        apply_with_token secrets-restore "$token"
+        exit 0
+        ;;
+    secrets-configure)
+        token=$(ask_secret "OpenBao administrator token")
+        apply_with_token secrets-configure "$token"
+        exit 0
+        ;;
+    secrets-deploy-token)
+        token=$(ask_secret "OpenBao administrator token")
+        new_deploy_token=$(apply_with_token secrets-deploy-token "$token")
+        store_deploy_token "$new_deploy_token"
+        exit 0
+        ;;
+    tracker | all)
+        token=$(deploy_token)
+        apply_with_token "$component" "$token"
+        ;;
+    *) apply "$component" ;;
+esac
 
 if [[ $component == system ]]; then
     # ControlPath=none: a multiplexed connection would not meet the reloaded sshd.

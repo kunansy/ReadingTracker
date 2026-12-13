@@ -41,12 +41,17 @@ build-status:
 		| jq '[.workflow_runs | .[] | select(.name == "Build docker image")] | .[0] | .name,.display_title,.status,.conclusion'
 
 # deploy-tracker, deploy-frontend, deploy-backup, deploy-search, deploy-nginx, deploy-firewall,
-# deploy-system, deploy-all, deploy-status, deploy-verify
+# deploy-system, deploy-secrets, deploy-all, deploy-status, deploy-verify
 # VERSION=<v> overrides the version pinned in deploy/versions.env for this run
 deploy-%:
 	@./deploy/deploy.sh $* $(VERSION)
 
-# needs ENV_FILE and LETSENCRYPT_EMAIL; DEPLOY_HOST selects the VM
+# secrets-init, secrets-unseal, secrets-configure, secrets-deploy-token: OpenBao of the stand,
+# see "Secrets" in README.md
+secrets-%:
+	@./deploy/deploy.sh secrets-$*
+
+# needs ENV_FILE, BACKUP_ENV_FILE and LETSENCRYPT_EMAIL; DEPLOY_HOST selects the VM
 bootstrap:
 	@./deploy/deploy.sh bootstrap
 
@@ -54,8 +59,13 @@ bootstrap:
 test-nginx:
 	./deploy/tests/nginx-smoke.sh
 
+# needs docker
+test-secrets:
+	./deploy/tests/openbao-smoke.sh
+
 lint-shell:
-	shellcheck -x deploy/deploy.sh deploy/remote/*.sh deploy/tests/nginx-smoke.sh deploy/firewall/rollback.sh \
+	shellcheck -x deploy/deploy.sh deploy/remote/*.sh deploy/tests/*.sh deploy/firewall/rollback.sh \
+		deploy/openbao/configure.sh deploy/dev/seed_secrets.sh \
 		deploy/system/etc/letsencrypt/renewal-hooks/deploy/reload-nginx
 
 cov:
@@ -82,6 +92,10 @@ DEV_COMPOSE = docker compose -f docker-compose.dev.yml
 dev:
 	$(DEV_COMPOSE) up -d --build
 
+# only OpenBao of the stand, with the dev secrets: enough for `make run`, `make init` and `make gen-api`
+dev-secrets:
+	$(DEV_COMPOSE) run --rm secrets-init
+
 dev-down:
 	$(DEV_COMPOSE) down
 
@@ -95,4 +109,4 @@ dev-logs:
 dev-user:
 	$(DEV_COMPOSE) exec app python3 -m tracker.auth.cli create $(NAME)
 
-.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx lint-shell dev dev-down dev-reset dev-logs dev-user
+.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx test-secrets lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user

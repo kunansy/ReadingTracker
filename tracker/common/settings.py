@@ -4,7 +4,9 @@ import os
 from pathlib import Path
 
 from environs import Env
-from marshmallow.validate import Length, OneOf
+from marshmallow.validate import OneOf
+
+from tracker import secret_store
 
 
 env = Env()
@@ -15,6 +17,8 @@ DATETIME_FORMAT = f"{DATE_FORMAT} %H:%M:%S"
 
 DSN_TEMPLATE = "postgresql+asyncpg://{username}:{password}@{host}:{port}/{db_name}"
 
+AUTH_SECRET_KEY_MIN_LENGTH = 32
+
 API_VERSION = "0.1.0"
 if (version_file := Path("VERSION")).exists():
     API_VERSION = version_file.read_text().strip()
@@ -23,13 +27,16 @@ DATA_DIR = Path("data/")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
+_secrets = secret_store.open_source(env).read()
+
 with env.prefixed("API_"):
     API_DEBUG = env.bool("DEBUG", False)
 
 with env.prefixed("AUTH_"):
-    AUTH_SECRET_KEY = env(
-        "SECRET_KEY",
-        validate=Length(min=32, error="the secret key must be at least 32 characters"),
+    AUTH_SECRET_KEY = secret_store.require(
+        _secrets,
+        "AUTH_SECRET_KEY",
+        min_length=AUTH_SECRET_KEY_MIN_LENGTH,
     )
     AUTH_SESSION_TTL = env.timedelta("SESSION_TTL", dt.timedelta(days=30))
     AUTH_COOKIE_SECURE = env.bool("COOKIE_SECURE", True)
@@ -39,7 +46,7 @@ with env.prefixed("DB_"):
     DB_PORT = env.int("PORT")
     DB_NAME = env("NAME")
     DB_USERNAME = env("USERNAME")
-    DB_PASSWORD = env("PASSWORD")
+    DB_PASSWORD = secret_store.require(_secrets, "DB_PASSWORD")
 
     DB_TIMEOUT = env.int("TIMEOUT", 5)
     DB_ISOLATION_LEVEL = env(
@@ -78,7 +85,9 @@ with env.prefixed("BACKUP_"):
 
 with env.prefixed("YOUTUBE_API_"):
     YOUTUBE_API_URL = env("URL", "https://youtube.googleapis.com/youtube/v3/videos")
-    YOUTUBE_API_KEY = env("KEY")
+    YOUTUBE_API_KEY = secret_store.require(_secrets, "YOUTUBE_API_KEY")
+
+del _secrets
 
 path = os.environ.get("PATH")
 

@@ -10,7 +10,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
-from tests.conftest import TEST_ENVIRONMENT
 from tests.unit.api import factories
 from tracker import main
 from tracker.common import database, manticoresearch
@@ -445,11 +444,15 @@ def test_error_body_is_a_single_message():
     ["matplotlib", "numpy", "networkx", "pyvis", "grpc", "bs4", "aiohttp", "alembic"],
 )
 def test_importing_the_app_does_not_load_a_library_only_some_routes_use(module):
-    script = f"import sys, tracker.main; sys.exit({module!r} in sys.modules)"
+    # tests.conftest pins the configuration and the secrets of the new interpreter
+    script = (
+        "import sys, tests.conftest, tracker.main; "
+        f"sys.exit({module!r} in sys.modules)"
+    )
 
     result = subprocess.run(
         [sys.executable, "-c", script],
-        env={**TEST_ENVIRONMENT, "PATH": os.environ["PATH"]},
+        env={"PATH": os.environ["PATH"]},
         capture_output=True,
         check=False,
     )

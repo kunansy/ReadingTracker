@@ -27,7 +27,15 @@ readonly NGINX_UPSTREAM=127.0.0.1:8001
 readonly PROBE_TIMEOUT_SECONDS=5
 # A path of the API that only a session opens: 401 proves the backend guards itself.
 readonly GUARDED_API_PATH=/api/v1/auth/me
-readonly MIN_SECRET_KEY_LENGTH=32
+readonly SECRETS_CONTAINER=tracker-secrets
+readonly SECRETS_KEY_SHARES=3
+readonly SECRETS_KEY_THRESHOLD=2
+# A tmpfs: the AppRole credentials of the services never reach the disk.
+readonly SECRETS_CREDENTIALS_ROOT=/run/tracker-secrets
+# The AppRole of deploy/openbao/policies and the service whose image names its user.
+readonly TRACKER_ROLE=tracker
+readonly TRACKER_ROLE_SERVICE=tracker-app
+readonly SECRETS_DEPLOYER_ROLE=deployer
 # The basic auth file of the time nginx guarded the site.
 readonly NGINX_LEGACY_AUTH_FILE=/etc/nginx/.htpasswd
 # New connections a container must still be able to open with the firewall loaded:
@@ -39,7 +47,9 @@ readonly HEALTH_TIMEOUT_SECONDS=120
 # How long a container without a healthcheck must keep running without a restart.
 readonly STABLE_SECONDS=15
 readonly TRACKER_SERVICES=(tracker-app tracker-matview-refresher)
-readonly ALL_SERVICES=(tracker-db tracker-search tracker-backup "${TRACKER_SERVICES[@]}")
+readonly BACKING_SERVICES=(tracker-db tracker-search tracker-backup)
+# Without tracker-secrets: it is healthy only when unsealed, which takes an operator.
+readonly ALL_SERVICES=("${BACKING_SERVICES[@]}" "${TRACKER_SERVICES[@]}")
 
 die() {
     echo "error: $*" >&2
@@ -60,6 +70,9 @@ compose() {
 
 install_compose() {
     local new="$DEPLOY_DIR/docker-compose.yml"
+
+    [[ -f $PROJECT_DIR/.env.backup ]] ||
+        die "$PROJECT_DIR/.env.backup is missing: tracker-backup reads DB_PASSWORD and DRIVE_CREDS from it, see env.backup.template"
 
     docker compose --project-directory "$PROJECT_DIR" --file "$new" \
         --env-file "$PROJECT_DIR/.env" --env-file "$DEPLOY_DIR/versions.env" config --quiet ||
@@ -117,10 +130,212 @@ wait_all_healthy() {
     done
 }
 
-# A tracker container without the key does not start, and the refresher shares its .env.
-require_auth_secret() {
-    grep -Eq "^AUTH_SECRET_KEY=['\"]?[^'\"]{$MIN_SECRET_KEY_LENGTH,}" "$PROJECT_DIR/.env" ||
-        die "AUTH_SECRET_KEY of at least $MIN_SECRET_KEY_LENGTH characters is not in $PROJECT_DIR/.env; add one made with: openssl rand -hex 32"
+# absent, uninitialized, sealed or unsealed.
+secrets_state() {
+    local status=0 report
+
+    report=$(docker exec "$SECRETS_CONTAINER" bao status -format=json 2>/dev/null) || status=$?
+    case $status in
+        0) echo unsealed ;;
+        # `bao status` exits with 2 for a sealed server, initialized or not.
+        2)
+            if grep -q '"initialized": *true' <<<"$report"; then
+                echo sealed
+            else
+                echo uninitialized
+            fi
+            ;;
+        *) echo absent ;;
+    esac
+}
+
+require_unsealed_secrets() {
+    local state
+
+    state=$(secrets_state)
+    [[ $state == unsealed ]] ||
+        die "OpenBao is $state and serves no secrets; see \"Secrets\" in README.md"
+}
+
+# The token arrives on stdin, so it is in no command line and in no file.
+# read_secrets_token [what to say when there is none]
+read_secrets_token() {
+    IFS= read -r BAO_TOKEN || true
+    [[ -n ${BAO_TOKEN:-} ]] || die "${1:-no OpenBao token on stdin}"
+    export BAO_TOKEN
+}
+
+# --env BAO_TOKEN without a value hands over the variable of this shell.
+bao() {
+    docker exec --env BAO_TOKEN "$SECRETS_CONTAINER" bao "$@"
+}
+
+# One accessor a line, nothing when the role has none; `bao list` exits with 2 then.
+secret_id_accessors() {
+    local role=$1 status=0 listing
+
+    listing=$(bao list -format=json "auth/approle/role/$role/secret-id" 2>/dev/null) || status=$?
+    case $status in
+        0) tr -d '[]", ' <<<"$listing" | awk 'NF' ;;
+        2) ;;
+        *) die "cannot list the secret ids of the AppRole $role" ;;
+    esac
+}
+
+# The user a credential file must belong to: the one the image of the service runs as.
+service_owner() {
+    local image
+
+    image=$(compose config --images "$1") || die "docker-compose.yml names no image for $1"
+    # shellcheck disable=SC2016
+    docker run --rm --entrypoint sh "$image" -c 'echo "$(id -u):$(id -g)"'
+}
+
+install_credential() {
+    local directory=$1 name=$2 owner=$3 value=$4
+
+    # A new file moved over the old one: a starting process never reads half of it.
+    sudo install -m 0400 -o "${owner%:*}" -g "${owner#*:}" /dev/stdin "$directory/$name.new" <<<"$value"
+    sudo mv "$directory/$name.new" "$directory/$name"
+}
+
+# Hands the role a new secret id next to the ones it already has.
+issue_credentials() {
+    local role=$1 service=$2
+    local directory="$SECRETS_CREDENTIALS_ROOT/$role"
+    local owner role_id secret_id
+
+    # A periodic token lives as long as it keeps being renewed.
+    bao token renew >/dev/null || die "the OpenBao token of the deploy is not accepted; see \"Secrets\" in README.md"
+    role_id=$(bao read -field=role_id "auth/approle/role/$role/role-id") ||
+        die "OpenBao has no AppRole $role; run: make secrets-configure"
+    secret_id=$(bao write -force -field=secret_id "auth/approle/role/$role/secret-id")
+
+    owner=$(service_owner "$service")
+    sudo install -d -m 0500 -o "${owner%:*}" -g "${owner#*:}" "$directory"
+    install_credential "$directory" role_id "$owner" "$role_id"
+    install_credential "$directory" secret_id "$owner" "$secret_id"
+}
+
+# revoke_secret_ids <role> <accessors, one a line>
+revoke_secret_ids() {
+    local role=$1 accessor
+
+    while IFS= read -r accessor; do
+        [[ -n $accessor ]] || continue
+        bao write "auth/approle/role/$role/secret-id-accessor/destroy" \
+            secret_id_accessor="$accessor" >/dev/null
+    done <<<"$2"
+}
+
+has_credentials() {
+    sudo test -s "$SECRETS_CREDENTIALS_ROOT/$1/secret_id"
+}
+
+# The containers come up with a secret id of their own; every earlier one stops working.
+deploy_tracker() {
+    local replaced
+
+    require_unsealed_secrets
+    install_compose
+    compose pull --quiet "${TRACKER_SERVICES[@]}"
+    replaced=$(secret_id_accessors "$TRACKER_ROLE")
+    issue_credentials "$TRACKER_ROLE" "$TRACKER_ROLE_SERVICE"
+    # Recreated even when nothing else changed: only a start proves the new secret id logs in.
+    compose up --detach --no-build --no-deps --force-recreate "${TRACKER_SERVICES[@]}"
+    wait_all_healthy "${TRACKER_SERVICES[@]}"
+    revoke_secret_ids "$TRACKER_ROLE" "$replaced"
+}
+
+deploy_secrets() {
+    install_compose
+    compose pull --quiet "$SECRETS_CONTAINER"
+    compose up --detach --no-build --no-deps "$SECRETS_CONTAINER"
+    running_stably "$SECRETS_CONTAINER" || {
+        docker logs --tail 30 "$SECRETS_CONTAINER" >&2 || true
+        die "$SECRETS_CONTAINER does not keep running"
+    }
+    case $(secrets_state) in
+        uninitialized) echo "OpenBao is not initialized; run: make secrets-init" ;;
+        sealed) echo "OpenBao is sealed; run: make secrets-unseal" ;;
+        unsealed) ;;
+        *) die "$SECRETS_CONTAINER does not answer" ;;
+    esac
+}
+
+# Prints the unseal keys and the root token once, to the terminal of the operator.
+init_secrets() {
+    [[ $(secrets_state) == uninitialized ]] || die "OpenBao is $(secrets_state), not uninitialized"
+    docker exec --interactive --tty "$SECRETS_CONTAINER" bao operator init \
+        -key-shares="$SECRETS_KEY_SHARES" -key-threshold="$SECRETS_KEY_THRESHOLD"
+}
+
+# Asks for one key share on the terminal; deploy.sh repeats it until the seal opens.
+unseal_secrets() {
+    docker exec --interactive --tty "$SECRETS_CONTAINER" bao operator unseal
+}
+
+# The password is on stdin; Postgres reads it only while it creates the data directory.
+init_database() {
+    local password volume
+
+    volume="$(basename "$PROJECT_DIR")_database-volume"
+    ! docker volume inspect "$volume" >/dev/null 2>&1 ||
+        die "the volume $volume exists: its database keeps the password it was created with"
+    IFS= read -r password || true
+    [[ -n $password ]] || die "no database password on stdin"
+
+    install_compose
+    # In a subshell: a failure must not leave the password in a container, nor a volume that blocks a rerun.
+    (
+        POSTGRES_INIT_PASSWORD=$password compose up --detach --no-build --no-deps tracker-db
+        wait_healthy tracker-db
+    ) || {
+        compose rm --stop --force tracker-db >/dev/null 2>&1 || true
+        docker volume rm "$volume" >/dev/null 2>&1 || true
+        die "the database was not created"
+    }
+    # The first container carries the password in its environment.
+    compose up --detach --no-build --no-deps --force-recreate tracker-db
+    wait_healthy tracker-db
+}
+
+configure_secrets() {
+    require_unsealed_secrets
+    read_secrets_token
+    docker exec --env BAO_TOKEN "$SECRETS_CONTAINER" sh /openbao/setup/configure.sh
+}
+
+issue_deploy_token() {
+    require_unsealed_secrets
+    read_secrets_token
+    bao token create -role="$SECRETS_DEPLOYER_ROLE" -field=token
+}
+
+# False for a tracker deployed before it took its secrets from OpenBao, and for none at all.
+tracker_uses_secrets() {
+    grep -qx "$SECRETS_CREDENTIALS_ROOT/$TRACKER_ROLE" < <(
+        docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' "$TRACKER_ROLE_SERVICE" 2>/dev/null
+    )
+}
+
+# After an unseal: a reboot has dropped the credentials, and a tracker without them restarts in a loop.
+restore_tracker() {
+    local replaced=
+
+    require_unsealed_secrets
+    tracker_uses_secrets || {
+        echo "no deployed tracker reads its secrets from OpenBao, nothing to restore"
+        return 0
+    }
+    if ! has_credentials "$TRACKER_ROLE"; then
+        read_secrets_token "the credentials of the tracker are gone and need the token of the deploy: set BAO_DEPLOY_TOKEN or run 'make secrets-deploy-token', then 'make secrets-unseal' again"
+        replaced=$(secret_id_accessors "$TRACKER_ROLE")
+        issue_credentials "$TRACKER_ROLE" "$TRACKER_ROLE_SERVICE"
+    fi
+    compose restart "${TRACKER_SERVICES[@]}"
+    wait_all_healthy "${TRACKER_SERVICES[@]}"
+    revoke_secret_ids "$TRACKER_ROLE" "$replaced"
 }
 
 upstream_status() {
@@ -129,7 +344,6 @@ upstream_status() {
 }
 
 deploy_services() {
-    require_auth_secret
     install_compose
     compose pull --quiet "$@"
     compose up --detach --no-build --no-deps "$@"
@@ -341,11 +555,26 @@ confirm_firewall() {
     sudo nft list table inet tracker_firewall
 }
 
+# A restarted OpenBao is sealed, and the tracker does not start until an operator opens it.
+wait_for_stand() {
+    local state
+
+    state=$(secrets_state)
+    case $state in
+        # absent: a stand from before OpenBao, whose tracker starts without it.
+        unsealed | absent) wait_all_healthy "${ALL_SERVICES[@]}" ;;
+        *)
+            wait_all_healthy "${BACKING_SERVICES[@]}"
+            echo "OpenBao is $state and the tracker is down until it is opened; run: make secrets-unseal"
+            ;;
+    esac
+}
+
 deploy_system() {
     configure_system
     upgrade_system
     # An upgrade of docker restarts its daemon, and the containers with it.
-    wait_all_healthy "${ALL_SERVICES[@]}"
+    wait_for_stand
     require_nginx_version
     sudo nginx -t
     if ! systemctl is-active --quiet nginx; then
@@ -390,6 +619,8 @@ show_status() {
             "$(running_version tracker-backup)" "$(container_state tracker-backup 2>/dev/null || echo absent)"
         printf "$format" tracker-search "$SEARCH_VERSION" \
             "$(running_version tracker-search)" "$(container_state tracker-search 2>/dev/null || echo absent)"
+        printf "$format" tracker-secrets "$OPENBAO_VERSION" \
+            "$(running_version "$SECRETS_CONTAINER")" "$(secrets_state)"
         printf "$format" frontend "$FRONTEND_VERSION" "$(active_frontend_version)" -
         printf "$format" nginx ">=$NGINX_MIN_VERSION" \
             "$(installed_nginx_version)" "$(systemctl is-active nginx || true)"
@@ -426,6 +657,11 @@ verify_stand() {
     done
     [[ $(running_version tracker-backup) == "$BACKUP_VERSION" ]] || problems+=("tracker-backup does not run $BACKUP_VERSION")
     [[ $(running_version tracker-search) == "$SEARCH_VERSION" ]] || problems+=("tracker-search does not run $SEARCH_VERSION")
+    [[ $(running_version "$SECRETS_CONTAINER") == "$OPENBAO_VERSION" ]] ||
+        problems+=("$SECRETS_CONTAINER does not run $OPENBAO_VERSION")
+    state=$(secrets_state)
+    [[ $state == unsealed ]] ||
+        problems+=("OpenBao is $state: the tracker cannot restart and the view is not refreshed; run: make secrets-unseal")
 
     [[ $(active_frontend_version) == "$FRONTEND_VERSION" ]] || problems+=("frontend $FRONTEND_VERSION is not active")
     systemctl is-active --quiet nginx || problems+=("nginx is not active")
@@ -440,6 +676,8 @@ verify_stand() {
     if distribution_firewall_is_enabled; then
         problems+=("$DISTRIBUTION_FIREWALL_UNIT is enabled and would flush the tables of Docker")
     fi
+    docker_keeps_containers ||
+        problems+=("docker has no live-restore: a restart of its daemon would seal OpenBao; run: make deploy-system")
     if systemctl is-enabled --quiet "$FIREWALL_UNIT" 2>/dev/null && ! firewall_is_loaded; then
         problems+=("$FIREWALL_UNIT is enabled, but its rules are not loaded")
     fi
@@ -457,7 +695,36 @@ verify_stand() {
 . "$DEPLOY_DIR/versions.env"
 
 case $1 in
-    tracker) deploy_services "${TRACKER_SERVICES[@]}" ;;
+    tracker)
+        read_secrets_token
+        deploy_tracker
+        ;;
+    secrets) deploy_secrets ;;
+    secrets-init)
+        init_secrets
+        exit
+        ;;
+    secrets-state)
+        secrets_state
+        exit
+        ;;
+    secrets-unseal-share)
+        unseal_secrets
+        exit
+        ;;
+    secrets-configure)
+        configure_secrets
+        exit
+        ;;
+    secrets-deploy-token)
+        issue_deploy_token
+        exit
+        ;;
+    secrets-restore) restore_tracker ;;
+    database-init)
+        init_database
+        exit
+        ;;
     backup) deploy_services tracker-backup ;;
     search) deploy_services tracker-search ;;
     frontend) deploy_frontend ;;
@@ -469,8 +736,11 @@ case $1 in
         ;;
     firewall-confirm) confirm_firewall ;;
     all)
+        read_secrets_token
+        require_unsealed_secrets
         deploy_frontend
-        deploy_services "${ALL_SERVICES[@]}"
+        deploy_services "${BACKING_SERVICES[@]}"
+        deploy_tracker
         deploy_nginx
         ;;
     status) ;;
@@ -481,7 +751,7 @@ case $1 in
         ;;
     # After a reboot the containers are still starting when ssh already answers.
     verify-wait)
-        wait_all_healthy "${ALL_SERVICES[@]}"
+        wait_for_stand
         show_status
         verify_stand
         exit

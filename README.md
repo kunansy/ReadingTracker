@@ -46,7 +46,9 @@ ReadingTracker helps you manage your reading workflow:
 Every start adds the user `dev` unless it already exists; `make dev-user NAME=<username>` adds another one.
 
 The stand is described in `docker-compose.dev.yml` and runs entirely in Docker, built from the checkout:
-PostgreSQL, Manticore, the backend and the Vite dev server. It needs no `.env`; a `YOUTUBE_API_KEY` set there is picked up.
+PostgreSQL, Manticore, OpenBao, the backend and the Vite dev server. It needs no `.env`; a `YOUTUBE_API_KEY` set there is picked up.
+The backend reads its secrets from OpenBao, as it does when deployed; here OpenBao runs in dev mode,
+unsealed and in memory, and every start stores the dev secrets in it again.
 Every start migrates the database and rebuilds the search index. Changes in `tracker/` reload the backend,
 changes in `frontend/` reach the browser through HMR; a changed `poetry.lock` needs `make dev` again.
 There is no backup service, so backup and restore answer 503.
@@ -58,7 +60,10 @@ There is no backup service, so backup and restore answer 503.
 | `make dev-down` | stop the stand, keeping its data |
 | `make dev-reset` | stop the stand and drop its database, search index and `node_modules` |
 
-`DEV_API_PORT` and `DEV_DB_PORT` move the API and PostgreSQL to other host ports.
+`DEV_API_PORT`, `DEV_DB_PORT` and `DEV_SECRETS_PORT` move the API, PostgreSQL and OpenBao to other host ports.
+
+A run outside Docker (`make run`, `make init`, `make gen-api`) needs OpenBao too: `make dev-secrets` starts
+only that part of the stand, and the `SECRETS_*` values of `env.template` point to it.
 
 ### Deployment
 The stand is described in this repo: `docker-compose.yml`, the pinned versions in `deploy/versions.env`
@@ -73,10 +78,11 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-frontend` | the frontend bundle, switched atomically |
 | `make deploy-backup` | the fastbackup image, pinned as `BACKUP_VERSION` |
 | `make deploy-search` | the Manticore image |
+| `make deploy-secrets` | the OpenBao image and its config; a restarted OpenBao is sealed, see [Secrets](#secrets) |
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
 | `make deploy-firewall` | the nftables rules of the VM: ssh, http, https and ping in, the rest dropped |
 | `make deploy-system` | package upgrades of the VM (apt, snap), purge of leftovers; `REBOOT=1` reboots when required |
-| `make deploy-all` | tracker, frontend, backup, search and nginx; not `deploy-firewall` or `deploy-system` |
+| `make deploy-all` | tracker, frontend, backup, search and nginx; not `deploy-firewall`, `deploy-system` or `deploy-secrets` |
 | `make deploy-status` | pinned versions against what runs on the VM |
 | `make deploy-verify` | the same, failing unless every component runs its pinned version and nginx serves the site |
 
@@ -94,9 +100,79 @@ distribution and of nginx are installed automatically by unattended-upgrades, wi
 a new ssh connection and the site answer with them loaded. The rules live in their own nftables table
 next to the tables of Docker; the distribution `nftables.service` must stay disabled, it flushes them all.
 
-A fresh Ubuntu VM is prepared and fully deployed with
-`make bootstrap DEPLOY_HOST=<host> ENV_FILE=<.env> LETSENCRYPT_EMAIL=<email>`;
-the DNS record of the domain must already point to the VM.
+A fresh Ubuntu VM is prepared with
+`make bootstrap DEPLOY_HOST=<host> ENV_FILE=<.env> BACKUP_ENV_FILE=<.env.backup> LETSENCRYPT_EMAIL=<email>`;
+the DNS record of the domain must already point to the VM. It asks for the password of the new database,
+creates the database and starts an empty OpenBao. The tracker is deployed after the
+[first rollout of OpenBao](#first-rollout), with that password stored as `DB_PASSWORD`.
+
+### Secrets
+The tracker keeps no secret in `.env`. `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` live in
+[OpenBao](https://openbao.org) (`tracker-secrets` in `docker-compose.yml`), in the KV secret `secret/tracker`,
+encrypted on the disk. Every tracker process logs in with the AppRole `tracker` when it starts, reads them
+once and keeps them in memory. OpenBao listens only inside the docker network and writes every request
+to its audit log: `docker logs tracker-secrets`, the lines that are JSON; docker keeps the last 50 MB.
+
+fastbackup does not use OpenBao yet: `tracker-backup` reads `DB_PASSWORD` and `DRIVE_CREDS` from
+`~/tracker/.env.backup` (see `env.backup.template`), which no other container gets. `.env` holds no secret.
+
+| What | Where it lives |
+|---|---|
+| Unseal keys: 3 shares, any 2 open the seal | with the operator, never on the VM |
+| Root token | revoked after the first rollout |
+| Token of the deploy: may only issue and destroy AppRole secret ids | Keychain of the local machine, item `tracker-openbao-deploy`; or `BAO_DEPLOY_TOKEN` |
+| AppRole credentials of the tracker | `/run/tracker-secrets/tracker` on the VM, a tmpfs; issued by every `make deploy-tracker`, which destroys the previous ones |
+
+| Command | Does |
+|---|---|
+| `make deploy-secrets` | starts OpenBao or applies a new version or config of it |
+| `make secrets-init` | initializes an empty OpenBao; prints the unseal keys and the root token once |
+| `make secrets-unseal` | asks for unseal keys until the seal opens, then brings the tracker back |
+| `make secrets-configure` | writes the policies and AppRoles of `deploy/openbao/`; asks for an administrator token |
+| `make secrets-deploy-token` | issues the token of the deploy and stores it in the Keychain; asks for an administrator token |
+| `make test-secrets` | checks in a throwaway container what each policy allows |
+
+#### Sealed OpenBao
+OpenBao starts sealed after every restart of its container: a reboot of the VM or `make deploy-secrets`.
+A tracker process that is running keeps working, it holds its secrets in memory; but none can start,
+so after a reboot the site is down, and after `make deploy-secrets` `tracker-matview-refresher`,
+which logs in every hour, stops refreshing the view. `make deploy-status` and `make deploy-verify` show the seal.
+
+`make secrets-unseal` opens it and restarts the tracker. After a reboot the credentials of the tracker
+are gone with the tmpfs, so the command also issues new ones.
+
+A restart or an upgrade of the Docker daemon seals nothing: `live-restore` in `/etc/docker/daemon.json`,
+installed by `make deploy-system`, keeps the containers running through it.
+
+#### Changing a secret
+On the VM, in a shell of the container, which keeps no history: `docker exec -it tracker-secrets sh`,
+`export BAO_TOKEN=<a token that may write the secret>`, `bao kv patch secret/tracker AUTH_SECRET_KEY=<value>`.
+Then `make deploy-tracker`: a running tracker keeps the value it started with.
+A new `DB_PASSWORD` also needs `ALTER USER` in PostgreSQL and the same value in `.env.backup` for `tracker-backup`.
+
+#### Adding a service
+Add `deploy/openbao/policies/<service>.hcl`, then `make deploy-secrets` and `make secrets-configure`:
+every policy file but `deployer.hcl` gets an AppRole of its name. The service joins the docker network
+`tracker-net`, reaches OpenBao at `http://tracker-secrets:8200` and reads `secret/<service>`.
+
+#### First rollout
+0. On the VM, move `DB_PASSWORD` and `DRIVE_CREDS` to `~/tracker/.env.backup`, mode 600; leave `DB_PASSWORD`
+   in `.env` too until step 8. Then `make deploy-system`, which turns `live-restore` of Docker on,
+   and `make deploy-backup`.
+1. `make deploy-secrets`.
+2. `make secrets-init`; keep the three unseal keys in different places and the root token for the next steps.
+3. `make secrets-unseal`, with two of the keys.
+4. `make secrets-configure`, then `make secrets-deploy-token`, both with the root token.
+5. Store the secrets, on the VM: `docker exec -it tracker-secrets sh`, `export BAO_TOKEN=<root token>`,
+   `bao kv put secret/tracker DB_PASSWORD=... AUTH_SECRET_KEY=... YOUTUBE_API_KEY=...`.
+   Values that have been in a plain `.env` are better replaced on this occasion.
+6. Revoke the root token: `bao token revoke -self` in the same shell.
+   A new one is made with the unseal keys: `bao operator generate-root`.
+7. `make deploy-tracker`: from this version on the tracker reads OpenBao and ignores the secrets of `.env`.
+8. Remove `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` from `~/tracker/.env`.
+
+Steps 1-6 do not touch a running tracker. A volume of OpenBao that is lost takes the three secrets
+with it and nothing else: initialize a new one and store them again.
 
 ### Authentication
 The backend authenticates every request itself: without a session cookie it answers 401 to everything
@@ -109,7 +185,7 @@ A login lasts `AUTH_SESSION_TTL` (30 days by default) and is a cookie signed wit
 the cookie also carries the session counter of its user, which every request compares with the database.
 Logging out or changing a password raises the counter, which closes every session of that user,
 on every device; removing the user does the same. A new `AUTH_SECRET_KEY` (`openssl rand -hex 32`)
-in `~/tracker/.env` followed by `make deploy-tracker` closes the sessions of everyone.
+[stored in OpenBao](#changing-a-secret) followed by `make deploy-tracker` closes the sessions of everyone.
 
 Restoring a backup restores the users as they were when it was taken, including the passwords
 and the session counters: change the password after restoring a backup older than the last change.
@@ -118,7 +194,7 @@ The login is guarded by a request rate limit in nginx and by fail2ban, which ban
 after 10 refused logins in 10 minutes. To lift a ban: `sudo fail2ban-client set tracker-login unbanip <ip>`.
 
 A stand that still runs behind nginx basic auth moves to this scheme in this order:
-1. add `AUTH_SECRET_KEY` to `~/tracker/.env` on the VM;
+1. store `AUTH_SECRET_KEY` in OpenBao, see [Secrets](#secrets);
 2. `make deploy-tracker`, then create a user with the command above;
 3. `make deploy-frontend`, `make deploy-nginx` and `make deploy-system`, the last one installs the fail2ban jail;
 4. make a backup, so that the latest one holds the users, then `make deploy-verify`.
