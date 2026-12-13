@@ -1,8 +1,8 @@
 import base64
 from io import BytesIO
 
-from matplotlib.axes import Axes
-from matplotlib.figure import Figure
+lazy from matplotlib.axes import Axes
+lazy from matplotlib.figure import Figure
 
 
 FIGURE_SIZE = (12, 10)

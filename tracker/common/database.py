@@ -13,6 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.ddl import DropTable
+lazy from alembic import command
+lazy from alembic.config import Config
 
 from tracker.common import settings
 from tracker.common.logger import logger
@@ -176,9 +178,6 @@ def migrate_db() -> None:
 
     Must be called outside a running event loop, alembic env.py starts its own.
     """
-    from alembic import command
-    from alembic.config import Config
-
     config = Config(ALEMBIC_CONFIG)
     if asyncio.run(_is_unversioned_db()):
         logger.info("Database has no alembic version, stamping %s", BASELINE_REVISION)

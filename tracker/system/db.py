@@ -2,10 +2,10 @@ import datetime as dt
 from typing import NamedTuple
 from uuid import UUID
 
-import matplotlib.pyplot as plt
-import matplotlib.ticker as mtick
-import numpy as np
 import sqlalchemy.sql as sa
+lazy import matplotlib.pyplot as plt
+lazy import matplotlib.ticker as mtick
+lazy import numpy as np
 
 from tracker.common import database, settings
 from tracker.materials import db as materials_db

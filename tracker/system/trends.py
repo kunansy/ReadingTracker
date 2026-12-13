@@ -5,8 +5,8 @@ from decimal import Decimal
 from typing import Any
 
 import sqlalchemy.sql as sa
-from matplotlib import ticker
 from pydantic import NonNegativeInt, computed_field, model_validator
+lazy from matplotlib import ticker
 
 from tracker.common import database, settings
 from tracker.common.logger import logger

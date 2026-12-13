@@ -228,9 +228,6 @@ async def get_material_reading_now() -> UUID | None:
 
     logger.debug("Reading material not found")
 
-    # to resolve circular import
-    from tracker.materials import db as materials_db
-
     # means the new material started
     #  and there's no log records for it
     material_id = await materials_db.get_last_material_started()
