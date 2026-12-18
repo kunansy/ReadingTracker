@@ -6,6 +6,9 @@ readonly READY_TIMEOUT_SECONDS=30
 readonly KEY_SHARES=3
 readonly KEY_THRESHOLD=2
 readonly OTHER_SERVICE=other-service
+# The subnet of the throwaway network, which configure.sh binds the AppRoles to.
+readonly SERVICE_CIDR=172.30.9.0/28
+readonly UUID_PATTERN='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=deploy/versions.env
@@ -98,7 +101,7 @@ start_openbao() {
         >"$work/setup/policies/$OTHER_SERVICE.hcl"
     chmod -R a+rX "$work"
 
-    docker network create "$network" >/dev/null
+    docker network create --subnet "$SERVICE_CIDR" "$network" >/dev/null
     # The same mount, command, healthcheck and restrictions as tracker-secrets in
     # docker-compose.yml; an anonymous volume stands in for its data volume.
     docker run --detach --name "$container" --network "$network" \
@@ -112,10 +115,20 @@ start_openbao() {
     wait_for_state 2
 }
 
+# from_another_container <token> <arguments of bao...>
+from_another_container() {
+    local token=$1
+    shift
+
+    docker run --rm --network "$network" --env BAO_ADDR="http://$container:8200" --env BAO_TOKEN="$token" \
+        "$IMAGE" "$@"
+}
+
+# From a container of the network: the AppRoles accept no other address.
 login() {
     local role_id=$1 secret_id=$2
 
-    bao "" write -field=token auth/approle/login role_id="$role_id" secret_id="$secret_id"
+    from_another_container "" write -field=token auth/approle/login role_id="$role_id" secret_id="$secret_id"
 }
 
 start_openbao
@@ -166,7 +179,8 @@ wait_for_state 0
 check "an opened OpenBao is unsealed" secrets_state_is unsealed
 
 configure() {
-    docker exec --env BAO_TOKEN="$root_token" "$container" sh /openbao/setup/configure.sh
+    docker exec --env BAO_TOKEN="$root_token" --env SERVICE_CIDR="$SERVICE_CIDR" "$container" \
+        sh /openbao/setup/configure.sh
 }
 check "configure.sh configures an empty OpenBao" configure
 check "configure.sh can be rerun" configure
@@ -195,15 +209,23 @@ first_secret_id=$(bao "$deployer_token" write -force -field=secret_id auth/appro
 tracker_token=$(login "$role_id" "$first_secret_id")
 
 read_own_secret() {
-    [[ $(bao "$tracker_token" kv get -field=DB_PASSWORD secret/tracker) == of-the-tracker ]]
+    [[ $(from_another_container "$tracker_token" kv get -field=DB_PASSWORD secret/tracker) == of-the-tracker ]]
 }
 check "the tracker reads its own secrets" read_own_secret
 check "the tracker cannot read the secrets of another service" \
-    denied bao "$tracker_token" kv get "secret/$OTHER_SERVICE"
+    denied from_another_container "$tracker_token" kv get "secret/$OTHER_SERVICE"
 check "the tracker cannot change its own secrets" \
-    denied bao "$tracker_token" kv put secret/tracker DB_PASSWORD=changed
+    denied from_another_container "$tracker_token" kv put secret/tracker DB_PASSWORD=changed
 check "the tracker cannot issue a secret id" \
-    denied bao "$tracker_token" write -force auth/approle/role/tracker/secret-id
+    denied from_another_container "$tracker_token" write -force auth/approle/role/tracker/secret-id
+# docker exec reaches OpenBao from 127.0.0.1, which is outside the network of the services.
+refused_outside_the_network() {
+    ! "$@" >"$work/refused" 2>&1 && grep -qi "cidr" "$work/refused"
+}
+check "a secret id logs in from the network of the services alone" \
+    refused_outside_the_network bao "" write auth/approle/login role_id="$role_id" secret_id="$first_secret_id"
+check "a service token works from the network of the services alone" \
+    denied bao "$tracker_token" kv get secret/tracker
 check "the deployer cannot read a secret" \
     denied bao "$deployer_token" read secret/data/tracker
 check "the deployer cannot change a policy" \
@@ -215,14 +237,6 @@ check "the deployer renews its own token" \
 check "the deployer cannot issue a secret id of another service" \
     denied bao "$deployer_token" write -force "auth/approle/role/$OTHER_SERVICE/secret-id"
 
-# from_another_container <token> <arguments of bao...>
-from_another_container() {
-    local token=$1
-    shift
-
-    docker run --rm --network "$network" --env BAO_ADDR="http://$container:8200" --env BAO_TOKEN="$token" \
-        "$IMAGE" "$@"
-}
 check "OpenBao answers another container of its network" \
     from_another_container "$root_token" token lookup
 check "the deployer token is refused from another container" \
@@ -242,40 +256,88 @@ apply_knows_the_lifetime_of_the_token() {
 new_deploy_token_raises_no_warning() {
     [[ -z $(apply_function warn_about_deploy_token_end 2>&1) ]]
 }
-# date is the clock of apply.sh: a day before its end the token is about to end.
+# warn_with_days_left <days>: date is the clock of apply.sh, moved to that long before the end.
 # shellcheck disable=SC2154,SC2329
-warn_a_day_before_the_end() {
+warn_with_days_left() {
+    local days=$1
+
     date() {
-        echo $(($(command date +%s) + DEPLOY_TOKEN_LIFETIME_SECONDS - 86400))
+        echo $(($(command date +%s) + DEPLOY_TOKEN_LIFETIME_SECONDS - days * 86400))
     }
     warn_about_deploy_token_end
 }
-old_deploy_token_raises_a_warning() {
-    [[ $(apply_function warn_a_day_before_the_end 2>&1) == *"ends in 0 days"* ]]
+# deploy_token_warning_is <days left> <glob of the warning>
+# The token is some seconds old, so the days left are rounded down to one less.
+# shellcheck disable=SC2053
+deploy_token_warning_is() {
+    [[ $(apply_function warn_with_days_left "$1" 2>&1) == $2 ]]
 }
 check "apply.sh knows when the deployer token ends" apply_knows_the_lifetime_of_the_token
 check "a deploy does not warn about a new token" new_deploy_token_raises_no_warning
-check "a deploy warns about a token that is about to end" old_deploy_token_raises_a_warning
+check "a deploy warns about a token that is about to end" deploy_token_warning_is 1 "*ends in 0 days*"
+check "a deploy warns from 30 days before the end" deploy_token_warning_is 30 "*ends in 29 days*"
+check "a deploy does not warn 31 days before the end" deploy_token_warning_is 31 ""
 
 batch_token() {
-    [[ $(bao "$tracker_token" token lookup -field=type) == batch ]]
+    [[ $(from_another_container "$tracker_token" token lookup -field=type) == batch ]]
 }
 check "a service token is a batch token" batch_token
 
-# What a deploy does: issue a new secret id, then destroy every other one.
-bao "$deployer_token" list -format=json auth/approle/role/tracker/secret-id >"$work/before.json"
-second_secret_id=$(bao "$deployer_token" write -force -field=secret_id auth/approle/role/tracker/secret-id)
-python3 -c 'import json, sys; print("\n".join(json.load(sys.stdin)))' <"$work/before.json" |
-    while read -r accessor; do
-        bao "$deployer_token" write auth/approle/role/tracker/secret-id-accessor/destroy \
-            secret_id_accessor="$accessor" >/dev/null
-    done
-
-previous_secret_id_is_refused() {
-    ! login "$role_id" "$first_secret_id" >"$work/login" 2>&1 && grep -q "invalid role or secret ID" "$work/login"
+# The user the credential files of a service must belong to.
+# shellcheck disable=SC2329
+owner_of_the_image() {
+    compose() {
+        echo "$IMAGE"
+    }
+    service_owner any-service
 }
-check "a destroyed secret id no longer logs in" previous_secret_id_is_refused
+service_owner_is_the_user_of_the_image() {
+    local owner
+
+    owner=$(apply_function owner_of_the_image) || return 1
+    [[ $owner =~ ^[0-9]+:[0-9]+$ && ${owner%:*} == "$(docker run --rm --entrypoint id "$IMAGE" -u)" ]]
+}
+check "the owner of the credentials is the user of the image" service_owner_is_the_user_of_the_image
+
+# What a deploy does, with the functions it does it with:
+# list the secret ids, issue a new one, then destroy the listed ones.
+spare_secret_id=$(bao "$deployer_token" write -force -field=secret_id auth/approle/role/tracker/secret-id)
+replaced=$(apply_function secret_id_accessors tracker)
+second_secret_id=$(bao "$deployer_token" write -force -field=secret_id auth/approle/role/tracker/secret-id)
+
+every_secret_id_is_listed() {
+    local accessor count=0
+
+    while IFS= read -r accessor; do
+        [[ $accessor =~ $UUID_PATTERN ]] || return 1
+        count=$((count + 1))
+    done <<<"$replaced"
+    ((count == 2))
+}
+role_without_secret_ids_lists_nothing() {
+    local deployer_token=$root_token listing
+
+    listing=$(apply_function secret_id_accessors "$OTHER_SERVICE") && [[ -z $listing ]]
+}
+refused_listing_is_an_error() {
+    ! apply_function secret_id_accessors "$OTHER_SERVICE" >"$work/listing" 2>&1 &&
+        grep -q "cannot list the secret ids" "$work/listing" && grep -q "Code: 403" "$work/listing"
+}
+check "a deploy lists every secret id of the role, one a line" every_secret_id_is_listed
+check "a role without secret ids lists nothing" role_without_secret_ids_lists_nothing
+check "a listing OpenBao refuses is not an empty one" refused_listing_is_an_error
+
+check "a deploy destroys the listed secret ids" apply_function revoke_secret_ids tracker "$replaced"
+secret_id_is_refused() {
+    ! login "$role_id" "$1" >"$work/login" 2>&1 && grep -q "invalid role or secret ID" "$work/login"
+}
+check "a destroyed secret id no longer logs in" secret_id_is_refused "$first_secret_id"
+check "every listed secret id is destroyed" secret_id_is_refused "$spare_secret_id"
 check "the new secret id logs in" login "$role_id" "$second_secret_id"
+only_the_new_secret_id_is_left() {
+    [[ $(apply_function secret_id_accessors tracker | wc -l) -eq 1 ]]
+}
+check "the role keeps the new secret id alone" only_the_new_secret_id_is_left
 
 if ((failures > 0)); then
     die "$failures check(s) failed"

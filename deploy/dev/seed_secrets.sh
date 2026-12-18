@@ -1,6 +1,4 @@
 #!/bin/sh
-# Runs in the secrets-init container of the dev stand, after deploy/openbao/configure.sh:
-# gives the tracker the credentials committed in deploy/dev/openbao and its dev secrets.
 set -eu
 
 readonly ROLE=auth/approle/role/tracker

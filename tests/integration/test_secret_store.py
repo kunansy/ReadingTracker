@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import hvac
+import hvac.exceptions
 import pytest
 import requests
 from environs import Env
@@ -76,7 +77,10 @@ def _running_openbao() -> Iterator[OpenBao]:
         admin = hvac.Client(url=address, token=ROOT_TOKEN)
         _wait_until_unsealed(admin)
 
-        exit_code, output = container.exec(["sh", "/openbao/setup/configure.sh"])
+        # The test logs in through a published port, from an address docker picks.
+        exit_code, output = container.exec(
+            ["env", "SERVICE_CIDR=0.0.0.0/0", "sh", "/openbao/setup/configure.sh"]
+        )
         assert exit_code == 0, output.decode()
 
         admin.secrets.kv.v2.create_or_update_secret(path=ROLE, secret=STORED)
@@ -142,8 +146,11 @@ def test_every_read_logs_in_again_so_a_destroyed_secret_id_stops_reading(
     openbao.admin.auth.approle.destroy_secret_id(ROLE, secret_id)
 
     assert read_before == STORED
-    with pytest.raises(secret_store.SecretsUnavailableError, match="secret/tracker"):
+    with pytest.raises(
+        secret_store.SecretsUnavailableError, match="invalid role or secret ID"
+    ) as raised:
         source.read()
+    assert isinstance(raised.value.__cause__, hvac.exceptions.InvalidRequest)
 
 
 def test_source_reads_again_after_a_read(monkeypatch, tmp_path, openbao):
@@ -158,8 +165,11 @@ def test_soft_deleted_secret_is_reported(monkeypatch, tmp_path):
         source = _open_source(monkeypatch, tmp_path, openbao, _issue_secret_id(openbao))
         openbao.admin.secrets.kv.v2.delete_latest_version_of_secret(path=ROLE)
 
-        with pytest.raises(secret_store.SecretsUnavailableError, match="secret/tracker"):
+        with pytest.raises(
+            secret_store.SecretsUnavailableError, match="cannot read secret/tracker"
+        ) as raised:
             source.read()
+        assert isinstance(raised.value.__cause__, hvac.exceptions.InvalidPath)
 
 
 def test_path_without_a_secret_is_reported(monkeypatch, tmp_path):
@@ -167,8 +177,11 @@ def test_path_without_a_secret_is_reported(monkeypatch, tmp_path):
         source = _open_source(monkeypatch, tmp_path, openbao, _issue_secret_id(openbao))
         openbao.admin.secrets.kv.v2.delete_metadata_and_all_versions(path=ROLE)
 
-        with pytest.raises(secret_store.SecretsUnavailableError, match="secret/tracker"):
+        with pytest.raises(
+            secret_store.SecretsUnavailableError, match="cannot read secret/tracker"
+        ) as raised:
             source.read()
+        assert isinstance(raised.value.__cause__, hvac.exceptions.InvalidPath)
 
 
 def test_sealed_openbao_is_reported(monkeypatch, tmp_path):
