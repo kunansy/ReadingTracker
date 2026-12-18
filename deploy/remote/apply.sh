@@ -288,9 +288,11 @@ revoke_secret_ids() {
 
 # cronn starts the refresher only at its minute, so a running container proves no login:
 # this reads the secrets with the credentials the container was given.
+# An image from before OpenBao has no tracker.secret_store and takes its secrets from .env:
+# without that import it would pass.
 check_secrets_login() {
-    docker exec "$1" python3 -c 'from tracker.common import settings' ||
-        die "$1 cannot read its secrets from OpenBao; the earlier secret ids are kept"
+    docker exec "$1" python3 -c 'import tracker.secret_store; from tracker.common import settings' ||
+        die "$1 cannot read its secrets from OpenBao, or its image is older than OpenBao; the earlier secret ids are kept"
 }
 
 check_all_secrets_logins() {
