@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Starts deploy/openbao in a container and checks what each identity it configures may do.
+# apply.sh is sourced in subshells on purpose; its variables of the same names are not these.
+# shellcheck disable=SC2031
 set -euo pipefail
 
 readonly READY_TIMEOUT_SECONDS=30
