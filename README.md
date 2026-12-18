@@ -147,8 +147,8 @@ which logs in every hour, stops refreshing the view. `make deploy-status` and `m
 `make secrets-unseal` opens it and restarts the tracker. After a reboot the credentials of the tracker
 are gone with the tmpfs, so the command also issues new ones.
 
-A restart of the Docker daemon is meant to seal nothing: `live-restore` in the `daemon.json` of Docker,
-installed by `make deploy-system`, keeps the containers running through it. An upgrade of Docker
+With the docker-ce package a restart of the Docker daemon seals nothing: `live-restore` in the `daemon.json`
+of Docker, installed by `make deploy-system`, keeps the containers running through it. An upgrade of Docker
 may still restart them: `make deploy-system` then fails at its end and tells to run `make secrets-unseal`.
 
 Docker is either the docker-ce package, which `make bootstrap` installs, or the snap. The package reads
@@ -156,7 +156,10 @@ Docker is either the docker-ce package, which `make bootstrap` installs, or the 
 writes the one of the VM. snapd refreshes a snap on its own, at any hour, and restarts every container
 with it, so `make deploy-system` holds the docker snap and is the only thing that refreshes it;
 `make deploy-verify` fails for a docker snap that is not held. The unit of the snap stops every process
-of the daemon, so `live-restore` may not carry the containers through its restart.
+of the daemon, so `live-restore` does nothing there: a restart of the daemon restarts every container
+and seals OpenBao. That follows a reboot, a crash of the daemon and a `make deploy-system` that finds
+a new docker snap, which warns about it; the way out is docker-ce,
+[#198](https://github.com/kunansy/ReadingTracker/issues/198).
 With the snap `tracker-secrets` runs without `no-new-privileges`: a container starts in the AppArmor
 profile of the snap, and with that option the kernel refuses its move to the profile of containers.
 

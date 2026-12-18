@@ -164,6 +164,7 @@ docker_snap_is_held() {
 
 # live-restore keeps the containers running while the daemon restarts:
 # a restarted OpenBao would be sealed, and the tracker down until an operator opens it.
+# Not under the snap: its unit stops the containers with the daemon, see README.md.
 configure_docker() {
     local config previous
 
@@ -269,7 +270,22 @@ upgrade_system() {
     sudo snap refresh
     # Held by configure_docker, so the refresh above skips it.
     if docker_is_snap; then
-        sudo snap refresh docker
+        refresh_docker_snap
+    fi
+}
+
+docker_snap_revision() {
+    snap list docker | awk 'NR == 2 { print $3 }'
+}
+
+refresh_docker_snap() {
+    local before after
+
+    before=$(docker_snap_revision)
+    sudo snap refresh docker
+    after=$(docker_snap_revision)
+    if [[ $after != "$before" ]]; then
+        echo "warning: the docker snap went from revision $before to $after, which restarted every container" >&2
     fi
 }
 
