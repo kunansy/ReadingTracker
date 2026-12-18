@@ -77,6 +77,10 @@ never_called() {
     ! grep -q -- "^$1\( \|$\)" "$calls"
 }
 
+never_called_in_stderr() {
+    ! grep -qF -- "$1" "$stderr"
+}
+
 called_times() {
     [[ $(grep -c -- "^$1" "$calls") -eq $2 ]]
 }
@@ -319,6 +323,70 @@ check "a docker without live-restore is not held" never_called snap
 
 run docker_configure package false
 check "a docker that had no config is left without one" test ! -e "$docker_package_config"
+
+# docker_snap_refresh <revision before> <revision after>
+# shellcheck disable=SC2329
+docker_snap_refresh() {
+    stub_revision=$1 stub_next_revision=$2
+
+    sudo() {
+        "$@"
+    }
+    # sudo is the function above.
+    # shellcheck disable=SC2032
+    snap() {
+        record snap "$@"
+        case "$*" in
+            "list docker") printf 'Name Version Rev Tracking Publisher Notes\ndocker 29.10.0 %s latest/stable canonical held\n' "$stub_revision" ;;
+            "refresh docker") stub_revision=$stub_next_revision ;;
+        esac
+    }
+    refresh_docker_snap
+}
+
+run docker_snap_refresh 3681 3700
+check "a held docker snap is refreshed by its name" called "snap refresh docker"
+check "a refreshed docker snap warns that the containers were restarted" \
+    grep -q "went from revision 3681 to 3700, which restarted every container" "$stderr"
+run docker_snap_refresh 3681 3681
+check "a docker snap without a new revision warns about nothing" test ! -s "$stderr"
+
+# verify_docker <docker of the VM: snap|package> <snap is held: yes|no> <live-restore: true|false>
+# shellcheck disable=SC2329
+verify_docker() {
+    stub_held=$2 stub_live_restore=$3
+
+    rm -rf "$docker_snap_config_dir"
+    [[ $1 != snap ]] || mkdir -p "$docker_snap_config_dir"
+    stub systemctl curl readlink sudo
+    # shellcheck source=deploy/versions.env
+    . "$DEPLOY_DIR/versions.env"
+    docker_snap_is_held() {
+        [[ $stub_held == yes ]]
+    }
+    docker_keeps_containers() {
+        [[ $stub_live_restore == true ]]
+    }
+    container_state() {
+        echo healthy
+    }
+    secrets_state() {
+        echo unsealed
+    }
+    docker() {
+        :
+    }
+    verify_stand
+}
+
+run verify_docker snap no true
+check "a docker snap that is not held fails the verification" grep -q "the docker snap is not held" "$stderr"
+check "live-restore proves nothing for the docker snap" never_called_in_stderr "docker has no live-restore"
+run verify_docker snap yes false
+check "a held docker snap is not asked for live-restore" never_called_in_stderr "docker has no live-restore"
+run verify_docker package no false
+check "a docker package without live-restore fails the verification" grep -q "docker has no live-restore" "$stderr"
+check "a docker package is not asked for a hold" never_called_in_stderr "the docker snap is not held"
 
 # compose_privileges <docker of the VM: snap|package>: what compose hands to docker-compose.yml.
 # shellcheck disable=SC2329

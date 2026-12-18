@@ -855,10 +855,13 @@ verify_stand() {
     if distribution_firewall_is_enabled; then
         problems+=("$DISTRIBUTION_FIREWALL_UNIT is enabled and would flush the tables of Docker")
     fi
-    docker_keeps_containers ||
-        problems+=("docker has no live-restore: a restart of its daemon would seal OpenBao; run: make deploy-system")
-    if docker_is_snap && ! docker_snap_is_held; then
-        problems+=("the docker snap is not held: its automatic refresh would restart every container and seal OpenBao; run: make deploy-system")
+    # live-restore does nothing under the snap; there the hold is what keeps the containers running.
+    if docker_is_snap; then
+        docker_snap_is_held ||
+            problems+=("the docker snap is not held: its automatic refresh would restart every container and seal OpenBao; run: make deploy-system")
+    else
+        docker_keeps_containers ||
+            problems+=("docker has no live-restore: a restart of its daemon would seal OpenBao; run: make deploy-system")
     fi
     if systemctl is-enabled --quiet "$FIREWALL_UNIT" 2>/dev/null && ! firewall_is_loaded; then
         problems+=("$FIREWALL_UNIT is enabled, but its rules are not loaded")
