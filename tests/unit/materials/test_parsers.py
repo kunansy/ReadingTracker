@@ -1,6 +1,7 @@
 import aiohttp
 import bs4
 import pytest
+from pydantic import SecretStr
 
 from tests.unit.materials.helpers import FakeClientSessionFactory, FakeResponse, FakeSession
 from tracker.common import settings
@@ -253,7 +254,7 @@ async def test_parse_youtube_returns_the_first_video(http, video_id, duration, e
 
 async def test_parse_youtube_requests_the_api_with_the_configured_key(mocker, http):
     mocker.patch.object(settings, "YOUTUBE_API_URL", "https://example.test/youtube")
-    mocker.patch.object(settings, "YOUTUBE_API_KEY", "secret-key")
+    mocker.patch.object(settings, "YOUTUBE_API_KEY", SecretStr("secret-key"))
     factory = http(FakeResponse(json_data=_youtube_payload()))
 
     await db.parse_youtube("Y-wNpXtU_vg")

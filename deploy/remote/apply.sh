@@ -27,7 +27,7 @@ readonly NGINX_UPSTREAM=127.0.0.1:8001
 readonly PROBE_TIMEOUT_SECONDS=5
 # A path of the API that only a session opens: 401 proves the backend guards itself.
 readonly GUARDED_API_PATH=/api/v1/auth/me
-readonly SECRETS_CONTAINER=tracker-secrets
+readonly SECRETS_CONTAINER=${SECRETS_CONTAINER:-tracker-secrets}
 readonly SECRETS_KEY_SHARES=3
 readonly SECRETS_KEY_THRESHOLD=2
 # A tmpfs: the AppRole credentials of the services never reach the disk.
@@ -36,6 +36,9 @@ readonly SECRETS_CREDENTIALS_ROOT=/run/tracker-secrets
 readonly TRACKER_ROLE=tracker
 readonly TRACKER_ROLE_SERVICE=tracker-app
 readonly SECRETS_DEPLOYER_ROLE=deployer
+# DEPLOYER_TOKEN_MAX_TTL of deploy/openbao/configure.sh: the role enforces it, the token does not carry it.
+readonly DEPLOY_TOKEN_LIFETIME_SECONDS=$((365 * 24 * 3600))
+readonly DEPLOY_TOKEN_WARNING_SECONDS=$((30 * 24 * 3600))
 # The basic auth file of the time nginx guarded the site.
 readonly NGINX_LEGACY_AUTH_FILE=/etc/nginx/.htpasswd
 # New connections a container must still be able to open with the firewall loaded:
@@ -45,7 +48,7 @@ readonly FIREWALL_PROBE_TARGETS=(tracker-db:5432 kunansy.ru:443 github.com:443)
 readonly KEEP_RELEASES=5
 readonly HEALTH_TIMEOUT_SECONDS=120
 # How long a container without a healthcheck must keep running without a restart.
-readonly STABLE_SECONDS=15
+readonly STABLE_SECONDS=${STABLE_SECONDS:-15}
 readonly TRACKER_SERVICES=(tracker-app tracker-matview-refresher)
 readonly BACKING_SERVICES=(tracker-db tracker-search tracker-backup)
 # Without tracker-secrets: it is healthy only when unsealed, which takes an operator.
@@ -61,7 +64,7 @@ timestamp() {
 }
 
 # shellcheck source=deploy/remote/system.sh
-. "$DEPLOY_DIR/system.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/system.sh"
 
 compose() {
     docker compose --project-directory "$PROJECT_DIR" --file "$COMPOSE_FILE" \
@@ -89,18 +92,33 @@ container_state() {
         --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"
 }
 
+container_status() {
+    docker inspect --format '{{.State.Status}}' "$1"
+}
+
+# Returns 1 when docker knows no such container and 2 when it cannot tell.
+container_exists() {
+    local problem
+
+    problem=$(docker container inspect --format '{{.Id}}' "$1" 2>&1 >/dev/null) && return 0
+    [[ $problem == *"No such container"* ]] && return 1
+    echo "$problem" >&2
+    return 2
+}
+
 container_start() {
     docker inspect --format '{{.RestartCount}} {{.State.StartedAt}}' "$1"
 }
 
 # restart: always shows a crash-looping container as running between its restarts.
+# The health is left out: a sealed OpenBao runs and is unhealthy.
 running_stably() {
     local container=$1 before after
 
     before=$(container_start "$container" 2>/dev/null) || return 1
     sleep "$STABLE_SECONDS"
     after=$(container_start "$container" 2>/dev/null) || return 1
-    [[ $(container_state "$container" 2>/dev/null) == running && $after == "$before" ]]
+    [[ $(container_status "$container" 2>/dev/null) == running && $after == "$before" ]]
 }
 
 # Every service sets container_name equal to its service name.
@@ -130,11 +148,23 @@ wait_all_healthy() {
     done
 }
 
-# absent, uninitialized, sealed or unsealed.
+# Prints absent, uninitialized, sealed or unsealed, and error when docker or OpenBao does not answer.
 secrets_state() {
     local status=0 report
 
-    report=$(docker exec "$SECRETS_CONTAINER" bao status -format=json 2>/dev/null) || status=$?
+    container_exists "$SECRETS_CONTAINER" || status=$?
+    case $status in
+        0) ;;
+        1)
+            echo absent
+            return
+            ;;
+        *)
+            echo error
+            return
+            ;;
+    esac
+    report=$(docker exec "$SECRETS_CONTAINER" bao status -format=json) || status=$?
     case $status in
         0) echo unsealed ;;
         # `bao status` exits with 2 for a sealed server, initialized or not.
@@ -145,7 +175,7 @@ secrets_state() {
                 echo uninitialized
             fi
             ;;
-        *) echo absent ;;
+        *) echo error ;;
     esac
 }
 
@@ -160,13 +190,11 @@ require_unsealed_secrets() {
 secrets_token=
 
 # The token arrives on stdin, so it is in no command line and in no file.
-# read_secrets_token [what to say when there is none]
 read_secrets_token() {
     IFS= read -r secrets_token || true
     [[ -n $secrets_token ]] || die "${1:-no OpenBao token on stdin}"
 }
 
-# with_secrets_token <command of the container...>
 # --env BAO_TOKEN without a value hands over the variable, which only this docker exec gets.
 with_secrets_token() {
     BAO_TOKEN=$secrets_token docker exec --env BAO_TOKEN "$SECRETS_CONTAINER" "$@"
@@ -205,6 +233,18 @@ install_credential() {
     sudo mv "$directory/$name.new" "$directory/$name"
 }
 
+# The token of the deploy has a last day that no renewal moves.
+warn_about_deploy_token_end() {
+    local created left
+
+    created=$(bao token lookup -field=creation_time) && [[ $created =~ ^[0-9]+$ ]] ||
+        die "cannot read when the OpenBao token of the deploy was issued"
+    left=$((created + DEPLOY_TOKEN_LIFETIME_SECONDS - $(date +%s)))
+    if ((left < DEPLOY_TOKEN_WARNING_SECONDS)); then
+        echo "warning: the OpenBao token of the deploy ends in $((left / 86400)) days; run: make secrets-deploy-token" >&2
+    fi
+}
+
 # Hands the role a new secret id next to the ones it already has.
 issue_credentials() {
     local role=$1 service=$2
@@ -213,6 +253,7 @@ issue_credentials() {
 
     # A periodic token lives as long as it keeps being renewed.
     bao token renew >/dev/null || die "the OpenBao token of the deploy is not accepted; see \"Secrets\" in README.md"
+    warn_about_deploy_token_end
     role_id=$(bao read -field=role_id "auth/approle/role/$role/role-id") ||
         die "OpenBao has no AppRole $role; run: make secrets-configure"
     secret_id=$(bao write -force -field=secret_id "auth/approle/role/$role/secret-id")
@@ -293,7 +334,7 @@ init_secrets() {
 }
 
 # Asks for one key share on the terminal; deploy.sh repeats it until the seal opens.
-unseal_secrets() {
+unseal_secrets_share() {
     docker exec --interactive --tty "$SECRETS_CONTAINER" bao operator unseal
 }
 
@@ -322,6 +363,32 @@ init_database() {
     wait_healthy tracker-db
 }
 
+# install_openbao <directory>: fills it from <directory>.new and drops what that one lacks.
+# The container of OpenBao mounts the directory itself, so it is never replaced or emptied:
+# every file is moved into place whole.
+install_openbao() {
+    local target=$1 source=$1.new path
+
+    [[ -d $source ]] || die "deploy.sh did not upload $source"
+    mkdir -p "$target"
+    while IFS= read -r -d '' path; do
+        path=${path#"$source"/}
+        mkdir -p "$(dirname "$target/$path")"
+        [[ ! -d $target/$path ]] || rm -rf "${target:?}/$path"
+        cp -p "$source/$path" "$target/$path.new"
+        mv "$target/$path.new" "$target/$path"
+    done < <(find "$source" -type f -print0)
+    while IFS= read -r -d '' path; do
+        [[ -e $source/${path#"$target"/} ]] && continue
+        if [[ -d $path ]]; then
+            rmdir "$path"
+        else
+            rm -f "$path"
+        fi
+    done < <(find "$target" -mindepth 1 -depth -print0)
+    rm -rf "$source"
+}
+
 configure_secrets() {
     require_unsealed_secrets
     read_secrets_token
@@ -336,9 +403,17 @@ issue_deploy_token() {
 
 # False for a tracker deployed before it took its secrets from OpenBao, and for none at all.
 tracker_uses_secrets() {
-    grep -qx "$SECRETS_CREDENTIALS_ROOT/$TRACKER_ROLE" < <(
-        docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' "$TRACKER_ROLE_SERVICE" 2>/dev/null
-    )
+    local status=0 mounts
+
+    container_exists "$TRACKER_ROLE_SERVICE" || status=$?
+    case $status in
+        0) ;;
+        1) return 1 ;;
+        *) die "cannot tell whether $TRACKER_ROLE_SERVICE is deployed" ;;
+    esac
+    mounts=$(docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' "$TRACKER_ROLE_SERVICE") ||
+        die "cannot read the mounts of $TRACKER_ROLE_SERVICE"
+    grep -qx "$SECRETS_CREDENTIALS_ROOT/$TRACKER_ROLE" <<<"$mounts"
 }
 
 # After an unseal: a reboot has dropped the credentials, and a tracker without them restarts in a loop.
@@ -581,11 +656,19 @@ confirm_firewall() {
 # A restarted OpenBao is sealed, and the tracker does not start until an operator opens it.
 wait_for_stand() {
     local state
+    local deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
 
-    state=$(secrets_state)
+    # After a reboot the docker daemon may not answer yet, and the container may still start.
+    while state=$(secrets_state 2>/dev/null) && [[ $state == error ]] && ((SECONDS < deadline)); do
+        sleep 2
+    done
     case $state in
         # absent: a stand from before OpenBao, whose tracker starts without it.
         unsealed | absent) wait_all_healthy "${ALL_SERVICES[@]}" ;;
+        error)
+            secrets_state >/dev/null
+            die "cannot read the state of OpenBao after ${HEALTH_TIMEOUT_SECONDS}s"
+            ;;
         *)
             wait_all_healthy "${BACKING_SERVICES[@]}"
             echo "OpenBao is $state and the tracker is down until it is opened; run: make secrets-unseal"
@@ -596,7 +679,8 @@ wait_for_stand() {
 deploy_system() {
     configure_system
     upgrade_system
-    # An upgrade of docker restarts its daemon, and the containers with it.
+    # live-restore keeps the containers through a restart of the docker daemon,
+    # but not through every upgrade of docker.
     wait_for_stand
     require_nginx_version
     sudo nginx -t
@@ -712,6 +796,9 @@ verify_stand() {
     echo "every component runs its pinned version"
 }
 
+# Sourced by deploy/tests/openbao-smoke.sh for the functions alone.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 [[ $# -eq 1 ]] || die "usage: apply.sh <component>"
 
 # shellcheck source=/dev/null
@@ -732,7 +819,7 @@ case $1 in
         exit
         ;;
     secrets-unseal-share)
-        unseal_secrets
+        unseal_secrets_share
         exit
         ;;
     secrets-configure)
@@ -744,6 +831,10 @@ case $1 in
         exit
         ;;
     secrets-restore) restore_tracker ;;
+    openbao-install)
+        install_openbao "$DEPLOY_DIR/openbao"
+        exit
+        ;;
     database-init)
         init_database
         exit

@@ -59,7 +59,6 @@ bootstrap:
 test-nginx:
 	./deploy/tests/nginx-smoke.sh
 
-# needs docker
 test-secrets:
 	./deploy/tests/openbao-smoke.sh
 

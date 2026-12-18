@@ -89,7 +89,7 @@ async def test_login_cookie_holds_a_session_for_the_configured_ttl(
     assert name == "tracker_session"
     assert attributes == "HttpOnly; Max-Age=2592000; Path=/; SameSite=strict"
     assert tokens.verify(
-        token, secret=settings.AUTH_SECRET_KEY.encode(), now=NOW
+        token, secret=settings.AUTH_SECRET_KEY.get_secret_value().encode(), now=NOW
     ) == tokens.Session(
         user_id=USER.user_id,
         username=USERNAME,

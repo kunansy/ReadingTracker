@@ -31,7 +31,7 @@ SESSION_COOKIE_NAME = cookies.session_cookie_name(is_secure=settings.AUTH_COOKIE
 
 
 def session_cookies(session: tokens.Session = SESSION) -> dict[str, str]:
-    token = tokens.sign(session, secret=settings.AUTH_SECRET_KEY.encode())
+    token = tokens.sign(session, secret=settings.AUTH_SECRET_KEY.get_secret_value().encode())
     return {SESSION_COOKIE_NAME: token}
 
 

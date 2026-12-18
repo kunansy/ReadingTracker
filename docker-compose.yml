@@ -121,14 +121,14 @@ services:
       - ./deploy/openbao:/openbao/setup:ro
       - secrets-data:/openbao/file
     networks:
-      - tracker-net
+      - tracker-secrets-net
     healthcheck:
       # Exits with 2 while sealed: the container is healthy only when it serves secrets.
       test: ["CMD", "bao", "status"]
       interval: 10s
       timeout: 5s
       retries: 3
-    # Holds the audit log: larger than the logs of the other services.
+    # Holds the audit log.
     logging:
       driver: json-file
       options:
@@ -153,6 +153,7 @@ services:
                  "--forwarded-allow-ips", "*"]
     networks:
       - tracker-net
+      - tracker-secrets-net
     volumes:
       - ./data:/app/data:rw
       - *tracker-credentials-mount
@@ -177,6 +178,7 @@ services:
     entrypoint: ["/srv/cronn", "-c", "59 * * * * python3 -m tracker.refresh_view"]
     networks:
       - tracker-net
+      - tracker-secrets-net
     volumes:
       - *tracker-credentials-mount
     logging:
@@ -194,3 +196,6 @@ volumes:
 networks:
   tracker-net:
     external: true
+  tracker-secrets-net:
+    name: tracker-secrets-net
+    internal: true

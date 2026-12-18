@@ -1,4 +1,5 @@
 import pytest
+from pydantic import SecretStr
 
 from tests.network.conftest import REAL_YOUTUBE_API_KEY, REAL_YOUTUBE_API_URL
 from tracker.common import settings
@@ -13,10 +14,10 @@ DUMMY_YOUTUBE_API_KEY = "test-youtube-key"
 @pytest.fixture
 def real_youtube_settings(monkeypatch):
     if REAL_YOUTUBE_API_KEY:
-        monkeypatch.setattr(settings, "YOUTUBE_API_KEY", REAL_YOUTUBE_API_KEY)
+        monkeypatch.setattr(settings, "YOUTUBE_API_KEY", SecretStr(REAL_YOUTUBE_API_KEY))
         monkeypatch.setattr(settings, "YOUTUBE_API_URL", REAL_YOUTUBE_API_URL)
 
-    if settings.YOUTUBE_API_KEY == DUMMY_YOUTUBE_API_KEY:
+    if settings.YOUTUBE_API_KEY.get_secret_value() == DUMMY_YOUTUBE_API_KEY:
         pytest.skip(
             "the test environment pins a dummy YOUTUBE_API_KEY; run with "
             "NETWORK_YOUTUBE_API_KEY=<real key> poetry run pytest tests/network -m network",

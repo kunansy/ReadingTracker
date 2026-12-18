@@ -100,8 +100,24 @@ def test_failed_read_is_reported_as_unavailable_secrets(source, client, error):
 
 @pytest.mark.parametrize(
     "response",
-    [{}, {"data": None}, {"data": {"metadata": {}}}, None],
-    ids=["empty", "null-data", "no-inner-data", "null"],
+    [
+        {},
+        {"data": None},
+        {"data": {"metadata": {}}},
+        None,
+        {"data": {"data": None}},
+        {"data": {"data": "p@ss"}},
+        {"data": {"data": ["p@ss"]}},
+    ],
+    ids=[
+        "empty",
+        "null-data",
+        "no-inner-data",
+        "null",
+        "null-inner-data",
+        "string-inner-data",
+        "list-inner-data",
+    ],
 )
 def test_answer_without_secret_data_is_reported_as_unavailable_secrets(
     source, client, response
@@ -110,6 +126,27 @@ def test_answer_without_secret_data_is_reported_as_unavailable_secrets(
 
     with pytest.raises(secret_store.SecretsUnavailableError, match="no secret data"):
         source.read()
+
+
+def test_answer_without_secret_data_does_not_reveal_what_it_holds(source, client):
+    client.secrets.kv.v2.read_secret_version.return_value = {"data": {"data": "p@ss"}}
+
+    with pytest.raises(secret_store.SecretsUnavailableError) as raised:
+        source.read()
+
+    assert "p@ss" not in str(raised.value)
+
+
+def test_source_reads_again_after_a_read(source, client):
+    source.read()
+
+    assert source.read() == STORED
+    assert client.auth.approle.login.call_count == 2
+
+
+def test_credentials_do_not_show_the_secret_id():
+    assert SECRET_ID not in repr(CREDENTIALS)
+    assert ROLE_ID in repr(CREDENTIALS)
 
 
 def test_read_closes_the_connection(source, client):
@@ -177,7 +214,9 @@ def test_require_returns_the_value():
     ids=["absent", "null", "empty"],
 )
 def test_require_rejects_a_missing_value(stored):
-    with pytest.raises(secret_store.SecretsUnavailableError, match="DB_PASSWORD"):
+    with pytest.raises(
+        secret_store.InvalidSecretError, match="DB_PASSWORD is not stored"
+    ):
         secret_store.require(stored, "DB_PASSWORD")
 
 
@@ -243,6 +282,9 @@ def test_open_source_builds_a_client_from_the_environment(
 
 def test_open_source_defaults(monkeypatch, mocker, credentials_dir):
     client_class = mocker.patch.object(secret_store.hvac, "Client")
+    client_class.return_value.secrets.kv.v2.read_secret_version.return_value = {
+        "data": {"data": dict(STORED)},
+    }
     env = _env(
         monkeypatch,
         SECRETS_ADDR="http://openbao.test:8200",
@@ -284,3 +326,86 @@ def test_open_source_requires_the_address_and_the_credentials(
 
     with pytest.raises(secret_store.SecretsUnavailableError, match=name):
         REAL_OPEN_SOURCE(_env(monkeypatch, **variables))
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "reported"),
+    [
+        ("SECRETS_ADDR", "", "SECRETS_ADDR"),
+        ("SECRETS_ADDR", "ftp://openbao.test:8200", "SECRETS_ADDR"),
+        ("SECRETS_ADDR", "openbao.test:8200", "SECRETS_ADDR"),
+        ("SECRETS_ADDR", "http://", "SECRETS_ADDR"),
+        ("SECRETS_ADDR", "http://[::1", "SECRETS_ADDR"),
+        ("SECRETS_TIMEOUT", "0", "SECRETS_TIMEOUT"),
+        ("SECRETS_TIMEOUT", "-1", "SECRETS_TIMEOUT"),
+        ("SECRETS_TIMEOUT", "nan", "SECRETS_TIMEOUT"),
+        ("SECRETS_MOUNT", "", "SECRETS_MOUNT"),
+        ("SECRETS_PATH", "", "SECRETS_PATH"),
+    ],
+)
+def test_open_source_rejects_an_invalid_setting(
+    monkeypatch, mocker, credentials_dir, name, value, reported
+):
+    client_class = mocker.patch.object(secret_store.hvac, "Client")
+    variables = {
+        "SECRETS_ADDR": "http://openbao.test:8200",
+        "SECRETS_CREDENTIALS_DIR": str(credentials_dir),
+        name: value,
+    }
+
+    with pytest.raises(secret_store.SecretsUnavailableError, match=reported):
+        REAL_OPEN_SOURCE(_env(monkeypatch, **variables))
+
+    client_class.assert_not_called()
+
+
+def test_open_source_accepts_https(monkeypatch, mocker, credentials_dir):
+    client_class = mocker.patch.object(secret_store.hvac, "Client")
+    env = _env(
+        monkeypatch,
+        SECRETS_ADDR="https://openbao.test",
+        SECRETS_CREDENTIALS_DIR=str(credentials_dir),
+    )
+
+    REAL_OPEN_SOURCE(env)
+
+    client_class.assert_called_once_with(url="https://openbao.test", timeout=5.0)
+
+
+ALL_STORED = {
+    "DB_PASSWORD": "p@ss",
+    "AUTH_SECRET_KEY": "k" * 32,
+    "YOUTUBE_API_KEY": "yt-value",
+}
+
+
+def test_secrets_are_parsed_from_the_stored_values():
+    secrets = secret_store.Secrets.parse(ALL_STORED)
+
+    assert secrets.db_password.get_secret_value() == "p@ss"
+    assert secrets.auth_secret_key.get_secret_value() == "k" * 32
+    assert secrets.youtube_api_key.get_secret_value() == "yt-value"
+
+
+def test_secrets_do_not_show_their_values():
+    shown = repr(secret_store.Secrets.parse(ALL_STORED))
+
+    for value in ALL_STORED.values():
+        assert value not in shown
+
+
+@pytest.mark.parametrize("name", sorted(ALL_STORED))
+def test_secrets_require_every_value(name):
+    stored = {k: v for k, v in ALL_STORED.items() if k != name}
+
+    with pytest.raises(secret_store.InvalidSecretError, match=name):
+        secret_store.Secrets.parse(stored)
+
+
+def test_secrets_reject_a_short_auth_secret_key():
+    stored = {**ALL_STORED, "AUTH_SECRET_KEY": "k" * 31}
+
+    with pytest.raises(
+        secret_store.InvalidSecretError, match="AUTH_SECRET_KEY.*at least 32"
+    ):
+        secret_store.Secrets.parse(stored)

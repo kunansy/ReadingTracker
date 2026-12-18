@@ -1015,7 +1015,7 @@ async def parse_youtube(video_id: str, *, http_timeout: int = 5) -> YoutubeVideo
     params = {
         "part": "snippet,contentDetails",
         "id": video_id,
-        "key": settings.YOUTUBE_API_KEY,
+        "key": settings.YOUTUBE_API_KEY.get_secret_value(),
     }
 
     timeout = aiohttp.ClientTimeout(http_timeout)
