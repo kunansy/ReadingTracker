@@ -838,6 +838,9 @@ verify_stand() {
     [[ $(running_version tracker-search) == "$SEARCH_VERSION" ]] || problems+=("tracker-search does not run $SEARCH_VERSION")
     [[ $(running_version "$SECRETS_CONTAINER") == "$OPENBAO_VERSION" ]] ||
         problems+=("$SECRETS_CONTAINER does not run $OPENBAO_VERSION")
+    # Prints only what is published; the port the image exposes is not.
+    [[ -z $(docker port "$SECRETS_CONTAINER" 2>/dev/null) ]] ||
+        problems+=("$SECRETS_CONTAINER publishes a port: OpenBao must be reachable from its docker network alone")
     state=$(secrets_state)
     [[ $state == unsealed ]] ||
         problems+=("OpenBao is $state: the tracker cannot restart and the view is not refreshed; run: make secrets-unseal")
