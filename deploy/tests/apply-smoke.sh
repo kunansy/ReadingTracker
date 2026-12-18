@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs the functions of deploy/remote/apply.sh with docker, compose and OpenBao replaced by stubs:
 # checks the order of the steps of a deploy and what a failed step leaves undone.
+# apply.sh is sourced in subshells on purpose; its variables of the same names are not these.
+# shellcheck disable=SC2031
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
