@@ -63,7 +63,9 @@ def _running_openbao() -> Iterator[OpenBao]:
         .with_env("BAO_DEV_ROOT_TOKEN_ID", ROOT_TOKEN)
         .with_env("BAO_ADDR", f"http://127.0.0.1:{OPENBAO_PORT}")
         .with_env("BAO_TOKEN", ROOT_TOKEN)
-        .with_volume_mapping(str(REPO_ROOT / "deploy" / "openbao"), "/openbao/setup", "ro")
+        .with_volume_mapping(
+            str(REPO_ROOT / "deploy" / "openbao"), "/openbao/setup", "ro"
+        )
         .with_exposed_ports(OPENBAO_PORT)
     )
     container.start()
@@ -144,6 +146,31 @@ def test_every_read_logs_in_again_so_a_destroyed_secret_id_stops_reading(
         source.read()
 
 
+def test_source_reads_again_after_a_read(monkeypatch, tmp_path, openbao):
+    source = _open_source(monkeypatch, tmp_path, openbao, _issue_secret_id(openbao))
+
+    assert source.read() == STORED
+    assert source.read() == STORED
+
+
+def test_soft_deleted_secret_is_reported(monkeypatch, tmp_path):
+    with _running_openbao() as openbao:
+        source = _open_source(monkeypatch, tmp_path, openbao, _issue_secret_id(openbao))
+        openbao.admin.secrets.kv.v2.delete_latest_version_of_secret(path=ROLE)
+
+        with pytest.raises(secret_store.SecretsUnavailableError, match="secret/tracker"):
+            source.read()
+
+
+def test_path_without_a_secret_is_reported(monkeypatch, tmp_path):
+    with _running_openbao() as openbao:
+        source = _open_source(monkeypatch, tmp_path, openbao, _issue_secret_id(openbao))
+        openbao.admin.secrets.kv.v2.delete_metadata_and_all_versions(path=ROLE)
+
+        with pytest.raises(secret_store.SecretsUnavailableError, match="secret/tracker"):
+            source.read()
+
+
 def test_sealed_openbao_is_reported(monkeypatch, tmp_path):
     with _running_openbao() as openbao:
         source = _open_source(monkeypatch, tmp_path, openbao, _issue_secret_id(openbao))
@@ -155,9 +182,7 @@ def test_sealed_openbao_is_reported(monkeypatch, tmp_path):
 
 def test_unreachable_openbao_is_reported(monkeypatch, tmp_path, openbao):
     unreachable = openbao._replace(address="http://127.0.0.1:1")
-    source = _open_source(
-        monkeypatch, tmp_path, unreachable, "any", SECRETS_TIMEOUT="1"
-    )
+    source = _open_source(monkeypatch, tmp_path, unreachable, "any", SECRETS_TIMEOUT="1")
 
     with pytest.raises(secret_store.SecretsUnavailableError, match="ConnectionError"):
         source.read()

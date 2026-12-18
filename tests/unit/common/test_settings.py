@@ -6,6 +6,7 @@ from pathlib import Path
 
 import environs
 import pytest
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.conftest import TEST_ENVIRONMENT, TEST_SECRETS, FakeSecretSource
 from tracker import secret_store
@@ -58,18 +59,20 @@ def test_reload_with_test_environment_gives_pinned_values(load_settings):
     loaded = load_settings()
 
     assert loaded.API_DEBUG is False
-    assert loaded.AUTH_SECRET_KEY == "test-secret-key-of-at-least-32-characters"
+    assert (
+        loaded.AUTH_SECRET_KEY.get_secret_value()
+        == "test-secret-key-of-at-least-32-characters"
+    )
     assert loaded.AUTH_SESSION_TTL == datetime.timedelta(days=30)
     assert loaded.AUTH_COOKIE_SECURE is False
     assert loaded.DB_HOST == "127.0.0.1"
     assert loaded.DB_PORT == 1
     assert loaded.DB_NAME == "tracker_unit"
     assert loaded.DB_USERNAME == "tracker"
-    assert loaded.DB_PASSWORD == "tracker"
     assert loaded.DB_TIMEOUT == 5
     assert loaded.DB_ISOLATION_LEVEL == "REPEATABLE READ"
-    assert (
-        loaded.DB_URI == "postgresql+asyncpg://tracker:tracker@127.0.0.1:1/tracker_unit"
+    assert loaded.DB_URI.render_as_string(hide_password=False) == (
+        "postgresql+asyncpg://tracker:tracker@127.0.0.1:1/tracker_unit"
     )
     assert loaded.LOGGER_NAME == "ReadingTrackerTests"
     assert loaded.LOGGER_LEVEL == logging.DEBUG
@@ -78,7 +81,7 @@ def test_reload_with_test_environment_gives_pinned_values(load_settings):
     assert loaded.MANTICORE_MYSQL_DB_NAME == "Manticore"
     assert loaded.BACKUP_TARGET == "127.0.0.1:1"
     assert loaded.YOUTUBE_API_URL == "https://youtube.test/v3/videos"
-    assert loaded.YOUTUBE_API_KEY == "test-youtube-key"
+    assert loaded.YOUTUBE_API_KEY.get_secret_value() == "test-youtube-key"
 
 
 def test_optional_variables_fall_back_to_defaults(load_settings):
@@ -124,12 +127,45 @@ def test_values_are_parsed_from_environment(load_settings):
     assert loaded.LOGGER_LEVEL == logging.WARNING
 
 
-def test_db_uri_does_not_escape_the_password_current_behaviour(load_settings):
+def test_db_uri_keeps_a_password_with_url_characters(load_settings):
     loaded = load_settings(DB_PASSWORD="p@ss:word/1")
 
-    assert loaded.DB_URI == (
-        "postgresql+asyncpg://tracker:p@ss:word/1@127.0.0.1:1/tracker_unit"
+    assert loaded.DB_URI.password == "p@ss:word/1"
+    assert loaded.DB_URI.host == "127.0.0.1"
+    assert loaded.DB_URI.port == 1
+    assert loaded.DB_URI.database == "tracker_unit"
+    assert create_async_engine(loaded.DB_URI).url.password == "p@ss:word/1"
+
+
+def test_secrets_are_not_shown(load_settings):
+    loaded = load_settings(
+        DB_PASSWORD="db-password-value",
+        AUTH_SECRET_KEY="auth-secret-key-value-of-32-chars",
+        YOUTUBE_API_KEY="youtube-key-value",
     )
+
+    shown = f"{loaded.DB_URI!r} {loaded.DB_URI} {loaded.AUTH_SECRET_KEY!r} "
+    shown += f"{loaded.AUTH_SECRET_KEY} {loaded.YOUTUBE_API_KEY!r} {loaded.YOUTUBE_API_KEY}"
+
+    assert "db-password-value" not in shown
+    assert "auth-secret-key-value-of-32-chars" not in shown
+    assert "youtube-key-value" not in shown
+    assert not hasattr(loaded, "DB_PASSWORD")
+
+
+def test_secrets_are_not_kept_in_the_module(load_settings):
+    assert not hasattr(load_settings(), "_secrets")
+
+
+def test_failing_secret_source_stops_the_import(load_settings, monkeypatch):
+    def unavailable(_env):
+        raise secret_store.SecretsUnavailableError("OpenBao is sealed")
+
+    load_settings()
+    monkeypatch.setattr(secret_store, "open_source", unavailable)
+
+    with pytest.raises(secret_store.SecretsUnavailableError, match="OpenBao is sealed"):
+        importlib.reload(settings)
 
 
 @pytest.mark.parametrize(
@@ -156,7 +192,9 @@ def test_short_auth_secret_key_is_rejected(load_settings):
 
 
 def test_auth_secret_key_of_minimum_length_is_accepted(load_settings):
-    assert load_settings(AUTH_SECRET_KEY="x" * 32).AUTH_SECRET_KEY == "x" * 32
+    loaded = load_settings(AUTH_SECRET_KEY="x" * 32)
+
+    assert loaded.AUTH_SECRET_KEY.get_secret_value() == "x" * 32
 
 
 @pytest.mark.parametrize(
@@ -178,7 +216,7 @@ def test_missing_required_variable_is_an_error(load_settings, name):
 
 @pytest.mark.parametrize("name", ["AUTH_SECRET_KEY", "DB_PASSWORD", "YOUTUBE_API_KEY"])
 def test_missing_secret_is_an_error(load_settings, name):
-    with pytest.raises(secret_store.SecretsUnavailableError, match=name):
+    with pytest.raises(secret_store.InvalidSecretError, match=name):
         load_settings(without=(name,))
 
 
@@ -186,7 +224,11 @@ def test_missing_secret_is_an_error(load_settings, name):
 def test_secret_in_the_environment_is_ignored(load_settings, name):
     loaded = load_settings(stray_environment={name: "from-the-environment" * 3})
 
-    assert getattr(loaded, name) == TEST_SECRETS[name]
+    assert {
+        "AUTH_SECRET_KEY": loaded.AUTH_SECRET_KEY.get_secret_value(),
+        "DB_PASSWORD": loaded.DB_URI.password,
+        "YOUTUBE_API_KEY": loaded.YOUTUBE_API_KEY.get_secret_value(),
+    } == TEST_SECRETS
 
 
 @pytest.mark.parametrize(

@@ -13,11 +13,13 @@ repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 readonly IMAGE=openbao/openbao:$OPENBAO_VERSION
 
 container=tracker-openbao-smoke-$$
+network=$container
 work=$(mktemp -d)
 failures=0
 
 cleanup() {
     docker rm --force --volumes "$container" >/dev/null 2>&1 || true
+    docker network rm "$network" >/dev/null 2>&1 || true
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -33,6 +35,22 @@ bao() {
     shift
 
     docker exec --env BAO_ADDR=http://127.0.0.1:8200 --env BAO_TOKEN="$token" "$container" bao "$@"
+}
+
+# apply_function <function of deploy/remote/apply.sh> [its arguments...]
+# In a subshell: apply.sh has a bao and a die of its own.
+apply_function() {
+    (
+        export SECRETS_CONTAINER=${secrets_container:-$container} STABLE_SECONDS=2
+        # shellcheck source=deploy/remote/apply.sh
+        . "$repo_root/deploy/remote/apply.sh"
+        secrets_token=${deployer_token:-}
+        "$@"
+    )
+}
+
+secrets_state_is() {
+    [[ $(apply_function secrets_state) == "$1" ]]
 }
 
 check() {
@@ -80,10 +98,13 @@ start_openbao() {
         >"$work/setup/policies/$OTHER_SERVICE.hcl"
     chmod -R a+rX "$work"
 
-    # The same mount, command and restrictions as tracker-secrets in docker-compose.yml;
-    # an anonymous volume stands in for its data volume.
-    docker run --detach --name "$container" \
+    docker network create "$network" >/dev/null
+    # The same mount, command, healthcheck and restrictions as tracker-secrets in
+    # docker-compose.yml; an anonymous volume stands in for its data volume.
+    docker run --detach --name "$container" --network "$network" \
         --cap-drop ALL --security-opt no-new-privileges:true --read-only \
+        --env BAO_ADDR=http://127.0.0.1:8200 \
+        --health-cmd "bao status" --health-interval 2s --health-retries 1 \
         --volume /openbao/file \
         --volume "$work/setup:/openbao/setup:ro" \
         "$IMAGE" server -config=/openbao/setup/config.hcl >/dev/null
@@ -99,12 +120,50 @@ login() {
 
 start_openbao
 
+absent_container_is_told_apart() {
+    local secrets_container=$container-absent status=0
+
+    apply_function container_exists "$secrets_container" 2>/dev/null || status=$?
+    [[ $status == 1 ]] && secrets_state_is absent
+}
+# docker-compose.yml gives the container a healthcheck that fails while OpenBao is sealed.
+sealed_container_is_unhealthy() {
+    local state deadline=$((SECONDS + READY_TIMEOUT_SECONDS))
+
+    while state=$(apply_function container_state "$container") && [[ $state == starting ]]; do
+        ((SECONDS < deadline)) || return 1
+        sleep 1
+    done
+    [[ $state == unhealthy ]]
+}
+check "a missing container is absent, not an error" absent_container_is_told_apart
+check "an empty OpenBao is uninitialized" secrets_state_is uninitialized
+check "a sealed OpenBao is unhealthy" sealed_container_is_unhealthy
+check "a sealed OpenBao keeps running for a deploy of it" apply_function running_stably "$container"
+
+install_openbao_refills_the_directory() {
+    local directory=$work/installed
+
+    mkdir -p "$directory/stale-directory" "$directory.new/policies"
+    echo stale >"$directory/stale-directory/stale.hcl"
+    echo stale >"$directory/stale.hcl"
+    echo old >"$directory/config.hcl"
+    echo new >"$directory.new/config.hcl"
+    echo policy >"$directory.new/policies/tracker.hcl"
+
+    apply_function install_openbao "$directory" || return 1
+    [[ $(cat "$directory/config.hcl") == new && $(cat "$directory/policies/tracker.hcl") == policy ]] &&
+        [[ $(find "$directory" -type f | wc -l) -eq 2 && ! -e $directory/stale-directory && ! -e $directory.new ]]
+}
+check "an upload replaces the files of OpenBao and drops the stale ones" install_openbao_refills_the_directory
+
 bao "" operator init -key-shares="$KEY_SHARES" -key-threshold="$KEY_THRESHOLD" -format=json >"$work/init.json"
 root_token=$(json_field root_token <"$work/init.json")
 for share in $(seq 0 $((KEY_THRESHOLD - 1))); do
     bao "" operator unseal "$(json_field unseal_keys_b64 "$share" <"$work/init.json")" >/dev/null
 done
 wait_for_state 0
+check "an opened OpenBao is unsealed" secrets_state_is unsealed
 
 configure() {
     docker exec --env BAO_TOKEN="$root_token" "$container" sh /openbao/setup/configure.sh
@@ -116,7 +175,17 @@ audit_is_enabled() {
 }
 check "the audit device of config.hcl is enabled" audit_is_enabled
 
-bao "$root_token" kv put secret/tracker DB_PASSWORD=of-the-tracker >/dev/null
+# From stdin, like README.md stores them: an argument would show the value to every process.
+store_from_stdin() {
+    docker exec --interactive --env BAO_ADDR=http://127.0.0.1:8200 --env BAO_TOKEN="$root_token" \
+        "$container" bao kv "$1" secret/tracker - >/dev/null
+}
+store_from_stdin put <<<'{"DB_PASSWORD": "to-be-changed", "AUTH_SECRET_KEY": "kept"}'
+store_from_stdin patch <<<'{"DB_PASSWORD": "of-the-tracker"}'
+patch_keeps_the_other_values() {
+    [[ $(bao "$root_token" kv get -field=AUTH_SECRET_KEY secret/tracker) == kept ]]
+}
+check "a patch from stdin keeps the other values" patch_keeps_the_other_values
 bao "$root_token" kv put "secret/$OTHER_SERVICE" DB_PASSWORD=of-the-other-service >/dev/null
 
 deployer_token=$(bao "$root_token" token create -role=deployer -field=token 2>"$work/token-warnings")
@@ -143,6 +212,50 @@ check "the deployer cannot create a token" \
     denied bao "$deployer_token" token create -policy=tracker
 check "the deployer renews its own token" \
     bao "$deployer_token" token renew
+check "the deployer cannot issue a secret id of another service" \
+    denied bao "$deployer_token" write -force "auth/approle/role/$OTHER_SERVICE/secret-id"
+
+# from_another_container <token> <arguments of bao...>
+from_another_container() {
+    local token=$1
+    shift
+
+    docker run --rm --network "$network" --env BAO_ADDR="http://$container:8200" --env BAO_TOKEN="$token" \
+        "$IMAGE" "$@"
+}
+check "OpenBao answers another container of its network" \
+    from_another_container "$root_token" token lookup
+check "the deployer token is refused from another container" \
+    denied from_another_container "$deployer_token" token lookup
+
+# The role ends the token, and apply.sh warns about that day from a constant of its own.
+# shellcheck disable=SC2154
+print_token_lifetime() {
+    echo "$DEPLOY_TOKEN_LIFETIME_SECONDS"
+}
+apply_knows_the_lifetime_of_the_token() {
+    local of_the_role
+
+    of_the_role=$(bao "$root_token" read -field=token_explicit_max_ttl auth/token/roles/deployer)
+    [[ $(apply_function print_token_lifetime) == "$of_the_role" ]]
+}
+new_deploy_token_raises_no_warning() {
+    [[ -z $(apply_function warn_about_deploy_token_end 2>&1) ]]
+}
+# date is the clock of apply.sh: a day before its end the token is about to end.
+# shellcheck disable=SC2154,SC2329
+warn_a_day_before_the_end() {
+    date() {
+        echo $(($(command date +%s) + DEPLOY_TOKEN_LIFETIME_SECONDS - 86400))
+    }
+    warn_about_deploy_token_end
+}
+old_deploy_token_raises_a_warning() {
+    [[ $(apply_function warn_a_day_before_the_end 2>&1) == *"ends in 0 days"* ]]
+}
+check "apply.sh knows when the deployer token ends" apply_knows_the_lifetime_of_the_token
+check "a deploy does not warn about a new token" new_deploy_token_raises_no_warning
+check "a deploy warns about a token that is about to end" old_deploy_token_raises_a_warning
 
 batch_token() {
     [[ $(bao "$tracker_token" token lookup -field=type) == batch ]]

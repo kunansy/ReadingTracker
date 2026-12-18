@@ -439,7 +439,7 @@ def test_json_serializer_rejects_unsupported_type():
 
 
 def test_engine_uses_pinned_settings():
-    assert database.engine.url.render_as_string(hide_password=False) == settings.DB_URI
+    assert database.engine.url == settings.DB_URI
     assert database.engine.url.port == 1
     assert database.engine.dialect.name == "postgresql"
     assert database.engine.dialect.driver == "asyncpg"

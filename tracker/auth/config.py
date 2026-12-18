@@ -20,7 +20,7 @@ class AuthConfig:
 @functools.cache
 def get_auth_config() -> AuthConfig:
     return AuthConfig(
-        secret=settings.AUTH_SECRET_KEY.encode(),
+        secret=settings.AUTH_SECRET_KEY.get_secret_value().encode(),
         session_ttl=settings.AUTH_SESSION_TTL,
         is_cookie_secure=settings.AUTH_COOKIE_SECURE,
     )

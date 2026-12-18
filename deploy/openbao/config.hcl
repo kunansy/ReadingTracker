@@ -1,4 +1,5 @@
-# The single node of the stand. Reachable only inside the docker network, hence no TLS.
+# The single node of the stand. No TLS: only the tracker shares its docker network,
+# tracker-secrets-net, which has no route to the outside.
 ui = false
 
 api_addr     = "http://tracker-secrets:8200"

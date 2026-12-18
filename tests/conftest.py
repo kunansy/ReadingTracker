@@ -9,6 +9,8 @@ The secrets come from OpenBao at the same moment, so the source is replaced here
 import os
 from collections.abc import Mapping
 
+from environs import Env
+
 from tracker import secret_store
 
 
@@ -51,5 +53,9 @@ class FakeSecretSource:
         return dict(self._values)
 
 
+def _fake_open_source(_env: Env) -> secret_store.SecretSource:
+    return FakeSecretSource(TEST_SECRETS)
+
+
 os.environ.update(TEST_ENVIRONMENT)
-secret_store.open_source = lambda _env: FakeSecretSource(TEST_SECRETS)
+secret_store.open_source = _fake_open_source

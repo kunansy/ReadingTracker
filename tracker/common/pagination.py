@@ -50,7 +50,7 @@ type TokenMap = dict[str, str]
 def _signature(body: str) -> str:
     # A key of its own, so that a token can never stand in for a session cookie.
     key = hmac.digest(
-        settings.AUTH_SECRET_KEY.encode(),
+        settings.AUTH_SECRET_KEY.get_secret_value().encode(),
         _SIGNING_KEY_CONTEXT,
         hashlib.sha256,
     )

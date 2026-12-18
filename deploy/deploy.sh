@@ -8,8 +8,9 @@ readonly REMOTE_DEPLOY_DIR=tracker/deploy
 readonly SITE_URL=https://kunansy.ru
 readonly REBOOT_POLL_SECONDS=5
 readonly REBOOT_TIMEOUT_SECONDS=300
-# The macOS Keychain item that holds the OpenBao token of the deploy.
 readonly DEPLOY_TOKEN_SERVICE=tracker-openbao-deploy
+# What `security` exits with when the Keychain has no such item.
+readonly KEYCHAIN_ITEM_NOT_FOUND=44
 
 usage() {
     cat >&2 <<'EOF'
@@ -102,10 +103,16 @@ apply_with_token() {
 
 # Empty when there is none.
 find_deploy_token() {
-    local token=${BAO_DEPLOY_TOKEN:-}
+    local token=${BAO_DEPLOY_TOKEN:-} status=0
 
     if [[ -z $token ]] && command -v security >/dev/null; then
-        token=$(security find-generic-password -s "$DEPLOY_TOKEN_SERVICE" -w 2>/dev/null) || token=
+        token=$(security find-generic-password -s "$DEPLOY_TOKEN_SERVICE" -w 2>/dev/null) || status=$?
+        case $status in
+            0) ;;
+            "$KEYCHAIN_ITEM_NOT_FOUND") token= ;;
+            # A locked Keychain must not pass for a missing token: the operator would issue another.
+            *) die "cannot read the Keychain item $DEPLOY_TOKEN_SERVICE, security exited with $status" ;;
+        esac
     fi
     echo "$token"
 }
@@ -129,17 +136,27 @@ ask_secret() {
     echo "$value"
 }
 
+# The token is already issued: when it cannot be stored, it is printed instead of lost.
 store_deploy_token() {
-    local token=$1
+    local token=$1 account
 
-    if command -v security >/dev/null; then
-        # Through stdin: an argument would show the token to every process of this machine.
-        printf 'add-generic-password -U -a "%s" -s "%s" -w "%s"\n' "$USER" "$DEPLOY_TOKEN_SERVICE" "$token" |
-            security -i >/dev/null
-        echo "the token of the deploy is in the Keychain item $DEPLOY_TOKEN_SERVICE"
-    else
+    [[ -n $token ]] || die "OpenBao issued no token"
+    if ! command -v security >/dev/null; then
         echo "no Keychain here; pass this token to deploys as BAO_DEPLOY_TOKEN:"
         echo "$token"
+        return
+    fi
+    account=${USER:-$(id -un)}
+    # Through stdin: an argument would show the token to every process of this machine.
+    # The token is quoted into a command of `security`, hence the check of its characters.
+    if [[ $token =~ ^[A-Za-z0-9._-]+$ && $account =~ ^[A-Za-z0-9._-]+$ ]] &&
+        printf 'add-generic-password -U -a "%s" -s "%s" -w "%s"\n' "$account" "$DEPLOY_TOKEN_SERVICE" "$token" |
+        security -i >/dev/null; then
+        echo "the token of the deploy is in the Keychain item $DEPLOY_TOKEN_SERVICE"
+    else
+        echo "the Keychain did not take the token; pass it to deploys as BAO_DEPLOY_TOKEN:" >&2
+        echo "$token"
+        return 1
     fi
 }
 
@@ -147,7 +164,9 @@ store_deploy_token() {
 unseal_secrets() {
     local state
 
-    while state=$(apply secrets-state) && [[ $state == sealed ]]; do
+    while true; do
+        state=$(apply secrets-state) || die "cannot read the state of OpenBao on $host"
+        [[ $state == sealed ]] || break
         ssh -t "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh secrets-unseal-share"
     done
     [[ $state == unsealed ]] || die "OpenBao is '$state', there is nothing to unseal"
@@ -217,19 +236,15 @@ if [[ $component == bootstrap ]]; then
     database_password=$(ask_secret "Password for the user of the new database")
 fi
 
-# openbao is refilled, not replaced: the container of OpenBao mounts that very directory,
-# and it must never be left empty by an upload that breaks off.
-install_openbao=true
-if [[ $uploads_openbao == true ]]; then
-    install_openbao="mkdir -p $REMOTE_DEPLOY_DIR/openbao && find $REMOTE_DEPLOY_DIR/openbao -mindepth 1 -delete \
-        && cp -a $REMOTE_DEPLOY_DIR/openbao.new/. $REMOTE_DEPLOY_DIR/openbao/ && rm -rf $REMOTE_DEPLOY_DIR/openbao.new"
-fi
-
+# openbao is unpacked as openbao.new: the container of OpenBao mounts openbao itself,
+# which apply.sh fills file by file.
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$stage" -cf - . |
     ssh "$host" "mkdir -p $REMOTE_DEPLOY_DIR && chmod 700 $REMOTE_DEPLOY_DIR \
         && rm -rf $REMOTE_DEPLOY_DIR/nginx $REMOTE_DEPLOY_DIR/system $REMOTE_DEPLOY_DIR/firewall $REMOTE_DEPLOY_DIR/openbao.new \
-        && tar -C $REMOTE_DEPLOY_DIR --transform 's,^\./openbao,./openbao.new,' -xf - \
-        && $install_openbao"
+        && tar -C $REMOTE_DEPLOY_DIR --transform 's,^\./openbao,./openbao.new,' -xf -"
+if [[ $uploads_openbao == true ]]; then
+    ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh openbao-install"
+fi
 
 if [[ $component == bootstrap ]]; then
     ssh "$host" "bash $REMOTE_DEPLOY_DIR/bootstrap.sh ${bootstrap_args[*]}"

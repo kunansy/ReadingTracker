@@ -110,20 +110,22 @@ creates the database and starts an empty OpenBao. The tracker is deployed after 
 The tracker keeps no secret in `.env`. `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` live in
 [OpenBao](https://openbao.org) (`tracker-secrets` in `docker-compose.yml`), in the KV secret `secret/tracker`,
 encrypted on the disk. Every tracker process logs in with the AppRole `tracker` when it starts, reads them
-once and keeps them in memory. OpenBao does not lock its memory, so the VM must have no swap, or an encrypted one (`swapon --show`).
-OpenBao listens only inside the docker network and writes every request
-to its audit log: `docker logs tracker-secrets`, the lines that are JSON; docker keeps the last 50 MB.
+once and keeps them in memory: importing `tracker.common.settings` makes that request, and a process
+that gets no secrets does not start. OpenBao does not lock its memory, so the VM must have no swap, or an encrypted one (`swapon --show`).
+OpenBao speaks no TLS and listens only inside the docker network `tracker-secrets-net`, which has no route
+to the outside and which only the tracker joins: the database, the search and the backup do not reach it.
+It writes every request to its audit log: `docker logs tracker-secrets`, the lines that are JSON; docker keeps the last 50 MB.
 
-fastbackup does not use OpenBao yet: `tracker-backup` reads `DB_PASSWORD` and `DRIVE_CREDS` from
+fastbackup does not use OpenBao: `tracker-backup` reads `DB_PASSWORD` and `DRIVE_CREDS` from
 `~/tracker/.env.backup` (see `env.backup.template`), which no other container gets. `.env` holds no secret.
-Until fastbackup reads OpenBao, the password of the database therefore stays unencrypted on the disk of the VM:
+The password of the database therefore stays unencrypted on the disk of the VM:
 in `.env.backup` and in what Docker stores about the container `tracker-backup`.
 
 | What | Where it lives |
 |---|---|
 | Unseal keys: 3 shares, any 2 open the seal | with the operator, never on the VM |
 | Root token | revoked after the first rollout |
-| Token of the deploy: may only issue and destroy AppRole secret ids, but an id it issues logs in as the service, so it reaches every secret | Keychain of the local machine, item `tracker-openbao-deploy`; or `BAO_DEPLOY_TOKEN`. Every deploy of the tracker renews it; after 90 days without one it expires, and `make secrets-deploy-token` issues another |
+| Token of the deploy: may only issue and destroy secret ids of the AppRole `tracker`, but an id it issues logs in as the tracker, so it reaches the secrets of the tracker. OpenBao accepts it only from inside its own container, where the deploy uses it | Keychain of the local machine, item `tracker-openbao-deploy`; or `BAO_DEPLOY_TOKEN`. Every deploy of the tracker renews it; it expires after 90 days without one, and a year after it was issued whatever happens: a deploy warns during the last 30 days, and `make secrets-deploy-token` issues another |
 | AppRole credentials of the tracker | `/run/tracker-secrets/tracker` on the VM, a tmpfs; issued by every `make deploy-tracker`, which destroys the previous ones |
 
 | Command | Does |
@@ -148,15 +150,19 @@ A restart or an upgrade of the Docker daemon seals nothing: `live-restore` in `/
 installed by `make deploy-system`, keeps the containers running through it.
 
 #### Changing a secret
-On the VM, in a shell of the container, which keeps no history: `docker exec -it tracker-secrets sh`,
-`export BAO_TOKEN=<a token that may write the secret>`, `bao kv patch secret/tracker AUTH_SECRET_KEY=<value>`.
+On the VM, in a shell of the container, which keeps no history: `docker exec -it tracker-secrets sh`.
+There `read -rs BAO_TOKEN && export BAO_TOKEN` takes a token that may write the secret without showing it,
+and `bao kv patch secret/tracker -` reads the new values as JSON from the terminal, `{"AUTH_SECRET_KEY": "<value>"}`,
+until Ctrl-D: an argument of `bao` would show the value to every process of the VM.
 Then `make deploy-tracker`: a running tracker keeps the value it started with.
 A new `DB_PASSWORD` also needs `ALTER USER` in PostgreSQL and the same value in `.env.backup` for `tracker-backup`.
 
 #### Adding a service
 Add `deploy/openbao/policies/<service>.hcl`, then `make deploy-secrets` and `make secrets-configure`:
 every policy file but `deployer.hcl` gets an AppRole of its name. The service joins the docker network
-`tracker-net`, reaches OpenBao at `http://tracker-secrets:8200` and reads `secret/<service>`.
+`tracker-secrets-net`, reaches OpenBao at `http://tracker-secrets:8200` and reads `secret/<service>`.
+The token of the deploy issues credentials for the tracker alone: a service that a deploy hands
+its credentials to also gets its paths in `deployer.hcl`.
 
 #### First rollout
 0. On the VM, move `DB_PASSWORD` and `DRIVE_CREDS` to `~/tracker/.env.backup`, mode 600; leave `DB_PASSWORD`
@@ -166,8 +172,9 @@ every policy file but `deployer.hcl` gets an AppRole of its name. The service jo
 2. `make secrets-init`; keep the three unseal keys in different places and the root token for the next steps.
 3. `make secrets-unseal`, with two of the keys.
 4. `make secrets-configure`, then `make secrets-deploy-token`, both with the root token.
-5. Store the secrets, on the VM: `docker exec -it tracker-secrets sh`, `export BAO_TOKEN=<root token>`,
-   `bao kv put secret/tracker DB_PASSWORD=... AUTH_SECRET_KEY=... YOUTUBE_API_KEY=...`.
+5. Store the secrets, on the VM: `docker exec -it tracker-secrets sh`, then `read -rs BAO_TOKEN && export BAO_TOKEN`
+   with the root token and `bao kv put secret/tracker -`, which reads JSON from the terminal until Ctrl-D:
+   `{"DB_PASSWORD": "...", "AUTH_SECRET_KEY": "...", "YOUTUBE_API_KEY": "..."}`.
    Store new values, not the ones of `.env`: those have been unencrypted on the disk of the VM, in `.env`
    and in what Docker stores about the containers. A new `AUTH_SECRET_KEY` is `openssl rand -hex 32` and
    logs everyone out; a new `YOUTUBE_API_KEY` is issued in the Google Cloud console, where the old one is deleted.

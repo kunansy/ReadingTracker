@@ -7,6 +7,11 @@ readonly POLICY_DIR="${POLICY_DIR:-/openbao/setup/policies}"
 readonly DEPLOYER=deployer
 # The deploy renews its token on every use; it expires after this long without one.
 readonly DEPLOYER_TOKEN_PERIOD=2160h
+# No renewal carries the token past this.
+readonly DEPLOYER_TOKEN_MAX_TTL=8760h
+# The deploy talks to OpenBao with `docker exec`, from inside the container:
+# the token is refused from every other address.
+readonly DEPLOYER_TOKEN_CIDR=127.0.0.1/32
 # A process logs in, reads its secrets once and drops the token.
 readonly SERVICE_TOKEN_TTL=60s
 
@@ -31,7 +36,8 @@ for file in "$POLICY_DIR"/*.hcl; do
         secret_id_ttl=0 secret_id_num_uses=0
 done
 
-# A period longer than the maximum lease of the mount is silently cut down to it.
-bao auth tune -max-lease-ttl="$DEPLOYER_TOKEN_PERIOD" token/
+# A lifetime longer than the maximum lease of the mount is silently cut down to it.
+bao auth tune -max-lease-ttl="$DEPLOYER_TOKEN_MAX_TTL" token/
 bao write "auth/token/roles/$DEPLOYER" \
-    allowed_policies="$DEPLOYER" orphan=true renewable=true token_period="$DEPLOYER_TOKEN_PERIOD"
+    allowed_policies="$DEPLOYER" orphan=true renewable=true token_period="$DEPLOYER_TOKEN_PERIOD" \
+    token_explicit_max_ttl="$DEPLOYER_TOKEN_MAX_TTL" token_bound_cidrs="$DEPLOYER_TOKEN_CIDR"

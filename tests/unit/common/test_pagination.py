@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 import sqlalchemy.sql as sa
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from sqlalchemy.dialects import postgresql
 
 from tests.unit.helpers import compile_sql
@@ -347,7 +347,9 @@ def test_decode_rejects_a_wrong_signature(signature):
 
 def test_signing_key_is_not_the_session_secret(mocker):
     token = pagination.encode_next_token(PARAMS, PINNED_CONTINUE_FROM)
-    mocker.patch.object(pagination.settings, "AUTH_SECRET_KEY", "another secret " * 4)
+    mocker.patch.object(
+        pagination.settings, "AUTH_SECRET_KEY", SecretStr("another secret " * 4)
+    )
 
     with pytest.raises(database.InvalidNextTokenException):
         pagination.decode_and_check_next_token(token, PARAMS)
