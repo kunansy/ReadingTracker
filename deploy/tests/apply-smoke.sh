@@ -159,6 +159,8 @@ check "a deploy revokes the secret ids it listed" called "revoke_secret_ids trac
 check "a deploy recreates the containers of the tracker" \
     called "compose up --detach --no-build --no-deps --force-recreate tracker-app tracker-matview-refresher"
 check "a deploy succeeds" succeeded
+check "the login check fails for an image from before OpenBao" \
+    called "docker exec tracker-app python3 -c import tracker.secret_store; from tracker.common import settings"
 
 run tracker_deploy docker
 check "a container that cannot log in fails the deploy" failed_with "cannot read its secrets from OpenBao"

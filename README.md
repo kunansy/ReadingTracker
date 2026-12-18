@@ -169,7 +169,8 @@ its credentials to also gets its paths in `deployer.hcl`.
 #### First rollout
 0. On the VM, move `DB_PASSWORD` and `DRIVE_CREDS` to `~/tracker/.env.backup`, mode 600; leave `DB_PASSWORD`
    in `.env` too until step 8. Then `make deploy-system`, which turns `live-restore` of Docker on,
-   and `make deploy-backup`.
+   and `make deploy-backup`. `make deploy-system` replaces `/etc/docker/daemon.json` as a whole:
+   settings the VM has there go to `deploy/system/etc/docker/daemon.json` first.
 1. `make deploy-secrets`.
 2. `make secrets-init`; keep the three unseal keys in different places and the root token for the next steps.
 3. `make secrets-unseal`, with two of the keys.
@@ -184,7 +185,10 @@ its credentials to also gets its paths in `deployer.hcl`.
    Keep a copy of the three values in a password manager, apart from the unseal keys.
 6. Revoke the root token: `bao token revoke -self` in the same shell.
    A new one is made with the unseal keys: `bao operator generate-root`.
-7. `make deploy-tracker`: from this version on the tracker reads OpenBao and ignores the secrets of `.env`.
+7. `make deploy-tracker`, with `TRACKER_VERSION` in `deploy/versions.env` pinned to an image built
+   from this version or a later one (`make patch`, then `make build-status`): an earlier image
+   still reads `.env`, and the deploy refuses it. From this version on the tracker reads OpenBao
+   and ignores the secrets of `.env`.
    The first `make deploy-all` after it recreates `tracker-db`, whose `POSTGRES_PASSWORD` has left
    `docker-compose.yml`: the database restarts once and the site is down for those seconds.
 8. Remove `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` from `~/tracker/.env`.
