@@ -70,8 +70,20 @@ timestamp() {
 # shellcheck source=deploy/remote/system.sh
 . "$(dirname "${BASH_SOURCE[0]}")/system.sh"
 
+# A container of the docker snap starts in the AppArmor profile of the snap, and with no_new_privs
+# the kernel refuses its exec into docker-default: "operation not permitted".
+secrets_no_new_privileges() {
+    if docker_is_snap; then
+        echo false
+    else
+        echo true
+    fi
+}
+
+# The variable is part of the config of tracker-secrets: a call without it would recreate the container.
 compose() {
-    docker compose --project-directory "$PROJECT_DIR" --file "$COMPOSE_FILE" \
+    SECRETS_NO_NEW_PRIVILEGES=$(secrets_no_new_privileges) \
+        docker compose --project-directory "$PROJECT_DIR" --file "$COMPOSE_FILE" \
         --env-file "$PROJECT_DIR/.env" --env-file "$DEPLOY_DIR/versions.env" "$@"
 }
 

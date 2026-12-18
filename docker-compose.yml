@@ -118,7 +118,8 @@ services:
     cap_drop:
       - ALL
     security_opt:
-      - no-new-privileges:true
+      # false only for the docker snap, see secrets_no_new_privileges in deploy/remote/apply.sh.
+      - no-new-privileges:${SECRETS_NO_NEW_PRIVILEGES:-true}
     read_only: true
     volumes:
       - ./deploy/openbao:/openbao/setup:ro
