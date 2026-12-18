@@ -24,7 +24,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$deploy_dir/openbao"
+readonly docker_package_config=$work/etc-docker/daemon.json
+readonly docker_snap_config_dir=$work/snap-docker/config
+readonly docker_config_source=$deploy_dir/system/etc/docker/daemon.json
+
+mkdir -p "$deploy_dir/openbao" "$(dirname "$docker_config_source")"
+cp "$repo_root/deploy/system/etc/docker/daemon.json" "$docker_config_source"
 cp "$repo_root/deploy/versions.env" "$deploy_dir/versions.env"
 cp "$repo_root/deploy/openbao/config.hcl" "$deploy_dir/openbao/config.hcl"
 
@@ -36,6 +41,8 @@ run() {
     (
         set -e
         export HOME=$home SECRETS_CREDENTIALS_ROOT=$credentials_root STABLE_SECONDS=0
+        export DOCKER_PACKAGE_CONFIG=$docker_package_config DOCKER_SNAP_CONFIG_DIR=$docker_snap_config_dir
+        export DOCKER_RELOAD_SECONDS=0
         # shellcheck source=deploy/remote/apply.sh
         . "$repo_root/deploy/remote/apply.sh"
         "$@"
@@ -257,6 +264,61 @@ check "a refused secret id installs nothing" no_credentials_are_installed
 run credentials_issue
 check "a deploy issues the credentials" succeeded
 check "the credentials are readable by their owner alone and no .new file is left" credentials_are_installed
+
+# docker_configure <docker of the VM: snap|package> <live-restore after the reload: true|false>
+# shellcheck disable=SC2329
+docker_configure() {
+    stub_live_restore=$2
+
+    rm -rf "$docker_snap_config_dir" "$(dirname "$docker_package_config")"
+    if [[ $1 == snap ]]; then
+        mkdir -p "$docker_snap_config_dir"
+        echo '{"log-level": "error"}' >"$docker_snap_config_dir/daemon.json"
+    fi
+    stub systemctl snap
+    # install -D is of GNU alone, and this test also runs on macOS.
+    sudo() {
+        if [[ "$1 $2" == "install -D" ]]; then
+            mkdir -p "$(dirname "${!#}")"
+            cp "${@: -2}"
+        else
+            "$@"
+        fi
+    }
+    docker() {
+        echo "$stub_live_restore"
+    }
+    configure_docker
+}
+
+same_file() {
+    cmp -s "$1" "$2"
+}
+
+run docker_configure snap true
+check "docker of the snap gets its config where the snap reads it" \
+    same_file "$docker_config_source" "$docker_snap_config_dir/daemon.json"
+check "docker of the snap is told to read its config by a signal to its own unit" \
+    called "systemctl kill --signal=HUP --kill-whom=main snap.docker.dockerd.service"
+check "docker of the snap is held" called "snap refresh --hold docker"
+check "docker of the snap leaves /etc/docker alone" test ! -e "$docker_package_config"
+check "a configured docker leaves no copy of its earlier config" test ! -e "$docker_snap_config_dir/daemon.json.previous"
+
+run docker_configure package true
+check "docker of the package gets its config in /etc/docker" same_file "$docker_config_source" "$docker_package_config"
+check "docker of the package is told to read its config by a signal to docker.service" \
+    called "systemctl kill --signal=HUP --kill-whom=main docker.service"
+check "docker of the package is not held" never_called snap
+
+run docker_configure snap false
+check "a docker without live-restore fails the deploy" failed_with "docker did not turn live-restore on"
+check "a docker without live-restore gets its earlier config back" \
+    grep -qxF '{"log-level": "error"}' "$docker_snap_config_dir/daemon.json"
+check "a docker that got its config back reads it again" called_times "systemctl kill" 2
+check "a docker without live-restore is not held" never_called snap
+
+run docker_configure package false
+check "a docker that had no config is left without one" test ! -e "$docker_package_config"
 
 # accessors_of <exit status of bao> <its stdout> [its stderr]
 # shellcheck disable=SC2329

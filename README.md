@@ -147,9 +147,16 @@ which logs in every hour, stops refreshing the view. `make deploy-status` and `m
 `make secrets-unseal` opens it and restarts the tracker. After a reboot the credentials of the tracker
 are gone with the tmpfs, so the command also issues new ones.
 
-A restart of the Docker daemon seals nothing: `live-restore` in `/etc/docker/daemon.json`,
+A restart of the Docker daemon is meant to seal nothing: `live-restore` in the `daemon.json` of Docker,
 installed by `make deploy-system`, keeps the containers running through it. An upgrade of Docker
 may still restart them: `make deploy-system` then fails at its end and tells to run `make secrets-unseal`.
+
+Docker is either the docker-ce package, which `make bootstrap` installs, or the snap. The package reads
+`/etc/docker/daemon.json`, the snap `/var/snap/docker/current/config/daemon.json`; `make deploy-system`
+writes the one of the VM. snapd refreshes a snap on its own, at any hour, and restarts every container
+with it, so `make deploy-system` holds the docker snap and is the only thing that refreshes it;
+`make deploy-verify` fails for a docker snap that is not held. The unit of the snap stops every process
+of the daemon, so `live-restore` may not carry the containers through its restart.
 
 #### Changing a secret
 On the VM, in a shell of the container, which keeps no history: `docker exec -it tracker-secrets sh`.
@@ -169,8 +176,9 @@ its credentials to also gets its paths in `deployer.hcl`.
 #### First rollout
 0. On the VM, move `DB_PASSWORD` and `DRIVE_CREDS` to `~/tracker/.env.backup`, mode 600; leave `DB_PASSWORD`
    in `.env` too until step 8. Then `make deploy-system`, which turns `live-restore` of Docker on,
-   and `make deploy-backup`. `make deploy-system` replaces `/etc/docker/daemon.json` as a whole:
+   and `make deploy-backup`. `make deploy-system` replaces the `daemon.json` of Docker as a whole:
    settings the VM has there go to `deploy/system/etc/docker/daemon.json` first.
+   Turn the swap off unless it is encrypted: `sudo swapoff --all`, and remove it from `/etc/fstab`.
 1. `make deploy-secrets`.
 2. `make secrets-init`; keep the three unseal keys in different places and the root token for the next steps.
 3. `make secrets-unseal`, with two of the keys.
