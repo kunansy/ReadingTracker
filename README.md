@@ -115,6 +115,8 @@ once and keeps them in memory: importing `tracker.common.settings` makes that re
 that gets no secrets does not start. The VM must have no swap, or an encrypted one (`swapon --show`).
 OpenBao speaks no TLS and listens only inside the docker network `tracker-secrets-net`, which has no route
 to the outside and which only the tracker joins. The AppRoles log in from the subnet of that network alone.
+It publishes no port to the VM: `8200/tcp` without an arrow in `docker ps` is the port the image declares,
+`docker port tracker-secrets` prints nothing, and `make deploy-verify` fails if it ever does.
 It writes every request to its audit log: `docker logs tracker-secrets`, the lines that are JSON; docker keeps the last 300 MB.
 
 fastbackup does not use OpenBao: `tracker-backup` reads `DB_PASSWORD` and `DRIVE_CREDS` from

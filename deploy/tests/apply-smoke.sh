@@ -352,9 +352,10 @@ run docker_snap_refresh 3681 3681
 check "a docker snap without a new revision warns about nothing" test ! -s "$stderr"
 
 # verify_docker <docker of the VM: snap|package> <snap is held: yes|no> <live-restore: true|false>
+#     [what tracker-secrets publishes]
 # shellcheck disable=SC2329
 verify_docker() {
-    stub_held=$2 stub_live_restore=$3
+    stub_held=$2 stub_live_restore=$3 stub_published=${4:-}
 
     rm -rf "$docker_snap_config_dir"
     [[ $1 != snap ]] || mkdir -p "$docker_snap_config_dir"
@@ -374,7 +375,7 @@ verify_docker() {
         echo unsealed
     }
     docker() {
-        :
+        [[ "$*" != "port tracker-secrets" ]] || echo "$stub_published"
     }
     verify_stand
 }
@@ -387,6 +388,10 @@ check "a held docker snap is not asked for live-restore" never_called_in_stderr 
 run verify_docker package no false
 check "a docker package without live-restore fails the verification" grep -q "docker has no live-restore" "$stderr"
 check "a docker package is not asked for a hold" never_called_in_stderr "the docker snap is not held"
+check "an OpenBao that publishes no port passes the verification" never_called_in_stderr "publishes a port"
+run verify_docker package no true "8200/tcp -> 127.0.0.1:8200"
+check "an OpenBao that publishes a port fails the verification" \
+    grep -q "tracker-secrets publishes a port" "$stderr"
 
 # compose_privileges <docker of the VM: snap|package>: what compose hands to docker-compose.yml.
 # shellcheck disable=SC2329
