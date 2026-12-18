@@ -845,6 +845,9 @@ verify_stand() {
     fi
     docker_keeps_containers ||
         problems+=("docker has no live-restore: a restart of its daemon would seal OpenBao; run: make deploy-system")
+    if docker_is_snap && ! docker_snap_is_held; then
+        problems+=("the docker snap is not held: its automatic refresh would restart every container and seal OpenBao; run: make deploy-system")
+    fi
     if systemctl is-enabled --quiet "$FIREWALL_UNIT" 2>/dev/null && ! firewall_is_loaded; then
         problems+=("$FIREWALL_UNIT is enabled, but its rules are not loaded")
     fi
