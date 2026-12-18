@@ -11,6 +11,8 @@ readonly REBOOT_TIMEOUT_SECONDS=300
 readonly DEPLOY_TOKEN_SERVICE=tracker-openbao-deploy
 # What `security` exits with when the Keychain has no such item.
 readonly KEYCHAIN_ITEM_NOT_FOUND=44
+# STAND_SEALED_STATUS of deploy/remote/apply.sh: the system deploy is done, OpenBao is sealed.
+readonly STAND_SEALED_STATUS=3
 
 usage() {
     cat >&2 <<'EOF'
@@ -37,7 +39,8 @@ components:
                                          not firewall, system or secrets
   status                                 pinned versions against what runs on the VM
   verify                                 status, failing unless everything runs its pinned version
-  bootstrap                              prepare a fresh Ubuntu VM, then deploy all;
+  bootstrap                              prepare a fresh Ubuntu VM, start an empty OpenBao and
+                                         create the database; safe to rerun;
                                          needs ENV_FILE, BACKUP_ENV_FILE and LETSENCRYPT_EMAIL
 
 environment:
@@ -226,6 +229,7 @@ fi
 
 apply_ssh_options=()
 bootstrap_args=()
+apply_status=0
 if [[ $component == bootstrap ]]; then
     [[ -f ${ENV_FILE:-} ]] || die "ENV_FILE must point to the .env of the stand"
     [[ -f ${BACKUP_ENV_FILE:-} ]] || die "BACKUP_ENV_FILE must point to the .env.backup of the stand"
@@ -233,7 +237,6 @@ if [[ $component == bootstrap ]]; then
     cp "$ENV_FILE" "$stage/env"
     cp "$BACKUP_ENV_FILE" "$stage/env.backup"
     bootstrap_args=("$LETSENCRYPT_EMAIL")
-    database_password=$(ask_secret "Password for the user of the new database")
 fi
 
 # openbao is unpacked as openbao.new: the container of OpenBao mounts openbao itself,
@@ -254,12 +257,18 @@ if [[ $component == bootstrap ]]; then
     # and a multiplexed session reuses the one opened before it.
     apply_ssh_options=(-o ControlPath=none)
     apply secrets
-    apply_with_token database-init "$database_password"
+    # Asked for only now: a rerun finds the database of the first run, which keeps its password.
+    database_state=$(apply database-state) || die "cannot tell whether $host has a database"
+    if [[ $database_state == absent ]]; then
+        database_password=$(ask_secret "Password for the user of the new database")
+        apply_with_token database-init "$database_password"
+        echo "The VM is prepared and the database is empty: store the password entered above as DB_PASSWORD."
+    else
+        echo "The VM is prepared; the database exists and keeps the password it was created with."
+    fi
     cat <<'EOF'
-The VM is prepared, the database is empty and OpenBao is not initialized.
 The tracker starts only with its secrets in OpenBao: follow "First rollout" in README.md
-from 'make secrets-init' on, store the password entered above as DB_PASSWORD
-and finish with 'make deploy-all' instead of 'make deploy-tracker'.
+from 'make secrets-init' on and finish with 'make deploy-all' instead of 'make deploy-tracker'.
 EOF
     exit 0
 fi
@@ -295,6 +304,11 @@ case $component in
         token=$(deploy_token)
         apply_with_token "$component" "$token"
         ;;
+    system)
+        # A sealed OpenBao does not stop the reboot below, which would seal it anyway.
+        apply system || apply_status=$?
+        [[ $apply_status == 0 || $apply_status == "$STAND_SEALED_STATUS" ]] || exit "$apply_status"
+        ;;
     *) apply "$component" ;;
 esac
 
@@ -316,3 +330,5 @@ if [[ $component == system && ${REBOOT:-} == 1 ]] && reboot_required; then
     done
     ssh -o ControlPath=none "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh verify-wait"
 fi
+
+[[ $apply_status == 0 ]] || die "the system deploy is done, but OpenBao is sealed; run: make secrets-unseal"

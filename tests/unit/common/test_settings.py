@@ -26,6 +26,8 @@ def load_settings(monkeypatch, tmp_path):
     # the developer's .env must never fill the gaps a test leaves on purpose
     monkeypatch.setattr(environs.Env, "read_env", lambda *_args, **_kwargs: False)
 
+    opened_with: list[environs.Env] = []
+
     def _load(
         *,
         without: tuple[str, ...] = (),
@@ -39,13 +41,18 @@ def load_settings(monkeypatch, tmp_path):
         secrets = {k: v for k, v in values.items() if k in TEST_SECRETS}
         environment = {k: v for k, v in values.items() if k not in TEST_SECRETS}
         environment.update(stray_environment or {})
-        monkeypatch.setattr(
-            secret_store, "open_source", lambda _env: FakeSecretSource(secrets)
-        )
+
+        def open_source(env: environs.Env) -> FakeSecretSource:
+            opened_with.append(env)
+            return FakeSecretSource(secrets)
+
+        monkeypatch.setattr(secret_store, "open_source", open_source)
 
         os.environ.clear()
         os.environ.update(environment)
         return importlib.reload(settings)
+
+    _load.opened_with = opened_with
 
     yield _load
 
@@ -84,6 +91,13 @@ def test_reload_with_test_environment_gives_pinned_values(load_settings):
     assert loaded.YOUTUBE_API_KEY.get_secret_value() == "test-youtube-key"
 
 
+def test_secrets_are_opened_with_the_environment_of_the_settings(load_settings):
+    loaded = load_settings()
+
+    assert len(load_settings.opened_with) == 1
+    assert load_settings.opened_with[0] is loaded.env
+
+
 def test_optional_variables_fall_back_to_defaults(load_settings):
     loaded = load_settings(
         without=(
@@ -116,7 +130,6 @@ def test_values_are_parsed_from_environment(load_settings):
     loaded = load_settings(
         API_DEBUG="true",
         DB_PORT="5432",
-        DB_PASSWORD="p@ss:word/1",
         DB_ISOLATION_LEVEL="SERIALIZABLE",
         LOGGER_LEVEL="WARNING",
     )
@@ -301,9 +314,6 @@ def test_environment_is_not_cleared_when_loading_fails(load_settings):
 def test_constants():
     assert settings.DATE_FORMAT == "%Y-%m-%d"
     assert settings.DATETIME_FORMAT == "%Y-%m-%d %H:%M:%S"
-    assert settings.DSN_TEMPLATE == (
-        "postgresql+asyncpg://{username}:{password}@{host}:{port}/{db_name}"
-    )
 
 
 def test_settings_are_restored_after_a_reload(load_settings):

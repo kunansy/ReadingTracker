@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside the OpenBao container with BAO_TOKEN of an administrator. Safe to rerun.
+# Runs inside the OpenBao container with BAO_TOKEN of an administrator and SERVICE_CIDR. Safe to rerun.
 # Every policy file but deployer.hcl describes a service and gets an AppRole of its name.
 set -eu
 
@@ -14,6 +14,8 @@ readonly DEPLOYER_TOKEN_MAX_TTL=8760h
 readonly DEPLOYER_TOKEN_CIDR=127.0.0.1/32
 # A process logs in, reads its secrets once and drops the token.
 readonly SERVICE_TOKEN_TTL=60s
+# The docker network of the services: a secret id and its token work from no other address.
+readonly SERVICE_CIDR="${SERVICE_CIDR:?SERVICE_CIDR is not set}"
 
 export BAO_ADDR="${BAO_ADDR:-http://127.0.0.1:8200}"
 
@@ -33,7 +35,8 @@ for file in "$POLICY_DIR"/*.hcl; do
     # batch: such a token is not stored, so the hourly logins leave nothing behind.
     bao write "auth/approle/role/$name" \
         token_policies="$name" token_type=batch token_ttl="$SERVICE_TOKEN_TTL" \
-        secret_id_ttl=0 secret_id_num_uses=0
+        secret_id_ttl=0 secret_id_num_uses=0 \
+        secret_id_bound_cidrs="$SERVICE_CIDR" token_bound_cidrs="$SERVICE_CIDR"
 done
 
 # A lifetime longer than the maximum lease of the mount is silently cut down to it.

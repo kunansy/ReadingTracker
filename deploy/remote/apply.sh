@@ -31,12 +31,16 @@ readonly SECRETS_CONTAINER=${SECRETS_CONTAINER:-tracker-secrets}
 readonly SECRETS_KEY_SHARES=3
 readonly SECRETS_KEY_THRESHOLD=2
 # A tmpfs: the AppRole credentials of the services never reach the disk.
-readonly SECRETS_CREDENTIALS_ROOT=/run/tracker-secrets
+readonly SECRETS_CREDENTIALS_ROOT=${SECRETS_CREDENTIALS_ROOT:-/run/tracker-secrets}
+# The docker network OpenBao serves; an AppRole logs in from its subnet alone.
+readonly SECRETS_NETWORK=tracker-secrets-net
+# What `apply.sh system` exits with when its work is done and OpenBao is left sealed.
+readonly STAND_SEALED_STATUS=3
 # The AppRole of deploy/openbao/policies and the service whose image names its user.
 readonly TRACKER_ROLE=tracker
 readonly TRACKER_ROLE_SERVICE=tracker-app
 readonly SECRETS_DEPLOYER_ROLE=deployer
-# DEPLOYER_TOKEN_MAX_TTL of deploy/openbao/configure.sh: the role enforces it, the token does not carry it.
+# Must equal DEPLOYER_TOKEN_MAX_TTL in deploy/openbao/configure.sh; the token reports no absolute end.
 readonly DEPLOY_TOKEN_LIFETIME_SECONDS=$((365 * 24 * 3600))
 readonly DEPLOY_TOKEN_WARNING_SECONDS=$((30 * 24 * 3600))
 # The basic auth file of the time nginx guarded the site.
@@ -204,15 +208,20 @@ bao() {
     with_secrets_token bao "$@"
 }
 
-# One accessor a line, nothing when the role has none; `bao list` exits with 2 then.
+# One accessor a line, nothing when the role has none.
 secret_id_accessors() {
-    local role=$1 status=0 listing
+    local role=$1 status=0 listing problem errors
 
-    listing=$(bao list -format=json "auth/approle/role/$role/secret-id" 2>/dev/null) || status=$?
-    case $status in
-        0) tr -d '[]", ' <<<"$listing" | awk 'NF' ;;
-        2) ;;
-        *) die "cannot list the secret ids of the AppRole $role" ;;
+    problem=$(mktemp)
+    listing=$(bao list -format=json "auth/approle/role/$role/secret-id" 2>"$problem") || status=$?
+    errors=$(<"$problem")
+    rm -f "$problem"
+    # `bao list` exits with 2 for an empty list and for a request OpenBao refuses;
+    # only the refusal writes to stderr.
+    case $status:$errors in
+        0:*) tr -d '[]" \n' <<<"$listing" | tr ',' '\n' | awk 'NF' ;;
+        2:) ;;
+        *) die "cannot list the secret ids of the AppRole $role: $errors" ;;
     esac
 }
 
@@ -252,11 +261,13 @@ issue_credentials() {
     local owner role_id secret_id
 
     # A periodic token lives as long as it keeps being renewed.
-    bao token renew >/dev/null || die "the OpenBao token of the deploy is not accepted; see \"Secrets\" in README.md"
+    bao token renew >/dev/null ||
+        die "cannot renew the OpenBao token of the deploy; see \"Secrets\" in README.md"
     warn_about_deploy_token_end
     role_id=$(bao read -field=role_id "auth/approle/role/$role/role-id") ||
-        die "OpenBao has no AppRole $role; run: make secrets-configure"
-    secret_id=$(bao write -force -field=secret_id "auth/approle/role/$role/secret-id")
+        die "cannot read the role id of the AppRole $role; if the role does not exist, run: make secrets-configure"
+    secret_id=$(bao write -force -field=secret_id "auth/approle/role/$role/secret-id") ||
+        die "cannot issue a secret id of the AppRole $role"
 
     owner=$(service_owner "$service")
     sudo install -d -m 0500 -o "${owner%:*}" -g "${owner#*:}" "$directory"
@@ -294,6 +305,14 @@ has_credentials() {
     sudo test -s "$SECRETS_CREDENTIALS_ROOT/$1/secret_id"
 }
 
+# verify_and_revoke_tracker <accessors, one a line>
+# The earlier secret ids go only after every container has read its secrets with the new one.
+verify_and_revoke_tracker() {
+    wait_all_healthy "${TRACKER_SERVICES[@]}"
+    check_all_secrets_logins
+    revoke_secret_ids "$TRACKER_ROLE" "$1"
+}
+
 # The containers come up with a secret id of their own; every earlier one stops working.
 deploy_tracker() {
     local replaced
@@ -305,15 +324,20 @@ deploy_tracker() {
     issue_credentials "$TRACKER_ROLE" "$TRACKER_ROLE_SERVICE"
     # Recreated even when nothing else changed: the containers must start with the new secret id.
     compose up --detach --no-build --no-deps --force-recreate "${TRACKER_SERVICES[@]}"
-    wait_all_healthy "${TRACKER_SERVICES[@]}"
-    check_all_secrets_logins
-    revoke_secret_ids "$TRACKER_ROLE" "$replaced"
+    verify_and_revoke_tracker "$replaced"
 }
 
 deploy_secrets() {
+    local config_hash
+
     install_compose
     compose pull --quiet "$SECRETS_CONTAINER"
-    compose up --detach --no-build --no-deps "$SECRETS_CONTAINER"
+    config_hash=$(sha256sum "$DEPLOY_DIR/openbao/config.hcl") ||
+        die "cannot read the config of OpenBao, $DEPLOY_DIR/openbao/config.hcl"
+    # A label of the container: OpenBao reads config.hcl only when it starts,
+    # so compose recreates the container for a changed one, and it comes up sealed.
+    OPENBAO_CONFIG_HASH=${config_hash%% *} \
+        compose up --detach --no-build --no-deps "$SECRETS_CONTAINER"
     running_stably "$SECRETS_CONTAINER" || {
         docker logs --tail 30 "$SECRETS_CONTAINER" >&2 || true
         die "$SECRETS_CONTAINER does not keep running"
@@ -328,7 +352,10 @@ deploy_secrets() {
 
 # Prints the unseal keys and the root token once, to the terminal of the operator.
 init_secrets() {
-    [[ $(secrets_state) == uninitialized ]] || die "OpenBao is $(secrets_state), not uninitialized"
+    local state
+
+    state=$(secrets_state)
+    [[ $state == uninitialized ]] || die "OpenBao is $state, not uninitialized"
     docker exec --interactive --tty "$SECRETS_CONTAINER" bao operator init \
         -key-shares="$SECRETS_KEY_SHARES" -key-threshold="$SECRETS_KEY_THRESHOLD"
 }
@@ -338,21 +365,40 @@ unseal_secrets_share() {
     docker exec --interactive --tty "$SECRETS_CONTAINER" bao operator unseal
 }
 
+database_volume() {
+    echo "$(basename "$PROJECT_DIR")_database-volume"
+}
+
+# Prints present or absent: a database that exists keeps the password it was created with.
+database_state() {
+    local problem
+
+    if problem=$(docker volume inspect --format '{{.Name}}' "$(database_volume)" 2>&1 >/dev/null); then
+        echo present
+    elif [[ $problem == *"no such volume"* ]]; then
+        echo absent
+    else
+        die "cannot tell whether the volume $(database_volume) exists: $problem"
+    fi
+}
+
 # The password is on stdin; Postgres reads it only while it creates the data directory.
 init_database() {
-    local password volume
+    local password volume state
 
-    volume="$(basename "$PROJECT_DIR")_database-volume"
-    ! docker volume inspect "$volume" >/dev/null 2>&1 ||
+    volume=$(database_volume)
+    state=$(database_state)
+    [[ $state == absent ]] ||
         die "the volume $volume exists: its database keeps the password it was created with"
     IFS= read -r password || true
     [[ -n $password ]] || die "no database password on stdin"
 
     install_compose
     # In a subshell: a failure must not leave the password in a container, nor a volume that blocks a rerun.
+    # && and not a new line: set -e is off in a subshell on the left of ||.
     (
-        POSTGRES_INIT_PASSWORD=$password compose up --detach --no-build --no-deps tracker-db
-        wait_healthy tracker-db
+        POSTGRES_INIT_PASSWORD=$password compose up --detach --no-build --no-deps tracker-db &&
+            wait_healthy tracker-db
     ) || {
         compose rm --stop --force tracker-db >/dev/null 2>&1 || true
         docker volume rm "$volume" >/dev/null 2>&1 || true
@@ -390,9 +436,13 @@ install_openbao() {
 }
 
 configure_secrets() {
+    local service_cidr
+
     require_unsealed_secrets
     read_secrets_token
-    with_secrets_token sh /openbao/setup/configure.sh
+    service_cidr=$(docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' "$SECRETS_NETWORK") &&
+        [[ -n $service_cidr ]] || die "cannot read the subnet of the docker network $SECRETS_NETWORK"
+    with_secrets_token env SERVICE_CIDR="$service_cidr" sh /openbao/setup/configure.sh
 }
 
 issue_deploy_token() {
@@ -431,9 +481,7 @@ restore_tracker() {
         issue_credentials "$TRACKER_ROLE" "$TRACKER_ROLE_SERVICE"
     fi
     compose restart "${TRACKER_SERVICES[@]}"
-    wait_all_healthy "${TRACKER_SERVICES[@]}"
-    check_all_secrets_logins
-    revoke_secret_ids "$TRACKER_ROLE" "$replaced"
+    verify_and_revoke_tracker "$replaced"
 }
 
 upstream_status() {
@@ -671,16 +719,26 @@ wait_for_stand() {
             ;;
         *)
             wait_all_healthy "${BACKING_SERVICES[@]}"
-            echo "OpenBao is $state and the tracker is down until it is opened; run: make secrets-unseal"
+            echo "warning: OpenBao is $state and the tracker is down until it is opened; run: make secrets-unseal" >&2
             ;;
     esac
+}
+
+# Returns STAND_SEALED_STATUS for an OpenBao that serves no secrets.
+report_sealed_stand() {
+    local state
+
+    state=$(secrets_state)
+    # absent: a stand from before OpenBao.
+    [[ $state != unsealed && $state != absent ]] || return 0
+    echo "error: OpenBao is $state and the tracker is down until it is opened; run: make secrets-unseal" >&2
+    return "$STAND_SEALED_STATUS"
 }
 
 deploy_system() {
     configure_system
     upgrade_system
-    # live-restore keeps the containers through a restart of the docker daemon,
-    # but not through every upgrade of docker.
+    # An upgrade of docker may restart the containers, live-restore or not.
     wait_for_stand
     require_nginx_version
     sudo nginx -t
@@ -796,81 +854,94 @@ verify_stand() {
     echo "every component runs its pinned version"
 }
 
-# Sourced by deploy/tests/openbao-smoke.sh for the functions alone.
+main() {
+    [[ $# -eq 1 ]] || die "usage: apply.sh <component>"
+
+    # shellcheck source=/dev/null
+    . "$DEPLOY_DIR/versions.env"
+
+    case $1 in
+        tracker)
+            read_secrets_token
+            deploy_tracker
+            ;;
+        secrets) deploy_secrets ;;
+        secrets-init)
+            init_secrets
+            exit
+            ;;
+        secrets-state)
+            secrets_state
+            exit
+            ;;
+        secrets-unseal-share)
+            unseal_secrets_share
+            exit
+            ;;
+        secrets-configure)
+            configure_secrets
+            exit
+            ;;
+        secrets-deploy-token)
+            issue_deploy_token
+            exit
+            ;;
+        secrets-restore) restore_tracker ;;
+        openbao-install)
+            install_openbao "$DEPLOY_DIR/openbao"
+            exit
+            ;;
+        database-state)
+            database_state
+            exit
+            ;;
+        database-init)
+            init_database
+            exit
+            ;;
+        backup) deploy_services tracker-backup ;;
+        search) deploy_services tracker-search ;;
+        frontend) deploy_frontend ;;
+        nginx) deploy_nginx ;;
+        system)
+            deploy_system
+            show_status
+            report_sealed_stand || exit $?
+            exit
+            ;;
+        firewall)
+            deploy_firewall
+            exit 0
+            ;;
+        firewall-confirm) confirm_firewall ;;
+        all)
+            read_secrets_token
+            require_unsealed_secrets
+            deploy_frontend
+            deploy_services "${BACKING_SERVICES[@]}"
+            deploy_tracker
+            deploy_nginx
+            ;;
+        status) ;;
+        verify)
+            show_status
+            verify_stand
+            exit
+            ;;
+        # After a reboot the containers are still starting when ssh already answers.
+        verify-wait)
+            wait_for_stand
+            show_status
+            verify_stand
+            exit
+            ;;
+        *) die "unknown component '$1'" ;;
+    esac
+
+    show_status
+}
+
+# Sourced by the tests of deploy/tests for the functions alone.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
-[[ $# -eq 1 ]] || die "usage: apply.sh <component>"
-
-# shellcheck source=/dev/null
-. "$DEPLOY_DIR/versions.env"
-
-case $1 in
-    tracker)
-        read_secrets_token
-        deploy_tracker
-        ;;
-    secrets) deploy_secrets ;;
-    secrets-init)
-        init_secrets
-        exit
-        ;;
-    secrets-state)
-        secrets_state
-        exit
-        ;;
-    secrets-unseal-share)
-        unseal_secrets_share
-        exit
-        ;;
-    secrets-configure)
-        configure_secrets
-        exit
-        ;;
-    secrets-deploy-token)
-        issue_deploy_token
-        exit
-        ;;
-    secrets-restore) restore_tracker ;;
-    openbao-install)
-        install_openbao "$DEPLOY_DIR/openbao"
-        exit
-        ;;
-    database-init)
-        init_database
-        exit
-        ;;
-    backup) deploy_services tracker-backup ;;
-    search) deploy_services tracker-search ;;
-    frontend) deploy_frontend ;;
-    nginx) deploy_nginx ;;
-    system) deploy_system ;;
-    firewall)
-        deploy_firewall
-        exit 0
-        ;;
-    firewall-confirm) confirm_firewall ;;
-    all)
-        read_secrets_token
-        require_unsealed_secrets
-        deploy_frontend
-        deploy_services "${BACKING_SERVICES[@]}"
-        deploy_tracker
-        deploy_nginx
-        ;;
-    status) ;;
-    verify)
-        show_status
-        verify_stand
-        exit
-        ;;
-    # After a reboot the containers are still starting when ssh already answers.
-    verify-wait)
-        wait_for_stand
-        show_status
-        verify_stand
-        exit
-        ;;
-    *) die "unknown component '$1'" ;;
-esac
-
-show_status
+main "$@"

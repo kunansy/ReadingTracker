@@ -3,6 +3,7 @@ import uuid
 
 import pytest
 import sqlalchemy.sql as sa
+from sqlalchemy import URL
 from alembic import command
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -285,12 +286,13 @@ async def test_readiness_is_true_on_a_live_database():
 
 async def test_readiness_is_false_when_the_database_is_unreachable(mocker):
     unreachable = create_async_engine(
-        settings.DSN_TEMPLATE.format(
+        URL.create(
+            "postgresql+asyncpg",
             username="tracker",
             password="tracker",
             host="127.0.0.1",
             port=1,
-            db_name="tracker_test",
+            database="tracker_test",
         ),
         connect_args={"timeout": 2},
     )

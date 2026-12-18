@@ -9,6 +9,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 import sqlalchemy.sql as sa
+from sqlalchemy import URL
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.core.container import DockerContainer
 
@@ -84,13 +85,14 @@ def postgres_uri() -> Iterator[str]:
             await conn.close()
 
         _wait_until_ready(probe, what="PostgreSQL container")
-        yield settings.DSN_TEMPLATE.format(
+        yield URL.create(
+            "postgresql+asyncpg",
             username=POSTGRES_USER,
             password=POSTGRES_PASSWORD,
             host=host,
-            port=port,
-            db_name=POSTGRES_DB,
-        )
+            port=int(port),
+            database=POSTGRES_DB,
+        ).render_as_string(hide_password=False)
     finally:
         container.stop()
 

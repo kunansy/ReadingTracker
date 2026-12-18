@@ -115,11 +115,14 @@ configure_ssh() {
 }
 
 # install_system_files has already put daemon.json in place.
-# live-restore keeps the containers running while the daemon restarts or is upgraded:
+# live-restore keeps the containers running while the daemon restarts:
 # a restarted OpenBao would be sealed, and the tracker down until an operator opens it.
 configure_docker() {
-    sudo dockerd --validate --config-file "$DOCKER_DAEMON_CONFIG" >/dev/null ||
-        die "dockerd refuses $DOCKER_DAEMON_CONFIG"
+    # A file dockerd refuses must not stay: the next start of the daemon would fail.
+    if ! sudo dockerd --validate --config-file "$DOCKER_DAEMON_CONFIG" >/dev/null; then
+        sudo rm -f "$DOCKER_DAEMON_CONFIG"
+        die "dockerd refuses $DOCKER_DAEMON_CONFIG, the file is removed"
+    fi
     # A reload applies live-restore without a restart of the daemon.
     sudo systemctl reload docker || die "docker did not reload"
     docker_keeps_containers || die "docker did not turn live-restore on"

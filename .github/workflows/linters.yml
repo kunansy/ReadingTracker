@@ -168,6 +168,18 @@ jobs:
     - name: Check the OpenBao policies of the stand
       run: ./deploy/tests/openbao-smoke.sh
 
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
+
+    - name: Check the steps of a deploy against stubs
+      run: ./deploy/tests/apply-smoke.sh
+
   shellcheck:
     runs-on: ubuntu-latest
     permissions:

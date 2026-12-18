@@ -1,7 +1,11 @@
+import math
+from pathlib import Path
+
 import hvac.exceptions
 import pytest
 import requests
 from environs import Env
+from pydantic import SecretStr
 
 from tests.conftest import REAL_OPEN_SOURCE
 from tracker import secret_store
@@ -9,7 +13,9 @@ from tracker import secret_store
 
 ROLE_ID = "role-id-of-the-tracker"
 SECRET_ID = "secret-id-of-the-tracker"
-CREDENTIALS = secret_store.AppRoleCredentials(role_id=ROLE_ID, secret_id=SECRET_ID)
+CREDENTIALS = secret_store.AppRoleCredentials(
+    role_id=ROLE_ID, secret_id=SecretStr(SECRET_ID)
+)
 STORED = {"DB_PASSWORD": "p@ss", "AUTH_SECRET_KEY": "k" * 32}
 
 
@@ -199,13 +205,20 @@ def test_empty_credentials_file_is_an_error(credentials_dir, name):
         secret_store.read_credentials(credentials_dir)
 
 
+def test_credentials_file_that_is_not_text_is_an_error(credentials_dir):
+    (credentials_dir / "secret_id").write_bytes(b"\xff\xfe secret")
+
+    with pytest.raises(secret_store.SecretsUnavailableError, match="secret_id"):
+        secret_store.read_credentials(credentials_dir)
+
+
 def test_missing_credentials_directory_is_an_error(tmp_path):
     with pytest.raises(secret_store.SecretsUnavailableError, match="role_id"):
         secret_store.read_credentials(tmp_path / "absent")
 
 
 def test_require_returns_the_value():
-    assert secret_store.require(STORED, "DB_PASSWORD") == "p@ss"
+    assert secret_store.require(STORED, "DB_PASSWORD").get_secret_value() == "p@ss"
 
 
 @pytest.mark.parametrize(
@@ -228,19 +241,6 @@ def test_require_rejects_a_value_that_is_not_a_string_without_revealing_it(value
         secret_store.require({"DB_PASSWORD": value}, "DB_PASSWORD")
 
     assert str(value) not in str(raised.value)
-
-
-def test_require_min_length_accepts_the_minimum():
-    assert secret_store.require(STORED, "AUTH_SECRET_KEY", min_length=32) == "k" * 32
-
-
-def test_require_min_length_rejects_a_shorter_value_without_revealing_it():
-    with pytest.raises(
-        secret_store.InvalidSecretError, match="AUTH_SECRET_KEY.*at least 33"
-    ) as raised:
-        secret_store.require(STORED, "AUTH_SECRET_KEY", min_length=33)
-
-    assert "kkk" not in str(raised.value)
 
 
 def _env(monkeypatch, **variables: str) -> Env:
@@ -270,7 +270,13 @@ def test_open_source_builds_a_client_from_the_environment(
     source = REAL_OPEN_SOURCE(env)
 
     assert source.read() == STORED
-    client_class.assert_called_once_with(url="http://openbao.test:8200", timeout=1.5)
+    client_class.assert_called_once_with(
+        url="http://openbao.test:8200",
+        token="",
+        verify=True,
+        timeout=1.5,
+        session=mocker.ANY,
+    )
     client = client_class.return_value
     client.auth.approle.login.assert_called_once_with(
         role_id=ROLE_ID, secret_id=SECRET_ID
@@ -293,7 +299,7 @@ def test_open_source_defaults(monkeypatch, mocker, credentials_dir):
 
     REAL_OPEN_SOURCE(env).read()
 
-    client_class.assert_called_once_with(url="http://openbao.test:8200", timeout=5.0)
+    assert client_class.call_args.kwargs["timeout"] == 5.0
     client = client_class.return_value
     client.secrets.kv.v2.read_secret_version.assert_called_once_with(
         path="tracker", mount_point="secret", raise_on_deleted_version=True
@@ -339,6 +345,7 @@ def test_open_source_requires_the_address_and_the_credentials(
         ("SECRETS_TIMEOUT", "0", "SECRETS_TIMEOUT"),
         ("SECRETS_TIMEOUT", "-1", "SECRETS_TIMEOUT"),
         ("SECRETS_TIMEOUT", "nan", "SECRETS_TIMEOUT"),
+        ("SECRETS_TIMEOUT", "inf", "SECRETS_TIMEOUT"),
         ("SECRETS_MOUNT", "", "SECRETS_MOUNT"),
         ("SECRETS_PATH", "", "SECRETS_PATH"),
     ],
@@ -369,7 +376,51 @@ def test_open_source_accepts_https(monkeypatch, mocker, credentials_dir):
 
     REAL_OPEN_SOURCE(env)
 
-    client_class.assert_called_once_with(url="https://openbao.test", timeout=5.0)
+    assert client_class.call_args.kwargs["url"] == "https://openbao.test"
+
+
+def test_client_takes_nothing_from_the_environment(monkeypatch, credentials_dir):
+    monkeypatch.setenv("VAULT_TOKEN", "token-of-the-environment")
+    monkeypatch.setenv("VAULT_ADDR", "http://vault.test:8200")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.test:3128")
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", "/no/such/bundle.pem")
+    env = _env(
+        monkeypatch,
+        SECRETS_ADDR="https://openbao.test",
+        SECRETS_CREDENTIALS_DIR=str(credentials_dir),
+    )
+
+    client = REAL_OPEN_SOURCE(env)._client
+
+    assert client.url == "https://openbao.test"
+    assert not client.token
+    assert client.session.trust_env is False
+    assert client.session.verify is True
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reported"),
+    [
+        ("address", "", "SECRETS_ADDR"),
+        ("timeout", -1, "SECRETS_TIMEOUT"),
+        ("timeout", math.inf, "SECRETS_TIMEOUT"),
+        ("timeout", math.nan, "SECRETS_TIMEOUT"),
+        ("mount", "", "SECRETS_MOUNT"),
+        ("path", "", "SECRETS_PATH"),
+    ],
+)
+def test_config_cannot_be_built_with_an_invalid_value(field, value, reported):
+    values = {
+        "address": "http://openbao.test:8200",
+        "credentials_dir": Path("/run/secrets/openbao"),
+        "mount": "secret",
+        "path": "tracker",
+        "timeout": 5.0,
+        field: value,
+    }
+
+    with pytest.raises(secret_store.SecretsUnavailableError, match=reported):
+        secret_store.OpenBaoConfig(**values)
 
 
 ALL_STORED = {
@@ -409,3 +460,26 @@ def test_secrets_reject_a_short_auth_secret_key():
         secret_store.InvalidSecretError, match="AUTH_SECRET_KEY.*at least 32"
     ):
         secret_store.Secrets.parse(stored)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reported"),
+    [
+        ("db_password", "", "DB_PASSWORD is not stored"),
+        ("youtube_api_key", "", "YOUTUBE_API_KEY is not stored"),
+        ("auth_secret_key", "", "AUTH_SECRET_KEY is not stored"),
+        ("auth_secret_key", "k" * 31, "AUTH_SECRET_KEY.*at least 32"),
+    ],
+)
+def test_secrets_cannot_be_built_with_an_invalid_value(field, value, reported):
+    values = {
+        "db_password": SecretStr("p@ss"),
+        "auth_secret_key": SecretStr("k" * 32),
+        "youtube_api_key": SecretStr("yt-value"),
+        field: SecretStr(value),
+    }
+
+    with pytest.raises(secret_store.InvalidSecretError, match=reported) as raised:
+        secret_store.Secrets(**values)
+
+    assert "kkk" not in str(raised.value)

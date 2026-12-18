@@ -102,24 +102,23 @@ next to the tables of Docker; the distribution `nftables.service` must stay disa
 
 A fresh Ubuntu VM is prepared with
 `make bootstrap DEPLOY_HOST=<host> ENV_FILE=<.env> BACKUP_ENV_FILE=<.env.backup> LETSENCRYPT_EMAIL=<email>`;
-the DNS record of the domain must already point to the VM. It asks for the password of the new database,
-creates the database and starts an empty OpenBao. The tracker is deployed after the
+the DNS record of the domain must already point to the VM. It starts an empty OpenBao, asks for the password
+of the new database and creates it. The tracker is deployed after the
 [first rollout of OpenBao](#first-rollout), with that password stored as `DB_PASSWORD`.
+The command can be rerun: a database that exists is left alone and keeps its password.
 
 ### Secrets
 The tracker keeps no secret in `.env`. `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` live in
 [OpenBao](https://openbao.org) (`tracker-secrets` in `docker-compose.yml`), in the KV secret `secret/tracker`,
 encrypted on the disk. Every tracker process logs in with the AppRole `tracker` when it starts, reads them
 once and keeps them in memory: importing `tracker.common.settings` makes that request, and a process
-that gets no secrets does not start. OpenBao does not lock its memory, so the VM must have no swap, or an encrypted one (`swapon --show`).
+that gets no secrets does not start. The VM must have no swap, or an encrypted one (`swapon --show`).
 OpenBao speaks no TLS and listens only inside the docker network `tracker-secrets-net`, which has no route
-to the outside and which only the tracker joins: the database, the search and the backup do not reach it.
-It writes every request to its audit log: `docker logs tracker-secrets`, the lines that are JSON; docker keeps the last 50 MB.
+to the outside and which only the tracker joins. The AppRoles log in from the subnet of that network alone.
+It writes every request to its audit log: `docker logs tracker-secrets`, the lines that are JSON; docker keeps the last 300 MB.
 
 fastbackup does not use OpenBao: `tracker-backup` reads `DB_PASSWORD` and `DRIVE_CREDS` from
 `~/tracker/.env.backup` (see `env.backup.template`), which no other container gets. `.env` holds no secret.
-The password of the database therefore stays unencrypted on the disk of the VM:
-in `.env.backup` and in what Docker stores about the container `tracker-backup`.
 
 | What | Where it lives |
 |---|---|
@@ -130,15 +129,17 @@ in `.env.backup` and in what Docker stores about the container `tracker-backup`.
 
 | Command | Does |
 |---|---|
-| `make deploy-secrets` | starts OpenBao or applies a new version or config of it; only this command and `make secrets-configure` upload `deploy/openbao/` |
+| `make deploy-secrets` | starts OpenBao or applies a new version or `config.hcl` of it, either of which restarts it sealed; only this command, `make secrets-configure` and `make bootstrap` upload `deploy/openbao/` |
 | `make secrets-init` | initializes an empty OpenBao; prints the unseal keys and the root token once |
 | `make secrets-unseal` | asks for unseal keys until the seal opens, then brings the tracker back |
 | `make secrets-configure` | writes the policies and AppRoles of `deploy/openbao/`; asks for an administrator token |
 | `make secrets-deploy-token` | issues the token of the deploy and stores it in the Keychain; asks for an administrator token |
 | `make test-secrets` | checks in a throwaway container what each policy allows |
+| `make test-apply` | checks the steps of a deploy against stubs, without docker |
 
 #### Sealed OpenBao
-OpenBao starts sealed after every restart of its container: a reboot of the VM or `make deploy-secrets`.
+OpenBao starts sealed after every restart of its container: a reboot of the VM, or a `make deploy-secrets`
+that brings a new version or a new `config.hcl`.
 A tracker process that is running keeps working, it holds its secrets in memory; but none can start,
 so after a reboot the site is down, and after `make deploy-secrets` `tracker-matview-refresher`,
 which logs in every hour, stops refreshing the view. `make deploy-status` and `make deploy-verify` show the seal.
@@ -146,8 +147,9 @@ which logs in every hour, stops refreshing the view. `make deploy-status` and `m
 `make secrets-unseal` opens it and restarts the tracker. After a reboot the credentials of the tracker
 are gone with the tmpfs, so the command also issues new ones.
 
-A restart or an upgrade of the Docker daemon seals nothing: `live-restore` in `/etc/docker/daemon.json`,
-installed by `make deploy-system`, keeps the containers running through it.
+A restart of the Docker daemon seals nothing: `live-restore` in `/etc/docker/daemon.json`,
+installed by `make deploy-system`, keeps the containers running through it. An upgrade of Docker
+may still restart them: `make deploy-system` then fails at its end and tells to run `make secrets-unseal`.
 
 #### Changing a secret
 On the VM, in a shell of the container, which keeps no history: `docker exec -it tracker-secrets sh`.
@@ -175,8 +177,7 @@ its credentials to also gets its paths in `deployer.hcl`.
 5. Store the secrets, on the VM: `docker exec -it tracker-secrets sh`, then `read -rs BAO_TOKEN && export BAO_TOKEN`
    with the root token and `bao kv put secret/tracker -`, which reads JSON from the terminal until Ctrl-D:
    `{"DB_PASSWORD": "...", "AUTH_SECRET_KEY": "...", "YOUTUBE_API_KEY": "..."}`.
-   Store new values, not the ones of `.env`: those have been unencrypted on the disk of the VM, in `.env`
-   and in what Docker stores about the containers. A new `AUTH_SECRET_KEY` is `openssl rand -hex 32` and
+   Store new values, not the ones of `.env`. A new `AUTH_SECRET_KEY` is `openssl rand -hex 32` and
    logs everyone out; a new `YOUTUBE_API_KEY` is issued in the Google Cloud console, where the old one is deleted.
    A new `DB_PASSWORD` is set in PostgreSQL right before step 7, see [Changing a secret](#changing-a-secret):
    the tracker that still runs keeps its open connections, but opens no new one until it is deployed.
@@ -187,6 +188,10 @@ its credentials to also gets its paths in `deployer.hcl`.
    The first `make deploy-all` after it recreates `tracker-db`, whose `POSTGRES_PASSWORD` has left
    `docker-compose.yml`: the database restarts once and the site is down for those seconds.
 8. Remove `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` from `~/tracker/.env`.
+
+A stand whose `tracker-secrets-net` was created before it had a fixed subnet needs the network made anew,
+once: stop `tracker-app`, `tracker-matview-refresher` and `tracker-secrets`, `docker network rm tracker-secrets-net`,
+then `make deploy-secrets`, `make secrets-unseal`, `make secrets-configure` and `make deploy-tracker`.
 
 Steps 1-6 do not touch a running tracker, but for the new `DB_PASSWORD`. A volume of OpenBao that is lost
 takes the three secrets with it and nothing else: initialize a new one and store them again from the copy

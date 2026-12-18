@@ -62,6 +62,10 @@ test-nginx:
 test-secrets:
 	./deploy/tests/openbao-smoke.sh
 
+# needs no docker: the steps of deploy/remote/apply.sh against stubs
+test-apply:
+	./deploy/tests/apply-smoke.sh
+
 lint-shell:
 	shellcheck -x deploy/deploy.sh deploy/remote/*.sh deploy/tests/*.sh deploy/firewall/rollback.sh \
 		deploy/openbao/configure.sh deploy/dev/seed_secrets.sh \
@@ -109,4 +113,4 @@ dev-logs:
 dev-user:
 	$(DEV_COMPOSE) exec app python3 -m tracker.auth.cli create $(NAME)
 
-.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx test-secrets lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user
+.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx test-secrets test-apply lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user

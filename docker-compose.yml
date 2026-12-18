@@ -108,6 +108,9 @@ services:
     <<: *secrets-img
     container_name: tracker-secrets
     restart: always
+    # Set by `make deploy-secrets`: a changed config.hcl recreates the container.
+    labels:
+      tracker.openbao-config: ${OPENBAO_CONFIG_HASH:-}
     command: ["server", "-config=/openbao/setup/config.hcl"]
     environment:
       BAO_ADDR: http://127.0.0.1:8200
@@ -128,12 +131,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-    # Holds the audit log.
     logging:
       driver: json-file
       options:
         max-size: "10m"
-        max-file: "5"
+        max-file: "30"
         compress: "true"
 
   tracker-app:
@@ -199,3 +201,7 @@ networks:
   tracker-secrets-net:
     name: tracker-secrets-net
     internal: true
+    # Fixed: `make secrets-configure` binds the AppRoles to this subnet.
+    ipam:
+      config:
+        - subnet: 172.30.8.0/28

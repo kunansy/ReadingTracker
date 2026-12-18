@@ -51,13 +51,14 @@ services:
       timeout: 5s
       retries: 30
 
-  # Configures OpenBao like the deployed one, then stores the dev secrets of the tracker.
   secrets-init:
     <<: *secrets-img
     entrypoint: ["sh", "-c", "sh /openbao/setup/configure.sh && sh /seed_secrets.sh"]
     environment:
       BAO_ADDR: http://secrets:8200
       BAO_TOKEN: dev
+      # Any address: `make run` logs in from the host, through the published port.
+      SERVICE_CIDR: 0.0.0.0/0
       DB_PASSWORD: docker
       # Not a secret: the stand listens on 127.0.0.1 only.
       AUTH_SECRET_KEY: dev-only-secret-key-not-for-production
