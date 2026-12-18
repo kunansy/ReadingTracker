@@ -320,6 +320,22 @@ check "a docker without live-restore is not held" never_called snap
 run docker_configure package false
 check "a docker that had no config is left without one" test ! -e "$docker_package_config"
 
+# compose_privileges <docker of the VM: snap|package>: what compose hands to docker-compose.yml.
+# shellcheck disable=SC2329
+compose_privileges() {
+    rm -rf "$docker_snap_config_dir"
+    [[ $1 != snap ]] || mkdir -p "$docker_snap_config_dir"
+    docker() {
+        record "no-new-privileges:${SECRETS_NO_NEW_PRIVILEGES:-unset}"
+    }
+    compose config
+}
+
+run compose_privileges snap
+check "tracker-secrets of the docker snap runs without no-new-privileges" called "no-new-privileges:false"
+run compose_privileges package
+check "tracker-secrets of the docker package runs with no-new-privileges" called "no-new-privileges:true"
+
 # accessors_of <exit status of bao> <its stdout> [its stderr]
 # shellcheck disable=SC2329
 accessors_of() {

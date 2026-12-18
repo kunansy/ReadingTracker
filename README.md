@@ -157,6 +157,8 @@ writes the one of the VM. snapd refreshes a snap on its own, at any hour, and re
 with it, so `make deploy-system` holds the docker snap and is the only thing that refreshes it;
 `make deploy-verify` fails for a docker snap that is not held. The unit of the snap stops every process
 of the daemon, so `live-restore` may not carry the containers through its restart.
+With the snap `tracker-secrets` runs without `no-new-privileges`: a container starts in the AppArmor
+profile of the snap, and with that option the kernel refuses its move to the profile of containers.
 
 #### Changing a secret
 On the VM, in a shell of the container, which keeps no history: `docker exec -it tracker-secrets sh`.
