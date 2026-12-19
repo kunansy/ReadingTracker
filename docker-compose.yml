@@ -33,7 +33,7 @@ services:
       POSTGRES_DB: ${DB_NAME:?DB_NAME is not set}
     restart: always
     volumes:
-      - database-volume:/var/lib/postgresql/data
+      - database-volume:/var/lib/postgresql
     container_name: tracker-db
     ports:
       - "127.0.0.1:${DB_PORT:?DB_PORT is not set}:5432"
@@ -118,8 +118,7 @@ services:
     cap_drop:
       - ALL
     security_opt:
-      # false only for the docker snap, see secrets_no_new_privileges in deploy/remote/apply.sh.
-      - no-new-privileges:${SECRETS_NO_NEW_PRIVILEGES:-true}
+      - no-new-privileges:true
     read_only: true
     volumes:
       - ./deploy/openbao:/openbao/setup:ro

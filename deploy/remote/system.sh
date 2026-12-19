@@ -10,9 +10,8 @@ readonly KEYRINGS_DIR=/etc/apt/keyrings
 readonly SYSTEM_SOURCE_DIR="$DEPLOY_DIR/system"
 readonly SSH_HARDENING_CONFIG=/etc/ssh/sshd_config.d/10-tracker-hardening.conf
 readonly SYSTEM_BACKUP_DIR=/var/backups/tracker
-# Docker of the VM is the docker-ce package or the snap, which has a config and a unit of its own.
-readonly DOCKER_PACKAGE_CONFIG=${DOCKER_PACKAGE_CONFIG:-/etc/docker/daemon.json}
-readonly DOCKER_SNAP_CONFIG_DIR=${DOCKER_SNAP_CONFIG_DIR:-/var/snap/docker/current/config}
+readonly DOCKER_CONFIG=${DOCKER_CONFIG:-/etc/docker/daemon.json}
+readonly DOCKER_UNIT=docker.service
 readonly DOCKER_CONFIG_SOURCE="$SYSTEM_SOURCE_DIR/etc/docker/daemon.json"
 readonly DOCKER_RELOAD_SECONDS=${DOCKER_RELOAD_SECONDS:-10}
 # Removed packages whose leftover config is safe to purge; anything else may own data.
@@ -47,7 +46,7 @@ install_system_files() {
 
     mapfile -t files < <(cd "$SYSTEM_SOURCE_DIR" && find . -type f -printf '%P\n' | sort)
     for path in "${files[@]}"; do
-        # configure_docker installs it, where docker of this VM reads it.
+        # configure_docker installs it, and takes it back when dockerd refuses it.
         [[ $SYSTEM_SOURCE_DIR/$path != "$DOCKER_CONFIG_SOURCE" ]] || continue
         mode=644
         if [[ -x $SYSTEM_SOURCE_DIR/$path ]]; then
@@ -120,29 +119,9 @@ configure_ssh() {
     sudo systemctl reload ssh || die "sshd did not reload"
 }
 
-docker_is_snap() {
-    [[ -d $DOCKER_SNAP_CONFIG_DIR ]]
-}
-
-docker_daemon_config() {
-    if docker_is_snap; then
-        echo "$DOCKER_SNAP_CONFIG_DIR/daemon.json"
-    else
-        echo "$DOCKER_PACKAGE_CONFIG"
-    fi
-}
-
-docker_unit() {
-    if docker_is_snap; then
-        echo snap.docker.dockerd.service
-    else
-        echo docker.service
-    fi
-}
-
-# SIGHUP makes dockerd read its config again without a restart; the unit of the snap has no reload.
+# SIGHUP makes dockerd read its config again without a restart.
 reload_docker() {
-    sudo systemctl kill --signal=HUP --kill-whom=main "$(docker_unit)"
+    sudo systemctl kill --signal=HUP --kill-whom=main "$DOCKER_UNIT"
 }
 
 docker_keeps_containers() {
@@ -158,18 +137,12 @@ wait_for_live_restore() {
     done
 }
 
-docker_snap_is_held() {
-    snap list docker 2>/dev/null | awk 'NR == 2 { print $NF }' | grep -q held
-}
-
 # live-restore keeps the containers running while the daemon restarts:
 # a restarted OpenBao would be sealed, and the tracker down until an operator opens it.
-# Not under the snap: its unit stops the containers with the daemon, see README.md.
 configure_docker() {
-    local config previous
+    local config=$DOCKER_CONFIG
+    local previous=$config.previous
 
-    config=$(docker_daemon_config)
-    previous=$config.previous
     sudo rm -f "$previous"
     if sudo test -f "$config"; then
         sudo cp -p "$config" "$previous"
@@ -187,12 +160,6 @@ configure_docker() {
         die "docker did not turn live-restore on, $config is as it was"
     fi
     sudo rm -f "$previous"
-
-    # snapd refreshes a snap on its own and restarts every container with it:
-    # held, docker is refreshed by upgrade_system alone.
-    if docker_is_snap; then
-        sudo snap refresh --hold docker >/dev/null || die "cannot hold the docker snap"
-    fi
 }
 
 configure_system() {
@@ -268,25 +235,6 @@ upgrade_system() {
     purge_removed_packages
     apt_get clean
     sudo snap refresh
-    # Held by configure_docker, so the refresh above skips it.
-    if docker_is_snap; then
-        refresh_docker_snap
-    fi
-}
-
-docker_snap_revision() {
-    snap list docker | awk 'NR == 2 { print $3 }'
-}
-
-refresh_docker_snap() {
-    local before after
-
-    before=$(docker_snap_revision)
-    sudo snap refresh docker
-    after=$(docker_snap_revision)
-    if [[ $after != "$before" ]]; then
-        echo "warning: the docker snap went from revision $before to $after, which restarted every container" >&2
-    fi
 }
 
 report_reboot() {

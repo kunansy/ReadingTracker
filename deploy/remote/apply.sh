@@ -70,20 +70,8 @@ timestamp() {
 # shellcheck source=deploy/remote/system.sh
 . "$(dirname "${BASH_SOURCE[0]}")/system.sh"
 
-# A container of the docker snap starts in the AppArmor profile of the snap, and with no_new_privs
-# the kernel refuses its exec into docker-default: "operation not permitted".
-secrets_no_new_privileges() {
-    if docker_is_snap; then
-        echo false
-    else
-        echo true
-    fi
-}
-
-# The variable is part of the config of tracker-secrets: a call without it would recreate the container.
 compose() {
-    SECRETS_NO_NEW_PRIVILEGES=$(secrets_no_new_privileges) \
-        docker compose --project-directory "$PROJECT_DIR" --file "$COMPOSE_FILE" \
+    docker compose --project-directory "$PROJECT_DIR" --file "$COMPOSE_FILE" \
         --env-file "$PROJECT_DIR/.env" --env-file "$DEPLOY_DIR/versions.env" "$@"
 }
 
@@ -858,14 +846,8 @@ verify_stand() {
     if distribution_firewall_is_enabled; then
         problems+=("$DISTRIBUTION_FIREWALL_UNIT is enabled and would flush the tables of Docker")
     fi
-    # live-restore does nothing under the snap; there the hold is what keeps the containers running.
-    if docker_is_snap; then
-        docker_snap_is_held ||
-            problems+=("the docker snap is not held: its automatic refresh would restart every container and seal OpenBao; run: make deploy-system")
-    else
-        docker_keeps_containers ||
-            problems+=("docker has no live-restore: a restart of its daemon would seal OpenBao; run: make deploy-system")
-    fi
+    docker_keeps_containers ||
+        problems+=("docker has no live-restore: a restart of its daemon would seal OpenBao; run: make deploy-system")
     if systemctl is-enabled --quiet "$FIREWALL_UNIT" 2>/dev/null && ! firewall_is_loaded; then
         problems+=("$FIREWALL_UNIT is enabled, but its rules are not loaded")
     fi

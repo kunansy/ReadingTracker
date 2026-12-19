@@ -81,7 +81,7 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-secrets` | the OpenBao image and its config; a restarted OpenBao is sealed, see [Secrets](#secrets) |
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
 | `make deploy-firewall` | the nftables rules of the VM: ssh, http, https and ping in, the rest dropped |
-| `make deploy-system` | package upgrades of the VM (apt, snap), purge of leftovers; `REBOOT=1` reboots when required |
+| `make deploy-system` | package upgrades of the VM (apt, and snap for certbot), purge of leftovers; `REBOOT=1` reboots when required |
 | `make deploy-all` | tracker, frontend, backup, search and nginx; not `deploy-firewall`, `deploy-system` or `deploy-secrets` |
 | `make deploy-status` | pinned versions against what runs on the VM |
 | `make deploy-verify` | the same, failing unless every component runs its pinned version and nginx serves the site |
@@ -149,21 +149,13 @@ which logs in every hour, stops refreshing the view. `make deploy-status` and `m
 `make secrets-unseal` opens it and restarts the tracker. After a reboot the credentials of the tracker
 are gone with the tmpfs, so the command also issues new ones.
 
-With the docker-ce package a restart of the Docker daemon seals nothing: `live-restore` in the `daemon.json`
+A restart of the Docker daemon seals nothing: `live-restore` in the `daemon.json`
 of Docker, installed by `make deploy-system`, keeps the containers running through it. An upgrade of Docker
 may still restart them: `make deploy-system` then fails at its end and tells to run `make secrets-unseal`.
 
-Docker is either the docker-ce package, which `make bootstrap` installs, or the snap. The package reads
-`/etc/docker/daemon.json`, the snap `/var/snap/docker/current/config/daemon.json`; `make deploy-system`
-writes the one of the VM. snapd refreshes a snap on its own, at any hour, and restarts every container
-with it, so `make deploy-system` holds the docker snap and is the only thing that refreshes it;
-`make deploy-verify` fails for a docker snap that is not held. The unit of the snap stops every process
-of the daemon, so `live-restore` does nothing there: a restart of the daemon restarts every container
-and seals OpenBao. That follows a reboot, a crash of the daemon and a `make deploy-system` that finds
-a new docker snap, which warns about it; the way out is docker-ce,
-[#198](https://github.com/kunansy/ReadingTracker/issues/198).
-With the snap `tracker-secrets` runs without `no-new-privileges`: a container starts in the AppArmor
-profile of the snap, and with that option the kernel refuses its move to the profile of containers.
+Docker must be the docker-ce package, which `make bootstrap` installs. The unit of the docker snap stops
+every container with its daemon, so `live-restore` does nothing there, and its AppArmor profile refuses
+`no-new-privileges`, which `tracker-secrets` runs with.
 
 #### Changing a secret
 On the VM, in a shell of the container, which keeps no history: `docker exec -it tracker-secrets sh`.
