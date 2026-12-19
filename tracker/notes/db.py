@@ -366,16 +366,6 @@ async def restore_note(*, note_id: UUID) -> Note:
     return note
 
 
-async def get_notes_by_ids(note_ids: Collection[UUID]) -> list[Note]:
-    stmt = _get_note_stmt()
-    stmt = stmt.where(stmt.selected_columns.note_id.in_(note_ids))
-
-    async with database.session() as ses:
-        rows = (await ses.execute(stmt)).all()
-
-    return [_to_note(row) for row in rows]
-
-
 @asynccontextmanager
 async def search_reconcile_lock() -> AsyncGenerator[bool]:
     """Whether this worker is the one to reconcile the search index.
@@ -396,18 +386,27 @@ async def search_reconcile_lock() -> AsyncGenerator[bool]:
 
 
 @asynccontextmanager
-async def notes_sync_lock(note_ids: Collection[UUID]) -> AsyncGenerator[None]:
-    """Let one writer at a time copy each of the notes to the search index."""
-    async with database.connection() as conn, conn.begin():
+async def locked_notes(note_ids: Collection[UUID]) -> AsyncGenerator[list[Note]]:
+    """Read the not deleted notes of `note_ids`, for one writer of each note at a time.
+
+    The notes are read after the locks are taken, on the connection that holds them.
+    """
+    stmt = _get_note_stmt()
+    stmt = stmt.where(stmt.selected_columns.note_id.in_(note_ids))
+
+    # Under REPEATABLE READ the snapshot is older than the wait for the lock.
+    level = database.IsolationLevel.READ_COMMITTED
+    async with database.connection(isolation_level=level) as conn, conn.begin():
         for note_id in sorted(note_ids):
-            stmt = sa.select(
+            lock = sa.select(
                 sa.func.pg_advisory_xact_lock(
                     _SEARCH_SYNC_LOCK_CLASS,
                     sa.func.hashtext(str(note_id)),
                 ),
             )
-            await conn.execute(stmt)
-        yield
+            await conn.execute(lock)
+        rows = (await conn.execute(stmt)).all()
+        yield [_to_note(row) for row in rows]
 
 
 def _note_tag() -> sa.ColumnElement[str]:

@@ -7,10 +7,11 @@ import pytest
 
 from tests.integration import factories, helpers
 from tracker.common import manticoresearch
-from tracker.common.manticoresearch import NotesFilter, ReconcileReport
+from tracker.common.manticoresearch import NotesFilter
 from tracker.common.pagination import PageParams
 from tracker.models import models
 from tracker.notes import db as notes_db, listing, search
+from tracker.notes.search import ReconcileReport
 
 
 pytestmark = pytest.mark.usefixtures("manticore")
@@ -236,6 +237,52 @@ async def test_reconcile_repairs_what_the_writes_did_not_sync(material_id):
 
     # the stale note, the missing one and the note it links to
     assert report == ReconcileReport(upserted=3, deleted=1)
+    assert await _documents() == await _records()
+
+
+async def test_reconcile_keeps_a_write_made_after_it_read_the_notes(material_id, mocker):
+    changed = await factories.insert_note(material_id=material_id, content="Old.")
+    await search.sync_notes(changed)
+    await factories.set_columns(models.Notes, changed, content="Stale.")
+    find_differing = manticoresearch.find_differing
+
+    async def _write_meanwhile(notes):
+        differing = await find_differing(notes)
+        await factories.set_columns(models.Notes, changed, content="New.")
+        added = await factories.insert_note(material_id=material_id, content="Added.")
+        await search.sync_notes(changed, added)
+        return differing
+
+    mocker.patch.object(manticoresearch, "find_differing", _write_meanwhile)
+
+    await search.reconcile()
+
+    assert sorted(note.content for note in (await _documents()).values()) == [
+        "Added.",
+        "New.",
+    ]
+    assert await _documents() == await _records()
+
+
+async def test_reconcile_keeps_a_note_added_before_the_index_was_read(
+    material_id, mocker
+):
+    get_notes = notes_db.get_notes
+
+    async def _add_meanwhile():
+        notes = await get_notes()
+        added = await factories.insert_note(material_id=material_id)
+        await search.sync_notes(added)
+        return notes
+
+    mocker.patch.object(notes_db, "get_notes", _add_meanwhile)
+
+    report = await search.reconcile()
+
+    # the document is extra to the notes read, and its note is alive
+    assert report == ReconcileReport(upserted=1, deleted=0)
+    mocker.stopall()
+    assert len(await _documents()) == 1
     assert await _documents() == await _records()
 
 

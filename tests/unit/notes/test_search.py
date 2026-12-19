@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from tracker.common import database, manticoresearch
 from tracker.notes import db, search
@@ -40,7 +41,7 @@ def stores(mocker):
     calls = mocker.Mock()
     for module, name, value in [
         (db, "get_notes", []),
-        (db, "get_notes_by_ids", []),
+        (manticoresearch, "find_differing", frozenset()),
         (manticoresearch, "upsert", None),
         (manticoresearch, "delete", None),
     ]:
@@ -48,14 +49,18 @@ def stores(mocker):
             mocker.patch.object(module, name, mocker.AsyncMock(return_value=value)),
             name,
         )
+    calls.notes = []
 
     @asynccontextmanager
-    async def _sync_lock(note_ids):
+    async def _locked_notes(note_ids):
         calls.locked(set(note_ids))
-        yield
+        if calls.read_error:
+            raise calls.read_error
+        yield [note for note in calls.notes if note.note_id in note_ids]
         calls.released()
 
-    mocker.patch.object(db, "notes_sync_lock", _sync_lock)
+    calls.read_error = None
+    mocker.patch.object(db, "locked_notes", _locked_notes)
     return calls
 
 
@@ -85,34 +90,30 @@ def test_to_document_copies_every_field_of_the_note():
 async def test_sync_notes_copies_the_rows_and_deletes_the_missing_ones(stores):
     record = _record()
     linked = _record(note_id=LINK_ID, note_number=8, link_id=None)
-    stores.get_notes_by_ids.return_value = [record, linked]
+    stores.notes = [record, linked]
 
     await search.sync_notes(NOTE_ID, LINK_ID, None, MISSING_ID, LINK_ID)
 
-    stores.get_notes_by_ids.assert_awaited_once_with({NOTE_ID, LINK_ID, MISSING_ID})
+    stores.locked.assert_called_once_with({NOTE_ID, LINK_ID, MISSING_ID})
     stores.upsert.assert_awaited_once_with(
         search._to_document(record), search._to_document(linked)
     )
     stores.delete.assert_awaited_once_with(MISSING_ID)
 
 
-async def test_sync_notes_reads_and_writes_under_the_lock_of_the_notes(stores):
+async def test_sync_notes_writes_under_the_lock_of_the_notes(stores):
     await search.sync_notes(NOTE_ID, None, LINK_ID)
 
     assert [call[0] for call in stores.mock_calls] == [
         "locked",
-        "get_notes_by_ids",
         "upsert",
         "delete",
         "released",
     ]
-    stores.locked.assert_called_once_with({NOTE_ID, LINK_ID})
 
 
 async def test_sync_notes_deletes_the_document_of_a_note_that_is_not_read(stores):
     # the database returns no deleted note
-    stores.get_notes_by_ids.return_value = []
-
     await search.sync_notes(NOTE_ID)
 
     stores.upsert.assert_awaited_once_with()
@@ -122,7 +123,7 @@ async def test_sync_notes_deletes_the_document_of_a_note_that_is_not_read(stores
 @pytest.mark.parametrize(
     ("failing", "error"),
     [
-        ("get_notes_by_ids", database.DatabaseException("down")),
+        ("read_error", database.DatabaseException("down")),
         ("upsert", manticoresearch.ManticoreException("down")),
         ("delete", manticoresearch.ManticoreException("down")),
     ],
@@ -131,7 +132,10 @@ async def test_sync_notes_deletes_the_document_of_a_note_that_is_not_read(stores
 async def test_sync_notes_logs_a_failure_and_does_not_raise(
     stores, tracker_log, failing, error
 ):
-    getattr(stores, failing).side_effect = error
+    if failing == "read_error":
+        stores.read_error = error
+    else:
+        getattr(stores, failing).side_effect = error
 
     await search.sync_notes(LINK_ID, NOTE_ID)
 
@@ -141,6 +145,20 @@ async def test_sync_notes_logs_a_failure_and_does_not_raise(
     )
 
 
+async def test_sync_notes_logs_a_note_the_index_cannot_hold_and_does_not_raise(
+    stores, tracker_log
+):
+    # the write is committed: an error here would make the client repeat it
+    stores.notes = [_record().model_copy(update={"page": "not a number"})]
+
+    await search.sync_notes(NOTE_ID)
+
+    [record] = tracker_log(logging.ERROR)
+    assert record.getMessage() == f"Notes=['{NOTE_ID}'] are not synced to the search"
+    assert record.exc_info[0] is ValidationError
+    stores.upsert.assert_not_awaited()
+
+
 async def test_sync_notes_does_not_hide_an_unexpected_error(stores):
     stores.upsert.side_effect = RuntimeError("bug")
 
@@ -148,16 +166,45 @@ async def test_sync_notes_does_not_hide_an_unexpected_error(stores):
         await search.sync_notes(NOTE_ID)
 
 
-async def test_reconcile_gives_the_index_the_notes_of_the_database(mocker, stores):
-    report = manticoresearch.ReconcileReport(upserted=1, deleted=0)
+async def test_reconcile_compares_the_index_with_the_notes_of_the_database(stores):
     stores.get_notes.return_value = [_record()]
-    reconcile = mocker.patch.object(
-        manticoresearch, "reconcile", mocker.AsyncMock(return_value=report)
-    )
 
-    assert await search.reconcile() is report
-    reconcile.assert_awaited_once_with([search._to_document(_record())])
-    stores.get_notes.assert_awaited_once_with()
+    report = await search.reconcile()
+
+    assert report == search.ReconcileReport(upserted=0, deleted=0)
+    stores.find_differing.assert_awaited_once_with([search._to_document(_record())])
+    stores.upsert.assert_not_awaited()
+    stores.delete.assert_not_awaited()
+
+
+async def test_reconcile_copies_the_differing_notes_as_they_are_under_the_lock(stores):
+    snapshot = _record(content="old")
+    current = _record(content="new")
+    stores.get_notes.return_value = [snapshot]
+    stores.find_differing.return_value = frozenset({NOTE_ID, MISSING_ID})
+    # written after the snapshot was read
+    stores.notes = [current]
+
+    report = await search.reconcile()
+
+    assert report == search.ReconcileReport(upserted=1, deleted=1)
+    stores.locked.assert_called_once_with({NOTE_ID, MISSING_ID})
+    stores.upsert.assert_awaited_once_with(search._to_document(current))
+    stores.delete.assert_awaited_once_with(MISSING_ID)
+
+
+async def test_reconcile_copies_the_differing_notes_in_batches(stores, mocker):
+    mocker.patch.object(search, "_RECONCILE_BATCH_SIZE", 2)
+    stores.find_differing.return_value = frozenset({NOTE_ID, LINK_ID, MISSING_ID})
+    stores.notes = [_record(), _record(note_id=LINK_ID, note_number=8)]
+
+    report = await search.reconcile()
+
+    assert report == search.ReconcileReport(upserted=2, deleted=1)
+    assert [call.args for call in stores.locked.call_args_list] == [
+        ({NOTE_ID, LINK_ID},),
+        ({MISSING_ID},),
+    ]
 
 
 async def test_reconcile_on_start_runs_under_the_lock(mocker, reconcile_lock):
@@ -185,8 +232,12 @@ async def test_reconcile_on_start_is_left_to_the_worker_that_holds_the_lock(
 
 @pytest.mark.parametrize(
     "error",
-    [manticoresearch.ManticoreException("down"), database.DatabaseException("down")],
-    ids=["search", "database"],
+    [
+        manticoresearch.ManticoreException("down"),
+        database.DatabaseException("down"),
+        ValidationError.from_exception_data("Note", []),
+    ],
+    ids=["search", "database", "invalid-note"],
 )
 async def test_reconcile_on_start_logs_a_failure_and_does_not_stop_the_start(
     mocker, reconcile_lock, tracker_log, error

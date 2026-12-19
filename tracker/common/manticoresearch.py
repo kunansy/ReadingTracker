@@ -20,6 +20,10 @@ class ManticoreException(Exception):
     pass
 
 
+class InvalidQueryException(ManticoreException):
+    """The full-text query of the user is not a valid Manticore query."""
+
+
 class Note(CustomBaseModel):
     """A not deleted note; `note_number` is the id of its document."""
 
@@ -42,6 +46,12 @@ class Note(CustomBaseModel):
         # The index keeps whole seconds: a note equals its own stored document.
         return value.replace(microsecond=0)
 
+    @field_validator("title")
+    @classmethod
+    def _without_empty_title(cls, value: str | None) -> str | None:
+        # The index keeps no NULL: a note without a title equals its own stored document.
+        return value or None
+
     @property
     def chapter_int(self) -> int:
         return sort_keys.chapter_int(self.chapter)
@@ -62,12 +72,6 @@ class NotesFilter:
     tags: frozenset[str] = frozenset()
 
 
-@dataclass(frozen=True, slots=True)
-class ReconcileReport:
-    upserted: int
-    deleted: int
-
-
 # https://manual.manticoresearch.com/Searching/Full_text_matching/Escaping
 _QUERY_SPECIAL_CHARACTERS = frozenset("!\"$'()-/<@\\^|~")
 
@@ -83,7 +87,6 @@ REPLACE_QUERY = (
     f"REPLACE INTO notes ({_COLUMNS_SQL}) "  # noqa: S608
     f"VALUES ({','.join(['%s'] * len(_COLUMNS))})"
 )
-DELETE_BY_DOC_ID_QUERY = "DELETE FROM notes WHERE id=%s"
 DELETE_BY_NOTE_ID_QUERY = "DELETE FROM notes WHERE note_id=%s"
 
 # Only `content` is a full-text field: the title is stored, and not searched.
@@ -122,6 +125,9 @@ _TABLE_SCHEMA: Final[frozendict[str, str]] = frozendict(
 MAX_CHAPTERS: Final[int] = 10_000
 _SCAN_BATCH_SIZE: Final[int] = 1000
 
+# The code Manticore gives to an error of its full-text query parser.
+_QUERY_SYNTAX_ERROR_CODE: Final[str] = "P08:"
+
 # limit=0: the whole content with the matches marked, and not a snippet of it
 _HIGHLIGHTED_CONTENT: Final[str] = (
     "HIGHLIGHT({before_match='**',after_match='**',limit=0}, content)"
@@ -147,12 +153,21 @@ async def _cursor() -> AsyncGenerator[MysqlCursor]:
             yield cur
         await new_session.commit()
     except Exception as e:
-        logger.exception("Manticore mysql error")
-
         await new_session.rollback()
+        if _is_query_syntax_error(e):
+            logger.info("Invalid full-text query: %s", e)
+            raise InvalidQueryException(e) from e
+
+        logger.exception("Manticore mysql error")
         raise ManticoreException(e) from e
     finally:
         new_session.close()
+
+
+def _is_query_syntax_error(error: Exception) -> bool:
+    return isinstance(error, aiomysql.MySQLError) and _QUERY_SYNTAX_ERROR_CODE in str(
+        error,
+    )
 
 
 async def _drop_table() -> None:
@@ -325,11 +340,16 @@ async def distinct_chapters(filters: NotesFilter) -> defaultdict[UUID, list[str]
         "ORDER BY sort_key ASC LIMIT %s OPTION max_matches=%s"
     )
 
-    chapters: defaultdict[UUID, list[str]] = defaultdict(list)
     async with _cursor() as cur:
         await cur.execute(query, (*args, MAX_CHAPTERS, MAX_CHAPTERS))
-        for material_id, chapter in await cur.fetchall():
-            chapters[UUID(material_id)].append(chapter)
+        rows = await cur.fetchall()
+
+    if len(rows) == MAX_CHAPTERS:
+        logger.warning("The chapters menu is cut to %s chapters", MAX_CHAPTERS)
+
+    chapters: defaultdict[UUID, list[str]] = defaultdict(list)
+    for material_id, chapter in rows:
+        chapters[UUID(material_id)].append(chapter)
 
     return chapters
 
@@ -363,10 +383,11 @@ async def _get_stored() -> dict[int, Note]:
                 return stored
 
 
-async def reconcile(notes: Collection[Note]) -> ReconcileReport:
-    """Bring the index to `notes`, without emptying it."""
-    logger.info("Reconciling manticore search")
+async def find_differing(notes: Collection[Note]) -> frozenset[UUID]:
+    """Ids of the notes whose documents differ from `notes`: stale, missing or extra.
 
+    Creates the table, and anew when its schema is another; the documents are not changed.
+    """
     await _create_table()
     if not await _has_expected_schema():
         logger.info("The notes table has another schema, recreating it")
@@ -376,23 +397,12 @@ async def reconcile(notes: Collection[Note]) -> ReconcileReport:
     stored = await _get_stored()
     expected = {note.note_number: note for note in notes}
 
-    stale = [note for doc_id, note in expected.items() if stored.get(doc_id) != note]
-    extra = [(doc_id,) for doc_id in stored if doc_id not in expected]
+    stale = {
+        note.note_id for doc_id, note in expected.items() if stored.get(doc_id) != note
+    }
+    extra = {note.note_id for doc_id, note in stored.items() if doc_id not in expected}
 
-    if stale or extra:
-        async with _cursor() as cur:
-            if extra:
-                await cur.executemany(DELETE_BY_DOC_ID_QUERY, extra)
-            if stale:
-                await cur.executemany(REPLACE_QUERY, [_to_row(note) for note in stale])
-
-    report = ReconcileReport(upserted=len(stale), deleted=len(extra))
-    logger.info(
-        "Manticore search reconciled: %s notes upserted, %s deleted",
-        report.upserted,
-        report.deleted,
-    )
-    return report
+    return frozenset(stale | extra)
 
 
 async def autocompletion(*, query: str, limit: int = 5) -> list[str]:

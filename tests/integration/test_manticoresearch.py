@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from tracker.common import manticoresearch, settings, sort_keys
-from tracker.common.manticoresearch import NotesFilter, ReconcileReport
+from tracker.common.manticoresearch import NotesFilter
 
 
 ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30)  # noqa: DTZ001
@@ -245,14 +245,17 @@ async def test_search_escapes_an_apostrophe(manticore):
     ['"', "(dog", "dog ("],
     ids=["quote", "open-paren", "dangling-paren"],
 )
-async def test_search_fails_on_unbalanced_query_operators_current_behaviour(
-    manticore,
-    query,
-):
+async def test_search_tells_unbalanced_query_operators_from_a_failure(manticore, query):
     await _insert(ENGLISH)
+    filters = NotesFilter(query=query)
 
-    with pytest.raises(manticoresearch.ManticoreException, match="syntax error"):
-        await _found(query)
+    for search in (
+        manticoresearch.search_page(filters, cursor=None, is_desc=False, limit=10),
+        manticoresearch.count(filters),
+        manticoresearch.distinct_chapters(filters),
+    ):
+        with pytest.raises(manticoresearch.InvalidQueryException, match="syntax error"):
+            await search
 
 
 async def test_search_understands_the_manticore_or_operator(manticore):
@@ -443,29 +446,24 @@ async def _stored_notes() -> list[manticoresearch.Note]:
         return [manticoresearch._from_row(row) for row in await cur.fetchall()]
 
 
-async def test_reconcile_fills_an_empty_index_with_the_notes(manticore):
-    notes = [
-        _note(RUSSIAN, tags=["a"], links_count=2),
-        _note(ENGLISH),
-    ]
+async def test_find_differing_of_an_empty_index_is_every_note(manticore):
+    notes = [_note(RUSSIAN, tags=["a"], links_count=2), _note(ENGLISH)]
 
-    report = await manticoresearch.reconcile(notes)
+    differing = await manticoresearch.find_differing(notes)
 
-    assert report == ReconcileReport(upserted=2, deleted=0)
-    assert await _stored_notes() == notes
-    assert await _found("dog") == {notes[1].note_id}
+    assert differing == {note.note_id for note in notes}
+    assert await _stored() == {}
 
 
-async def test_reconcile_creates_a_missing_table(manticore):
+async def test_find_differing_creates_a_missing_table(manticore):
     await manticoresearch._drop_table()
-    note = _note()
 
-    await manticoresearch.reconcile([note])
+    await manticoresearch.find_differing([_note()])
 
-    assert await _stored() == {note.note_id: ENGLISH}
+    assert await _stored() == {}
 
 
-async def test_reconcile_repairs_only_what_differs(manticore):
+async def test_find_differing_finds_only_what_differs(manticore):
     same = _note("Same.")
     stale = _note(ENGLISH)
     recounted = _note("Linked.")
@@ -475,33 +473,27 @@ async def test_reconcile_repairs_only_what_differs(manticore):
     fresh = stale.model_copy(update={"content": "Cats sleep.", "tags": ["a"]})
     linked = recounted.model_copy(update={"links_count": 1})
 
-    report = await manticoresearch.reconcile([same, fresh, linked, missing])
+    differing = await manticoresearch.find_differing([same, fresh, linked, missing])
 
-    assert report == ReconcileReport(upserted=3, deleted=1)
-    assert extra not in await _stored()
-    assert await _stored_notes() == [same, fresh, linked, missing]
+    assert differing == {stale.note_id, recounted.note_id, missing.note_id, extra}
+    # the documents are left as they were
+    assert await _stored() == {
+        same.note_id: "Same.",
+        stale.note_id: ENGLISH,
+        recounted.note_id: "Linked.",
+        extra: "Extra dogs of a previous index.",
+    }
 
 
-async def test_reconcile_twice_changes_nothing(manticore):
+async def test_find_differing_of_the_stored_notes_is_empty(manticore):
     notes = [
         _note(RUSSIAN, title="Заголовок", tags=["it's", "с пробелом", 'q"uote']),
         _note(ENGLISH, link_id=uuid.uuid4()),
+        _note("No title.", title=""),
     ]
-    await manticoresearch.reconcile(notes)
+    await manticoresearch.upsert(*notes)
 
-    report = await manticoresearch.reconcile(notes)
-
-    assert report == ReconcileReport(upserted=0, deleted=0)
-    assert await _stored_notes() == notes
-
-
-async def test_reconcile_without_notes_empties_the_index(manticore):
-    await _insert(ENGLISH)
-
-    report = await manticoresearch.reconcile([])
-
-    assert report == ReconcileReport(upserted=0, deleted=1)
-    assert await _stored() == {}
+    assert await manticoresearch.find_differing(notes) == frozenset()
 
 
 @pytest.mark.parametrize(
@@ -530,7 +522,7 @@ async def test_reconcile_without_notes_empties_the_index(manticore):
     ],
     ids=["first-schema", "generated-ids", "deleted-notes"],
 )
-async def test_reconcile_recreates_a_table_of_another_schema(
+async def test_find_differing_recreates_a_table_of_another_schema(
     manticore, create, insert, values
 ):
     await manticoresearch._drop_table()
@@ -539,21 +531,21 @@ async def test_reconcile_recreates_a_table_of_another_schema(
         await cur.execute(insert, values)
     note = _note()
 
-    report = await manticoresearch.reconcile([note])
+    differing = await manticoresearch.find_differing([note])
 
-    assert report == ReconcileReport(upserted=1, deleted=0)
-    assert await _stored_notes() == [note]
+    assert differing == {note.note_id}
+    assert await _stored() == {}
+    assert await manticoresearch._has_expected_schema() is True
 
 
-async def test_reconcile_reads_the_index_in_batches(manticore, mocker):
+async def test_find_differing_reads_the_index_in_batches(manticore, mocker):
     mocker.patch.object(manticoresearch, "_SCAN_BATCH_SIZE", 2)
     notes = [_note(page=page) for page in range(5)]
     await manticoresearch.upsert(*notes)
 
-    report = await manticoresearch.reconcile(notes[:2])
+    differing = await manticoresearch.find_differing(notes[:2])
 
-    assert report == ReconcileReport(upserted=0, deleted=3)
-    assert await _stored_notes() == notes[:2]
+    assert differing == {note.note_id for note in notes[2:]}
 
 
 @pytest.mark.parametrize(
@@ -623,9 +615,11 @@ async def test_autocompletion_cannot_be_used_to_change_the_statement(manticore):
 
 
 async def test_cursor_wraps_errors_into_manticore_exception(manticore):
-    with pytest.raises(manticoresearch.ManticoreException, match="no_such_table"):
+    with pytest.raises(manticoresearch.ManticoreException, match="no_such_table") as exc:
         async with manticoresearch._cursor() as cur:
             await cur.execute("SELECT * FROM no_such_table")
+
+    assert type(exc.value) is manticoresearch.ManticoreException
 
 
 async def test_cursor_wraps_exceptions_raised_inside_the_block(manticore):
