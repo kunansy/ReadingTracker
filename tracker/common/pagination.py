@@ -343,16 +343,29 @@ def paginate(
     return _page_of(stmt, cursor_text=key, order_by=[order], request=request)
 
 
+def split_items[T](
+    items: Sequence[T],
+    page_size: int,
+    *,
+    cursor_of: Callable[[T], str],
+) -> tuple[Sequence[T], str | None]:
+    """Split `page_size + 1` items into the page and the cursor of the extra item."""
+    if len(items) <= page_size:
+        return items, None
+
+    return items[:page_size], cursor_of(items[page_size])
+
+
 def split_page[T: Row](
     rows: Sequence[T],
     page_size: int,
 ) -> tuple[Sequence[T], str | None]:
     """Split rows of `paginate` into the page and the next cursor."""
-    if len(rows) <= page_size:
-        return rows, None
-
-    next_row = rows[page_size]
-    return rows[:page_size], getattr(next_row, _CURSOR_COLUMN)
+    return split_items(
+        rows,
+        page_size,
+        cursor_of=lambda row: getattr(row, _CURSOR_COLUMN),
+    )
 
 
 async def count(ses: AsyncSession, stmt: sa.Select) -> int:

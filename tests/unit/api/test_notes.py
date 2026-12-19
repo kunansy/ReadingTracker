@@ -1,4 +1,4 @@
-import datetime
+import logging
 from uuid import UUID
 
 import pytest
@@ -8,14 +8,13 @@ from tracker.common import database, manticoresearch, pagination
 from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
 from tracker.models import enums
-from tracker.notes import db as notes_db
+from tracker.notes import db as notes_db, listing
 from tracker.common.schemas import MAX_TAG_LENGTH
 from tracker.notes.schemas import MAX_SEARCH_QUERY_LENGTH
 
 
 BASE = "/api/v1/notes"
 NOTE_URL = f"{BASE}/{factories.NOTE_ID}"
-NOW = datetime.datetime(2026, 3, 10, 12, 30, 0)
 NOT_FOUND = database.NotFoundException("Note not found")
 NOT_FOUND_BODY = {"detail": "NotFoundError: Note not found"}
 
@@ -26,20 +25,16 @@ def _patch(mocker, name: str, **kwargs):
 
 @pytest.fixture
 def search_db(mocker):
-    side_queries = {
-        "get_distinct_chapters": {},
+    return {
+        "search_notes_page": mocker.patch.object(
+            listing,
+            "search_notes_page",
+            mocker.AsyncMock(return_value=factories.page()),
+        ),
+        "distinct_chapters": mocker.patch.object(
+            manticoresearch, "distinct_chapters", mocker.AsyncMock(return_value={})
+        ),
     }
-    mocks = {
-        name: _patch(mocker, name, return_value=value)
-        for name, value in side_queries.items()
-    }
-    mocks["search_notes_page"] = _patch(
-        mocker, "search_notes_page", return_value=factories.page()
-    )
-    mocks["search"] = mocker.patch.object(
-        manticoresearch, "search", mocker.AsyncMock(return_value={})
-    )
-    return mocks
 
 
 async def test_search_without_filters_returns_an_empty_page(client, search_db):
@@ -52,13 +47,14 @@ async def test_search_without_filters_returns_an_empty_page(client, search_db):
         "chapters": {},
         "next_token": None,
     }
-    search_db["search"].assert_not_awaited()
     search_db["search_notes_page"].assert_awaited_once_with(
         material_id=None,
         query=None,
         tags=set(),
-        note_ids=None,
         params=pagination.PageParams(),
+    )
+    search_db["distinct_chapters"].assert_awaited_once_with(
+        manticoresearch.NotesFilter()
     )
 
 
@@ -77,7 +73,7 @@ async def test_search_serializes_notes_and_chapters(client, search_db):
     search_db["search_notes_page"].return_value = pagination.Page(
         items=[linked, plain], next_token="next", total_count=22
     )
-    search_db["get_distinct_chapters"].return_value = {factories.MATERIAL_ID: ["", "1.2"]}
+    search_db["distinct_chapters"].return_value = {factories.MATERIAL_ID: ["", "1.2"]}
 
     response = await client.get(
         f"{BASE}/search",
@@ -127,30 +123,29 @@ async def test_search_serializes_notes_and_chapters(client, search_db):
         material_id=factories.MATERIAL_ID,
         query=None,
         tags={"tag", "тег"},
-        note_ids=None,
         params=pagination.PageParams(page_size=2),
+    )
+    search_db["distinct_chapters"].assert_awaited_once_with(
+        manticoresearch.NotesFilter(
+            material_id=factories.MATERIAL_ID, tags=frozenset({"tag", "тег"})
+        )
     )
 
 
-async def test_search_with_query_highlights_the_found_notes(client, search_db):
-    search_db["search"].return_value = {
-        factories.NOTE_ID: manticoresearch.SearchResult(
-            replace_substring="мир", snippet="<b>мир</b>"
-        ),
-    }
+async def test_search_with_query_returns_the_highlighted_notes(client, search_db):
     search_db["search_notes_page"].return_value = factories.page(
-        [factories.note(content="Война и мир")]
+        [factories.note(content="Война и **мир**")]
     )
 
     response = await client.get(f"{BASE}/search", params={"query": "мир"})
 
     assert response.status_code == 200
     body = response.json()
-    assert [n["content"] for n in body["notes"]] == ["Война и <b>мир</b>"]
-    search_db["search"].assert_awaited_once_with("мир")
-    kwargs = search_db["search_notes_page"].await_args.kwargs
-    assert kwargs["query"] == "мир"
-    assert list(kwargs["note_ids"]) == [factories.NOTE_ID]
+    assert [n["content"] for n in body["notes"]] == ["Война и **мир**"]
+    assert search_db["search_notes_page"].await_args.kwargs["query"] == "мир"
+    search_db["distinct_chapters"].assert_awaited_once_with(
+        manticoresearch.NotesFilter(query="мир")
+    )
 
 
 _TAGS_QUERY_OF_MAX_LENGTH = " ".join(
@@ -220,7 +215,9 @@ async def test_search_maps_invalid_token_to_400(lenient_client, search_db):
 
 
 async def test_search_maps_a_search_engine_failure_to_500(client, search_db):
-    search_db["search"].side_effect = manticoresearch.ManticoreException("down")
+    search_db["search_notes_page"].side_effect = manticoresearch.ManticoreException(
+        "down"
+    )
 
     response = await client.get(f"{BASE}/search", params={"query": "a"})
 
@@ -436,7 +433,6 @@ async def test_meta(client, mocker, params, material_id):
 
 @pytest.fixture
 def write_db(mocker):
-    mocker.patch.object(database, "utcnow", return_value=NOW)
     return {
         "get_material": mocker.patch.object(
             materials_db,
@@ -451,11 +447,8 @@ def write_db(mocker):
         "is_link_cyclic": _patch(mocker, "is_link_cyclic", return_value=False),
         "insert_note": _patch(mocker, "insert_note", return_value=factories.NOTE_ID),
         "update_note": _patch(mocker, "update_note", return_value=None),
-        "index_insert": mocker.patch.object(
-            manticoresearch, "insert_note", mocker.AsyncMock()
-        ),
-        "index_update": mocker.patch.object(
-            manticoresearch, "update_content", mocker.AsyncMock()
+        "index_sync": mocker.patch.object(
+            manticoresearch, "sync_note", mocker.AsyncMock()
         ),
     }
 
@@ -477,9 +470,7 @@ async def test_add_note_with_required_fields_only(client, write_db):
         page=0,
         tags=[],
     )
-    write_db["index_insert"].assert_awaited_once_with(
-        note_id=factories.NOTE_ID, content="Заметка.", added_at=NOW
-    )
+    write_db["index_sync"].assert_awaited_once_with(note_id=factories.NOTE_ID)
 
 
 async def test_add_note_formats_content_and_normalizes_tags(client, write_db):
@@ -507,7 +498,6 @@ async def test_add_note_formats_content_and_normalizes_tags(client, write_db):
         page=15,
         tags=["alpha", "beta"],
     )
-    assert write_db["index_insert"].await_args.kwargs["content"] == content
 
 
 @pytest.mark.parametrize(
@@ -570,18 +560,38 @@ async def test_add_note_does_not_index_a_note_that_was_not_inserted(client, writ
 
     assert response.status_code == 404
     assert response.json() == {"detail": "NotFoundError: Material not found"}
-    write_db["index_insert"].assert_not_awaited()
+    write_db["index_sync"].assert_not_awaited()
 
 
-async def test_add_note_reports_an_indexing_failure(client, write_db):
-    write_db["index_insert"].side_effect = manticoresearch.ManticoreException("down")
+async def test_add_note_succeeds_when_the_note_cannot_be_indexed(
+    client, write_db, tracker_log
+):
+    write_db["index_sync"].side_effect = manticoresearch.ManticoreException("down")
 
     response = await client.post(
         f"{BASE}/add", json={"material_id": str(factories.MATERIAL_ID), "content": "c"}
     )
 
-    assert response.status_code == 500
-    assert response.json() == {"detail": "Search error"}
+    assert response.status_code == 201
+    assert response.json() == {"note_id": str(factories.NOTE_ID)}
+    [record] = tracker_log(logging.ERROR)
+    assert record.getMessage() == f"Note={factories.NOTE_ID} is not synced to the search"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [manticoresearch.ManticoreException("down"), database.DatabaseException("down")],
+    ids=["search", "database"],
+)
+async def test_update_note_succeeds_when_the_note_cannot_be_indexed(
+    client, write_db, tracker_log, error
+):
+    write_db["index_sync"].side_effect = error
+
+    response = await client.patch(NOTE_URL, json=_update_body())
+
+    assert response.status_code == 204
+    assert len(tracker_log(logging.ERROR)) == 1
 
 
 def _update_body(**patch) -> dict:
@@ -609,9 +619,7 @@ async def test_update_note_with_defaults(client, write_db):
         page=0,
         tags=[],
     )
-    write_db["index_update"].assert_awaited_once_with(
-        note_id=factories.NOTE_ID, content="Новый текст", added_at=NOW
-    )
+    write_db["index_sync"].assert_awaited_once_with(note_id=factories.NOTE_ID)
 
 
 async def test_update_note_with_every_field(client, write_db):
@@ -663,7 +671,7 @@ async def test_update_note_that_is_missing_is_404_and_not_indexed(client, write_
 
     assert response.status_code == 404
     assert response.json() == NOT_FOUND_BODY
-    write_db["index_update"].assert_not_awaited()
+    write_db["index_sync"].assert_not_awaited()
 
 
 async def test_update_note_rejects_bad_uuid(client, write_db):
@@ -683,7 +691,6 @@ async def test_update_note_formats_content_like_a_new_note(client, write_db):
     content = "Он сказал «да» — и x<sup>2</sup> ушёл"
     assert write_db["update_note"].await_args.kwargs["content"] == content
     assert write_db["update_note"].await_args.kwargs["tags"] == ["a", "b"]
-    assert write_db["index_update"].await_args.kwargs["content"] == content
 
 
 async def test_add_note_checks_the_material_and_the_linked_note(client, write_db):
@@ -736,7 +743,7 @@ async def test_write_with_a_missing_reference_is_404_and_writes_nothing(
 
     assert response.status_code == 404
     assert response.json() == NOT_FOUND_BODY
-    for writer in ("insert_note", "update_note", "index_insert", "index_update"):
+    for writer in ("insert_note", "update_note", "index_sync"):
         write_db[writer].assert_not_awaited()
 
 
@@ -769,7 +776,7 @@ async def test_update_note_creating_a_cycle_is_400(client, write_db):
     assert response.status_code == 400
     assert response.json() == {"detail": "Link would create a cycle"}
     write_db["update_note"].assert_not_awaited()
-    write_db["index_update"].assert_not_awaited()
+    write_db["index_sync"].assert_not_awaited()
 
 
 @pytest.fixture
@@ -1129,7 +1136,13 @@ class TestDeleteAndRestore:
     def _not_linked(self, mocker):
         return _patch(mocker, "count_links_to", return_value=0)
 
-    async def test_runs_the_action(self, client, mocker, method, suffix, db_function):
+    @pytest.fixture(autouse=True)
+    def index_sync(self, mocker):
+        return mocker.patch.object(manticoresearch, "sync_note", mocker.AsyncMock())
+
+    async def test_runs_the_action_and_syncs_the_index(
+        self, client, mocker, index_sync, method, suffix, db_function
+    ):
         run = _patch(mocker, db_function, return_value=None)
 
         response = await client.request(method, f"{NOTE_URL}{suffix}")
@@ -1137,14 +1150,29 @@ class TestDeleteAndRestore:
         assert response.status_code == 204
         assert response.content == b""
         run.assert_awaited_once_with(note_id=factories.NOTE_ID)
+        index_sync.assert_awaited_once_with(note_id=factories.NOTE_ID)
 
-    async def test_missing_note_is_404(self, client, mocker, method, suffix, db_function):
+    async def test_succeeds_when_the_note_cannot_be_indexed(
+        self, client, mocker, index_sync, tracker_log, method, suffix, db_function
+    ):
+        _patch(mocker, db_function, return_value=None)
+        index_sync.side_effect = manticoresearch.ManticoreException("down")
+
+        response = await client.request(method, f"{NOTE_URL}{suffix}")
+
+        assert response.status_code == 204
+        assert len(tracker_log(logging.ERROR)) == 1
+
+    async def test_missing_note_is_404_and_not_indexed(
+        self, client, mocker, index_sync, method, suffix, db_function
+    ):
         _patch(mocker, db_function, side_effect=NOT_FOUND)
 
         response = await client.request(method, f"{NOTE_URL}{suffix}")
 
         assert response.status_code == 404
         assert response.json() == NOT_FOUND_BODY
+        index_sync.assert_not_awaited()
 
     async def test_rejects_bad_uuid(self, client, mocker, method, suffix, db_function):
         run = _patch(mocker, db_function, return_value=None)
@@ -1158,6 +1186,7 @@ class TestDeleteAndRestore:
 async def test_delete_of_a_linked_note_is_409(client, mocker):
     count_links_to = _patch(mocker, "count_links_to", return_value=2)
     delete = _patch(mocker, "delete_note", return_value=None)
+    index_sync = mocker.patch.object(manticoresearch, "sync_note", mocker.AsyncMock())
 
     response = await client.delete(NOTE_URL)
 
@@ -1165,6 +1194,7 @@ async def test_delete_of_a_linked_note_is_409(client, mocker):
     assert response.json() == {"detail": "Note is linked from 2 notes"}
     count_links_to.assert_awaited_once_with(note_id=factories.NOTE_ID)
     delete.assert_not_awaited()
+    index_sync.assert_not_awaited()
 
 
 async def test_deleted_note_is_404_until_restored(client, mocker):
@@ -1180,6 +1210,7 @@ async def test_deleted_note_is_404_until_restored(client, mocker):
 
     mocker.patch.object(notes_db, "get_note", get)
     mocker.patch.object(notes_db, "_del_or_restore", set_deleted)
+    mocker.patch.object(manticoresearch, "sync_note", mocker.AsyncMock())
     _patch(mocker, "count_links_to", return_value=0)
 
     assert (await client.get(NOTE_URL)).status_code == 200

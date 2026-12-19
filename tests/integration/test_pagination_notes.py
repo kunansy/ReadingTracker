@@ -1,4 +1,4 @@
-"""Keyset pagination of the two paginated reads in tracker/notes/db.py."""
+"""Keyset pagination of the notes search (Manticore) and of the links of a note."""
 
 import re
 import uuid
@@ -7,11 +7,13 @@ from collections.abc import Awaitable, Callable
 import pytest
 
 from tests.integration import factories, helpers
-from tracker.common import database
+from tracker.common import database, manticoresearch
 from tracker.common.pagination import Order, Page, PageParams
 from tracker.models import models
-from tracker.notes import db as notes_db
+from tracker.notes import db as notes_db, listing
 
+
+pytestmark = pytest.mark.usefixtures("manticore")
 
 type Fetch = Callable[[PageParams], Awaitable[Page[notes_db.Note]]]
 
@@ -19,16 +21,12 @@ PAGE_SIZE = 3
 
 
 def _search(**filters) -> Fetch:
-    kwargs = {
-        "material_id": None,
-        "query": None,
-        "tags": set(),
-        "note_ids": None,
-        **filters,
-    }
+    kwargs = {"material_id": None, "query": None, "tags": set(), **filters}
 
     async def fetch(params: PageParams) -> Page[notes_db.Note]:
-        return await notes_db.search_notes_page(**kwargs, params=params)
+        # the tests write to the database only; the search reads the index
+        await manticoresearch.reconcile()
+        return await listing.search_notes_page(**kwargs, params=params)
 
     return fetch
 
@@ -233,14 +231,14 @@ async def test_links_token_anchors_on_the_first_row_of_the_next_page():
 async def test_search_token_records_every_filter():
     material_id = await factories.insert_material()
     for page in range(3):
-        await factories.insert_note(material_id=material_id, page=page, tags=["b", "a"])
+        await factories.insert_note(
+            material_id=material_id,
+            content="Одно слово.",
+            page=page,
+            tags=["b", "a"],
+        )
 
-    page = await _search(
-        material_id=material_id,
-        query="Слово",
-        tags={"b", "a"},
-        note_ids=None,
-    )(
+    page = await _search(material_id=material_id, query="Слово", tags={"b", "a"})(
         PageParams(page_size=1),
     )
 
@@ -296,18 +294,6 @@ async def test_search_accepts_the_default_order_spelled_out():
     )
 
     assert [note.note_id for note in second.items] == ids[2:]
-
-
-async def test_search_token_does_not_record_note_ids_current_behaviour():
-    ids = await _insert_search_notes(4)
-    first = await _search(note_ids=ids)(PageParams(page_size=2))
-
-    second = await _search(note_ids=ids[3:])(
-        PageParams(page_size=2, next_token=first.next_token),
-    )
-
-    # note_ids are derived from `query`, which the token does record
-    assert [note.note_id for note in second.items] == ids[3:]
 
 
 @pytest.mark.parametrize(
@@ -424,8 +410,9 @@ async def test_links_reject_a_malformed_token(token):
         await _links(target)(PageParams(page_size=2, next_token=token))
 
 
-async def test_rejected_token_does_not_touch_the_database():
+async def test_rejected_token_touches_neither_the_database_nor_the_index(mocker):
     await _insert_search_notes(3)
+    search = mocker.spy(manticoresearch, "_cursor")
 
     with (
         helpers.captured_statements() as statements,
@@ -433,9 +420,15 @@ async def test_rejected_token_does_not_touch_the_database():
             database.InvalidNextTokenException,
         ),
     ):
-        await _search()(PageParams(page_size=2, next_token=MALFORMED_TOKENS["json-list"]))
+        await listing.search_notes_page(
+            material_id=None,
+            query=None,
+            tags=set(),
+            params=PageParams(page_size=2, next_token=MALFORMED_TOKENS["json-list"]),
+        )
 
     assert statements == []
+    search.assert_not_called()
 
 
 # the links cursor is parsed into (note_number, sort_key), the search one is a sort_key
@@ -461,7 +454,9 @@ FORGED_CURSORS = {
         "desc-before-the-start",
     ],
 )
-async def test_forged_cursor_gives_a_consistent_page(name, position, order, expected_slice):
+async def test_forged_cursor_gives_a_consistent_page(
+    name, position, order, expected_slice
+):
     cursor = FORGED_CURSORS[name][position]
     fetch, ids = await _listing(name, 3)
     first = await fetch(PageParams(page_size=2, order=order))
@@ -559,43 +554,6 @@ async def _plan_of(fetch: Fetch, params: PageParams) -> str:
 
 
 @pytest.mark.parametrize("order", [Order.ASC, Order.DESC], ids=["asc", "desc"])
-async def test_search_first_page_reads_the_sort_key_index_without_sorting(order):
-    await _insert_search_notes(5)
-
-    plan = await _plan_of(_search(), PageParams(page_size=2, order=order))
-
-    assert "notes_sort_key_key" in plan
-    assert "Sort" not in plan
-
-
-@pytest.mark.parametrize("order", [Order.ASC, Order.DESC], ids=["asc", "desc"])
-async def test_search_next_page_seeks_the_sort_key_index(order):
-    await _insert_search_notes(5)
-    first = await _search()(PageParams(page_size=2, order=order))
-
-    plan = await _plan_of(
-        _search(),
-        PageParams(page_size=2, order=order, next_token=first.next_token),
-    )
-
-    assert "notes_sort_key_key" in plan
-    assert "Index Cond: ((sort_key)::text" in plan
-    assert "Sort" not in plan
-
-
-async def test_search_by_material_reads_the_sort_key_index_without_sorting():
-    ids = await _insert_search_notes(5)
-    material_id = (await factories.fetch_row(models.Notes, ids[0]))["material_id"]
-    fetch = _search(material_id=material_id)
-    first = await fetch(PageParams(page_size=2))
-
-    plan = await _plan_of(fetch, PageParams(page_size=2, next_token=first.next_token))
-
-    assert "notes_sort_key_key" in plan
-    assert "Sort" not in plan
-
-
-@pytest.mark.parametrize("order", [Order.ASC, Order.DESC], ids=["asc", "desc"])
 async def test_links_page_is_read_from_the_links_index_without_sorting(order):
     target, _ = await _insert_links(5)
     first_plan = await _plan_of(_links(target), PageParams(page_size=2, order=order))
@@ -616,9 +574,9 @@ async def test_links_page_is_read_from_the_links_index_without_sorting(order):
 
 
 async def test_links_count_subquery_reads_the_links_index():
-    await _insert_search_notes(5)
+    target, _ = await _insert_links(5)
 
-    plan = await _plan_of(_search(), PageParams(page_size=2))
+    plan = await _plan_of(_links(target), PageParams(page_size=2))
 
     assert "Seq Scan on notes" not in plan, plan
     assert re.search(
@@ -635,3 +593,42 @@ async def test_token_with_a_lone_surrogate_cursor_is_rejected_as_invalid(name):
 
     with pytest.raises(database.InvalidNextTokenException):
         await fetch(PageParams(page_size=2, next_token=token))
+
+
+async def test_search_counts_the_live_links_of_every_note():
+    material_id = await factories.insert_material()
+    target = await factories.insert_note(material_id=material_id, page=1)
+    link = await factories.insert_note(material_id=material_id, link_id=target, page=2)
+    deleted = await factories.insert_note(material_id=material_id, link_id=target, page=3)
+    await notes_db.delete_note(note_id=deleted)
+
+    page = await _search()(PageParams())
+
+    assert {note.note_id: note.links_count for note in page.items} == {target: 1, link: 0}
+
+
+async def test_search_page_holds_the_notes_of_the_database():
+    material_id = await factories.insert_material()
+    target = await factories.insert_note(material_id=material_id, page=1)
+    note_id = await factories.insert_note(
+        material_id=material_id,
+        link_id=target,
+        title="Заголовок",
+        content="Собаки бегают по лесу.",
+        chapter="Глава 3",
+        page=42,
+        tags=["a", "b"],
+    )
+    expected = await notes_db.get_note(note_id=note_id)
+
+    page = await _search(query="собака", tags={"a"})(PageParams())
+
+    assert page.items == [
+        expected.model_copy(
+            update={
+                "content": "**Собаки** бегают по лесу.",
+                "added_at": expected.added_at.replace(microsecond=0),
+            },
+        ),
+    ]
+    assert page.total_count == 1

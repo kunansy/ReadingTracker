@@ -102,66 +102,6 @@ class TestGetNoteStmt:
         assert _where(stmt) == BASE_WHERE
 
 
-class TestSearchNotesStmt:
-    def test_no_filters(self):
-        stmt = db._search_notes_stmt(material_id=None, tags=set(), note_ids=None)
-
-        assert _where(stmt) == BASE_WHERE
-        assert _compile(stmt).params == {}
-
-    def test_material_filter(self):
-        stmt = db._search_notes_stmt(material_id=MATERIAL_ID, tags=set(), note_ids=None)
-
-        assert _where(stmt) == f"{BASE_WHERE} AND n.material_id = %(material_id_1)s::UUID"
-        assert _compile(stmt).params == {"material_id_1": str(MATERIAL_ID)}
-
-    def test_tags_filter_uses_sorted_tags(self):
-        stmt = db._search_notes_stmt(
-            material_id=None, tags={"b", "a", "c"}, note_ids=None
-        )
-
-        assert _where(stmt) == f"{BASE_WHERE} AND n.tags @> %(tags_1)s::JSONB"
-        assert _compile(stmt).params == {"tags_1": ["a", "b", "c"]}
-
-    def test_note_ids_filter_uses_string_ids(self):
-        stmt = db._search_notes_stmt(
-            material_id=None,
-            tags=set(),
-            note_ids=[note_id(1), note_id(2)],
-        )
-
-        assert (
-            _where(stmt) == f"{BASE_WHERE} AND n.note_id IN (__[POSTCOMPILE_note_id_1])"
-        )
-        assert _compile(stmt).params == {"note_id_1": [str(note_id(1)), str(note_id(2))]}
-
-    def test_empty_note_ids_still_filter(self):
-        stmt = db._search_notes_stmt(material_id=None, tags=set(), note_ids=[])
-
-        assert (
-            _where(stmt) == f"{BASE_WHERE} AND n.note_id IN (__[POSTCOMPILE_note_id_1])"
-        )
-        assert _compile(stmt).params == {"note_id_1": []}
-
-    def test_all_filters_together(self):
-        stmt = db._search_notes_stmt(
-            material_id=str(MATERIAL_ID),
-            tags={"tag"},
-            note_ids=(note_id(7),),
-        )
-
-        assert _where(stmt) == (
-            f"{BASE_WHERE} AND n.material_id = %(material_id_1)s::UUID "
-            "AND n.tags @> %(tags_1)s::JSONB "
-            "AND n.note_id IN (__[POSTCOMPILE_note_id_1])"
-        )
-        assert _compile(stmt).params == {
-            "material_id_1": str(MATERIAL_ID),
-            "tags_1": ["tag"],
-            "note_id_1": [str(note_id(7))],
-        }
-
-
 class TestGetPossibleLinks:
     async def test_links_are_ordered_by_tag_overlap_keeping_ties_in_row_order(
         self,
