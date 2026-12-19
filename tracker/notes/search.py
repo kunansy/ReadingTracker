@@ -19,8 +19,9 @@ async def sync_notes(*note_ids: UUID | None) -> None:
     ids = {note_id for note_id in note_ids if note_id}
     try:
         notes = await db.get_notes_by_ids(ids)
+        missing = ids.difference(note.note_id for note in notes)
         await manticoresearch.upsert(*(_to_document(note) for note in notes))
-        await manticoresearch.delete(*(ids - {note.note_id for note in notes}))
+        await manticoresearch.delete(*missing)
     except manticoresearch.ManticoreException, database.DatabaseException:
         logger.error("Notes=%s are not synced to the search", sorted(map(str, ids)))
 
