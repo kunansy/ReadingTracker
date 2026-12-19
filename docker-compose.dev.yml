@@ -88,10 +88,13 @@ services:
       retries: 30
 
   search:
-    build:
-      context: .
-      dockerfile: manticore/Dockerfile
-    image: tracker-dev-search
+    image: manticoresearch/manticore:32.1.3
+    # The user manticore of the image: without root the entrypoint skips its chown.
+    user: "999:999"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       - TELEMETRY=0
     volumes:
