@@ -309,7 +309,7 @@ export interface paths {
         };
         /**
          * List Titles
-         * @description List all materials titles
+         * @description List materials titles
          */
         get: operations["list_titles_api_v1_materials_titles_get"];
         put?: never;
@@ -3614,7 +3614,10 @@ export interface operations {
     };
     list_titles_api_v1_materials_titles_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only these materials; every material when omitted */
+                material_ids?: string[] | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5891,6 +5894,10 @@ export interface operations {
         parameters: {
             query?: {
                 material_id?: string | null;
+                /** @description First day, inclusive */
+                from_date?: string | null;
+                /** @description Last day, inclusive */
+                to_date?: string | null;
                 next_token?: string | null;
                 page_size?: number;
                 order?: components["schemas"]["Order"] | null;

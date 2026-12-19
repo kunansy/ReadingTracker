@@ -15,13 +15,30 @@ import { NO_TITLES } from "../../materials/queries";
 export function ListReadingLogsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const materialId = searchParams.get("material_id") ?? "";
-  const pagination = useCursorPagination(PAGE_SIZE, materialId, "desc");
+  const fromDate = searchParams.get("from_date") ?? "";
+  const toDate = searchParams.get("to_date") ?? "";
+  const filters = { material_id: materialId, from_date: fromDate, to_date: toDate };
+  const setFilters = (patch: Partial<typeof filters>) => {
+    const next = { ...filters, ...patch };
+    setSearchParams(Object.fromEntries(Object.entries(next).filter(([, value]) => value)));
+  };
+  const pagination = useCursorPagination(
+    PAGE_SIZE,
+    [materialId, fromDate, toDate].join("\u0000"),
+    "desc",
+  );
   const nextToken = pagination.cursor;
 
   const materialsTitlesQ = useReadMaterialTitles();
 
   const logsQ = useQuery({
-    queryKey: readingLogKeys.list({ materialId, nextToken, order: pagination.order }),
+    queryKey: readingLogKeys.list({
+      materialId,
+      fromDate,
+      toDate,
+      nextToken,
+      order: pagination.order,
+    }),
     placeholderData: keepPreviousData,
     queryFn: () =>
       unwrap(
@@ -29,6 +46,8 @@ export function ListReadingLogsPage() {
           params: {
             query: {
               material_id: materialId || undefined,
+              from_date: fromDate || undefined,
+              to_date: toDate || undefined,
               next_token: nextToken,
               page_size: PAGE_SIZE,
               order: pagination.order,
@@ -64,7 +83,7 @@ export function ListReadingLogsPage() {
           method="get"
           onSubmit={(e) => {
             e.preventDefault();
-            setSearchParams(materialId ? { material_id: materialId } : {});
+            setFilters({});
           }}
         >
           <ComboboxRoot
@@ -73,7 +92,7 @@ export function ListReadingLogsPage() {
             value={materialId}
             clearOnErase
             onChange={(next) => {
-              setSearchParams(next ? { material_id: next } : {});
+              setFilters({ material_id: next });
             }}
           >
             <ComboboxInput
@@ -84,6 +103,25 @@ export function ListReadingLogsPage() {
             />
             <ComboboxList />
           </ComboboxRoot>
+
+          <input
+            type="date"
+            aria-label="From date"
+            title="First day, inclusive"
+            className="input"
+            value={fromDate}
+            max={toDate || undefined}
+            onChange={(e) => setFilters({ from_date: e.target.value })}
+          />
+          <input
+            type="date"
+            aria-label="To date"
+            title="Last day, inclusive"
+            className="input"
+            value={toDate}
+            min={fromDate || undefined}
+            onChange={(e) => setFilters({ to_date: e.target.value })}
+          />
 
           <button type="submit" className="submit-button">
             {" "}

@@ -1,10 +1,11 @@
 import datetime
+import re
 from uuid import UUID
 
 import pytest
 
 from tests.integration import factories, helpers, helpers_materials as h
-from tracker.common import database, sort_keys
+from tracker.common import database, pagination, sort_keys
 from tracker.common.pagination import PageParams
 from tracker.materials import db as materials_db
 from tracker.models import models
@@ -237,11 +238,115 @@ async def test_list_log_records_filters(logs, filters, expected):
 async def test_list_log_records_page_returns_the_same_records(logs):
     records = await db.list_log_records(material_id=logs["first"])
 
-    page = await db.list_log_records_page(material_id=logs["first"], params=PageParams())
+    page = await db.list_log_records_page(
+        material_id=logs["first"], from_date=None, to_date=None, params=PageParams()
+    )
 
     assert page.items == records
     assert page.total_count == 3
     assert page.next_token is None
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        ({"from_date": helpers.day(-3)}, ["first day1", "first day3", "second day3"]),
+        ({"to_date": helpers.day(-3)}, ["first day3", "second day3", "first day5"]),
+        (
+            {"from_date": helpers.day(-5), "to_date": helpers.day(-3)},
+            ["first day3", "second day3", "first day5"],
+        ),
+        ({"from_date": helpers.day(-4), "to_date": helpers.day(-4)}, []),
+        (
+            {"material_id": "first", "from_date": helpers.day(-3), "to_date": helpers.day(-1)},
+            ["first day1", "first day3"],
+        ),
+    ],
+    ids=[
+        "from a date, inclusive",
+        "to a date, inclusive",
+        "both bounds, inclusive",
+        "a day without logs",
+        "material and range",
+    ],
+)
+async def test_list_log_records_page_filters_by_dates(logs, filters, expected):
+    filters = {"material_id": None, "from_date": None, "to_date": None} | filters
+    if filters["material_id"]:
+        filters["material_id"] = logs[filters["material_id"]]
+
+    page = await db.list_log_records_page(**filters, params=PageParams())
+
+    assert sorted(record.log_id for record in page.items) == sorted(
+        logs[n] for n in expected
+    )
+    assert page.total_count == len(expected)
+    assert page.next_token is None
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+async def test_list_log_records_pages_walk_the_date_range_once(logs, order):
+    """Records before and after the range lie on both sides of every page."""
+    bounds = {"from_date": helpers.day(-3), "to_date": helpers.day(-1)}
+    pages = await helpers.walk_pages(
+        lambda params: db.list_log_records_page(material_id=None, **bounds, params=params),
+        page_size=1,
+        order=order,
+    )
+
+    seen = [record.log_id for record in helpers.page_items(pages)]
+    assert [page.total_count for page in pages] == [3, 3, 3]
+    assert len(seen) == 3
+    assert set(seen) == {logs["first day1"], logs["first day3"], logs["second day3"]}
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"from_date": helpers.day(-4)},
+        {"to_date": helpers.day(-2)},
+        {"from_date": None},
+        {"to_date": None},
+    ],
+    ids=["another from_date", "another to_date", "no from_date", "no to_date"],
+)
+async def test_list_log_records_page_refuses_a_token_of_other_dates(logs, changed):
+    bounds = {"from_date": helpers.day(-5), "to_date": helpers.day(-1)}
+    first = await db.list_log_records_page(
+        material_id=None, **bounds, params=PageParams(page_size=2)
+    )
+    assert first.next_token is not None
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        await db.list_log_records_page(
+            material_id=None,
+            **(bounds | changed),
+            params=PageParams(page_size=2, next_token=first.next_token),
+        )
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+async def test_date_range_page_is_read_from_the_date_index_without_sorting(
+    logs, mocker, order
+):
+    bounds = {"from_date": helpers.day(-5), "to_date": helpers.day(-1)}
+    paginate = mocker.spy(pagination, "paginate")
+
+    first = await db.list_log_records_page(
+        material_id=None, **bounds, params=PageParams(page_size=2, order=order)
+    )
+    first_plan = await helpers.explain(paginate.spy_return)
+    await db.list_log_records_page(
+        material_id=None,
+        **bounds,
+        params=PageParams(page_size=2, order=order, next_token=first.next_token),
+    )
+    next_plan = await helpers.explain(paginate.spy_return)
+
+    for plan in (first_plan, next_plan):
+        assert "ix_reading_log_date_sort_key" in plan, plan
+        assert "Sort" not in plan, plan
+        assert re.search(r"Index Cond: .*date [<>]= ", plan), plan
 
 
 async def test_get_log_record_returns_the_record(logs):

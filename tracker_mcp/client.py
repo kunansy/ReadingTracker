@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from http import HTTPStatus
 from typing import Any, Final
 
@@ -12,7 +12,7 @@ LOGIN_PATH: Final[str] = f"{API_PREFIX}/auth/login"
 REQUEST_TIMEOUT_SECONDS: Final[float] = 30.0
 _MAX_DETAIL_LENGTH: Final[int] = 500
 
-type Params = Mapping[str, str | int | bool | None]
+type Params = Mapping[str, str | int | bool | Sequence[str] | None]
 
 
 class TrackerError(ToolError):

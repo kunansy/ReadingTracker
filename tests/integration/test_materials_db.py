@@ -132,6 +132,22 @@ async def test_insert_material_allows_same_title_with_another_type(clock):
     assert await db.get_titles() == {book_id: "Same title", article_id: "Same title"}
 
 
+async def test_get_titles_of_the_given_materials(clock):
+    first = await h.queued(clock, title="First")
+    await h.queued(clock, title="Second")
+    third = await h.queued(clock, title="Third")
+
+    titles = await db.get_titles(material_ids=[third, first, h.MISSING_ID])
+
+    assert titles == {first: "First", third: "Third"}
+
+
+async def test_get_titles_of_no_materials_is_empty(clock):
+    await h.queued(clock, title="First")
+
+    assert await db.get_titles(material_ids=[]) == {}
+
+
 async def test_insert_material_stores_cyrillic_values_at_max_length(clock):
     title = "Ж" * 256
     authors = "Ё" * 256

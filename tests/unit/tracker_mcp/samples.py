@@ -100,7 +100,22 @@ SAMPLES: dict[str, Sample] = {
     "update_note": Sample({"note_id": NOTE_ID, "content": "New content"}, (_GET_NOTE,)),
     "delete_note": Sample({"note_id": NOTE_ID}),
     "restore_note": Sample({"note_id": NOTE_ID}),
-    "list_reading_log": Sample({"material_id": MATERIAL_ID, **_PAGE}),
+    "list_reading_log": Sample(
+        {
+            "material_id": MATERIAL_ID,
+            "from_date": "2026-11-20",
+            "to_date": "2026-12-19",
+            **_PAGE,
+        },
+        (
+            Reply(
+                "GET",
+                "/api/v1/reading_logs/",
+                {"items": [{"material_id": MATERIAL_ID}], "next_token": None},
+            ),
+            Reply("GET", "/api/v1/materials/titles", {"items": {MATERIAL_ID: "Title"}}),
+        ),
+    ),
     "log_reading": Sample(
         {"material_id": MATERIAL_ID, "count": 12, "date": "2026-12-01"}
     ),

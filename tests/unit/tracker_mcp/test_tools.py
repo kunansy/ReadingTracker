@@ -196,13 +196,6 @@ async def test_list_material_titles_defaults_to_all(tracker, api):
             {"note_id": NOTE_ID},
             {"note_id": NOTE_ID},
         ),
-        ("list_reading_log", "/api/v1/reading_logs/", {}, {}),
-        (
-            "list_reading_log",
-            "/api/v1/reading_logs/",
-            {"material_id": MATERIAL_ID},
-            {"material_id": MATERIAL_ID},
-        ),
         ("list_cards", "/api/v1/cards/", {}, {}),
         (
             "list_cards",
@@ -248,6 +241,96 @@ async def test_listing_passes_the_page_arguments(tracker, api, name):
         "token",
         "asc",
     )
+
+
+LOGS_PATH = "/api/v1/reading_logs/"
+TITLES_PATH = "/api/v1/materials/titles"
+
+
+def _log(material_id: str) -> dict[str, object]:
+    return {"log_id": LINK_ID, "material_id": material_id, "count": 3, "date": "2026-12-01"}
+
+
+def _material_id(number: int) -> str:
+    return f"018f4e3a-0000-7000-8000-{number:012d}"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "query"),
+    [
+        ({}, {}),
+        ({"material_id": MATERIAL_ID}, {"material_id": MATERIAL_ID}),
+        (
+            {"from_date": "2026-11-20", "to_date": "2026-12-19"},
+            {"from_date": "2026-11-20", "to_date": "2026-12-19"},
+        ),
+        (
+            {"page_size": 100, "next_token": "token", "order": "asc"},
+            {"page_size": "100", "next_token": "token", "order": "asc"},
+        ),
+    ],
+    ids=["no filters", "material", "dates", "page"],
+)
+async def test_list_reading_log_sends_its_filters(tracker, api, arguments, query):
+    tracker.respond("GET", LOGS_PATH, json={"items": [], "next_token": None})
+
+    await call_tool(api, "list_reading_log", arguments)
+
+    request = tracker.calls[0]
+    assert (request.method, request.url.path) == ("GET", LOGS_PATH)
+    assert _query(request) == {**PAGE, **query}
+
+
+@pytest.mark.parametrize("is_read_only", [False, True])
+async def test_list_reading_log_adds_the_titles_of_its_materials(
+    tracker, api, is_read_only
+):
+    other_id = _material_id(9)
+    page = {
+        "items": [_log(MATERIAL_ID), _log(other_id), _log(MATERIAL_ID)],
+        "next_token": "next",
+        "total_count": 11,
+    }
+    titles = {MATERIAL_ID: "Title", other_id: "Other"}
+    tracker.respond("GET", LOGS_PATH, json=page)
+    tracker.respond("GET", TITLES_PATH, json={"items": titles})
+
+    result = await call_tool(api, "list_reading_log", is_read_only=is_read_only)
+
+    assert result.structured_content == {**page, "titles": titles}
+    logs, titles_call = tracker.calls
+    assert titles_call.url.path == TITLES_PATH
+    assert titles_call.url.params.get_list("material_ids") == [MATERIAL_ID, other_id]
+
+
+async def test_list_reading_log_of_an_empty_page_asks_for_no_titles(tracker, api):
+    page = {"items": [], "next_token": None, "total_count": 0}
+    tracker.respond("GET", LOGS_PATH, json=page)
+
+    result = await call_tool(api, "list_reading_log")
+
+    assert result.structured_content == {**page, "titles": {}}
+    assert [r.url.path for r in tracker.calls] == [LOGS_PATH]
+
+
+async def test_list_reading_log_asks_for_titles_in_batches_of_fifty(tracker, api):
+    material_ids = [_material_id(number) for number in range(51)]
+    tracker.respond(
+        "GET",
+        LOGS_PATH,
+        json={"items": [_log(id_) for id_ in material_ids], "next_token": None},
+    )
+    tracker.respond("GET", TITLES_PATH, json={"items": {material_ids[0]: "First"}})
+    tracker.respond("GET", TITLES_PATH, json={"items": {material_ids[50]: "Last"}})
+
+    result = await call_tool(api, "list_reading_log", {"page_size": 100})
+
+    assert result.structured_content["titles"] == {
+        material_ids[0]: "First",
+        material_ids[50]: "Last",
+    }
+    batches = [r.url.params.get_list("material_ids") for r in tracker.calls[1:]]
+    assert batches == [material_ids[:50], material_ids[50:]]
 
 
 @pytest.mark.parametrize("page_size", [0, 101])

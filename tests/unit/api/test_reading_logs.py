@@ -24,7 +24,12 @@ async def test_list_logs_returns_an_empty_page(client, list_page):
 
     assert response.status_code == 200
     assert response.json() == {"items": [], "next_token": None, "total_count": 0}
-    list_page.assert_awaited_once_with(material_id=None, params=pagination.PageParams())
+    list_page.assert_awaited_once_with(
+        material_id=None,
+        from_date=None,
+        to_date=None,
+        params=pagination.PageParams(),
+    )
 
 
 async def test_list_logs_serializes_the_page(client, list_page):
@@ -54,6 +59,8 @@ async def test_list_logs_passes_filter_and_page_params(client, list_page):
         URL,
         params={
             "material_id": str(factories.MATERIAL_ID),
+            "from_date": "2026-01-10",
+            "to_date": "2026-01-15",
             "page_size": 100,
             "order": "desc",
             "next_token": "t",
@@ -63,6 +70,8 @@ async def test_list_logs_passes_filter_and_page_params(client, list_page):
     assert response.status_code == 200
     list_page.assert_awaited_once_with(
         material_id=factories.MATERIAL_ID,
+        from_date=datetime.date(2026, 1, 10),
+        to_date=datetime.date(2026, 1, 15),
         params=pagination.PageParams(
             page_size=100, order=pagination.Order.DESC, next_token="t"
         ),
@@ -76,13 +85,41 @@ async def test_list_logs_passes_filter_and_page_params(client, list_page):
         {"page_size": 101},
         {"next_token": "a" * (pagination.MAX_TOKEN_LENGTH + 1)},
         {"material_id": "bad"},
+        {"from_date": "2026-13-01"},
+        {"to_date": "yesterday"},
     ],
-    ids=["page-size-zero", "page-size-over-max", "token-too-long", "bad-uuid"],
+    ids=[
+        "page-size-zero",
+        "page-size-over-max",
+        "token-too-long",
+        "bad-uuid",
+        "bad-from-date",
+        "bad-to-date",
+    ],
 )
 async def test_list_logs_rejects_invalid_query(client, list_page, params):
     response = await client.get(URL, params=params)
 
     assert response.status_code == 422
+    list_page.assert_not_awaited()
+
+
+async def test_list_logs_accepts_a_one_day_range(client, list_page):
+    response = await client.get(
+        URL, params={"from_date": "2026-01-15", "to_date": "2026-01-15"}
+    )
+
+    assert response.status_code == 200
+    list_page.assert_awaited_once()
+
+
+async def test_list_logs_rejects_a_reversed_date_range(client, list_page):
+    response = await client.get(
+        URL, params={"from_date": "2026-01-16", "to_date": "2026-01-15"}
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "from_date is after to_date"}
     list_page.assert_not_awaited()
 
 

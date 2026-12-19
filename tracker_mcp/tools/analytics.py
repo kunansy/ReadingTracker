@@ -47,7 +47,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:
         """Summarize the last days: total, mean, median, zero days and the records.
 
         kind: pages read, notes written, or materials completed, repeated or outlined
-        per day. Values of the single days are not available.
+        per day. Values of the single days are not available. An outlined material
+        without notes is not counted.
         """
         trend = await api.get(_TREND_PATHS[kind], params={"last_days": last_days})
         return {"kind": kind, "last_days": last_days, "summary": trend["summary"]}

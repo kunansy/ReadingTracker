@@ -287,6 +287,8 @@ async def test_log_records_page_is_bound_to_the_material_filter(mocker, material
         "order": "desc",
         "max_items": "2",
         "material_id": str(material_id) if material_id else "",
+        "from_date": "",
+        "to_date": "",
     }
     key = kwargs["key"]
     assert compile_sql(key.text) == (
@@ -301,6 +303,28 @@ async def test_log_records_page_is_bound_to_the_material_filter(mocker, material
         count=3,
         date=day(0),
     )
+
+
+async def test_log_records_page_is_bound_to_the_date_filters(mocker):
+    fetch_page = mocker.patch.object(pagination, "fetch_page", mocker.AsyncMock())
+
+    await db.list_log_records_page(
+        material_id=None,
+        from_date=day(-3),
+        to_date=day(-1),
+        params=pagination.PageParams(page_size=2),
+    )
+
+    assert compile_sql(fetch_page.await_args.args[0]) == compile_sql(
+        db._list_log_records_stmt(from_date=day(-3), to_date=day(-1)),
+    )
+    assert fetch_page.await_args.kwargs["request"].params == {
+        "order": "desc",
+        "max_items": "2",
+        "material_id": "",
+        "from_date": day(-3).isoformat(),
+        "to_date": day(-1).isoformat(),
+    }
 
 
 async def test_log_records_page_rejects_token_of_another_material(mocker):

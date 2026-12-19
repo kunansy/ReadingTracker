@@ -89,6 +89,51 @@ describe("ListReadingLogsPage", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Material").value).toBe("War and Peace");
   });
 
+  it("asks for the log of the dates in the URL", async () => {
+    const fetchMock = stub({ body: FIRST_PAGE });
+    renderAt(<ListReadingLogsPage />, "/reading_log?from_date=2026-01-02&to_date=2026-01-21");
+
+    await screen.findByText("Date: 2026-01-21");
+
+    const query = requestsTo(fetchMock, LOGS_PATH)[0]?.searchParams;
+    expect(query?.get("from_date")).toBe("2026-01-02");
+    expect(query?.get("to_date")).toBe("2026-01-21");
+    expect(screen.getByLabelText<HTMLInputElement>("From date").value).toBe("2026-01-02");
+    expect(screen.getByLabelText<HTMLInputElement>("To date").value).toBe("2026-01-21");
+  });
+
+  it("sends no dates when none are chosen", async () => {
+    const fetchMock = stub({ body: FIRST_PAGE });
+    renderAt(<ListReadingLogsPage />, "/reading_log");
+
+    await screen.findByText("Date: 2026-01-21");
+
+    const query = requestsTo(fetchMock, LOGS_PATH)[0]?.searchParams;
+    expect(query?.has("from_date")).toBe(false);
+    expect(query?.has("to_date")).toBe(false);
+  });
+
+  it("returns to the first page of the chosen dates and keeps the material", async () => {
+    const fetchMock = stub((request) =>
+      new URL(request.url).searchParams.get("next_token") === "page-2"
+        ? { body: SECOND_PAGE }
+        : { body: FIRST_PAGE },
+    );
+    renderAt(<ListReadingLogsPage />, `/reading_log?material_id=${MATERIAL_ID}`);
+    await screen.findByText("Date: 2026-01-21");
+    fireEvent.click(screen.getAllByRole("button", { name: "Next »" })[0]!);
+    await screen.findByText("21 / 21");
+
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-01-02" } });
+
+    expect(await screen.findByText("1 / 21")).toBeTruthy();
+    const query = requestsTo(fetchMock, LOGS_PATH).at(-1)?.searchParams;
+    expect(query?.get("from_date")).toBe("2026-01-02");
+    expect(query?.get("material_id")).toBe(MATERIAL_ID);
+    expect(query?.has("next_token")).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>("To date").min).toBe("2026-01-02");
+  });
+
   it("says so when there are no records", async () => {
     stub({ body: { items: [], total_count: 0, next_token: null } });
     renderAt(<ListReadingLogsPage />, "/reading_log");

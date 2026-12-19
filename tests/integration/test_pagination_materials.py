@@ -313,7 +313,12 @@ def repeat_cursor(row: dict[str, Any]) -> str:
     ("name", "table", "cursor_of", "params"),
     [
         ("cards", models.Cards, card_cursor, {"material_id": ""}),
-        ("reading logs", models.ReadingLog, log_cursor, {"material_id": ""}),
+        (
+            "reading logs",
+            models.ReadingLog,
+            log_cursor,
+            {"material_id": "", "from_date": "", "to_date": ""},
+        ),
         (
             "completed materials",
             models.Materials,
