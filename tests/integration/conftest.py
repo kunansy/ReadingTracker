@@ -27,7 +27,7 @@ POSTGRES_USER = "tracker"
 POSTGRES_PASSWORD = "tracker"
 POSTGRES_DB = "tracker_test"
 
-MANTICORE_IMAGE = "kunansy/tracker_search:32.1.3"
+MANTICORE_IMAGE = "manticoresearch/manticore:32.1.3"
 MANTICORE_MYSQL_PORT = 9306
 
 STARTUP_TIMEOUT_SECONDS = 60

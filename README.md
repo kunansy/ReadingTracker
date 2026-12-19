@@ -78,7 +78,7 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-tracker` | the tracker image: `tracker-app` and `tracker-matview-refresher` |
 | `make deploy-frontend` | the frontend bundle, switched atomically |
 | `make deploy-backup` | the fastbackup image, pinned as `BACKUP_VERSION` |
-| `make deploy-search` | the Manticore image |
+| `make deploy-search` | the official Manticore image, pinned as `SEARCH_VERSION` |
 | `make deploy-secrets` | the OpenBao image and its config; a restarted OpenBao is sealed, see [Secrets](#secrets) |
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
 | `make deploy-firewall` | the nftables rules of the VM: ssh, http, https and ping in, the rest dropped |
