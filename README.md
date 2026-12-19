@@ -5,10 +5,10 @@
 | Name                       |    Stmts |     Miss |   Branch |   BrPart |      Cover |   Missing |
 |--------------------------- | -------: | -------: | -------: | -------: | ---------: | --------: |
 | tracker/main.py            |      114 |        1 |       22 |        1 |     98.53% |       201 |
-| tracker/reading\_log/db.py |      151 |        1 |       50 |        1 |     99.00% |       208 |
-| **TOTAL**                  | **3902** |    **2** |  **540** |    **2** | **99.91%** |           |
+| tracker/reading\_log/db.py |      151 |        1 |       50 |        1 |     99.00% |       216 |
+| **TOTAL**                  | **4320** |    **2** |  **610** |    **2** | **99.92%** |           |
 
-77 files skipped due to complete coverage.
+90 files skipped due to complete coverage.
 
 
 ## Setup coverage badge
