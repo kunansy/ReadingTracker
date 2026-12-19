@@ -1,13 +1,11 @@
 import datetime
 import uuid
-from collections import defaultdict
 
 import pytest
 import sqlalchemy.sql as sa
 
 from tests.integration import factories, helpers
 from tracker.common import database, sort_keys
-from tracker.common.pagination import PageParams
 from tracker.common.theme import Theme
 from tracker.models import enums, models
 from tracker.notes import db as notes_db
@@ -773,213 +771,6 @@ async def test_get_possible_links_cannot_be_injected_through_the_note_id(materia
         await notes_db.get_possible_links("x' OR '1'='1", {"a"})  # type: ignore[arg-type]
 
 
-async def _search(**kwargs) -> list[uuid.UUID]:
-    filters = {
-        "material_id": None,
-        "query": None,
-        "tags": set(),
-        "note_ids": None,
-        **kwargs,
-    }
-    page = await notes_db.search_notes_page(**filters, params=PageParams(page_size=100))
-
-    assert page.next_token is None
-    assert page.total_count == len(page.items)
-    return [note.note_id for note in page.items]
-
-
-@pytest.fixture
-async def notes(material_id) -> dict[str, uuid.UUID]:
-    """Five live notes over two materials plus a deleted one, keyed by a short name."""
-    other_material_id = await factories.insert_material()
-    created = {
-        "ab": await factories.insert_note(
-            material_id=material_id,
-            page=1,
-            tags=["a", "b"],
-        ),
-        "a": await factories.insert_note(material_id=material_id, page=2, tags=["a"]),
-        "none": await factories.insert_note(material_id=material_id, page=3, tags=[]),
-        "other_ab": await factories.insert_note(
-            material_id=other_material_id,
-            page=1,
-            tags=["b", "a", "c"],
-        ),
-        "other_c": await factories.insert_note(
-            material_id=other_material_id,
-            page=2,
-            tags=["c"],
-        ),
-        "deleted": await factories.insert_note(
-            material_id=material_id,
-            page=4,
-            tags=["a", "b"],
-        ),
-    }
-    await notes_db.delete_note(note_id=created["deleted"])
-    return created
-
-
-SEARCH_CASES = {
-    "no-filters": ({}, {"ab", "a", "none", "other_ab", "other_c"}),
-    "material": ({"material": "mine"}, {"ab", "a", "none"}),
-    "material-as-str": ({"material": "mine-str"}, {"ab", "a", "none"}),
-    "empty-material-string": (
-        {"material": ""},
-        {"ab", "a", "none", "other_ab", "other_c"},
-    ),
-    "unknown-material": ({"material": "missing"}, set()),
-    "one-tag": ({"tags": {"a"}}, {"ab", "a", "other_ab"}),
-    "all-tags-required": ({"tags": {"a", "b"}}, {"ab", "other_ab"}),
-    "unknown-tag": ({"tags": {"zzz"}}, set()),
-    "note-ids": ({"ids": ["a", "other_c"]}, {"a", "other_c"}),
-    "note-ids-empty": ({"ids": []}, set()),
-    "note-ids-with-deleted-and-missing": ({"ids": ["ab", "deleted", "missing"]}, {"ab"}),
-    "material-and-tags": ({"material": "mine", "tags": {"b"}}, {"ab"}),
-    "material-and-ids": ({"material": "mine", "ids": ["a", "other_c"]}, {"a"}),
-    "tags-and-ids": ({"tags": {"c"}, "ids": ["other_ab", "ab"]}, {"other_ab"}),
-    "material-tags-ids": (
-        {"material": "mine", "tags": {"a"}, "ids": ["ab", "none", "other_ab"]},
-        {"ab"},
-    ),
-    "query-alone-does-not-filter": (
-        {"query": "anything"},
-        {"ab", "a", "none", "other_ab", "other_c"},
-    ),
-    "query-with-ids": ({"query": "found", "ids": ["none"]}, {"none"}),
-}
-
-
-@pytest.mark.parametrize("case", SEARCH_CASES, ids=list(SEARCH_CASES))
-async def test_search_notes_page_filters(material_id, notes, case):
-    filters, expected = SEARCH_CASES[case]
-    materials = {
-        "mine": material_id,
-        "mine-str": str(material_id),
-        "missing": MISSING_ID,
-        "": "",
-    }
-    kwargs: dict = {}
-    if "material" in filters:
-        kwargs["material_id"] = materials[filters["material"]]
-    if "tags" in filters:
-        kwargs["tags"] = filters["tags"]
-    if "ids" in filters:
-        kwargs["note_ids"] = [notes.get(name, MISSING_ID) for name in filters["ids"]]
-    if "query" in filters:
-        kwargs["query"] = filters["query"]
-
-    found = await _search(**kwargs)
-
-    assert set(found) == {notes[name] for name in expected}
-    assert len(found) == len(expected)
-
-
-async def test_search_notes_page_returns_full_notes_with_links_count(material_id):
-    target = await factories.insert_note(
-        material_id=material_id,
-        page=1,
-        tags=["t"],
-        title="T",
-    )
-    await factories.insert_note(material_id=material_id, page=2, link_id=target)
-    row = await _note_row(target)
-
-    page = await notes_db.search_notes_page(
-        material_id=material_id,
-        query=None,
-        tags={"t"},
-        note_ids=None,
-        params=PageParams(),
-    )
-
-    assert page.items == [
-        notes_db.Note(
-            note_id=target,
-            link_id=None,
-            material_id=material_id,
-            title="T",
-            content="Note content.",
-            added_at=row["added_at"],
-            chapter="1",
-            page=1,
-            tags={"t"},
-            is_deleted=False,
-            note_number=1,
-            links_count=1,
-        ),
-    ]
-    assert page.total_count == 1
-    assert page.next_token is None
-
-
-async def test_search_notes_page_accepts_note_ids_as_a_set(material_id, notes):
-    found = await _search(note_ids={notes["a"], notes["none"]})
-
-    assert set(found) == {notes["a"], notes["none"]}
-
-
-async def test_search_notes_page_on_an_empty_database_is_empty():
-    page = await notes_db.search_notes_page(
-        material_id=None,
-        query=None,
-        tags=set(),
-        note_ids=None,
-        params=PageParams(),
-    )
-
-    assert (page.items, page.total_count, page.next_token) == ([], 0, None)
-
-
-async def _chapters(**kwargs) -> dict[uuid.UUID, list[str]]:
-    filters = {"material_id": None, "tags": set(), "note_ids": None, **kwargs}
-    return await notes_db.get_distinct_chapters(**filters)
-
-
-async def test_get_distinct_chapters_follow_the_listing_order(material_id):
-    other_material_id = await factories.insert_material()
-    for chapter, page in [
-        ("10", 1),
-        ("2", 5),
-        ("2", 1),
-        ("Глава 1", 9),
-        ("no digits", 3),
-    ]:
-        await factories.insert_note(material_id=material_id, chapter=chapter, page=page)
-    await factories.insert_note(material_id=other_material_id, chapter="3")
-    deleted = await factories.insert_note(material_id=other_material_id, chapter="1")
-    await notes_db.delete_note(note_id=deleted)
-
-    chapters = await _chapters()
-
-    assert isinstance(chapters, defaultdict)
-    assert chapters == {
-        material_id: ["no digits", "Глава 1", "2", "10"],
-        other_material_id: ["3"],
-    }
-
-
-async def test_get_distinct_chapters_keeps_chapters_with_equal_numbers_apart(material_id):
-    await factories.insert_note(material_id=material_id, chapter="1", page=1)
-    await factories.insert_note(material_id=material_id, chapter="Chapter 1", page=2)
-
-    assert await _chapters() == {material_id: ["1", "Chapter 1"]}
-
-
-async def test_get_distinct_chapters_apply_the_search_filters(material_id, notes):
-    other_material_id = (await _note_row(notes["other_c"]))["material_id"]
-    await factories.insert_note(material_id=material_id, chapter="7", tags=["a"])
-
-    assert await _chapters(material_id=material_id) == {material_id: ["1", "7"]}
-    assert await _chapters(tags={"c"}) == {other_material_id: ["1"]}
-    assert await _chapters(note_ids=[notes["a"]]) == {material_id: ["1"]}
-    assert await _chapters(note_ids=[]) == {}
-
-
-async def test_get_distinct_chapters_on_an_empty_database_is_empty():
-    assert await _chapters() == {}
-
-
 @pytest.fixture
 async def linked_notes(material_id) -> dict[str, uuid.UUID]:
     """root <- child <- grandchild inside one material, foreign -> root from another one."""
@@ -1185,8 +976,6 @@ async def test_stored_note_renders_its_derived_fields(material_id):
     )
     assert note.chapter_int == 12
     assert (note.tags, note.link_id) == (["longer_tag", "tag"], target)
-    note.highlight("a &lt; b", "**a &lt; b**")
-    assert note.content.startswith("**a &lt; b**, ")
 
 
 async def test_add_links_to_follows_the_chain_of_links_and_stops_on_a_cycle(material_id):

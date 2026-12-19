@@ -126,23 +126,6 @@ class TestContent:
     def test_chapter_int(self, chapter, expected):
         assert build_note(1, chapter=chapter).chapter_int == expected
 
-    @pytest.mark.parametrize(
-        ("content", "from_", "to", "expected"),
-        [
-            ("find me", "me", "<b>me</b>", "find <b>me</b>"),
-            ("me and me", "me", "X", "X and X"),
-            ("nothing", "absent", "X", "nothing"),
-            ("Case", "case", "X", "Case"),
-        ],
-        ids=["once", "every-occurrence", "absent", "case-sensitive"],
-    )
-    def test_highlight_replaces_in_place(self, content, from_, to, expected):
-        note = build_note(1, content=content)
-
-        note.highlight(from_, to)
-
-        assert note.content == expected
-
 
 def test_note_rejects_unknown_field():
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):

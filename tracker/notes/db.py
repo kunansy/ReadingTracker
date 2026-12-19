@@ -1,7 +1,6 @@
 import asyncio
 import datetime as dt
-from collections import defaultdict
-from collections.abc import Collection, Iterable
+from collections.abc import Iterable
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -55,90 +54,12 @@ class Note(CustomBaseModel):
     def chapter_int(self) -> int:
         return sort_keys.chapter_int(self.chapter)
 
-    def highlight(self, from_: str, to: str) -> None:
-        self.content = self.content.replace(from_, to)
-
     def __str__(self) -> str:
         return schemas.demark_note(self.content)
 
 
 def _to_note(row: Row) -> Note:
     return Note.model_validate(row, from_attributes=True)
-
-
-def _search_notes_stmt(
-    *,
-    material_id: UUID | str | None,
-    tags: set[str],
-    note_ids: Collection[UUID] | None,
-) -> sa.Select:
-    stmt = _get_note_stmt(material_id=material_id)
-    notes_model = stmt.selected_columns
-
-    if tags:
-        stmt = stmt.where(notes_model.tags.contains(sorted(tags)))
-    if note_ids is not None:
-        stmt = stmt.where(notes_model.note_id.in_([str(note_id) for note_id in note_ids]))
-    return stmt
-
-
-async def search_notes_page(
-    *,
-    material_id: UUID | str | None,
-    query: str | None,
-    tags: set[str],
-    note_ids: Collection[UUID] | None,
-    params: pagination.PageParams,
-) -> pagination.Page[Note]:
-    """`note_ids=None` applies no full-text filter, an empty one matches nothing."""
-    logger.debug("Searching notes page material_id=%s", material_id)
-    request = pagination.page_request(
-        params,
-        default_order=pagination.Order.ASC,
-        material_id=material_id,
-        query=query,
-        tags=tags,
-    )
-
-    stmt = _search_notes_stmt(material_id=material_id, tags=tags, note_ids=note_ids)
-    page = await pagination.fetch_page(
-        stmt,
-        key=pagination.cursor(stmt.selected_columns.sort_key),
-        request=request,
-        to_item=_to_note,
-    )
-
-    logger.debug("%s notes got", len(page.items))
-    return page
-
-
-async def get_distinct_chapters(
-    *,
-    material_id: UUID | str | None,
-    tags: set[str],
-    note_ids: Collection[UUID] | None,
-) -> defaultdict[UUID, list[str]]:
-    """Chapters of all found notes in listing order, to build the menu."""
-    logger.debug("Getting distinct chapters")
-
-    notes = _search_notes_stmt(
-        material_id=material_id,
-        tags=tags,
-        note_ids=note_ids,
-    ).subquery()
-    stmt = (
-        sa.select(notes.c.material_id, notes.c.chapter)
-        .group_by(notes.c.material_id, notes.c.chapter)
-        .order_by(sa.func.min(notes.c.sort_key))
-    )
-
-    chapters: defaultdict[UUID, list[str]] = defaultdict(list)
-    async with database.session() as ses:
-        for material_id_, chapter in (await ses.execute(stmt)).all():
-            chapters[material_id_].append(chapter)
-
-    logger.debug("Distinct chapters got")
-    return chapters
 
 
 async def get_material_types() -> dict[UUID, enums.MaterialTypesEnum]:

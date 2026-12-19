@@ -1,7 +1,10 @@
 import asyncio
 import inspect
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from http import HTTPStatus
 
+import sqlalchemy.sql as sa
 from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.responses import JSONResponse
@@ -21,7 +24,31 @@ from tracker.common.errors import ERROR_RESPONSES
 from tracker.common.logger import logger
 
 
+# Any constant: it only has to differ from the other advisory locks of the database.
+_SEARCH_RECONCILE_LOCK_ID = 7_306_001
+
+
+async def reconcile_search() -> None:
+    """Reconcile the search index in one worker: the others find the lock taken."""
+    lock = sa.select(sa.func.pg_try_advisory_xact_lock(_SEARCH_RECONCILE_LOCK_ID))
+    try:
+        async with database.session() as ses:
+            if not await ses.scalar(lock):
+                logger.info("Another worker reconciles the search")
+                return
+            await manticoresearch.reconcile()
+    except database.DatabaseException, manticoresearch.ManticoreException:
+        logger.exception("The search is not reconciled")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    await reconcile_search()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Reading Tracker",
     description="Reading queue, logging the reading, keep some notes",
     version=settings.API_VERSION,
@@ -209,7 +236,7 @@ async def readiness():
 
 async def init() -> None:
     await database.create_db()
-    await manticoresearch.init()
+    await manticoresearch.reconcile()
 
 
 if __name__ == "__main__":
