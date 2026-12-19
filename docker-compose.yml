@@ -1,5 +1,3 @@
-version: '3'
-
 x-db-img: &db-img
   image: postgres:18-alpine
 
