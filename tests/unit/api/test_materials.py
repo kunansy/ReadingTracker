@@ -447,7 +447,56 @@ async def test_titles_listing(client, mocker, path, db_function, titles, expecte
 
     assert response.status_code == 200
     assert response.json() == {"items": expected}
-    get_titles.assert_awaited_once_with()
+    if db_function == "get_titles":
+        get_titles.assert_awaited_once_with(material_ids=None)
+    else:
+        get_titles.assert_awaited_once_with()
+
+
+async def test_titles_listing_of_the_given_materials(client, mocker):
+    get_titles = _patch(mocker, "get_titles", return_value={factories.MATERIAL_ID: "A"})
+
+    response = await client.get(
+        f"{BASE}/titles",
+        params={
+            "material_ids": [
+                str(factories.MATERIAL_ID),
+                str(factories.OTHER_MATERIAL_ID),
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"items": {str(factories.MATERIAL_ID): "A"}}
+    get_titles.assert_awaited_once_with(
+        material_ids=[factories.MATERIAL_ID, factories.OTHER_MATERIAL_ID],
+    )
+
+
+@pytest.mark.parametrize(
+    "material_ids",
+    [["bad"], [str(factories.MATERIAL_ID)] * 51],
+    ids=["bad-uuid", "over-the-limit"],
+)
+async def test_titles_listing_rejects_invalid_material_ids(client, mocker, material_ids):
+    get_titles = _patch(mocker, "get_titles", return_value={})
+
+    response = await client.get(f"{BASE}/titles", params={"material_ids": material_ids})
+
+    assert response.status_code == 422
+    get_titles.assert_not_awaited()
+
+
+async def test_titles_listing_takes_the_limit_of_material_ids(client, mocker):
+    get_titles = _patch(mocker, "get_titles", return_value={})
+
+    response = await client.get(
+        f"{BASE}/titles",
+        params={"material_ids": [str(factories.MATERIAL_ID)] * 50},
+    )
+
+    assert response.status_code == 200
+    get_titles.assert_awaited_once()
 
 
 

@@ -3,7 +3,7 @@ import datetime as dt
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import HttpUrl
 
 from tracker.common import database
@@ -123,10 +123,18 @@ async def get_tags():
 @router.get(
     "/titles",
     response_model=schemas.ListMaterialTitlesResponse,
-    description="List all materials titles",
+    description="List materials titles",
 )
-async def list_titles():
-    titles = await db.get_titles()
+async def list_titles(
+    material_ids: Annotated[
+        list[UUID] | None,
+        Query(
+            max_length=schemas.MAX_TITLES_MATERIAL_IDS,
+            description="Only these materials; every material when omitted",
+        ),
+    ] = None,
+):
+    titles = await db.get_titles(material_ids=material_ids)
     return {
         "items": titles,
     }

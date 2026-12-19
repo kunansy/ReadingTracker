@@ -4693,8 +4693,33 @@
     },
     "/api/v1/materials/titles": {
       "get": {
-        "description": "List all materials titles",
+        "description": "List materials titles",
         "operationId": "list_titles_api_v1_materials_titles_get",
+        "parameters": [
+          {
+            "description": "Only these materials; every material when omitted",
+            "in": "query",
+            "name": "material_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these materials; every material when omitted",
+              "title": "Material Ids"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7552,6 +7577,44 @@
                 }
               ],
               "title": "Material Id"
+            }
+          },
+          {
+            "description": "First day, inclusive",
+            "in": "query",
+            "name": "from_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First day, inclusive",
+              "title": "From Date"
+            }
+          },
+          {
+            "description": "Last day, inclusive",
+            "in": "query",
+            "name": "to_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last day, inclusive",
+              "title": "To Date"
             }
           },
           {

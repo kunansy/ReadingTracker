@@ -1,7 +1,8 @@
+import datetime as dt
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from tracker.common.pagination import PageParams
 from tracker.reading_log import db, schemas
@@ -14,8 +15,21 @@ router = APIRouter(prefix="/reading_logs", tags=["reading-logs-api"])
 async def list_reading_logs(
     params: Annotated[PageParams, Depends()],
     material_id: UUID | None = None,
+    from_date: Annotated[
+        dt.date | None,
+        Query(description="First day, inclusive"),
+    ] = None,
+    to_date: Annotated[dt.date | None, Query(description="Last day, inclusive")] = None,
 ):
-    page = await db.list_log_records_page(material_id=material_id, params=params)
+    if from_date and to_date and from_date > to_date:
+        raise HTTPException(status_code=400, detail="from_date is after to_date")
+
+    page = await db.list_log_records_page(
+        material_id=material_id,
+        from_date=from_date,
+        to_date=to_date,
+        params=params,
+    )
     return {
         "items": page.items,
         "next_token": page.next_token,

@@ -73,6 +73,8 @@ async def list_log_records(
 async def list_log_records_page(
     *,
     material_id: UUID | None,
+    from_date: dt.date | None = None,
+    to_date: dt.date | None = None,
     params: pagination.PageParams,
 ) -> pagination.Page[LogRecord]:
     logger.debug("Getting log records page")
@@ -80,10 +82,16 @@ async def list_log_records_page(
         params,
         default_order=pagination.Order.DESC,
         material_id=material_id,
+        from_date=from_date,
+        to_date=to_date,
     )
 
     return await pagination.fetch_page(
-        _list_log_records_stmt(material_id=material_id),
+        _list_log_records_stmt(
+            material_id=material_id,
+            from_date=from_date,
+            to_date=to_date,
+        ),
         key=pagination.Keyset(
             (
                 pagination.date_key(models.ReadingLog.c.date),

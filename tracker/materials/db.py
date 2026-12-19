@@ -2,7 +2,7 @@ import asyncio
 import datetime as dt
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Final, cast
 from uuid import UUID
@@ -490,10 +490,15 @@ async def get_authors() -> tuple[str]:
     return authors
 
 
-async def get_titles() -> dict[UUID, str]:
+async def get_titles(*, material_ids: Sequence[UUID] | None = None) -> dict[UUID, str]:
+    """Titles of the given materials, or of all of them when no ids are given."""
     logger.info("Getting material titles")
 
     stmt = sa.select(models.Materials.c.material_id, models.Materials.c.title)
+    if material_ids is not None:
+        stmt = stmt.where(
+            models.Materials.c.material_id.in_([str(id_) for id_ in material_ids]),
+        )
 
     async with database.session() as ses:
         return {row.material_id: row.title for row in (await ses.execute(stmt)).all()}

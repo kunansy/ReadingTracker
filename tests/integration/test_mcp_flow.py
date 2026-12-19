@@ -97,6 +97,14 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         assert reading["statistics"][0]["remaining_pages"] == 8
         log = await tools("list_reading_log", material_id=material_id)
         assert [(r["count"], r["date"]) for r in log["items"]] == [(12, started_at)]
+        assert log["titles"] == {material_id: "The Book"}
+        in_span = await tools("list_reading_log", from_date=started_at, to_date=started_at)
+        assert [r["count"] for r in in_span["items"]] == [12]
+        after = await tools("list_reading_log", from_date=today.isoformat())
+        assert (after["items"], after["titles"]) == ([], {})
+        assert "from_date is after to_date" in await tools.error(
+            "list_reading_log", from_date=today.isoformat(), to_date=started_at
+        )
 
         note_id = (
             await tools(
@@ -285,6 +293,8 @@ async def test_a_read_only_server_reads_as_a_read_only_user(user):
         tools = Tools(client)
 
         assert (await tools("list_queue"))["estimates"] == []
+        log = await tools("list_reading_log", from_date="2026-01-01")
+        assert (log["items"], log["titles"]) == ([], {})
         assert "Unknown tool: add_note" in await tools.error(
             "add_note", material_id=MISSING_ID, content="A note"
         )

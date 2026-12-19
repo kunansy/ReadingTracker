@@ -13,8 +13,9 @@ from tests.unit.tracker_mcp.conftest import call_tool
 from tests.unit.tracker_mcp.samples import SAMPLES
 from tracker.api.v1 import materials as materials_api
 from tracker.main import app
+from tracker.materials import schemas as materials_schemas
 from tracker_mcp.server import build_server
-from tracker_mcp.tools import materials as materials_tools
+from tracker_mcp.tools import materials as materials_tools, reading_log as log_tools
 
 
 def _without_patterns(node: Any) -> Any:
@@ -102,3 +103,8 @@ def test_the_parsers_cover_the_hosts_the_tracker_parses():
     assert set(parsers.values()) == {"habr", "youtube"}
     assert hosts_of("habr") == materials_api.HABR_HOSTS
     assert hosts_of("youtube") == youtube_hosts
+
+
+def test_a_batch_of_titles_is_the_most_ids_the_tracker_takes():
+    assert log_tools.TITLES_BATCH_SIZE == 50
+    assert materials_schemas.MAX_TITLES_MATERIAL_IDS == 50

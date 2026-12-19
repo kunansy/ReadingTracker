@@ -24,6 +24,10 @@ from tracker.models import enums, models
 from tracker.models.enums import MaterialTypesEnum
 
 
+# A hundred ids would not fit the request line that gunicorn takes by default.
+MAX_TITLES_MATERIAL_IDS: typing.Final[int] = 50
+
+
 class GetMaterialItem(CustomBaseModel):
     material_id: UUID
     title: str
