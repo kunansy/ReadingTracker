@@ -1,12 +1,14 @@
 import asyncio
 import datetime as dt
-from collections.abc import Iterable
-from typing import Any, NamedTuple
+from collections.abc import AsyncGenerator, Collection, Iterable
+from contextlib import asynccontextmanager
+from typing import Any, Final, NamedTuple
 from uuid import UUID
 
 import sqlalchemy.sql as sa
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy.engine import Row
+from sqlalchemy.ext.asyncio import AsyncSession
 lazy import networkx as nx
 lazy from pyvis.network import Network
 
@@ -30,8 +32,8 @@ class Note(CustomBaseModel):
     tags: list[str]
     is_deleted: bool
     note_number: int
-    # only for listing/one-page view
-    links_count: int | None = None
+    sort_key: str
+    links_count: int
 
     @property
     def content_md(self) -> str:
@@ -56,6 +58,10 @@ class Note(CustomBaseModel):
 
     def __str__(self) -> str:
         return schemas.demark_note(self.content)
+
+
+# Any constant: it only has to differ from the other advisory locks of the database.
+_SEARCH_RECONCILE_LOCK_ID: Final[int] = 7_306_001
 
 
 def _to_note(row: Row) -> Note:
@@ -98,11 +104,9 @@ def _get_note_stmt(
     material_id: UUID | str | None = None,
     link_id: UUID | str | None = None,
 ) -> sa.Select:
-    links_count_query = "(select count(1) as links_count from notes where link_id = n.note_id and not is_deleted)"  # noqa: E501
-
     notes_model = models.Notes.alias("n")
     stmt = (
-        sa.select(notes_model, sa.text(links_count_query))
+        sa.select(notes_model)
         .where(~notes_model.c.is_deleted)
         .order_by(notes_model.c.note_number)
     )
@@ -194,7 +198,13 @@ async def insert_note(
 
     stmt = models.Notes.insert().values(values)
 
-    async with database.session() as ses:
+    # Under REPEATABLE READ, adding to a count another transaction has just changed
+    # fails; under READ COMMITTED the update waits for the row.
+    async with database.transaction(
+        isolation_level=database.IsolationLevel.READ_COMMITTED,
+    ) as ses:
+        if link_id:
+            await _shift_links_count(ses, link_id, 1)
         result = await ses.execute(stmt)
 
     database.check_inserted_one(result, entity="Note")
@@ -234,7 +244,19 @@ async def update_note(
 
     stmt = models.Notes.update().values(values).where(models.Notes.c.note_id == note_id)
 
-    async with database.session() as ses:
+    async with database.transaction(
+        isolation_level=database.IsolationLevel.READ_COMMITTED,
+    ) as ses:
+        current = await _lock_note(ses, note_id)
+        previous_link_id = current.link_id if current else None
+        # a deleted note is not counted in the note it links to
+        is_relinked = (
+            current is not None and not current.is_deleted and previous_link_id != link_id
+        )
+        if is_relinked and link_id:
+            await _shift_links_count(ses, link_id, 1)
+        if is_relinked and previous_link_id:
+            await _shift_links_count(ses, previous_link_id, -1)
         result = await ses.execute(stmt)
 
     database.check_updated_one(result, entity="Note", entity_id=note_id)
@@ -242,14 +264,46 @@ async def update_note(
     logger.debug("Note updated")
 
 
-async def _del_or_restore(*, note_id: UUID, is_deleted: bool) -> None:
-    values = {"is_deleted": is_deleted}
-    stmt = models.Notes.update().values(values).where(models.Notes.c.note_id == note_id)
+async def _lock_note(ses: AsyncSession, note_id: UUID) -> Row | None:
+    stmt = (
+        sa.select(models.Notes.c.link_id, models.Notes.c.is_deleted)
+        .where(models.Notes.c.note_id == note_id)
+        .with_for_update()
+    )
+    return (await ses.execute(stmt)).one_or_none()
 
-    async with database.session() as ses:
+
+async def _shift_links_count(ses: AsyncSession, note_id: UUID, delta: int) -> None:
+    # No rows-affected check: a link of old data may point to a note that is gone.
+    stmt = (
+        models.Notes.update()
+        .values(links_count=models.Notes.c.links_count + delta)
+        .where(models.Notes.c.note_id == note_id)
+    )
+    await ses.execute(stmt)
+
+
+async def _del_or_restore(*, note_id: UUID, is_deleted: bool) -> Note:
+    stmt = (
+        models.Notes.update()
+        .values(is_deleted=is_deleted)
+        .where(models.Notes.c.note_id == note_id)
+        .returning(models.Notes)
+    )
+
+    async with database.transaction(
+        isolation_level=database.IsolationLevel.READ_COMMITTED,
+    ) as ses:
+        current = await _lock_note(ses, note_id)
+        link_id = current.link_id if current else None
+        is_changed = current is not None and current.is_deleted != is_deleted
+        if is_changed and link_id:
+            await _shift_links_count(ses, link_id, -1 if is_deleted else 1)
         result = await ses.execute(stmt)
+        row = result.one_or_none()
 
     database.check_updated_one(result, entity="Note", entity_id=note_id)
+    return Note.model_validate(row, from_attributes=True)
 
 
 async def is_link_cyclic(*, note_id: UUID, link_id: UUID) -> bool:
@@ -293,16 +347,40 @@ async def count_links_to(*, note_id: UUID) -> int:
         return await ses.scalar(stmt) or 0
 
 
-async def delete_note(*, note_id: UUID) -> None:
+async def delete_note(*, note_id: UUID) -> Note:
     logger.debug("Deleting note_id='%s'", note_id)
-    await _del_or_restore(note_id=note_id, is_deleted=True)
+    note = await _del_or_restore(note_id=note_id, is_deleted=True)
     logger.debug("Note deleted")
+    return note
 
 
-async def restore_note(*, note_id: UUID) -> None:
+async def restore_note(*, note_id: UUID) -> Note:
     logger.debug("Restoring note_id='%s'", note_id)
-    await _del_or_restore(note_id=note_id, is_deleted=False)
+    note = await _del_or_restore(note_id=note_id, is_deleted=False)
     logger.debug("Note restored")
+    return note
+
+
+async def get_notes_by_ids(note_ids: Collection[UUID]) -> list[Note]:
+    stmt = _get_note_stmt()
+    stmt = stmt.where(stmt.selected_columns.note_id.in_(note_ids))
+
+    async with database.session() as ses:
+        rows = (await ses.execute(stmt)).all()
+
+    return [_to_note(row) for row in rows]
+
+
+@asynccontextmanager
+async def search_reconcile_lock() -> AsyncGenerator[bool]:
+    """Whether this worker is the one to reconcile the search index.
+
+    The lock is held until the block ends; the other workers find it taken.
+    """
+    stmt = sa.select(sa.func.pg_try_advisory_xact_lock(_SEARCH_RECONCILE_LOCK_ID))
+
+    async with database.session() as ses:
+        yield bool(await ses.scalar(stmt))
 
 
 def _note_tag() -> sa.ColumnElement[str]:

@@ -10,7 +10,7 @@ from tests.integration import factories, helpers
 from tracker.common import database, manticoresearch
 from tracker.common.pagination import Order, Page, PageParams
 from tracker.models import models
-from tracker.notes import db as notes_db, listing
+from tracker.notes import db as notes_db, listing, search as notes_search
 
 
 pytestmark = pytest.mark.usefixtures("manticore")
@@ -25,7 +25,7 @@ def _search(**filters) -> Fetch:
 
     async def fetch(params: PageParams) -> Page[notes_db.Note]:
         # the tests write to the database only; the search reads the index
-        await manticoresearch.reconcile()
+        await notes_search.reconcile()
         return await listing.search_notes_page(**kwargs, params=params)
 
     return fetch
@@ -573,18 +573,6 @@ async def test_links_page_is_read_from_the_links_index_without_sorting(order):
     ), next_plan
 
 
-async def test_links_count_subquery_reads_the_links_index():
-    target, _ = await _insert_links(5)
-
-    plan = await _plan_of(_links(target), PageParams(page_size=2))
-
-    assert "Seq Scan on notes" not in plan, plan
-    assert re.search(
-        r"Index (Only )?Scan using ix_notes_link_id_note_number_sort_key on notes\b", plan
-    ), plan
-    assert "Index Cond: (link_id = n.note_id)" in plan, plan
-
-
 @pytest.mark.parametrize("name", LISTINGS)
 async def test_token_with_a_lone_surrogate_cursor_is_rejected_as_invalid(name):
     fetch, _ = await _listing(name, 3)
@@ -619,7 +607,7 @@ async def test_search_page_holds_the_notes_of_the_database():
         page=42,
         tags=["a", "b"],
     )
-    expected = await notes_db.get_note(note_id=note_id)
+    expected = notes_search._to_document(await notes_db.get_note(note_id=note_id))
 
     page = await _search(query="собака", tags={"a"})(PageParams())
 

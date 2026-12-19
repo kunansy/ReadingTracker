@@ -30,6 +30,8 @@ def _note(
         tags=tags or set(),
         is_deleted=False,
         note_number=1,
+        sort_key="key",
+        links_count=0,
     )
 
 

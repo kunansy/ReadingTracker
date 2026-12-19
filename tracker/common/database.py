@@ -2,6 +2,7 @@ import asyncio
 import datetime as dt
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from enum import StrEnum
 from typing import Any, Final, cast
 from uuid import UUID
 
@@ -108,9 +109,26 @@ def check_state_changed(result: Result[Any], *, msg: str) -> None:
         raise ConflictException(msg)
 
 
+class IsolationLevel(StrEnum):
+    READ_UNCOMMITTED = "READ UNCOMMITTED"
+    READ_COMMITTED = "READ COMMITTED"
+    REPEATABLE_READ = "REPEATABLE READ"
+    SERIALIZABLE = "SERIALIZABLE"
+
+
 @asynccontextmanager
-async def session(**kwargs) -> AsyncGenerator[AsyncSession]:
-    new_session = AsyncSession(**kwargs, bind=engine)
+async def session(
+    *,
+    isolation_level: IsolationLevel | None = None,
+    **kwargs,
+) -> AsyncGenerator[AsyncSession]:
+    """Open a session, at `isolation_level` instead of the level of the engine."""
+    bind = (
+        engine.execution_options(isolation_level=isolation_level.value)
+        if isolation_level
+        else engine
+    )
+    new_session = AsyncSession(**kwargs, bind=bind)
     try:
         yield new_session
         await new_session.commit()

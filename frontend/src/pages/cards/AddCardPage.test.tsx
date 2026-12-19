@@ -30,7 +30,6 @@ function note(noteId: string, content: string): SearchNotesItem {
     chapter_int: 1,
     page: 7,
     links_count: 0,
-    is_deleted: false,
   };
 }
 

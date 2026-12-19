@@ -1598,10 +1598,6 @@
             "title": "Content",
             "type": "string"
           },
-          "is_deleted": {
-            "title": "Is Deleted",
-            "type": "boolean"
-          },
           "link_id": {
             "anyOf": [
               {
@@ -1668,8 +1664,7 @@
           "chapter",
           "chapter_int",
           "page",
-          "links_count",
-          "is_deleted"
+          "links_count"
         ],
         "title": "SearchNotesItem",
         "type": "object"

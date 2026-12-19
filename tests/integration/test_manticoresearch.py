@@ -1,14 +1,13 @@
+import asyncio
 import datetime
+import itertools
 import uuid
 from typing import Any
 
 import pytest
 
-from tests.integration import factories
 from tracker.common import manticoresearch, settings, sort_keys
-from tracker.common.manticoresearch import NotesFilter
-from tracker.models import models
-from tracker.notes import db as notes_db
+from tracker.common.manticoresearch import NotesFilter, ReconcileReport
 
 
 ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30)  # noqa: DTZ001
@@ -18,6 +17,8 @@ READY_UPTIME_SECONDS = 5
 MATERIAL_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 OTHER_MATERIAL_ID = uuid.UUID("22222222-2222-4222-8222-222222222222")
 EVERYTHING = NotesFilter()
+# The number of a note is the id of its document: every note gets its own.
+_NOTE_NUMBERS = itertools.count(1)
 
 
 def _note(content: str = ENGLISH, **fields: Any) -> manticoresearch.Note:
@@ -29,10 +30,10 @@ def _note(content: str = ENGLISH, **fields: Any) -> manticoresearch.Note:
         "chapter": "1",
         "page": 1,
         "tags": [],
-        "is_deleted": False,
-        "note_number": 1,
+        "links_count": 0,
         **fields,
     }
+    values.setdefault("note_number", next(_NOTE_NUMBERS))
     values.setdefault(
         "sort_key",
         sort_keys.note_sort_key(
@@ -76,16 +77,6 @@ async def _found(query: str) -> set[uuid.UUID]:
     return {note.note_id for note in await _search(NotesFilter(query=query))}
 
 
-async def _database_note(note_id: uuid.UUID) -> manticoresearch.Note:
-    note = await manticoresearch._get_note(note_id=note_id)
-    assert note is not None
-    return note
-
-
-def _at_seconds(note: manticoresearch.Note) -> manticoresearch.Note:
-    return note.model_copy(update={"added_at": note.added_at.replace(microsecond=0)})
-
-
 async def test_table_starts_empty(manticore):
     assert await _stored() == {}
 
@@ -99,6 +90,7 @@ async def test_upsert_stores_every_column(manticore):
         page=42,
         tags=["it's", "с пробелом", 'q"uote'],
         note_number=7,
+        links_count=3,
     )
 
     await manticoresearch.upsert(note)
@@ -124,6 +116,29 @@ async def test_upsert_replaces_the_document_of_the_note(manticore):
     assert await _stored() == {note.note_id: "Cats sleep.", other: "Dogs sleep."}
     assert await _found("dog") == {other}
     assert await _found("cat") == {note.note_id}
+
+
+async def test_upsert_replaces_a_document_whose_note_id_changed(manticore):
+    await _insert(ENGLISH, note_number=5)
+    note = _note("Cats sleep.", note_number=5)
+
+    await manticoresearch.upsert(note)
+
+    assert await _stored() == {note.note_id: "Cats sleep."}
+
+
+async def test_concurrent_upserts_of_a_note_leave_one_document(manticore):
+    note = _note(ENGLISH)
+    versions = [
+        note.model_copy(update={"content": f"Dogs sleep {index}."}) for index in range(5)
+    ]
+
+    await asyncio.gather(*(manticoresearch.upsert(version) for version in versions))
+
+    [found] = await _search()
+    assert found.note_id == note.note_id
+    assert found.content in {version.content for version in versions}
+    assert await manticoresearch.count(EVERYTHING) == 1
 
 
 async def test_upsert_without_notes_does_not_reach_manticore():
@@ -240,15 +255,6 @@ async def test_search_understands_the_manticore_or_operator(manticore):
     await _insert("Birds sleep.")
 
     assert await _found("dog | cat") == {dog, cat}
-
-
-async def test_search_skips_deleted_notes(manticore):
-    live = await _insert("Dogs sleep.")
-    await _insert("Dogs run.", is_deleted=True, page=2)
-
-    assert [note.note_id for note in await _search()] == [live]
-    assert await _found("dog") == {live}
-    assert await manticoresearch.count(EVERYTHING) == 1
 
 
 async def test_search_filters_by_material(manticore):
@@ -370,7 +376,6 @@ async def test_distinct_chapters_follow_the_listing_order(manticore):
     await _insert(chapter="2", page=7)
     await _insert(chapter="2", page=3)
     await _insert(chapter="1", page=1, material_id=OTHER_MATERIAL_ID)
-    await _insert(chapter="3", page=1, is_deleted=True)
 
     chapters = await manticoresearch.distinct_chapters(EVERYTHING)
 
@@ -398,38 +403,12 @@ async def test_distinct_chapters_exceed_the_manticore_default_limit(manticore):
     assert chapters == {MATERIAL_ID: [str(chapter) for chapter in range(1, 31)]}
 
 
-async def test_links_count_counts_the_live_links_of_every_note(manticore):
-    target, other, lonely = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    await _insert(link_id=target, page=1)
-    await _insert(link_id=target, page=2)
-    await _insert(link_id=target, page=3, is_deleted=True)
-    await _insert(link_id=other, page=4)
-    await _insert(link_id=uuid.uuid4(), page=5)
-
-    counts = await manticoresearch.links_count([target, other, lonely])
-
-    assert counts == {target: 2, other: 1}
-
-
-async def test_links_count_exceeds_the_manticore_default_limit(manticore):
-    targets = [uuid.uuid4() for _ in range(30)]
-    await manticoresearch.upsert(
-        *(_note(link_id=target, page=page) for page, target in enumerate(targets)),
-    )
-
-    assert await manticoresearch.links_count(targets) == dict.fromkeys(targets, 1)
-
-
-async def test_links_count_without_notes_does_not_reach_manticore():
-    assert await manticoresearch.links_count([]) == {}
-
-
-@pytest.mark.parametrize("as_type", [uuid.UUID, str], ids=["uuid", "str"])
-async def test_delete_removes_only_the_given_note(manticore, as_type):
-    note_id = await _insert(ENGLISH)
+async def test_delete_removes_only_the_given_notes(manticore):
+    first = await _insert(ENGLISH)
+    second = await _insert("Cats sleep.")
     other = await _insert("Dogs sleep.")
 
-    await manticoresearch.delete(as_type(str(note_id)))
+    await manticoresearch.delete(first, second)
 
     assert await _stored() == {other: "Dogs sleep."}
     assert await _found("dog") == {other}
@@ -443,279 +422,131 @@ async def test_delete_of_a_missing_note_changes_nothing(manticore):
     assert await _stored() == {note_id: ENGLISH}
 
 
-async def test_sync_note_copies_the_row_of_the_database(manticore):
-    material_id = await factories.insert_material()
-    target = await factories.insert_note(material_id=material_id)
-    note_id = await factories.insert_note(
-        material_id=material_id,
-        content=RUSSIAN,
-        title="Заголовок",
-        link_id=target,
-        chapter="Глава 3",
-        page=42,
-        tags=["a", "b"],
-    )
-
-    await manticoresearch.sync_note(note_id=note_id)
-
-    assert await _search() == [_at_seconds(await _database_note(note_id))]
-
-
-async def test_sync_note_replaces_a_stale_document(manticore):
-    material_id = await factories.insert_material()
-    note_id = await factories.insert_note(material_id=material_id, content=ENGLISH)
-    await manticoresearch.sync_note(note_id=note_id)
-    await factories.set_columns(models.Notes, note_id, content="Cats sleep.")
-
-    await manticoresearch.sync_note(note_id=note_id)
-
-    assert await _stored() == {note_id: "Cats sleep."}
-
-
-async def test_sync_note_keeps_a_deleted_note_out_of_the_search(manticore):
-    material_id = await factories.insert_material()
-    note_id = await factories.insert_note(material_id=material_id)
-    await manticoresearch.sync_note(note_id=note_id)
-    await notes_db.delete_note(note_id=note_id)
-
-    await manticoresearch.sync_note(note_id=note_id)
-
-    assert await _stored() == {note_id: "Note content."}
-    assert await _search() == []
-
-    await notes_db.restore_note(note_id=note_id)
-    await manticoresearch.sync_note(note_id=note_id)
-
-    assert [note.note_id for note in await _search()] == [note_id]
-
-
-async def test_sync_note_removes_the_document_of_a_missing_note(manticore):
-    note_id = await _insert(ENGLISH)
-
-    await manticoresearch.sync_note(note_id=note_id)
-
-    assert await _stored() == {}
+async def test_delete_without_notes_does_not_reach_manticore():
+    # no `manticore` fixture: the configured port is unreachable
+    await manticoresearch.delete()
 
 
 async def _stored_notes() -> list[manticoresearch.Note]:
     async with manticoresearch._cursor() as cur:
         await cur.execute(
             f"SELECT {manticoresearch._COLUMNS_SQL} FROM notes "  # noqa: S608
-            "ORDER BY sort_key ASC LIMIT 1000",
+            "ORDER BY id ASC LIMIT 1000",
         )
         return [manticoresearch._from_row(row) for row in await cur.fetchall()]
 
 
-async def _database_notes() -> list[manticoresearch.Note]:
-    notes = [_at_seconds(note) for note in await manticoresearch._get_notes()]
-    return sorted(notes, key=lambda note: note.sort_key)
+async def test_reconcile_fills_an_empty_index_with_the_notes(manticore):
+    notes = [
+        _note(RUSSIAN, tags=["a"], links_count=2),
+        _note(ENGLISH),
+    ]
 
+    report = await manticoresearch.reconcile(notes)
 
-async def test_reconcile_fills_an_empty_index_with_every_note(manticore):
-    material_id = await factories.insert_material()
-    await factories.insert_note(material_id=material_id, content=RUSSIAN, tags=["a"])
-    second = await factories.insert_note(material_id=material_id, content=ENGLISH)
-    deleted = await factories.insert_note(
-        material_id=material_id,
-        content="Deleted dogs.",
-    )
-    await notes_db.delete_note(note_id=deleted)
-
-    report = await manticoresearch.reconcile()
-
-    assert report == manticoresearch.ReconcileReport(upserted=3, deleted=0)
-    assert await _stored_notes() == await _database_notes()
-    assert await _found("dog") == {second}
+    assert report == ReconcileReport(upserted=2, deleted=0)
+    assert await _stored_notes() == notes
+    assert await _found("dog") == {notes[1].note_id}
 
 
 async def test_reconcile_creates_a_missing_table(manticore):
     await manticoresearch._drop_table()
-    note_id = await factories.insert_note(
-        material_id=await factories.insert_material(),
-    )
+    note = _note()
 
-    await manticoresearch.reconcile()
+    await manticoresearch.reconcile([note])
 
-    assert await _stored() == {note_id: "Note content."}
+    assert await _stored() == {note.note_id: ENGLISH}
 
 
 async def test_reconcile_repairs_only_what_differs(manticore):
-    material_id = await factories.insert_material()
-    same = await factories.insert_note(material_id=material_id, content="Same.")
-    stale = await factories.insert_note(material_id=material_id, content=ENGLISH)
-    missing = await factories.insert_note(material_id=material_id, content="Missing.")
-    await manticoresearch.sync_note(note_id=same)
-    await manticoresearch.sync_note(note_id=stale)
-    await factories.set_columns(models.Notes, stale, content="Cats sleep.", tags=["a"])
+    same = _note("Same.")
+    stale = _note(ENGLISH)
+    recounted = _note("Linked.")
+    missing = _note("Missing.")
+    await manticoresearch.upsert(same, stale, recounted)
     extra = await _insert("Extra dogs of a previous index.")
+    fresh = stale.model_copy(update={"content": "Cats sleep.", "tags": ["a"]})
+    linked = recounted.model_copy(update={"links_count": 1})
 
-    report = await manticoresearch.reconcile()
+    report = await manticoresearch.reconcile([same, fresh, linked, missing])
 
-    assert report == manticoresearch.ReconcileReport(upserted=2, deleted=1)
-    assert await _stored() == {
-        same: "Same.",
-        stale: "Cats sleep.",
-        missing: "Missing.",
-    }
+    assert report == ReconcileReport(upserted=3, deleted=1)
     assert extra not in await _stored()
-    assert await _stored_notes() == await _database_notes()
-
-
-async def test_reconcile_picks_up_a_deleted_note(manticore):
-    note_id = await factories.insert_note(
-        material_id=await factories.insert_material(),
-    )
-    await manticoresearch.sync_note(note_id=note_id)
-    await notes_db.delete_note(note_id=note_id)
-
-    report = await manticoresearch.reconcile()
-
-    assert report == manticoresearch.ReconcileReport(upserted=1, deleted=0)
-    assert await _search() == []
-
-
-async def test_reconcile_removes_duplicated_documents(manticore):
-    note_id = await factories.insert_note(
-        material_id=await factories.insert_material(),
-    )
-    note = _at_seconds(await _database_note(note_id))
-    async with manticoresearch._cursor() as cur:
-        for _ in range(2):
-            await cur.execute(
-                manticoresearch.INSERT_QUERY,
-                manticoresearch._to_row(note),
-            )
-
-    report = await manticoresearch.reconcile()
-
-    assert report == manticoresearch.ReconcileReport(upserted=1, deleted=0)
-    assert await _stored_notes() == [note]
+    assert await _stored_notes() == [same, fresh, linked, missing]
 
 
 async def test_reconcile_twice_changes_nothing(manticore):
-    material_id = await factories.insert_material()
-    await factories.insert_note(
-        material_id=material_id,
-        content=RUSSIAN,
-        title="Заголовок",
-        tags=["it's", "с пробелом", 'q"uote'],
-    )
-    await factories.insert_note(material_id=material_id, content=ENGLISH)
-    await manticoresearch.reconcile()
+    notes = [
+        _note(RUSSIAN, title="Заголовок", tags=["it's", "с пробелом", 'q"uote']),
+        _note(ENGLISH, link_id=uuid.uuid4()),
+    ]
+    await manticoresearch.reconcile(notes)
 
-    report = await manticoresearch.reconcile()
+    report = await manticoresearch.reconcile(notes)
 
-    assert report == manticoresearch.ReconcileReport(upserted=0, deleted=0)
-    assert await _stored_notes() == await _database_notes()
+    assert report == ReconcileReport(upserted=0, deleted=0)
+    assert await _stored_notes() == notes
 
 
-async def test_reconcile_on_an_empty_database_empties_the_index(manticore):
+async def test_reconcile_without_notes_empties_the_index(manticore):
     await _insert(ENGLISH)
 
-    report = await manticoresearch.reconcile()
+    report = await manticoresearch.reconcile([])
 
-    assert report == manticoresearch.ReconcileReport(upserted=0, deleted=1)
+    assert report == ReconcileReport(upserted=0, deleted=1)
     assert await _stored() == {}
 
 
-async def test_reconcile_recreates_a_table_of_another_schema(manticore):
-    await manticoresearch._drop_table()
-    async with manticoresearch._cursor() as cur:
-        await cur.execute(
+@pytest.mark.parametrize(
+    ("create", "insert", "values"),
+    [
+        (
             "CREATE TABLE notes (note_id string, content text, added_at timestamp)",
-        )
-        await cur.execute(
             "INSERT INTO notes (note_id, content, added_at) VALUES (%s,%s,%s)",
             (str(uuid.uuid4()), "Old dogs.", 1),
-        )
-    note_id = await factories.insert_note(
-        material_id=await factories.insert_material(),
-    )
+        ),
+        (
+            # the table of the first copy of the notes: its ids are generated
+            "CREATE TABLE notes (note_id string, link_id string, material_id string, "
+            "title string, content text, added_at timestamp, chapter string, page int, "
+            "tags json, is_deleted bool, note_number int, sort_key string)",
+            "INSERT INTO notes (note_id, content, note_number) VALUES (%s,%s,%s)",
+            (str(uuid.uuid4()), "Old dogs.", 1),
+        ),
+        (
+            "CREATE TABLE notes (note_id string, link_id string, material_id string, "
+            "title string, content text, added_at timestamp, chapter string, page int, "
+            "tags json, is_deleted bool, sort_key string, links_count int)",
+            "INSERT INTO notes (id, note_id, content, is_deleted) VALUES (%s,%s,%s,%s)",
+            (1, str(uuid.uuid4()), "Deleted dogs.", 1),
+        ),
+    ],
+    ids=["first-schema", "generated-ids", "deleted-notes"],
+)
+async def test_reconcile_recreates_a_table_of_another_schema(
+    manticore, create, insert, values
+):
+    await manticoresearch._drop_table()
+    async with manticoresearch._cursor() as cur:
+        await cur.execute(create)
+        await cur.execute(insert, values)
+    note = _note()
 
-    report = await manticoresearch.reconcile()
+    report = await manticoresearch.reconcile([note])
 
-    assert report == manticoresearch.ReconcileReport(upserted=1, deleted=0)
-    assert await _stored() == {note_id: "Note content."}
+    assert report == ReconcileReport(upserted=1, deleted=0)
+    assert await _stored_notes() == [note]
 
 
 async def test_reconcile_reads_the_index_in_batches(manticore, mocker):
     mocker.patch.object(manticoresearch, "_SCAN_BATCH_SIZE", 2)
-    await manticoresearch.upsert(*(_note(page=page) for page in range(5)))
+    notes = [_note(page=page) for page in range(5)]
+    await manticoresearch.upsert(*notes)
 
-    report = await manticoresearch.reconcile()
+    report = await manticoresearch.reconcile(notes[:2])
 
-    assert report == manticoresearch.ReconcileReport(upserted=0, deleted=5)
-    assert await _stored() == {}
-
-
-async def test_get_notes_returns_every_note_with_the_deleted_ones():
-    material_id = await factories.insert_material()
-    note_id = await factories.insert_note(material_id=material_id, content=RUSSIAN)
-    deleted = await factories.insert_note(material_id=material_id)
-    await notes_db.delete_note(note_id=deleted)
-
-    notes = await manticoresearch._get_notes()
-
-    assert {note.note_id: note.is_deleted for note in notes} == {
-        note_id: False,
-        deleted: True,
-    }
-
-
-async def test_get_notes_on_an_empty_database_is_empty():
-    assert await manticoresearch._get_notes() == []
-
-
-async def test_get_note_returns_the_row_of_the_note():
-    material_id = await factories.insert_material()
-    await factories.insert_note(material_id=material_id)
-    note_id = await factories.insert_note(
-        material_id=material_id,
-        content=ENGLISH,
-        chapter="2",
-        page=5,
-        tags=["a"],
-    )
-    row = await factories.fetch_row(models.Notes, note_id)
-
-    note = await manticoresearch._get_note(note_id=note_id)
-
-    assert note == manticoresearch.Note(
-        note_id=note_id,
-        link_id=None,
-        material_id=material_id,
-        title=None,
-        content=ENGLISH,
-        added_at=row["added_at"],
-        chapter="2",
-        page=5,
-        tags=["a"],
-        is_deleted=False,
-        note_number=row["note_number"],
-        sort_key=row["sort_key"],
-    )
-
-
-async def test_get_note_returns_a_deleted_note():
-    note_id = await factories.insert_note(
-        material_id=await factories.insert_material(),
-    )
-    await notes_db.delete_note(note_id=note_id)
-
-    note = await manticoresearch._get_note(note_id=note_id)
-
-    assert note is not None
-    assert note.is_deleted is True
-
-
-async def test_get_note_of_a_missing_note_is_none():
-    assert await manticoresearch._get_note(note_id=uuid.uuid4()) is None
-
-
-async def test_autocompletion_skips_deleted_notes(manticore):
-    await _insert(ENGLISH, is_deleted=True)
-
-    assert await manticoresearch.autocompletion(query="dog") == []
+    assert report == ReconcileReport(upserted=0, deleted=3)
+    assert await _stored_notes() == notes[:2]
 
 
 @pytest.mark.parametrize(

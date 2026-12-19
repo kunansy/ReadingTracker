@@ -23,18 +23,13 @@ vi.mock("../../api/client", async (importOriginal) => {
 
 const MATERIAL_ID = "m1";
 const ACTIVE_NOTE_ID = "note-active";
-const DELETED_NOTE_ID = "note-deleted";
+const OTHER_NOTE_ID = "note-other";
 const LINKED_NOTE_ID = "note-linked";
 
 type Reply = { status: number; body?: unknown };
 type ActionReplies = Record<string, Reply>;
 
-function note(
-  noteId: string,
-  isDeleted: boolean,
-  tags: string[] = [],
-  linkId: string | null = null,
-) {
+function note(noteId: string, tags: string[] = [], linkId: string | null = null) {
   return {
     note_id: noteId,
     material_id: MATERIAL_ID,
@@ -46,12 +41,11 @@ function note(
     chapter_int: 1,
     page: 1,
     links_count: 0,
-    is_deleted: isDeleted,
   };
 }
 
 const SEARCH_RESPONSE = {
-  notes: [note(ACTIVE_NOTE_ID, false, ["тег"], LINKED_NOTE_ID), note(DELETED_NOTE_ID, true)],
+  notes: [note(ACTIVE_NOTE_ID, ["тег"], LINKED_NOTE_ID), note(OTHER_NOTE_ID)],
   total_count: 2,
   chapters: { [MATERIAL_ID]: ["1"] },
   next_token: null,
@@ -268,17 +262,6 @@ describe("SearchNotesPage note actions", () => {
       expect(actionCalls(fetchMock)).toEqual([`DELETE /api/v1/notes/${ACTIVE_NOTE_ID}`]);
     });
     expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("restores a deleted note through the API", async () => {
-    const fetchMock = stubFetch();
-    renderPage();
-
-    await pickMenuItem(DELETED_NOTE_ID, "Restore");
-
-    await waitFor(() => {
-      expect(actionCalls(fetchMock)).toEqual([`POST /api/v1/notes/${DELETED_NOTE_ID}/restore`]);
-    });
   });
 
   it("shows a delete failure until it is dismissed", async () => {

@@ -68,7 +68,6 @@ function labelsForMaterialType(t: string | undefined) {
 interface NoteMenuTarget {
   note_id: string;
   material_id: string;
-  is_deleted?: boolean;
   has_cards?: boolean;
   cards_count?: number;
 }
@@ -141,7 +140,7 @@ export function SearchNotesPage() {
     return m;
   }, [grouped, pagination.offset]);
 
-  const { deleteNote, restoreNote, error: actionError, dismissError } = useNoteActions();
+  const { deleteNote, error: actionError, dismissError } = useNoteActions();
   const queryClient = useQueryClient();
   const [copyError, setCopyError] = useState<string | null>(null);
 
@@ -170,21 +169,12 @@ export function SearchNotesPage() {
           },
         },
       ];
-      if (note.is_deleted) {
-        items.push({
-          label: "Restore",
-          action: () => {
-            restoreNote(note.note_id);
-          },
-        });
-      } else {
-        items.push({
-          label: "Delete",
-          action: () => {
-            deleteNote(note.note_id);
-          },
-        });
-      }
+      items.push({
+        label: "Delete",
+        action: () => {
+          deleteNote(note.note_id);
+        },
+      });
       items.push({
         label: "Add card",
         action: () => {
@@ -201,7 +191,7 @@ export function SearchNotesPage() {
       }
       return items;
     },
-    [deleteNote, navigate, restoreNote],
+    [deleteNote, navigate],
   );
 
   const hintsQ = useQuery({

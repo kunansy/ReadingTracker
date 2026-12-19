@@ -330,6 +330,50 @@ async def test_transaction_begins_inside_session_and_commits(
     fake_session.close.assert_awaited_once_with()
 
 
+async def test_session_at_an_isolation_level_binds_to_the_engine_at_that_level(
+    mocker, real_database_api
+):
+    ses = _FakeSession(mocker)
+    session_class = mocker.patch.object(database, "AsyncSession", return_value=ses)
+    engine = mocker.patch.object(database, "engine")
+
+    async with real_database_api.session(
+        isolation_level=database.IsolationLevel.READ_COMMITTED,
+        autoflush=False,
+    ):
+        pass
+
+    engine.execution_options.assert_called_once_with(isolation_level="READ COMMITTED")
+    session_class.assert_called_once_with(
+        autoflush=False, bind=engine.execution_options.return_value
+    )
+
+
+async def test_transaction_passes_the_isolation_level_to_session(
+    mocker, monkeypatch, real_database_api
+):
+    ses = _FakeSession(mocker)
+    mocker.patch.object(database, "AsyncSession", return_value=ses)
+    engine = mocker.patch.object(database, "engine")
+    monkeypatch.setattr(database, "session", real_database_api.session)
+
+    async with real_database_api.transaction(
+        isolation_level=database.IsolationLevel.SERIALIZABLE
+    ):
+        assert ses.begin_events == ["enter"]
+
+    engine.execution_options.assert_called_once_with(isolation_level="SERIALIZABLE")
+
+
+def test_isolation_levels_are_the_ones_the_settings_accept():
+    assert [level.value for level in database.IsolationLevel] == [
+        "READ UNCOMMITTED",
+        "READ COMMITTED",
+        "REPEATABLE READ",
+        "SERIALIZABLE",
+    ]
+
+
 async def test_transaction_passes_kwargs_to_session(
     mocker, monkeypatch, real_database_api
 ):

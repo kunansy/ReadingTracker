@@ -2,7 +2,6 @@ import logging
 import os
 import subprocess
 import sys
-from contextlib import asynccontextmanager
 
 import orjson
 import pytest
@@ -12,10 +11,10 @@ from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
 from tests.unit.api import factories
-from tests.unit.helpers import compile_sql
 from tracker import main
 from tracker.common import database, manticoresearch
 from tracker.notes import db as notes_db
+from tracker.notes import search as notes_search
 from tracker.system import trends
 
 
@@ -350,7 +349,7 @@ async def test_init_creates_the_database_before_the_search_index(mocker):
         mocker.patch.object(database, "create_db", mocker.AsyncMock()), "create_db"
     )
     calls.attach_mock(
-        mocker.patch.object(manticoresearch, "reconcile", mocker.AsyncMock()),
+        mocker.patch.object(notes_search, "reconcile", mocker.AsyncMock()),
         "reconcile",
     )
 
@@ -363,7 +362,7 @@ async def test_init_stops_when_the_database_cannot_be_created(mocker):
     mocker.patch.object(
         database, "create_db", mocker.AsyncMock(side_effect=OSError("down"))
     )
-    reconcile = mocker.patch.object(manticoresearch, "reconcile", mocker.AsyncMock())
+    reconcile = mocker.patch.object(notes_search, "reconcile", mocker.AsyncMock())
 
     with pytest.raises(OSError, match="down"):
         await main.init()
@@ -371,68 +370,10 @@ async def test_init_stops_when_the_database_cannot_be_created(mocker):
     reconcile.assert_not_awaited()
 
 
-@pytest.fixture
-def reconcile_lock(mocker):
-    """The session `reconcile_search` takes the advisory lock in."""
-    session = mocker.Mock()
-    session.scalar = mocker.AsyncMock(return_value=True)
-
-    @asynccontextmanager
-    async def _session(**_kwargs):
-        yield session
-
-    mocker.patch.object(database, "session", _session)
-    return session
-
-
-async def test_reconcile_search_runs_under_the_advisory_lock(mocker, reconcile_lock):
-    reconcile = mocker.patch.object(manticoresearch, "reconcile", mocker.AsyncMock())
-
-    await main.reconcile_search()
-
-    reconcile.assert_awaited_once_with()
-    [lock] = reconcile_lock.scalar.await_args.args
-    assert compile_sql(lock) == (
-        f"SELECT pg_try_advisory_xact_lock({main._SEARCH_RECONCILE_LOCK_ID}) AS "
-        "pg_try_advisory_xact_lock_1"
-    )
-
-
-async def test_reconcile_search_is_left_to_the_worker_that_holds_the_lock(
-    mocker, reconcile_lock, tracker_log
-):
-    reconcile_lock.scalar.return_value = False
-    reconcile = mocker.patch.object(manticoresearch, "reconcile", mocker.AsyncMock())
-
-    await main.reconcile_search()
-
-    reconcile.assert_not_awaited()
-    assert tracker_log(logging.ERROR) == []
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        manticoresearch.ManticoreException("down"),
-        database.DatabaseException("down"),
-    ],
-    ids=["search", "database"],
-)
-async def test_reconcile_search_failure_is_logged_and_does_not_stop_the_start(
-    mocker, reconcile_lock, tracker_log, error
-):
-    mocker.patch.object(
-        manticoresearch, "reconcile", mocker.AsyncMock(side_effect=error)
-    )
-
-    await main.reconcile_search()
-
-    [record] = tracker_log(logging.ERROR)
-    assert record.getMessage() == "The search is not reconciled"
-
-
 async def test_application_reconciles_the_search_before_serving(mocker):
-    reconcile = mocker.patch.object(main, "reconcile_search", mocker.AsyncMock())
+    reconcile = mocker.patch.object(
+        notes_search, "reconcile_on_start", mocker.AsyncMock()
+    )
 
     async with main.app.router.lifespan_context(main.app):
         reconcile.assert_awaited_once_with()

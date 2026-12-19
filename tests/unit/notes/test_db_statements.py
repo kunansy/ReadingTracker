@@ -17,10 +17,6 @@ LINK_ID = UUID(int=3)
 
 BASE_WHERE = "WHERE NOT n.is_deleted"
 ORDER_BY = "ORDER BY n.note_number"
-LINKS_COUNT = (
-    "(select count(1) as links_count from notes "
-    "where link_id = n.note_id and not is_deleted)"
-)
 
 
 def _compile(stmt):
@@ -52,7 +48,8 @@ class TestGetNoteStmt:
         compiled = _compile(db._get_note_stmt())
         sql = str(compiled)
 
-        assert LINKS_COUNT in sql
+        assert "n.links_count" in sql
+        assert "count(" not in sql
         assert "FROM notes AS n" in sql
         assert sql.endswith(f"{BASE_WHERE} {ORDER_BY}")
         assert compiled.params == {}

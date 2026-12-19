@@ -18,6 +18,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0009,
     REVISION_0010,
     REVISION_0011,
+    REVISION_0012,
     in_rolled_back_migration,
 )
 from tracker.common import sort_keys
@@ -755,5 +756,111 @@ async def test_0011_downgrade_without_the_column_is_a_no_op():
         REVISION_0011.downgrade()
         REVISION_0011.downgrade()
         return _rows(conn, SESSION_VERSION_COLUMN)
+
+    assert await in_rolled_back_migration(check) == []
+
+
+LINKS_COUNT_COLUMN = sa.text(
+    "SELECT data_type, is_nullable, column_default FROM information_schema.columns "
+    "WHERE table_name = 'notes' AND column_name = 'links_count'",
+)
+
+
+def _link(conn: Connection, note_id: uuid.UUID, link_id: uuid.UUID, **values) -> None:
+    conn.execute(
+        models.Notes.update()
+        .values(link_id=link_id, **values)
+        .where(models.Notes.c.note_id == note_id),
+    )
+
+
+def _links_counts(conn: Connection) -> dict[uuid.UUID, int]:
+    return dict(_rows(conn, sa.text("SELECT note_id, links_count FROM notes")))
+
+
+async def test_0012_downgrade_drops_and_upgrade_adds_the_links_count():
+    def check(conn: Connection) -> tuple[list[tuple], list[tuple]]:
+        REVISION_0012.downgrade()
+        column_at_0011 = _rows(conn, LINKS_COUNT_COLUMN)
+        REVISION_0012.upgrade()
+        return column_at_0011, _rows(conn, LINKS_COUNT_COLUMN)
+
+    column_at_0011, column = await in_rolled_back_migration(check)
+
+    assert column_at_0011 == []
+    assert column == [("integer", "NO", "0")]
+
+
+async def test_0012_upgrade_counts_the_live_links_of_the_existing_notes():
+    def check(conn: Connection) -> tuple[dict[str, uuid.UUID], dict[uuid.UUID, int]]:
+        material_id = _insert_material(conn)
+        names = ("target", "other", "lonely", "live", "second", "deleted", "to_other")
+        ids = {name: _insert_note(conn, material_id=material_id) for name in names}
+        _link(conn, ids["live"], ids["target"])
+        _link(conn, ids["second"], ids["target"])
+        _link(conn, ids["deleted"], ids["target"], is_deleted=True)
+        _link(conn, ids["to_other"], ids["other"])
+        # the state a database of 0011 is in: no count is kept yet
+        REVISION_0012.downgrade()
+        REVISION_0012.upgrade()
+        return ids, _links_counts(conn)
+
+    ids, counts = await in_rolled_back_migration(check)
+
+    assert {name: counts[note_id] for name, note_id in ids.items()} == {
+        "target": 2,
+        "other": 1,
+        "lonely": 0,
+        "live": 0,
+        "second": 0,
+        "deleted": 0,
+        "to_other": 0,
+    }
+
+
+async def test_0012_upgrade_counts_the_links_to_a_deleted_note():
+    def check(conn: Connection) -> tuple[uuid.UUID, dict[uuid.UUID, int]]:
+        material_id = _insert_material(conn)
+        target = _insert_note(conn, material_id=material_id)
+        _link(conn, _insert_note(conn, material_id=material_id), target)
+        conn.execute(sa.text("UPDATE notes SET is_deleted = true WHERE link_id IS NULL"))
+        REVISION_0012.downgrade()
+        REVISION_0012.upgrade()
+        return target, _links_counts(conn)
+
+    target, counts = await in_rolled_back_migration(check)
+
+    assert counts[target] == 1
+
+
+async def test_0012_upgrade_of_an_empty_table_adds_the_column():
+    def check(conn: Connection) -> list[tuple]:
+        REVISION_0012.downgrade()
+        REVISION_0012.upgrade()
+        return _rows(conn, sa.text("SELECT count(*) FROM notes"))
+
+    assert await in_rolled_back_migration(check) == [(0,)]
+
+
+async def test_0012_upgrade_over_an_existing_column_repairs_the_counts():
+    def check(conn: Connection) -> tuple[uuid.UUID, uuid.UUID, dict[uuid.UUID, int]]:
+        material_id = _insert_material(conn)
+        target = _insert_note(conn, material_id=material_id)
+        unlinked = _insert_note(conn, material_id=material_id)
+        _link(conn, _insert_note(conn, material_id=material_id), target)
+        conn.execute(sa.text("UPDATE notes SET links_count = 9"))
+        REVISION_0012.upgrade()
+        return target, unlinked, _links_counts(conn)
+
+    target, unlinked, counts = await in_rolled_back_migration(check)
+
+    assert (counts[target], counts[unlinked]) == (1, 0)
+
+
+async def test_0012_downgrade_without_the_column_is_a_no_op():
+    def check(conn: Connection) -> list[tuple]:
+        REVISION_0012.downgrade()
+        REVISION_0012.downgrade()
+        return _rows(conn, LINKS_COUNT_COLUMN)
 
     assert await in_rolled_back_migration(check) == []

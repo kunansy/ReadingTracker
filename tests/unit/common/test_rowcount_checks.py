@@ -20,7 +20,7 @@ ENTITY_ID = UUID("1c2fc59d-5313-4615-9290-e8668abe2fc0")
 
 class _ZeroRowcountSession:
     async def execute(self, _stmt):
-        return SimpleNamespace(rowcount=0)
+        return SimpleNamespace(rowcount=0, one_or_none=lambda: None)
 
     def in_transaction(self) -> bool:
         return True
@@ -33,6 +33,7 @@ def zero_rowcount_session(mocker):
         yield _ZeroRowcountSession()
 
     mocker.patch("tracker.common.database.session", _session)
+    mocker.patch("tracker.common.database.transaction", _session)
 
 
 INSERTS = {
