@@ -1,0 +1,267 @@
+import datetime as dt
+from typing import Annotated, Any, Final, Literal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import Field
+
+from tracker_mcp.client import TrackerClient
+from tracker_mcp.tools.params import (
+    ADDITIVE,
+    DEFAULT_PAGE_SIZE,
+    OVERWRITING,
+    READ_ONLY,
+    READ_ONLY_OPEN_WORLD,
+    MaterialType,
+    NextToken,
+    Order,
+    PageSize,
+    Tags,
+    page_params,
+    tags_query,
+)
+
+
+_TITLES_PATHS: Final = {
+    "all": "/materials/titles",
+    "started": "/materials/read-titles",
+    "reading": "/materials/reading-titles",
+    "with_cards": "/materials/with-cards-titles",
+}
+_PARSERS: Final = {
+    "habr.com": "habr",
+    "habr.ru": "habr",
+    "youtube.com": "youtube",
+    "m.youtube.com": "youtube",
+    "youtu.be": "youtube",
+}
+
+type Pages = Annotated[
+    int,
+    Field(ge=1, description="Pages of a book, or minutes of a lecture or a course"),
+]
+
+
+def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_material_titles(
+        *,
+        scope: Literal["all", "started", "reading", "with_cards"] = "all",
+    ) -> dict[str, Any]:
+        """Map material ids to titles. Use it to find the id of a material by its name.
+
+        scope: all materials, the started ones (reading or completed), the ones being
+        read now, or the ones that have cards.
+        """
+        return await api.get(_TITLES_PATHS[scope])
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_queue(
+        *,
+        start_date: dt.date | None = None,
+        page_size: PageSize = DEFAULT_PAGE_SIZE,
+        next_token: NextToken = None,
+        order: Order = None,
+    ) -> dict[str, Any]:
+        """List the materials not started yet, in reading order.
+
+        Every item carries the estimated start and completion dates, counted from
+        start_date (today when omitted) with the mean reading speed per material type.
+        """
+        return await api.get(
+            "/materials/queue",
+            params={
+                "start_date": start_date.isoformat() if start_date else None,
+                **page_params(page_size=page_size, next_token=next_token, order=order),
+            },
+        )
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_reading(
+        *,
+        page_size: PageSize = DEFAULT_PAGE_SIZE,
+        next_token: NextToken = None,
+        order: Order = None,
+    ) -> dict[str, Any]:
+        """List the materials being read now with their reading statistics.
+
+        The statistics hold pages read, mean per day, lost days, remaining pages and
+        days, and the expected completion date.
+        """
+        return await api.get(
+            "/materials/reading",
+            params=page_params(page_size=page_size, next_token=next_token, order=order),
+        )
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_completed(
+        *,
+        material_type: MaterialType | None = None,
+        is_outlined: bool | None = None,
+        tags: Tags | None = None,
+        page_size: PageSize = DEFAULT_PAGE_SIZE,
+        next_token: NextToken = None,
+        order: Order = None,
+    ) -> dict[str, Any]:
+        """List the completed materials with their reading statistics.
+
+        A material must carry every given tag to match.
+        """
+        return await api.get(
+            "/materials/completed",
+            params={
+                "material_type": material_type,
+                "is_outlined": is_outlined,
+                "tags_query": tags_query(tags),
+                **page_params(page_size=page_size, next_token=next_token, order=order),
+            },
+        )
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_repeat_queue(
+        *,
+        only_outlined: bool = False,
+        page_size: PageSize = DEFAULT_PAGE_SIZE,
+        next_token: NextToken = None,
+        order: Order = None,
+    ) -> dict[str, Any]:
+        """List the completed materials that are due for a repeat, most overdue first.
+
+        Every item carries the counts of notes, cards and repeats, the date of the
+        last repeat and the priority.
+        """
+        return await api.get(
+            "/materials/repeat",
+            params={
+                "only_outlined": only_outlined,
+                **page_params(page_size=page_size, next_token=next_token, order=order),
+            },
+        )
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_material(material_id: UUID) -> dict[str, Any]:
+        """Get a material and its reading progress: pages read and days of reading."""
+        material = await api.get(f"/materials/{material_id}")
+        progress = await api.get(f"/materials/{material_id}/completion-info")
+        return {**material, "progress": progress}
+
+    @mcp.tool(annotations=READ_ONLY_OPEN_WORLD)
+    async def parse_material_link(link: str) -> dict[str, Any]:
+        """Read the title, the authors and the duration behind a Habr or YouTube link.
+
+        The reply is a draft for create_material; nothing is saved.
+        """
+        host = (urlsplit(link).hostname or "").removeprefix("www.")
+        if not (parser := _PARSERS.get(host)):
+            raise ToolError("Only Habr and YouTube links can be parsed")
+        return await api.post(f"/materials/parse/{parser}", json={"link": link})
+
+    @mcp.tool(annotations=ADDITIVE)
+    async def create_material(
+        *,
+        title: str,
+        authors: str,
+        pages: Pages,
+        material_type: MaterialType,
+        tags: Tags | None = None,
+        link: str | None = None,
+    ) -> dict[str, Any]:
+        """Add a material to the end of the reading queue."""
+        return await api.post(
+            "/materials/",
+            json={
+                "title": title,
+                "authors": authors,
+                "pages": pages,
+                "material_type": material_type,
+                "tags": tags or [],
+                "link": link,
+            },
+        )
+
+    @mcp.tool(annotations=OVERWRITING)
+    async def update_material(
+        *,
+        material_id: UUID,
+        title: str | None = None,
+        authors: str | None = None,
+        pages: Pages | None = None,
+        material_type: MaterialType | None = None,
+        tags: Tags | None = None,
+        link: str | None = None,
+        clear_link: bool = False,
+    ) -> dict[str, Any]:
+        """Change the given fields of a material; an omitted field keeps its value.
+
+        tags replaces the whole list. clear_link removes the link.
+        """
+        if clear_link and link is not None:
+            raise ToolError("Give either link or clear_link, not both")
+        current = (await api.get(f"/materials/{material_id}"))["material"]
+        changes = {
+            "title": title,
+            "authors": authors,
+            "pages": pages,
+            "material_type": material_type,
+            "tags": tags,
+            "link": link,
+        }
+        body = {
+            "material_id": str(material_id),
+            **{
+                name: current[name] if value is None else value
+                for name, value in changes.items()
+            },
+        }
+        if clear_link:
+            body["link"] = None
+
+        await api.patch(f"/materials/{material_id}", json=body)
+        return body
+
+    @mcp.tool(annotations=ADDITIVE)
+    async def start_material(
+        *,
+        material_id: UUID,
+        started_at: dt.date | None = None,
+    ) -> dict[str, Any]:
+        """Move a queued material to reading; started_at is today when omitted."""
+        await api.post(
+            f"/materials/{material_id}/start",
+            json={"started_at": started_at.isoformat() if started_at else None},
+        )
+        return {"material_id": str(material_id), "is_started": True}
+
+    @mcp.tool(annotations=ADDITIVE)
+    async def complete_material(
+        *,
+        material_id: UUID,
+        completed_at: dt.date | None = None,
+        is_outlined: bool = False,
+    ) -> dict[str, Any]:
+        """Mark a material being read as completed; completed_at is today when omitted.
+
+        The tracker refuses it until the reading log covers every page of the material.
+        """
+        await api.post(
+            f"/materials/{material_id}/complete",
+            json={
+                "completed_at": completed_at.isoformat() if completed_at else None,
+                "is_outlined": is_outlined,
+            },
+        )
+        return {"material_id": str(material_id), "is_completed": True}
+
+    @mcp.tool(annotations=ADDITIVE)
+    async def outline_material(material_id: UUID) -> dict[str, Any]:
+        """Mark a material as outlined: its notes are written in full."""
+        await api.post(f"/materials/{material_id}/outline")
+        return {"material_id": str(material_id), "is_outlined": True}
+
+    @mcp.tool(annotations=ADDITIVE)
+    async def repeat_material(material_id: UUID) -> dict[str, Any]:
+        """Record that a completed material was repeated today."""
+        await api.post(f"/materials/{material_id}/repeat")
+        return {"material_id": str(material_id), "is_repeated": True}

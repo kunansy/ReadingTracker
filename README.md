@@ -253,6 +253,33 @@ The same operations are available from the command line:
 A restore from the System page (`POST /api/v1/system/restore`) restarts the tracker workers itself, so none of them keeps
 connections to the replaced tables. After `--restore` from the command line, run `docker compose restart tracker-app`.
 
+### Optional: MCP server
+`tracker_mcp` lets an MCP client such as Claude Code read and write the tracker: the queue, the reading log,
+the notes, the cards and the statistics. Backups and restores are not exposed.
+
+It is a local stdio process that calls the same `/api/v1` as the frontend, so the tracker itself needs no change
+and publishes nothing new. It logs in with a user of its own, whose sessions are closed separately from yours:
+```shell
+# on the VM; on the debugging stand: make dev-user NAME=claude
+docker exec -it tracker-app python3 -m tracker.auth.cli create claude
+```
+
+Install the dependencies (`poetry install`), keep the password in the macOS Keychain and register the server:
+```shell
+security add-generic-password -s tracker-mcp -a claude -w
+
+claude mcp add tracker --scope user \
+  -e TRACKER_URL=https://<your-domain> -e TRACKER_USERNAME=claude -- \
+  sh -c 'TRACKER_PASSWORD=$(security find-generic-password -s tracker-mcp -w) \
+         exec poetry -C /path/to/ReadingTracker run python -m tracker_mcp'
+```
+
+`TRACKER_URL` must be `https://`, plain `http://` is accepted only for a loopback host such as the debugging stand.
+Over `http://` the tracker must run with `AUTH_COOKIE_SECURE=false`, as the debugging stand does: a `Secure` cookie
+is never sent back over plain HTTP.
+The server logs in on its first call and keeps the session cookie in memory. After a refused login it does not
+send the credentials again until it is restarted, so a wrong password costs one attempt towards the fail2ban limit.
+
 ## Architecture rules
 The backend keeps every store behind one module. `tests/unit/test_architecture.py` checks the rules.
 
