@@ -1,9 +1,7 @@
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
-from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from tracker_mcp.client import TrackerClient
@@ -16,17 +14,11 @@ from tracker_mcp.tools.params import (
     Order,
     PageSize,
     Tags,
+    ToolRegistry,
     page_params,
     tags_query,
 )
 
-
-# The note is hidden, not erased: restore_note brings it back.
-HIDING: Final = ToolAnnotations(
-    read_only_hint=False,
-    destructive_hint=True,
-    idempotent_hint=True,
-)
 
 _TAGS_PATHS: Final = {"notes": "/notes/tags", "materials": "/materials/tags"}
 
@@ -40,8 +32,8 @@ type LinkId = Annotated[
 ]
 
 
-def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
-    @mcp.tool(annotations=READ_ONLY)
+def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
+    @tools.tool(annotations=READ_ONLY)
     async def search_notes(
         *,
         query: str | None = None,
@@ -66,12 +58,12 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
             },
         )
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def get_note(note_id: UUID) -> dict[str, Any]:
         """Get a note with its full content."""
         return await api.get(f"/notes/{note_id}")
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def get_note_links(
         *,
         note_id: UUID,
@@ -88,12 +80,12 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
             },
         )
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def list_possible_note_links(note_id: UUID) -> dict[str, Any]:
         """List the notes a note could link to: the ones that share its tags."""
         return await api.get("/notes/possible-links", params={"note_id": str(note_id)})
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def list_tags(
         *,
         kind: Literal["notes", "materials"],
@@ -103,12 +95,14 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
         ] = None,
     ) -> dict[str, Any]:
         """List the tags in use. Reuse them when writing instead of inventing new ones."""
-        params = (
-            {"material_id": str(material_id)} if material_id and kind == "notes" else None
+        if material_id and kind != "notes":
+            raise ToolError("material_id applies to the tags of notes only")
+        return await api.get(
+            _TAGS_PATHS[kind],
+            params={"material_id": str(material_id) if material_id else None},
         )
-        return await api.get(_TAGS_PATHS[kind], params=params)
 
-    @mcp.tool(annotations=ADDITIVE)
+    @tools.tool(annotations=ADDITIVE)
     async def add_note(
         *,
         material_id: UUID,
@@ -122,7 +116,8 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
         """Add a note to a material.
 
         The tracker formats the content: pairs of straight quotes become «», ' -- '
-        becomes a dash and the first letter is capitalized.
+        becomes a dash and the first letter is capitalized. It refuses a content with
+        an odd number of straight quotes.
         """
         return await api.post(
             "/notes/add",
@@ -137,7 +132,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
             },
         )
 
-    @mcp.tool(annotations=OVERWRITING)
+    @tools.tool(annotations=OVERWRITING)
     async def update_note(
         *,
         note_id: UUID,
@@ -154,7 +149,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
         """Change the given fields of a note; an omitted field keeps its value.
 
         tags replaces the whole list. clear_title and clear_link remove the title
-        and the link.
+        and the link. The content is formatted as in add_note.
         """
         if clear_title and title is not None:
             raise ToolError("Give either title or clear_title, not both")
@@ -182,7 +177,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
         await api.patch(f"/notes/{note_id}", json=body)
         return {"note_id": str(note_id), **body}
 
-    @mcp.tool(annotations=HIDING)
+    @tools.tool(annotations=OVERWRITING)
     async def delete_note(note_id: UUID) -> dict[str, Any]:
         """Hide a note; restore_note brings it back.
 
@@ -192,7 +187,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
         await api.delete(f"/notes/{note_id}")
         return {"note_id": str(note_id), "is_deleted": True}
 
-    @mcp.tool(annotations=ADDITIVE)
+    @tools.tool(annotations=ADDITIVE)
     async def restore_note(note_id: UUID) -> dict[str, Any]:
         """Bring a deleted note back."""
         await api.post(f"/notes/{note_id}/restore")

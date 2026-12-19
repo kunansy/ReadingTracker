@@ -13,9 +13,17 @@ from tracker.models import models
 CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)  # noqa: DTZ001
 
 
-async def _add(username: str = "reader", password_hash: str = "hash") -> UUID:
+async def _add(
+    username: str = "reader",
+    password_hash: str = "hash",
+    *,
+    is_read_only: bool = False,
+) -> UUID:
     return await auth_db.add_user(
-        username=username, password_hash=password_hash, created_at=CREATED_AT
+        username=username,
+        password_hash=password_hash,
+        is_read_only=is_read_only,
+        created_at=CREATED_AT,
     )
 
 
@@ -28,6 +36,7 @@ async def test_added_user_is_stored_with_the_given_fields():
             "username": "reader",
             "password_hash": "hash",
             "session_version": 0,
+            "is_read_only": False,
             "created_at": CREATED_AT,
         },
     ]
@@ -100,19 +109,65 @@ async def _versions() -> list[tuple[str, int]]:
     return [(user["username"], user["session_version"]) for user in users]
 
 
-async def test_get_session_version_returns_the_version_of_that_user():
+async def test_get_session_state_returns_the_state_of_that_user():
     user_id = await _add()
-    other_id = await _add(username="other")
+    other_id = await _add(username="other", is_read_only=True)
     await auth_db.revoke_sessions(user_id=other_id, session_version=0)
 
-    assert await auth_db.get_session_version(user_id=user_id) == 0
-    assert await auth_db.get_session_version(user_id=other_id) == 1
+    assert await auth_db.get_session_state(user_id=user_id) == auth_db.SessionState(
+        session_version=0, is_read_only=False
+    )
+    assert await auth_db.get_session_state(user_id=other_id) == auth_db.SessionState(
+        session_version=1, is_read_only=True
+    )
 
 
-async def test_get_session_version_of_a_missing_user_is_none():
+async def test_get_session_state_of_a_missing_user_is_none():
     await _add()
 
-    assert await auth_db.get_session_version(user_id=UUID(int=1)) is None
+    assert await auth_db.get_session_state(user_id=UUID(int=1)) is None
+
+
+async def _read_only_flags() -> list[tuple[str, bool, int]]:
+    users = await helpers.fetch_table(models.Users, models.Users.c.username)
+    return [
+        (user["username"], user["is_read_only"], user["session_version"])
+        for user in users
+    ]
+
+
+async def test_set_read_only_changes_only_that_user_and_keeps_its_sessions():
+    await _add()
+    await _add(username="other")
+
+    await auth_db.set_read_only(username="reader", is_read_only=True)
+
+    assert await _read_only_flags() == [("other", False, 0), ("reader", True, 0)]
+
+
+async def test_set_read_only_lets_the_user_write_again():
+    await _add(is_read_only=True)
+
+    await auth_db.set_read_only(username="reader", is_read_only=False)
+
+    assert await _read_only_flags() == [("reader", False, 0)]
+
+
+async def test_set_read_only_to_the_stored_value_succeeds():
+    await _add(is_read_only=True)
+
+    await auth_db.set_read_only(username="reader", is_read_only=True)
+
+    assert await _read_only_flags() == [("reader", True, 0)]
+
+
+async def test_set_read_only_of_a_missing_user_is_not_found():
+    await _add()
+
+    with pytest.raises(database.NotFoundException, match="User id='missing' not found"):
+        await auth_db.set_read_only(username="missing", is_read_only=True)
+
+    assert await _read_only_flags() == [("reader", False, 0)]
 
 
 async def test_revoke_sessions_raises_the_version_of_only_that_user():
@@ -151,7 +206,7 @@ async def test_migrating_again_after_a_restore_of_an_older_backup_keeps_the_user
 
         await database.create_db()
 
-        assert await migration_helpers.current_revision() == "0012"
+        assert await migration_helpers.current_revision() == "0013"
         assert await auth_db.find_user(username="reader") is not None
     finally:
         await migration_helpers.reset_schema_to_head()

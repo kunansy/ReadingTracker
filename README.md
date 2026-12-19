@@ -216,6 +216,9 @@ except `/liveness`, `/readiness`, the login and the logout. nginx asks for no cr
 Users live in the database and are managed on the VM:
 `docker exec -it tracker-app python3 -m tracker.auth.cli create|set-password <username>`
 
+A user created with `create --read-only` can read everything and change nothing: the backend answers 403 to its
+writes. `set-access <username> read-only|read-write` changes that for an existing user at once.
+
 A login lasts `AUTH_SESSION_TTL` (30 days by default) and is a cookie signed with `AUTH_SECRET_KEY`;
 the cookie also carries the session counter of its user, which every request compares with the database.
 Logging out or changing a password raises the counter, which closes every session of that user,
@@ -257,14 +260,18 @@ connections to the replaced tables. After `--restore` from the command line, run
 `tracker_mcp` lets an MCP client such as Claude Code read and write the tracker: the queue, the reading log,
 the notes, the cards and the statistics. Backups and restores are not exposed.
 
-It is a local stdio process that calls the same `/api/v1` as the frontend, so the tracker itself needs no change
-and publishes nothing new. It logs in with a user of its own, whose sessions are closed separately from yours:
+It is a local stdio process that calls the same `/api/v1` as the frontend, so the tracker publishes nothing new.
+It logs in with a user of its own, whose sessions are closed separately from yours. Create that user read-only:
+the tracker then answers `403` to every request of it that would change something.
 ```shell
-# on the VM; on the debugging stand: make dev-user NAME=claude
-docker exec -it tracker-app python3 -m tracker.auth.cli create claude
+# on the VM; on the debugging stand: docker compose -f docker-compose.dev.yml exec app <the same command>
+docker exec -it tracker-app python3 -m tracker.auth.cli create claude --read-only
+# change it later; it takes effect at once and keeps the sessions
+docker exec -it tracker-app python3 -m tracker.auth.cli set-access claude read-write
 ```
 
-Install the dependencies (`poetry install`), keep the password in the macOS Keychain and register the server:
+Install the dependencies (`poetry install --only mcp --no-root`), keep the password in the macOS Keychain and
+register the server:
 ```shell
 security add-generic-password -s tracker-mcp -a claude -w
 
@@ -273,6 +280,10 @@ claude mcp add tracker --scope user \
   sh -c 'TRACKER_PASSWORD=$(security find-generic-password -s tracker-mcp -w) \
          exec poetry -C /path/to/ReadingTracker run python -m tracker_mcp'
 ```
+
+The server is read-only unless told otherwise: it offers only the tools that read. To let the client write, give the
+user `read-write` access and add `-e TRACKER_READ_ONLY=false` to the registration. The two settings are separate:
+the variable decides which tools the client sees, the access of the user decides what the tracker accepts.
 
 `TRACKER_URL` must be `https://`, plain `http://` is accepted only for a loopback host such as the debugging stand.
 Over `http://` the tracker must run with `AUTH_COOKIE_SECURE=false`, as the debugging stand does: a `Secure` cookie

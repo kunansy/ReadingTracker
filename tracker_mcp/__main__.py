@@ -10,7 +10,8 @@ from tracker_mcp.server import build_server
 async def serve(settings: config.Config) -> None:
     async with build_http_client(settings.base_url) as http:
         api = TrackerClient(http, username=settings.username, password=settings.password)
-        await build_server(api).run_stdio_async()
+        server = build_server(api, is_read_only=settings.is_read_only)
+        await server.run_stdio_async()
 
 
 def main() -> int:

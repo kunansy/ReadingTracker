@@ -194,6 +194,7 @@ Users = Table(
     Column("username", Unicode(64)),
     Column("password_hash", Unicode(256)),
     Column("session_version", Integer, server_default="0"),
+    Column("is_read_only", Boolean, server_default=sqlalchemy.false()),
     Column("created_at", DateTime, default=_utc_now),
     UniqueConstraint("username", name="uix_users_username"),
 )

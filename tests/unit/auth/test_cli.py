@@ -45,6 +45,11 @@ def set_password(mocker):
 
 
 @pytest.fixture
+def set_read_only(mocker):
+    return mocker.patch.object(auth_db, "set_read_only", mocker.AsyncMock())
+
+
+@pytest.fixture
 def find_user(mocker):
     return mocker.patch.object(auth_db, "find_user", mocker.AsyncMock(return_value=None))
 
@@ -62,7 +67,10 @@ async def test_create_stores_the_hashed_password(add_user, set_password):
 
     assert code == 0
     add_user.assert_awaited_once_with(
-        username="reader", password_hash=f"hash:{PASSWORD}", created_at=NOW
+        username="reader",
+        password_hash=f"hash:{PASSWORD}",
+        is_read_only=False,
+        created_at=NOW,
     )
     set_password.assert_not_awaited()
     assert prompt.asked == ["Password: ", "Repeat the password: "]
@@ -76,6 +84,61 @@ async def test_set_password_updates_the_hash(add_user, set_password):
         username="reader", password_hash=f"hash:{PASSWORD}"
     )
     add_user.assert_not_awaited()
+
+
+async def test_create_read_only_stores_the_flag(add_user):
+    code = await _run(
+        "create", "reader", "--read-only", prompt=_prompt(PASSWORD, PASSWORD)
+    )
+
+    assert code == 0
+    assert add_user.await_args.kwargs["is_read_only"] is True
+
+
+@pytest.mark.parametrize(
+    ("access", "is_read_only"),
+    [("read-only", True), ("read-write", False)],
+)
+async def test_set_access_changes_the_flag_without_asking_for_a_password(
+    set_read_only, add_user, set_password, access, is_read_only
+):
+    prompt = _prompt()
+
+    code = await _run("set-access", " Reader ", access, prompt=prompt)
+
+    assert code == 0
+    assert prompt.asked == []
+    set_read_only.assert_awaited_once_with(username="reader", is_read_only=is_read_only)
+    add_user.assert_not_awaited()
+    set_password.assert_not_awaited()
+
+
+async def test_set_access_of_a_missing_user_is_reported(set_read_only, errors, caplog):
+    set_read_only.side_effect = database.NotFoundException("missing")
+
+    code = await _run("set-access", "reader", "read-only", prompt=_prompt())
+
+    assert code == 1
+    assert errors() == ["User 'reader' not found"]
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("set-access", "reader"),
+        ("set-access", "reader", "admin"),
+        ("set-access", "reader", "read-only", "--read-only"),
+        ("set-password", "reader", "--read-only"),
+    ],
+)
+async def test_set_access_takes_one_of_the_two_levels(set_read_only, argv, capsys):
+    with pytest.raises(SystemExit) as error:
+        await _run(*argv, prompt=_prompt())
+
+    assert error.value.code == 2
+    assert "usage:" in capsys.readouterr().err
+    set_read_only.assert_not_awaited()
 
 
 async def test_password_is_stored_as_typed(add_user):
@@ -132,7 +195,10 @@ async def test_create_if_missing_adds_a_missing_user(add_user, find_user):
     assert code == 0
     find_user.assert_awaited_once_with(username="reader")
     add_user.assert_awaited_once_with(
-        username="reader", password_hash=f"hash:{PASSWORD}", created_at=NOW
+        username="reader",
+        password_hash=f"hash:{PASSWORD}",
+        is_read_only=False,
+        created_at=NOW,
     )
 
 

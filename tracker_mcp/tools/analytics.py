@@ -1,10 +1,9 @@
 from typing import Annotated, Any, Final, Literal
 
-from mcp.server import MCPServer
 from pydantic import Field
 
 from tracker_mcp.client import TrackerClient
-from tracker_mcp.tools.params import READ_ONLY
+from tracker_mcp.tools.params import READ_ONLY, ToolRegistry
 
 
 _TREND_PATHS: Final = {
@@ -26,8 +25,8 @@ type TrendKind = Literal[
 ]
 
 
-def register(mcp: MCPServer, api: TrackerClient) -> None:
-    @mcp.tool(annotations=READ_ONLY)
+def register(tools: ToolRegistry, api: TrackerClient) -> None:
+    @tools.tool(annotations=READ_ONLY)
     async def get_tracker_statistics() -> dict[str, Any]:
         """Get the statistics of the whole tracker.
 
@@ -36,7 +35,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:
         """
         return await api.get("/system/summary")
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def get_trend(
         *,
         kind: TrendKind,

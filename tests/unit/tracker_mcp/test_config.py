@@ -10,14 +10,33 @@ ENVIRONMENT = {
 }
 
 
-def test_reads_the_three_variables():
+def test_reads_the_variables_and_is_read_only_by_default():
     settings = config.from_env(ENVIRONMENT)
 
     assert settings == config.Config(
         base_url="https://tracker.test",
         username="claude",
         password="a-long-test-password",
+        is_read_only=True,
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("true", True), ("", True), ("false", False)],
+)
+def test_reads_whether_the_server_is_read_only(value, expected):
+    settings = config.from_env({**ENVIRONMENT, "TRACKER_READ_ONLY": value})
+
+    assert settings.is_read_only is expected
+
+
+@pytest.mark.parametrize("value", ["0", "no", "False", "FALSE", " false", "off", "1"])
+def test_refuses_a_read_only_value_that_is_not_true_or_false(value):
+    with pytest.raises(
+        config.ConfigError, match="^TRACKER_READ_ONLY must be true or false$"
+    ):
+        config.from_env({**ENVIRONMENT, "TRACKER_READ_ONLY": value})
 
 
 def test_drops_the_trailing_slash_of_the_url():

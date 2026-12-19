@@ -46,12 +46,17 @@ def forbid_database(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def stored_session_version(mocker):
-    """The session counter the database holds for the user of the test session."""
+def stored_session_state(mocker):
+    """What the database holds for the user of the test session."""
     return mocker.patch.object(
         auth_db,
-        "get_session_version",
-        mocker.AsyncMock(return_value=SESSION.session_version),
+        "get_session_state",
+        mocker.AsyncMock(
+            return_value=auth_db.SessionState(
+                session_version=SESSION.session_version,
+                is_read_only=False,
+            ),
+        ),
     )
 
 

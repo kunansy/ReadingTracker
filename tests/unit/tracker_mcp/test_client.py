@@ -63,6 +63,59 @@ async def test_returns_the_json_body(tracker, api):
     assert await api.get("/cards/") == {"items": [1]}
 
 
+def _replying(reply: httpx.Response, *, login: httpx.Response) -> TrackerClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return login if request.url.path == LOGIN_PATH else reply
+
+    return TrackerClient(
+        httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(handler)),
+        username=USERNAME,
+        password=PASSWORD,
+    )
+
+
+NOT_AN_OBJECT = [
+    httpx.Response(200, html="<html>Welcome</html>"),
+    httpx.Response(200, json=[1, 2]),
+    httpx.Response(200, json="text"),
+    httpx.Response(200, content=b""),
+]
+NOT_AN_OBJECT_IDS = ["html", "list", "string", "empty"]
+
+
+@pytest.mark.parametrize("reply", NOT_AN_OBJECT, ids=NOT_AN_OBJECT_IDS)
+async def test_a_success_that_is_not_a_json_object_is_reported(reply):
+    client = _replying(reply, login=httpx.Response(200, json={"username": USERNAME}))
+
+    with pytest.raises(TrackerError) as error:
+        await client.get("/cards/")
+
+    assert str(error.value) == (
+        "HTTP 200: The reply is not a JSON object; check that TRACKER_URL is the tracker"
+    )
+
+
+@pytest.mark.parametrize("reply", NOT_AN_OBJECT, ids=NOT_AN_OBJECT_IDS)
+async def test_a_login_that_is_not_a_json_object_is_not_a_login(reply):
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        return reply
+
+    client = TrackerClient(
+        httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(handler)),
+        username=USERNAME,
+        password=PASSWORD,
+    )
+
+    for _ in range(2):
+        with pytest.raises(TrackerError, match="The reply is not a JSON object"):
+            await client.get("/cards/")
+
+    assert requests == [LOGIN_PATH, LOGIN_PATH]
+
+
 @pytest.mark.parametrize("method", ["post", "delete"])
 async def test_no_content_is_an_empty_object(tracker, api, method):
     tracker.respond(method.upper(), "/api/v1/notes/1", status=204)

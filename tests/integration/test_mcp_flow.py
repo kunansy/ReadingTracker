@@ -10,6 +10,7 @@ from mcp import Client
 from tracker.auth import db as auth_db, passwords
 from tracker.common import database
 from tracker.main import app
+from tracker.materials import db as materials_db
 from tracker_mcp.client import TrackerClient
 from tracker_mcp.server import build_server
 
@@ -29,6 +30,7 @@ async def user(password_hash) -> None:
     await auth_db.add_user(
         username=USERNAME,
         password_hash=password_hash,
+        is_read_only=False,
         created_at=database.utcnow(),
     )
 
@@ -60,7 +62,7 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
     today = database.utc_today()
     started_at = (today - dt.timedelta(days=2)).isoformat()
 
-    async with Client(build_server(_api())) as client:
+    async with Client(build_server(_api(), is_read_only=False)) as client:
         tools = Tools(client)
 
         material_id = (
@@ -182,7 +184,7 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
 
 
 async def test_pages_of_a_listing_are_walked_with_the_next_token(user):
-    async with Client(build_server(_api())) as client:
+    async with Client(build_server(_api(), is_read_only=False)) as client:
         tools = Tools(client)
         for number in range(3):
             await tools(
@@ -207,7 +209,7 @@ async def test_pages_of_a_listing_are_walked_with_the_next_token(user):
 
 
 async def test_a_missing_material_is_reported_to_the_model(user):
-    async with Client(build_server(_api())) as client:
+    async with Client(build_server(_api(), is_read_only=False)) as client:
         tools = Tools(client)
 
         assert "HTTP 404: NotFoundError" in await tools.error(
@@ -224,7 +226,9 @@ async def test_a_missing_material_is_reported_to_the_model(user):
 async def test_a_wrong_password_is_reported_and_tried_once(user, mocker):
     verify = mocker.spy(passwords, "verify")
 
-    async with Client(build_server(_api(password="a wrong password"))) as client:
+    async with Client(
+        build_server(_api(password="a wrong password"), is_read_only=False)
+    ) as client:
         tools = Tools(client)
 
         first = await tools.error("list_queue")
@@ -233,3 +237,54 @@ async def test_a_wrong_password_is_reported_and_tried_once(user, mocker):
     assert "HTTP 401: Login to the tracker failed: Invalid username or password" in first
     assert "refused the credentials of the MCP server" in second
     assert verify.await_count == 1
+
+
+async def test_the_tracker_refuses_the_writes_of_a_read_only_user(user, mocker):
+    get_html = mocker.patch.object(
+        materials_db, "get_html", mocker.AsyncMock(return_value="<html></html>")
+    )
+    async with Client(build_server(_api(), is_read_only=False)) as client:
+        tools = Tools(client)
+        material_id = (
+            await tools(
+                "create_material",
+                title="The Book",
+                authors="An Author",
+                pages=10,
+                material_type="book",
+            )
+        )["material_id"]
+        await auth_db.set_read_only(username=USERNAME, is_read_only=True)
+
+        refusals = [
+            await tools.error(
+                "add_note", material_id=material_id, content="A note", page=1
+            ),
+            await tools.error("update_material", material_id=material_id, pages=20),
+            await tools.error("start_material", material_id=material_id),
+        ]
+        queue = await tools("list_queue")
+        parsed = await tools.error(
+            "parse_material_link", link="https://habr.com/ru/articles/1/"
+        )
+
+        await auth_db.set_read_only(username=USERNAME, is_read_only=False)
+        await tools("start_material", material_id=material_id)
+
+    assert all("HTTP 403: Read-only user" in refusal for refusal in refusals)
+    assert [e["material"]["pages"] for e in queue["estimates"]] == [10]
+    # The parser has run and refused the page: the request was not stopped as a write.
+    get_html.assert_awaited_once_with("https://habr.com/ru/articles/1/")
+    assert "HTTP 400" in parsed
+
+
+async def test_a_read_only_server_reads_as_a_read_only_user(user):
+    await auth_db.set_read_only(username=USERNAME, is_read_only=True)
+
+    async with Client(build_server(_api(), is_read_only=True)) as client:
+        tools = Tools(client)
+
+        assert (await tools("list_queue"))["estimates"] == []
+        assert "Unknown tool: add_note" in await tools.error(
+            "add_note", material_id=MISSING_ID, content="A note"
+        )

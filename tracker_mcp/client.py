@@ -32,6 +32,19 @@ def _detail(response: httpx.Response) -> str:
     return str(detail)[:_MAX_DETAIL_LENGTH]
 
 
+def _json_object(response: httpx.Response) -> dict[str, Any]:
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise TrackerError(
+            "The reply is not a JSON object; check that TRACKER_URL is the tracker",
+            status=response.status_code,
+        )
+    return body
+
+
 class TrackerClient:
     """Calls the REST API of the tracker and keeps its session cookie in memory.
 
@@ -103,7 +116,7 @@ class TrackerClient:
             raise TrackerError(_detail(response), status=response.status_code)
         if response.status_code == HTTPStatus.NO_CONTENT:
             return {}
-        return response.json()
+        return _json_object(response)
 
     async def _login(self, *, seen_logins: int) -> None:
         async with self._login_lock:
@@ -131,6 +144,7 @@ class TrackerClient:
                     f"Login to the tracker failed: {_detail(response)}",
                     status=response.status_code,
                 )
+            _json_object(response)
             self._logins += 1
 
     async def _send(

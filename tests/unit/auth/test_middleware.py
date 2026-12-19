@@ -20,8 +20,28 @@ PUBLIC_PATHS = {
     "/api/v1/auth/login",
     "/api/v1/auth/logout",
 }
+READ_ONLY_POST_PATHS = {
+    "/api/v1/materials/parse/habr",
+    "/api/v1/materials/parse/youtube",
+}
 UNAUTHORIZED = {"detail": "Not authenticated"}
+READ_ONLY = {"detail": "Read-only user"}
 FORBIDDEN = {"detail": "Cross-origin request"}
+
+
+def _state(session_version: int, *, is_read_only: bool = False) -> auth_db.SessionState:
+    return auth_db.SessionState(
+        session_version=session_version,
+        is_read_only=is_read_only,
+    )
+
+
+@pytest.fixture
+def read_only(stored_session_state):
+    stored_session_state.return_value = _state(
+        SESSION.session_version,
+        is_read_only=True,
+    )
 
 
 def _routes() -> list[tuple[str, str]]:
@@ -166,8 +186,8 @@ async def _echo_session(scope, receive, send):
     await JSONResponse({"username": session.username})(scope, receive, send)
 
 
-async def _always_current(_session: tokens.Session) -> bool:
-    return True
+async def _always_read_write(_session: tokens.Session) -> sessions.Access:
+    return sessions.Access.READ_WRITE
 
 
 def _guard(inner, *, now: datetime.datetime = NOW) -> middleware.AuthMiddleware:
@@ -175,7 +195,7 @@ def _guard(inner, *, now: datetime.datetime = NOW) -> middleware.AuthMiddleware:
         inner,
         config=get_auth_config(),
         clock=lambda: now,
-        is_session_current=_always_current,
+        find_access=_always_read_write,
     )
 
 
@@ -291,33 +311,31 @@ async def test_lifespan_reaches_the_application():
     ids=["revoked", "older-than-the-cookie", "user-removed"],
 )
 async def test_session_of_another_version_is_refused(
-    client, stored_session_version, stored
+    client, stored_session_state, stored
 ):
-    stored_session_version.return_value = stored
+    stored_session_state.return_value = None if stored is None else _state(stored)
 
     response = await client.get("/api/v1/auth/me")
 
     assert response.status_code == 401
     assert response.json() == UNAUTHORIZED
-    stored_session_version.assert_awaited_once_with(user_id=SESSION.user_id)
+    stored_session_state.assert_awaited_once_with(user_id=SESSION.user_id)
 
 
-async def test_session_version_is_not_read_on_a_public_path(
-    client, stored_session_version
-):
+async def test_session_state_is_not_read_on_a_public_path(client, stored_session_state):
     await client.get("/liveness")
 
-    stored_session_version.assert_not_awaited()
+    stored_session_state.assert_not_awaited()
 
 
-async def test_session_version_is_not_read_for_an_unsigned_cookie(
-    anonymous_client, stored_session_version
+async def test_session_state_is_not_read_for_an_unsigned_cookie(
+    anonymous_client, stored_session_state
 ):
     await anonymous_client.get(
         "/api/v1/auth/me", cookies={SESSION_COOKIE_NAME: "forged"}
     )
 
-    stored_session_version.assert_not_awaited()
+    stored_session_state.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -326,10 +344,10 @@ async def test_session_version_is_not_read_for_an_unsigned_cookie(
     ids=["database-already-logged", "anything-else"],
 )
 async def test_failed_session_check_refuses_the_request(
-    client, stored_session_version, caplog, error, has_traceback
+    client, stored_session_state, caplog, error, has_traceback
 ):
     caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
-    stored_session_version.side_effect = error
+    stored_session_state.side_effect = error
 
     response = await client.get("/api/v1/auth/me")
 
@@ -343,17 +361,120 @@ async def test_failed_session_check_refuses_the_request(
 
 @pytest.mark.parametrize(
     ("stored", "expected"),
-    [(SESSION.session_version, True), (SESSION.session_version + 1, False), (None, False)],
-    ids=["same", "raised", "no-user"],
+    [
+        (_state(SESSION.session_version), sessions.Access.READ_WRITE),
+        (
+            _state(SESSION.session_version, is_read_only=True),
+            sessions.Access.READ_ONLY,
+        ),
+        (_state(SESSION.session_version + 1), None),
+        (_state(SESSION.session_version + 1, is_read_only=True), None),
+        (None, None),
+    ],
+    ids=["same", "same-read-only", "raised", "raised-read-only", "no-user"],
 )
-async def test_is_current_compares_the_cookie_with_the_stored_version(
-    mocker, stored, expected
+async def test_find_access_compares_the_cookie_with_the_stored_version(
+    stored_session_state, stored, expected
 ):
-    mocker.patch.object(
-        auth_db, "get_session_version", mocker.AsyncMock(return_value=stored)
+    stored_session_state.return_value = stored
+
+    assert await sessions.find_access(SESSION) is expected
+
+
+def test_read_only_post_paths_are_pinned():
+    assert middleware.READ_ONLY_POST_PATHS == READ_ONLY_POST_PATHS
+
+
+def test_every_read_only_post_path_is_a_real_post_route():
+    assert set(_routes()) >= {("POST", path) for path in READ_ONLY_POST_PATHS}
+
+
+WRITE_ROUTES = [
+    (method, path)
+    for method, path in PRIVATE_ROUTES
+    if method not in {"GET", "HEAD", "OPTIONS"} and path not in READ_ONLY_POST_PATHS
+]
+
+
+def test_the_write_routes_cover_every_writing_method():
+    assert {method for method, _ in WRITE_ROUTES} == {"POST", "PATCH", "DELETE"}
+    assert ("POST", "/api/v1/system/restore") in WRITE_ROUTES
+
+
+@pytest.mark.parametrize(("method", "path"), WRITE_ROUTES)
+async def test_write_of_a_read_only_user_is_refused_before_routing(
+    client, read_only, method, path
+):
+    response = await client.request(method, path)
+
+    assert response.status_code == 403
+    assert response.json() == READ_ONLY
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("method", ["PUT", "PATCH", "DELETE"])
+async def test_only_a_post_reaches_a_read_only_post_path(client, read_only, method):
+    response = await client.request(method, "/api/v1/materials/parse/habr")
+
+    assert response.status_code == 403
+    assert response.json() == READ_ONLY
+
+
+@pytest.mark.parametrize("path", sorted(READ_ONLY_POST_PATHS))
+async def test_read_only_user_reaches_a_read_only_post_path(client, read_only, path):
+    response = await client.post(path, json={})
+
+    # The route has answered: the body is what it refuses.
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("method", "status"),
+    [("GET", 200), ("HEAD", 405), ("OPTIONS", 405)],
+)
+async def test_safe_method_of_a_read_only_user_reaches_the_routing(
+    client, read_only, method, status
+):
+    response = await client.request(method, "/api/v1/auth/me")
+
+    assert response.status_code == status
+
+
+async def test_read_write_user_passes_the_read_only_check(client):
+    response = await client.post("/api/v1/materials/parse/habr", json={})
+
+    assert response.status_code == 422
+
+
+async def test_read_only_user_logs_out(client, read_only, mocker):
+    revoke_sessions = mocker.patch.object(auth_db, "revoke_sessions", mocker.AsyncMock())
+
+    response = await client.post("/api/v1/auth/logout")
+
+    assert response.status_code == 204
+    revoke_sessions.assert_awaited_once()
+
+
+async def test_read_only_refusal_is_logged_at_info(client, read_only, tracker_log):
+    await client.delete("/api/v1/notes/018e9dbe-1d3d-7a5a-b437-9bfa65171b42")
+
+    [record] = tracker_log()
+    assert record.levelno == logging.INFO
+    assert record.getMessage() == (
+        "Write of a read-only user refused, "
+        "(http://test/api/v1/notes/018e9dbe-1d3d-7a5a-b437-9bfa65171b42)"
     )
 
-    assert await sessions.is_current(SESSION) is expected
+
+async def test_cross_origin_write_of_a_read_only_user_is_a_cross_origin_refusal(
+    client, read_only
+):
+    response = await client.post(
+        "/api/v1/notes/add", headers={"sec-fetch-site": "cross-site"}
+    )
+
+    assert response.status_code == 403
+    assert response.json() == FORBIDDEN
 
 
 async def test_session_is_not_written_into_the_state_shared_by_the_worker():

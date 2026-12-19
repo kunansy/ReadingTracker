@@ -180,3 +180,13 @@ def test_controllers_hold_no_sql():
     assert [
         name for name, tree in controllers.items() if _imports_package(tree, "sqlalchemy")
     ] == []
+
+
+def test_the_mcp_server_does_not_import_the_tracker():
+    """It is installed alone: `poetry install --only mcp`."""
+    modules = sorted((ROOT / "tracker_mcp").rglob("*.py"))
+
+    assert len(modules) > 8
+    for path in modules:
+        tree = ast.parse(path.read_text())
+        assert not _imports_package(tree, "tracker"), path

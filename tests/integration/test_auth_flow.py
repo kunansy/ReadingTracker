@@ -30,7 +30,10 @@ def password_hash() -> str:
 @pytest.fixture
 async def user(password_hash) -> None:
     await auth_db.add_user(
-        username=USERNAME, password_hash=password_hash, created_at=CREATED_AT
+        username=USERNAME,
+        password_hash=password_hash,
+        is_read_only=False,
+        created_at=CREATED_AT,
     )
 
 

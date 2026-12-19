@@ -11,8 +11,10 @@ from mcp import Client
 
 from tests.unit.tracker_mcp.conftest import call_tool
 from tests.unit.tracker_mcp.samples import SAMPLES
+from tracker.api.v1 import materials as materials_api
 from tracker.main import app
 from tracker_mcp.server import build_server
+from tracker_mcp.tools import materials as materials_tools
 
 
 def _without_patterns(node: Any) -> Any:
@@ -61,7 +63,7 @@ def _check_body(request: httpx.Request, operation: dict[str, Any]) -> None:
 
 
 async def test_every_tool_has_a_sample(api):
-    async with Client(build_server(api)) as client:
+    async with Client(build_server(api, is_read_only=False)) as client:
         tools = await client.list_tools()
 
     assert {tool.name for tool in tools.tools} == set(SAMPLES)
@@ -88,3 +90,15 @@ def test_a_call_outside_the_schema_is_reported():
 
     with pytest.raises(AssertionError, match="is not in the OpenAPI schema"):
         _operation(request)
+
+
+def test_the_parsers_cover_the_hosts_the_tracker_parses():
+    youtube_hosts = materials_api.YOUTUBE_WATCH_HOSTS | materials_api.YOUTUBE_SHORT_HOSTS
+    parsers = materials_tools._PARSERS
+
+    def hosts_of(parser: str) -> set[str]:
+        return {host for host, name in parsers.items() if name == parser}
+
+    assert set(parsers.values()) == {"habr", "youtube"}
+    assert hosts_of("habr") == materials_api.HABR_HOSTS
+    assert hosts_of("youtube") == youtube_hosts

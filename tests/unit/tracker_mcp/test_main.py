@@ -39,7 +39,19 @@ async def test_serve_runs_the_server_over_stdio_with_a_client_of_the_tracker(moc
     await entry_point.serve(config.from_env(ENVIRONMENT))
 
     (api,) = build_server.call_args.args
+    assert build_server.call_args.kwargs == {"is_read_only": True}
     assert isinstance(api, TrackerClient)
     assert str(api._http.base_url) == "https://tracker.test"
     assert api._http.is_closed
     server.run_stdio_async.assert_awaited_once_with()
+
+
+async def test_serve_builds_a_writing_server_when_the_environment_allows_it(mocker):
+    server = mocker.Mock(run_stdio_async=mocker.AsyncMock())
+    build_server = mocker.patch.object(entry_point, "build_server", return_value=server)
+
+    await entry_point.serve(
+        config.from_env({**ENVIRONMENT, "TRACKER_READ_ONLY": "false"})
+    )
+
+    assert build_server.call_args.kwargs == {"is_read_only": False}

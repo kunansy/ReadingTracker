@@ -111,7 +111,7 @@ async def test_cookie_from_login_authenticates_the_next_request(
 
 
 async def test_secure_cookie_from_login_authenticates_the_next_request(
-    find_user, stored_session_version
+    find_user, stored_session_state
 ):
     config = dataclasses.replace(get_auth_config(), is_cookie_secure=True)
     secure_app = FastAPI()
@@ -119,7 +119,7 @@ async def test_secure_cookie_from_login_authenticates_the_next_request(
         AuthMiddleware,
         config=config,
         clock=database.utcnow,
-        is_session_current=sessions.is_current,
+        find_access=sessions.find_access,
     )
     secure_app.include_router(auth_router, prefix="/api/v1")
     secure_app.dependency_overrides[get_auth_config] = lambda: config
@@ -270,10 +270,12 @@ async def test_login_is_refused_when_too_many_are_in_progress(
 
 
 async def test_cookie_from_login_is_refused_once_the_version_moves_on(
-    anonymous_client, find_user, hasher, stored_session_version
+    anonymous_client, find_user, hasher, stored_session_state
 ):
     await anonymous_client.post(LOGIN_URL, json=_credentials())
-    stored_session_version.return_value = USER.session_version + 1
+    stored_session_state.return_value = auth_db.SessionState(
+        session_version=USER.session_version + 1, is_read_only=False
+    )
 
     response = await anonymous_client.get(ME_URL)
 

@@ -5,7 +5,12 @@ from mcp import Client
 
 from tests.unit.tracker_mcp.conftest import call_tool
 from tests.unit.tracker_mcp.samples import LINK_ID, MATERIAL, MATERIAL_ID, NOTE, NOTE_ID
-from tracker_mcp.server import INSTRUCTIONS, SERVER_NAME, build_server
+from tracker_mcp.server import (
+    INSTRUCTIONS,
+    READ_ONLY_INSTRUCTIONS,
+    SERVER_NAME,
+    build_server,
+)
 
 
 READ_TOOLS = {
@@ -50,17 +55,53 @@ def _query(request):
     return dict(request.url.params)
 
 
-async def _tools(api):
-    async with Client(build_server(api)) as client:
+async def _tools(api, *, is_read_only=False):
+    async with Client(build_server(api, is_read_only=is_read_only)) as client:
         return {tool.name: tool for tool in (await client.list_tools()).tools}
 
 
 async def test_server_names_itself_and_explains_the_tracker(api):
-    async with Client(build_server(api)) as client:
+    async with Client(build_server(api, is_read_only=False)) as client:
         name, instructions = client.server_info.name, client.instructions
 
     assert name == SERVER_NAME == "reading-tracker"
     assert instructions == INSTRUCTIONS
+    assert "read-only" not in instructions
+
+
+async def test_read_only_server_says_that_it_cannot_write(api):
+    async with Client(build_server(api, is_read_only=True)) as client:
+        instructions = client.instructions
+
+    assert instructions == READ_ONLY_INSTRUCTIONS
+    assert instructions.startswith(INSTRUCTIONS)
+    assert instructions.endswith(
+        "This server is read-only: it has no tools that change the tracker."
+    )
+
+
+async def test_read_only_server_has_only_the_tools_that_read(api):
+    tools = await _tools(api, is_read_only=True)
+
+    assert set(tools) == READ_TOOLS
+    assert all(tool.annotations.read_only_hint is True for tool in tools.values())
+
+
+@pytest.mark.parametrize("name", sorted(DESTRUCTIVE_TOOLS | ADDITIVE_TOOLS))
+async def test_read_only_server_does_not_know_a_tool_that_writes(tracker, api, name):
+    result = await call_tool(api, name, {}, is_read_only=True)
+
+    assert result.is_error
+    assert f"Unknown tool: {name}" in result.content[0].text
+    assert tracker.requests == []
+
+
+async def test_read_only_server_still_reads(tracker, api):
+    tracker.respond("GET", "/api/v1/materials/titles", json={"items": {}})
+
+    result = await call_tool(api, "list_material_titles", is_read_only=True)
+
+    assert result.structured_content == {"items": {}}
 
 
 async def test_listing_the_tools_does_not_touch_the_tracker(tracker, api):
@@ -249,6 +290,9 @@ async def test_a_malformed_id_is_refused_before_any_request(tracker, api):
         ("https://www.youtube.com/watch?v=abc", "youtube"),
         ("https://m.youtube.com/watch?v=abc", "youtube"),
         ("https://youtu.be/abc", "youtube"),
+        ("https://www.youtu.be/abc", "youtube"),
+        ("https://youtube.com/watch?v=abc", "youtube"),
+        ("https://www.habr.ru/ru/articles/1/", "habr"),
     ],
 )
 async def test_parse_material_link_picks_the_parser_by_host(tracker, api, link, parser):
@@ -263,7 +307,15 @@ async def test_parse_material_link_picks_the_parser_by_host(tracker, api, link, 
 
 
 @pytest.mark.parametrize(
-    "link", ["https://example.test/", "https://habr.com.evil.test/", ""]
+    "link",
+    [
+        "https://example.test/",
+        "https://habr.com.evil.test/",
+        "https://www.m.youtube.com/watch?v=abc",
+        "https://www.www.habr.com/ru/articles/1/",
+        "",
+        "http://[::1",
+    ],
 )
 async def test_parse_material_link_refuses_another_host(tracker, api, link):
     result = await call_tool(api, "parse_material_link", {"link": link})
@@ -462,11 +514,6 @@ async def test_list_possible_note_links_asks_for_the_note(tracker, api):
             {"material_id": MATERIAL_ID},
         ),
         ({"kind": "materials"}, "/api/v1/materials/tags", {}),
-        (
-            {"kind": "materials", "material_id": MATERIAL_ID},
-            "/api/v1/materials/tags",
-            {},
-        ),
     ],
 )
 async def test_list_tags_reads_the_tags_of_the_kind(tracker, api, arguments, path, query):
@@ -477,6 +524,16 @@ async def test_list_tags_reads_the_tags_of_the_kind(tracker, api, arguments, pat
     assert result.structured_content == {"tags": ["a"]}
     assert tracker.calls[0].url.path == path
     assert _query(tracker.calls[0]) == query
+
+
+async def test_list_tags_refuses_a_material_for_the_tags_of_materials(tracker, api):
+    result = await call_tool(
+        api, "list_tags", {"kind": "materials", "material_id": MATERIAL_ID}
+    )
+
+    assert result.is_error
+    assert "material_id applies to the tags of notes only" in result.content[0].text
+    assert tracker.requests == []
 
 
 @pytest.mark.parametrize(

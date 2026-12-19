@@ -84,6 +84,7 @@ INSERTS = {
         lambda: auth_db.add_user(
             username="reader",
             password_hash="hash",
+            is_read_only=False,
             created_at=datetime.datetime(2026, 1, 1),
         ),
         "User",

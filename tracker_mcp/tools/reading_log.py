@@ -2,7 +2,6 @@ import datetime as dt
 from typing import Annotated, Any
 from uuid import UUID
 
-from mcp.server import MCPServer
 from pydantic import Field
 
 from tracker_mcp.client import TrackerClient
@@ -13,12 +12,13 @@ from tracker_mcp.tools.params import (
     NextToken,
     Order,
     PageSize,
+    ToolRegistry,
     page_params,
 )
 
 
-def register(mcp: MCPServer, api: TrackerClient) -> None:
-    @mcp.tool(annotations=READ_ONLY)
+def register(tools: ToolRegistry, api: TrackerClient) -> None:
+    @tools.tool(annotations=READ_ONLY)
     async def list_reading_log(
         *,
         material_id: UUID | None = None,
@@ -35,7 +35,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:
             },
         )
 
-    @mcp.tool(annotations=ADDITIVE)
+    @tools.tool(annotations=ADDITIVE)
     async def log_reading(
         *,
         material_id: UUID,
