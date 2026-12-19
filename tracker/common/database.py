@@ -123,11 +123,9 @@ async def session(
     **kwargs,
 ) -> AsyncGenerator[AsyncSession]:
     """Open a session, at `isolation_level` instead of the level of the engine."""
-    bind = (
-        engine.execution_options(isolation_level=isolation_level.value)
-        if isolation_level
-        else engine
-    )
+    bind = engine
+    if isolation_level:
+        bind = engine.execution_options(isolation_level=isolation_level.value)
     new_session = AsyncSession(**kwargs, bind=bind)
     try:
         yield new_session
