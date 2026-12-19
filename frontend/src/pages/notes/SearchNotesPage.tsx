@@ -384,6 +384,12 @@ export function SearchNotesPage() {
         </form>
       </div>
 
+      {data.corrected_query ? (
+        <p className="medium-text" role="status">
+          Nothing found for «{query}». Showing the notes for «{data.corrected_query}».
+        </p>
+      ) : null}
+
       {Object.keys(chaptersMenu).length > 0 ? (
         <div className="menu">
           <details className="menu">

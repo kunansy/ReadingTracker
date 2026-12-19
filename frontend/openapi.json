@@ -1671,6 +1671,18 @@
             "title": "Chapters",
             "type": "object"
           },
+          "corrected_query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The query searched instead of the asked one, which found nothing",
+            "title": "Corrected Query"
+          },
           "next_token": {
             "anyOf": [
               {

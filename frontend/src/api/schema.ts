@@ -1424,6 +1424,11 @@ export interface components {
             chapters: {
                 [key: string]: string[];
             };
+            /**
+             * Corrected Query
+             * @description The query searched instead of the asked one, which found nothing
+             */
+            corrected_query?: string | null;
             /** Next Token */
             next_token: string | null;
             /** Notes */

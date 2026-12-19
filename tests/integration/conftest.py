@@ -27,7 +27,7 @@ POSTGRES_USER = "tracker"
 POSTGRES_PASSWORD = "tracker"
 POSTGRES_DB = "tracker_test"
 
-MANTICORE_IMAGE = "kunansy/tracker_search:6.3.2"
+MANTICORE_IMAGE = "kunansy/tracker_search:32.1.3"
 MANTICORE_MYSQL_PORT = 9306
 
 STARTUP_TIMEOUT_SECONDS = 60
@@ -149,7 +149,6 @@ def frozen_clock(mocker) -> None:
 def manticore_address() -> Iterator[tuple[str, int]]:
     container = (
         DockerContainer(MANTICORE_IMAGE)
-        # no MCL=1: it downloads the columnar library on every start, the notes table does not use it
         .with_env("TELEMETRY", "0")
         .with_exposed_ports(MANTICORE_MYSQL_PORT)
     )

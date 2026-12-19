@@ -1,4 +1,5 @@
 import datetime as dt
+import re
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import asynccontextmanager
@@ -25,7 +26,7 @@ class InvalidQueryException(ManticoreException):
 
 
 class Note(CustomBaseModel):
-    """A not deleted note; `note_number` is the id of its document."""
+    """A not deleted note; `note_id` is the id of its document."""
 
     note_id: UUID
     link_id: UUID | None = None
@@ -66,6 +67,14 @@ class NoteHit:
 
 
 @dataclass(frozen=True, slots=True)
+class SearchPage:
+    """Found notes; `total_found` counts every match when the page has no cursor."""
+
+    hits: list[NoteHit]
+    total_found: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class NotesFilter:
     query: str | None = None
     material_id: UUID | None = None
@@ -75,23 +84,24 @@ class NotesFilter:
 # https://manual.manticoresearch.com/Searching/Full_text_matching/Escaping
 _QUERY_SPECIAL_CHARACTERS = frozenset("!\"$'()-/<@\\^|~")
 
-# The fields of `Note`, the document id standing for `note_number`.
+# The fields of `Note`, the document id standing for `note_id`.
 _COLUMNS: Final[tuple[str, ...]] = (
     "id",
-    *(field for field in Note.model_fields if field != "note_number"),
+    *(field for field in Note.model_fields if field != "note_id"),
 )
 _COLUMNS_SQL: Final[str] = ", ".join(_COLUMNS)
 
-# The document id is the unique `note_number`, so one statement replaces the document.
+# The document id is the `note_id`, so one statement replaces the document.
 REPLACE_QUERY = (
     f"REPLACE INTO notes ({_COLUMNS_SQL}) "  # noqa: S608
     f"VALUES ({','.join(['%s'] * len(_COLUMNS))})"
 )
-DELETE_BY_NOTE_ID_QUERY = "DELETE FROM notes WHERE note_id=%s"
+DELETE_BY_NOTE_ID_QUERY = "DELETE FROM notes WHERE id=%s"
 
 # Only `content` is a full-text field: the title is stored, and not searched.
+# min_infix_len lets a query end with `*`; index_exact_words lets it complete a word form.
 CREATE_TABLE_QUERY = """CREATE TABLE IF NOT EXISTS notes (
-    note_id string,
+    id uuid,
     link_id string,
     material_id string,
     title string,
@@ -100,14 +110,17 @@ CREATE_TABLE_QUERY = """CREATE TABLE IF NOT EXISTS notes (
     chapter string,
     page int,
     tags json,
+    note_number bigint,
     sort_key string,
-    links_count int) morphology='lemmatize_ru_all, lemmatize_en_all'
+    links_count int)
+    morphology='lemmatize_ru_all, lemmatize_en_all'
+    min_infix_len='2'
+    index_exact_words='1'
 """
 
 _TABLE_SCHEMA: Final[frozendict[str, str]] = frozendict(
     {
-        "id": "bigint",
-        "note_id": "string",
+        "id": "uuid",
         "link_id": "string",
         "material_id": "string",
         "title": "string",
@@ -116,6 +129,7 @@ _TABLE_SCHEMA: Final[frozendict[str, str]] = frozendict(
         "chapter": "string",
         "page": "uint",
         "tags": "json",
+        "note_number": "bigint",
         "sort_key": "string",
         "links_count": "uint",
     },
@@ -125,8 +139,16 @@ _TABLE_SCHEMA: Final[frozendict[str, str]] = frozendict(
 MAX_CHAPTERS: Final[int] = 10_000
 _SCAN_BATCH_SIZE: Final[int] = 1000
 
+# SHOW META tells an exact total_found from a lower bound of it.
+_EXACT_TOTAL_RELATION: Final[str] = "eq"
+
 # The code Manticore gives to an error of its full-text query parser.
 _QUERY_SYNTAX_ERROR_CODE: Final[str] = "P08:"
+
+# CALL SUGGEST offers a word this many edits away; a short word is another word sooner.
+_MAX_EDITS: Final[int] = 2
+_MAX_EDITS_OF_A_SHORT_WORD: Final[int] = 1
+_SHORT_WORD_LENGTH: Final[int] = 4
 
 # limit=0: the whole content with the matches marked, and not a snippet of it
 _HIGHLIGHTED_CONTENT: Final[str] = (
@@ -196,9 +218,9 @@ def _from_unix_time(value: int) -> dt.datetime:
 def _column_value(note: Note, column: str) -> Any:
     match column:
         case "id":
-            return note.note_number
-        case "note_id" | "material_id":
-            return str(getattr(note, column))
+            return str(note.note_id)
+        case "material_id":
+            return str(note.material_id)
         case "link_id" | "title":
             value = getattr(note, column)
             return str(value) if value else ""
@@ -216,11 +238,11 @@ def _to_row(note: Note) -> tuple[Any, ...]:
 
 def _from_row(row: Sequence[Any]) -> Note:
     values = dict(zip(_COLUMNS, row, strict=True))
-    doc_id = values.pop("id")
+    note_id = values.pop("id")
     return Note(
         **{
             **values,
-            "note_number": doc_id,
+            "note_id": note_id,
             "link_id": values["link_id"] or None,
             "title": values["title"] or None,
             "added_at": _from_unix_time(values["added_at"]),
@@ -287,7 +309,7 @@ async def search_page(
     cursor: str | None,
     is_desc: bool,
     limit: int,
-) -> list[NoteHit]:
+) -> SearchPage:
     """Get notes in `sort_key` order from the `cursor` inclusive, matches highlighted."""
     logger.debug("Searching notes: %r", filters)
 
@@ -305,12 +327,26 @@ async def search_page(
         f"ORDER BY sort_key {'DESC' if is_desc else 'ASC'} LIMIT %s"
     )
 
+    total_found = None
     async with _cursor() as cur:
         await cur.execute(query, (*args, limit))
         hits = [_to_hit(row) for row in await cur.fetchall()]
+        # The cursor condition is a part of the query: its matches are not all of them.
+        if cursor is None:
+            total_found = await _total_found(cur)
 
     logger.debug("%s notes found", len(hits))
-    return hits
+    return SearchPage(hits=hits, total_found=total_found)
+
+
+async def _total_found(cur: MysqlCursor) -> int | None:
+    """Count the matches of the last query; None when Manticore only bounds them."""
+    await cur.execute("SHOW META")
+    meta = dict(await cur.fetchall())
+
+    if meta.get("total_relation") != _EXACT_TOTAL_RELATION:
+        return None
+    return int(meta["total_found"])
 
 
 def _to_hit(row: Sequence[Any]) -> NoteHit:
@@ -321,7 +357,6 @@ def _to_hit(row: Sequence[Any]) -> NoteHit:
 
 async def count(filters: NotesFilter) -> int:
     conditions, args = _conditions(filters)
-    # SHOW META reports an estimate; COUNT(*) is exact.
     query = f"SELECT COUNT(*) FROM notes{_where(conditions)}"  # noqa: S608
 
     async with _cursor() as cur:
@@ -329,6 +364,48 @@ async def count(filters: NotesFilter) -> int:
         [[total]] = await cur.fetchall()
 
     return int(total)
+
+
+def _max_edits(word: str) -> int:
+    if len(word) <= _SHORT_WORD_LENGTH:
+        return _MAX_EDITS_OF_A_SHORT_WORD
+    return _MAX_EDITS
+
+
+async def respelled(query: str) -> str | None:
+    """Replace the words no note has with the closest words of the notes.
+
+    None when nothing is replaced. The result is not checked: it may find nothing.
+    """
+    async with _cursor() as cur:
+        await cur.execute("CALL KEYWORDS(%s, 'notes', 1 AS stats)", (query,))
+        keywords = await cur.fetchall()
+        # A word has several forms in the index: it is known when any of them is found.
+        known = {word for _, word, _, docs, _ in keywords if int(docs)}
+        unknown = dict.fromkeys(word for _, word, *_ in keywords if word not in known)
+
+        suggested: dict[str, str] = {}
+        for word in unknown:
+            await cur.execute(
+                "CALL SUGGEST(%s, 'notes', 1 AS limit, %s AS max_edits)",
+                (word, _max_edits(word)),
+            )
+            if suggestion := await cur.fetchone():
+                suggested[word] = suggestion[0]
+
+    if not suggested:
+        return None
+
+    words = "|".join(re.escape(word) for word in suggested)
+    corrected = re.sub(
+        rf"(?<!\w)(?:{words})(?!\w)",
+        lambda found: suggested[found[0].lower()],
+        query,
+        flags=re.IGNORECASE,
+    )
+    if corrected == query:
+        return None
+    return corrected
 
 
 async def distinct_chapters(filters: NotesFilter) -> defaultdict[UUID, list[str]]:
@@ -362,23 +439,24 @@ async def _has_expected_schema() -> bool:
     return schema == _TABLE_SCHEMA
 
 
-async def _get_stored() -> dict[int, Note]:
-    """Every document of the index by its id."""
+async def _get_stored() -> dict[UUID, Note]:
+    """Every document of the index by the id of its note."""
+    # A uuid document id has no order to scan by; the sort key is unique too.
     query = (
         f"SELECT {_COLUMNS_SQL} FROM notes "  # noqa: S608
-        "WHERE id > %s ORDER BY id ASC LIMIT %s"
+        "WHERE sort_key > %s ORDER BY sort_key ASC LIMIT %s"
     )
-    stored: dict[int, Note] = {}
-    last_id = 0
+    stored: dict[UUID, Note] = {}
+    last_key = ""
 
     async with _cursor() as cur:
         while True:
-            await cur.execute(query, (last_id, _SCAN_BATCH_SIZE))
+            await cur.execute(query, (last_key, _SCAN_BATCH_SIZE))
             rows = await cur.fetchall()
             for row in rows:
                 note = _from_row(row)
-                last_id = note.note_number
-                stored[last_id] = note
+                last_key = note.sort_key
+                stored[note.note_id] = note
             if len(rows) < _SCAN_BATCH_SIZE:
                 return stored
 
@@ -395,22 +473,20 @@ async def find_differing(notes: Collection[Note]) -> frozenset[UUID]:
         await _create_table()
 
     stored = await _get_stored()
-    expected = {note.note_number: note for note in notes}
+    expected = {note.note_id: note for note in notes}
 
-    stale = {
-        note.note_id for doc_id, note in expected.items() if stored.get(doc_id) != note
-    }
-    extra = {note.note_id for doc_id, note in stored.items() if doc_id not in expected}
+    stale = {note_id for note_id, note in expected.items() if stored.get(note_id) != note}
 
-    return frozenset(stale | extra)
+    return frozenset(stale | (stored.keys() - expected.keys()))
 
 
 async def autocompletion(*, query: str, limit: int = 5) -> list[str]:
     logger.debug("Searching autocompletions for: '%s'", query)
 
+    # Manticore 32.1.3 highlights nothing in a uuid table unless it selects the field too.
     db_query = """
     SELECT
-       HIGHLIGHT({snippet_separator='',before_match='**',after_match='**'})
+       HIGHLIGHT({snippet_separator='',before_match='**',after_match='**'}), content
        FROM notes WHERE MATCH(%s) ORDER BY WEIGHT() DESC LIMIT %s
    """
     match = f"@content {_escape_query(query)}*"

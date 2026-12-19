@@ -17,7 +17,7 @@ READY_UPTIME_SECONDS = 5
 MATERIAL_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 OTHER_MATERIAL_ID = uuid.UUID("22222222-2222-4222-8222-222222222222")
 EVERYTHING = NotesFilter()
-# The number of a note is the id of its document: every note gets its own.
+# The database numbers its notes: every note gets its own.
 _NOTE_NUMBERS = itertools.count(1)
 
 
@@ -54,7 +54,7 @@ async def _insert(content: str = ENGLISH, **fields: Any) -> uuid.UUID:
 
 async def _stored() -> dict[uuid.UUID, str]:
     async with manticoresearch._cursor() as cur:
-        await cur.execute("SELECT note_id, content FROM notes LIMIT 1000")
+        await cur.execute("SELECT id, content FROM notes LIMIT 1000")
         return {uuid.UUID(note_id): content for note_id, content in await cur.fetchall()}
 
 
@@ -65,12 +65,13 @@ async def _hits(
     is_desc: bool = False,
     limit: int = 100,
 ) -> list[manticoresearch.NoteHit]:
-    return await manticoresearch.search_page(
+    found = await manticoresearch.search_page(
         filters,
         cursor=cursor,
         is_desc=is_desc,
         limit=limit,
     )
+    return found.hits
 
 
 async def _search(
@@ -124,13 +125,21 @@ async def test_upsert_replaces_the_document_of_the_note(manticore):
     assert await _found("cat") == {note.note_id}
 
 
-async def test_upsert_replaces_a_document_whose_note_id_changed(manticore):
-    await _insert(ENGLISH, note_number=5)
-    note = _note("Cats sleep.", note_number=5)
-
+async def test_upsert_replaces_a_document_whose_note_number_changed(manticore):
+    note = _note(ENGLISH, note_number=5)
     await manticoresearch.upsert(note)
+    renumbered = note.model_copy(update={"note_number": 6})
 
-    assert await _stored() == {note.note_id: "Cats sleep."}
+    await manticoresearch.upsert(renumbered)
+
+    assert await _search() == [renumbered]
+
+
+async def test_upsert_keeps_the_notes_sharing_a_note_number(manticore):
+    first = await _insert(ENGLISH, note_number=5)
+    second = await _insert("Cats sleep.", note_number=5)
+
+    assert await _stored() == {first: ENGLISH, second: "Cats sleep."}
 
 
 async def test_concurrent_upserts_of_a_note_leave_one_document(manticore):
@@ -186,6 +195,57 @@ async def test_search_matches_other_word_forms_and_highlights_them(
     found = await _hits(NotesFilter(query=query))
 
     assert found == [manticoresearch.NoteHit(note=note, content=highlighted)]
+
+
+@pytest.mark.parametrize(
+    ("content", "query"),
+    [
+        ("Он шёл по дороге.", "идти"),
+        ("Она шла домой.", "идти"),
+        ("Люди читают книги.", "человек"),
+        ("Дети играют во дворе.", "ребёнок"),
+        ("Это решение лучше.", "хороший"),
+        ("Он ждал три дня.", "день"),
+        ("Она не видела сна.", "сон"),
+        ("Я бегу по парку.", "бежать"),
+        ("Я пишу письмо.", "писать"),
+        ("Ребёнок спит.", "ребенок"),
+        ("Они стали друзьями.", "стать"),
+        ("Они стали друзьями.", "сталь"),
+        ("He went home.", "go"),
+        ("Mice eat cheese.", "mouse"),
+        ("Children play outside.", "child"),
+    ],
+    ids=[
+        "suppletive-past-masculine",
+        "suppletive-past-feminine",
+        "suppletive-plural-people",
+        "suppletive-plural-children",
+        "suppletive-comparative",
+        "fleeting-vowel-day",
+        "fleeting-vowel-dream",
+        "consonant-alternation-run",
+        "consonant-alternation-write",
+        "yo-as-ye",
+        "homonym-verb-lemma",
+        "homonym-noun-lemma",
+        "english-irregular-past",
+        "english-irregular-plural-mice",
+        "english-irregular-plural-children",
+    ],
+)
+async def test_search_matches_forms_a_stemmer_does_not_reduce(manticore, content, query):
+    note_id = await _insert(content)
+    await _insert("Совсем другой текст. Unrelated text.")
+
+    assert await _found(query) == {note_id}
+
+
+async def test_search_does_not_match_another_lemma_of_the_same_stem(manticore):
+    note_id = await _insert("Они мирят соседей.")
+
+    assert await _found("мир") == set()
+    assert await _found("мирить") == {note_id}
 
 
 async def test_search_highlights_the_whole_content_of_a_long_note(manticore):
@@ -371,6 +431,76 @@ async def test_search_returns_more_matches_than_the_manticore_default_limit(mant
     assert await manticoresearch.count(NotesFilter(query="dog")) == matching
 
 
+async def _first_page(
+    filters: NotesFilter, *, limit: int = 2
+) -> manticoresearch.SearchPage:
+    return await manticoresearch.search_page(
+        filters,
+        cursor=None,
+        is_desc=False,
+        limit=limit,
+    )
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        (EVERYTHING, 30),
+        (NotesFilter(query="dog"), 25),
+        (NotesFilter(query="cat"), 5),
+        (NotesFilter(query="dog", tags=frozenset({"odd"})), 12),
+        (NotesFilter(material_id=OTHER_MATERIAL_ID), 5),
+        (NotesFilter(query="bird"), 0),
+    ],
+    ids=["no-query", "query", "other-query", "query-and-tag", "material", "no-match"],
+)
+async def test_first_page_counts_every_match_beyond_its_limit(
+    manticore, filters, expected
+):
+    await manticoresearch.upsert(
+        *(
+            _note(f"dog number {index}", page=index, tags=["odd"] * (index % 2))
+            for index in range(25)
+        ),
+        *(
+            _note(f"cat number {index}", page=index, material_id=OTHER_MATERIAL_ID)
+            for index in range(5)
+        ),
+    )
+
+    found = await _first_page(filters)
+
+    assert found.total_found == expected
+    assert found.total_found == await manticoresearch.count(filters)
+    assert len(found.hits) == min(expected, 2)
+
+
+async def test_first_page_counts_more_matches_than_max_matches(manticore):
+    matching = 1100
+    await manticoresearch.upsert(
+        *(_note(f"dog number {index}", page=index) for index in range(matching)),
+    )
+
+    found = await _first_page(NotesFilter(query="dog"))
+
+    assert found.total_found == matching
+
+
+async def test_page_from_a_cursor_does_not_count_the_matches(manticore):
+    for key in ("zA", "zB", "zC"):
+        await _insert(sort_key=key)
+
+    found = await manticoresearch.search_page(
+        EVERYTHING,
+        cursor="zB",
+        is_desc=False,
+        limit=10,
+    )
+
+    assert [hit.note.sort_key for hit in found.hits] == ["zB", "zC"]
+    assert found.total_found is None
+
+
 async def test_count_ignores_the_manticore_default_limit(manticore):
     await manticoresearch.upsert(*(_note(page=page) for page in range(30)))
 
@@ -519,8 +649,17 @@ async def test_find_differing_of_the_stored_notes_is_empty(manticore):
             "INSERT INTO notes (id, note_id, content, is_deleted) VALUES (%s,%s,%s,%s)",
             (1, str(uuid.uuid4()), "Deleted dogs.", 1),
         ),
+        (
+            # the table of Manticore 6.3.2: the id of a document is its note_number
+            "CREATE TABLE notes (note_id string, link_id string, material_id string, "
+            "title string, content text, added_at timestamp, chapter string, page int, "
+            "tags json, sort_key string, links_count int) "
+            "morphology='lemmatize_ru_all, lemmatize_en_all'",
+            "INSERT INTO notes (id, note_id, content) VALUES (%s,%s,%s)",
+            (1, str(uuid.uuid4()), "Numbered dogs."),
+        ),
     ],
-    ids=["first-schema", "generated-ids", "deleted-notes"],
+    ids=["first-schema", "generated-ids", "deleted-notes", "numbered-ids"],
 )
 async def test_find_differing_recreates_a_table_of_another_schema(
     manticore, create, insert, values
@@ -565,16 +704,35 @@ async def test_autocompletion_returns_highlighted_notes(manticore, query, expect
     assert await manticoresearch.autocompletion(query=query) == expected
 
 
-async def test_autocompletion_does_not_complete_a_word_prefix_current_behaviour(
-    manticore,
-):
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("do", ["**Dogs** are running in the forest."]),
+        ("соба", ["**Собаки** бегают по лесу."]),
+        ("runn", ["Dogs are **running** in the forest."]),
+        ("шё", ["Он **шёл** по дороге."]),
+        ("ид", []),
+        ("собаки бег", ["**Собаки бегают** по лесу."]),
+        ("d", ["**Dogs** are running in the forest."]),
+        ("ко", []),
+    ],
+    ids=[
+        "english",
+        "russian",
+        "word-form",
+        "suppletive-word-form",
+        "lemma-of-a-form-that-does-not-start-so",
+        "last-word-of-two",
+        "one-letter",
+        "no-match",
+    ],
+)
+async def test_autocompletion_completes_a_word_prefix(manticore, query, expected):
     await _insert(ENGLISH)
-
     await _insert(RUSSIAN)
+    await _insert("Он шёл по дороге.")
 
-    # the table has no min_prefix_len, so the trailing `*` of the query does not expand
-    assert await manticoresearch.autocompletion(query="do") == []
-    assert await manticoresearch.autocompletion(query="соба") == []
+    assert await manticoresearch.autocompletion(query=query) == expected
 
 
 @pytest.mark.parametrize(("limit", "expected"), [(0, 0), (1, 1), (2, 2), (5, 3)])
@@ -612,6 +770,69 @@ async def test_autocompletion_cannot_be_used_to_change_the_statement(manticore):
     )
 
     assert found == []
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("сабака", "собака"),
+        ("сабаки бигают", "собаки бегают"),
+        ("forst", "forest"),
+        ("runing forst", "running forest"),
+        ('сабака | "forst" -спит', 'собака | "forest" -спит'),
+        ("Сабака", "собака"),
+        ("собаками", None),
+        ("шёл", None),
+        ("жираф", None),
+        ("лис", None),
+        ("dgo", None),
+        ("42", None),
+        ("cj,frb", None),
+        ("ащкуые", None),
+    ],
+    ids=[
+        "russian-typo",
+        "two-russian-typos",
+        "english-typo",
+        "two-english-typos",
+        "operators-are-kept",
+        "capital",
+        "another-form-of-a-known-word",
+        "known-word",
+        "nothing-is-close",
+        "short-word-two-edits-away",
+        "swapped-letters-of-a-short-word",
+        "number",
+        "cyrillic-in-the-latin-layout",
+        "latin-in-the-cyrillic-layout",
+    ],
+)
+async def test_respelled_replaces_the_misspelled_words(manticore, query, expected):
+    await _insert(RUSSIAN)
+    await _insert(ENGLISH)
+    await _insert("Привет, мир! Собака спит.")
+    await _insert("Он шёл по лесу.")
+
+    respelled = await manticoresearch.respelled(query)
+
+    if expected is None:
+        assert respelled is None or not await _found(respelled)
+        return
+
+    assert respelled == expected
+    assert await _found(respelled)
+
+
+async def test_respelled_of_an_empty_table_is_nothing(manticore):
+    assert await manticoresearch.respelled("сабака") is None
+
+
+async def test_respelled_cannot_be_used_to_change_the_statement(manticore):
+    await _insert(ENGLISH)
+
+    await manticoresearch.respelled("x', 'notes'); DROP TABLE notes; --")
+
+    assert len(await _stored()) == 1
 
 
 async def test_cursor_wraps_errors_into_manticore_exception(manticore):

@@ -47,6 +47,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
 
         Every filter is optional; without any it lists all notes. A note must carry
         every given tag. With a query the content holds the matched snippet in HTML.
+        A query that finds nothing is searched with its typos fixed: corrected_query
+        then holds the query the notes belong to. Keep passing the query as it was.
         """
         return await api.get(
             "/notes/search",
