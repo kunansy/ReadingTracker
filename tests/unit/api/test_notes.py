@@ -34,6 +34,9 @@ def search_db(mocker):
         "distinct_chapters": mocker.patch.object(
             manticoresearch, "distinct_chapters", mocker.AsyncMock(return_value={})
         ),
+        "respelled": mocker.patch.object(
+            manticoresearch, "respelled", mocker.AsyncMock(return_value=None)
+        ),
     }
 
 
@@ -46,6 +49,7 @@ async def test_search_without_filters_returns_an_empty_page(client, search_db):
         "total_count": 0,
         "chapters": {},
         "next_token": None,
+        "corrected_query": None,
     }
     search_db["search_notes_page"].assert_awaited_once_with(
         filters=manticoresearch.NotesFilter(),
@@ -113,6 +117,7 @@ async def test_search_serializes_notes_and_chapters(client, search_db):
         "total_count": 22,
         "chapters": {key: ["", "1.2"]},
         "next_token": "next",
+        "corrected_query": None,
     }
     filters = manticoresearch.NotesFilter(
         material_id=factories.MATERIAL_ID, tags=frozenset({"tag", "тег"})
@@ -122,6 +127,30 @@ async def test_search_serializes_notes_and_chapters(client, search_db):
         params=pagination.PageParams(page_size=2),
     )
     search_db["distinct_chapters"].assert_awaited_once_with(filters)
+
+
+async def test_search_tells_the_query_it_searched_instead(client, search_db, mocker):
+    search_db["respelled"].return_value = "мир"
+    mocker.patch.object(manticoresearch, "count", mocker.AsyncMock(return_value=1))
+    corrected_page = mocker.patch.object(
+        listing,
+        "search_corrected_notes_page",
+        mocker.AsyncMock(
+            return_value=factories.page([factories.hit(content="Война и **мир**")])
+        ),
+    )
+
+    response = await client.get(f"{BASE}/search", params={"query": "мыр"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["corrected_query"] == "мир"
+    assert [n["content"] for n in body["notes"]] == ["Война и **мир**"]
+    corrected_page.assert_awaited_once_with(
+        asked=manticoresearch.NotesFilter(query="мыр"),
+        corrected=manticoresearch.NotesFilter(query="мир"),
+        params=pagination.PageParams(),
+    )
 
 
 async def test_search_with_query_returns_the_highlighted_notes(client, search_db):

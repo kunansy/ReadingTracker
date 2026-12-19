@@ -49,6 +49,7 @@ const SEARCH_RESPONSE = {
   total_count: 2,
   chapters: { [MATERIAL_ID]: ["1"] },
   next_token: null,
+  corrected_query: null as string | null,
 };
 
 const META_RESPONSE = {
@@ -65,14 +66,14 @@ function reply({ status, body }: Reply): Promise<Response> {
   );
 }
 
-function stubFetch(actions: ActionReplies = {}) {
+function stubFetch(actions: ActionReplies = {}, search = SEARCH_RESPONSE) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname.replace(/^\/api\/v1\/notes/, "");
     if (path === "/meta") {
       return reply({ status: 200, body: META_RESPONSE });
     }
     if (path === "/search") {
-      return reply({ status: 200, body: SEARCH_RESPONSE });
+      return reply({ status: 200, body: search });
     }
     return reply(actions[`${request.method} ${path}`] ?? { status: 204 });
   });
@@ -417,6 +418,26 @@ describe("SearchNotesPage query autocompletion", () => {
     });
 
     expect(hints()).toEqual(["alpha"]);
+  });
+});
+
+describe("SearchNotesPage corrected query", () => {
+  it("says which query was searched instead of the typed one", async () => {
+    stubFetch({}, { ...SEARCH_RESPONSE, corrected_query: "собака" });
+
+    renderPage("/notes?query=сабака");
+
+    const notice = await screen.findByRole("status");
+    expect(notice.textContent).toBe("Nothing found for «сабака». Showing the notes for «собака».");
+  });
+
+  it("says nothing when the typed query was searched", async () => {
+    stubFetch();
+
+    renderPage("/notes?query=собака");
+
+    await screen.findByText(`Note id: ${ACTIVE_NOTE_ID}`);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
 

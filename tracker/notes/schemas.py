@@ -222,6 +222,10 @@ class SearchNotesItem(CustomBaseModel):
 class SearchNotesResponse(PageResponse):
     notes: list[SearchNotesItem]
     chapters: dict[UUID, list[str]]
+    corrected_query: str | None = Field(
+        default=None,
+        description="The query searched instead of the asked one, which found nothing",
+    )
 
 
 class ListPossibleLinksItem(CustomBaseModel):

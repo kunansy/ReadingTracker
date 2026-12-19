@@ -70,7 +70,6 @@ services:
         soft: -1
         hard: -1
     environment:
-      - MCL=1
       - TELEMETRY=0
     logging:
       driver: json-file

@@ -1,15 +1,10 @@
-ARG MANTICORE_VERSION=6.3.2
+ARG MANTICORE_VERSION=32.1.3
 
 FROM manticoresearch/manticore:${MANTICORE_VERSION}
 
+# The image ships the ru and en lemmatizer dictionaries, the columnar library and Buddy.
 RUN apt-get update && \
     apt-get upgrade -y && \
-    wget https://repo.manticoresearch.com/repository/morphology/en.pak.tgz && \
-    wget https://repo.manticoresearch.com/repository/morphology/ru.pak.tgz && \
-    tar xvf en.pak.tgz -C /usr/share/manticore/ && \
-    tar xvf ru.pak.tgz -C /usr/share/manticore/ && \
-    rm en.pak.tgz && \
-    rm ru.pak.tgz && \
     apt-get clean && \
     apt-get autoclean && \
     rm -rf /var/lib/apt/lists/*

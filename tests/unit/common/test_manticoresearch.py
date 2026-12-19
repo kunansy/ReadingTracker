@@ -8,7 +8,7 @@ import aiomysql
 import pytest
 
 from tracker.common import manticoresearch
-from tracker.common.manticoresearch import Note, NoteHit, NotesFilter
+from tracker.common.manticoresearch import Note, NoteHit, NotesFilter, SearchPage
 
 
 NOTE_ID = UUID("018e9dbe-1d3d-7a5a-b437-9bfa65171b42")
@@ -19,10 +19,11 @@ ADDED_AT = datetime.datetime(2024, 1, 2, 3, 4, 5, 6)
 ADDED_AT_UNIX = 1_704_164_645
 SORT_KEY = f"{MATERIAL_ID}$$0000000003$$0000000010$${NOTE_ID}"
 SELECT_COLUMNS = (
-    "id, note_id, link_id, material_id, title, content, added_at, chapter, page, tags, "
-    "sort_key, links_count"
+    "id, link_id, material_id, title, content, added_at, chapter, page, tags, "
+    "note_number, sort_key, links_count"
 )
 HIGHLIGHT = "HIGHLIGHT({before_match='**',after_match='**',limit=0}, content)"
+SHOW_META = ("SHOW META",)
 
 
 class _FakeConnection:
@@ -91,8 +92,7 @@ def _note(**fields: Any) -> Note:
 def _stored_row(**columns: Any) -> tuple[Any, ...]:
     """A row as Manticore returns it."""
     values: dict[str, Any] = {
-        "id": 7,
-        "note_id": str(NOTE_ID),
+        "id": str(NOTE_ID),
         "link_id": str(OTHER_ID),
         "material_id": str(MATERIAL_ID),
         "title": "Заголовок",
@@ -101,10 +101,21 @@ def _stored_row(**columns: Any) -> tuple[Any, ...]:
         "chapter": "3",
         "page": 10,
         "tags": '["b","тег"]',
+        "note_number": 7,
         "sort_key": SORT_KEY,
         "links_count": 2,
     }
     return tuple({**values, **columns}.values())
+
+
+def _meta(total_found: int, relation: str = "eq") -> list[tuple[str, str]]:
+    """The rows of SHOW META after a query."""
+    return [
+        ("total", "20"),
+        ("total_found", str(total_found)),
+        ("total_relation", relation),
+        ("time", "0.000"),
+    ]
 
 
 def _executed(conn: _FakeConnection) -> list[tuple]:
@@ -221,10 +232,11 @@ async def test_create_table_executes_create_with_morphology(conn):
 
     assert _executed(conn) == [(manticoresearch.CREATE_TABLE_QUERY,)]
     assert _sql(manticoresearch.CREATE_TABLE_QUERY) == (
-        "CREATE TABLE IF NOT EXISTS notes ( note_id string, link_id string, "
+        "CREATE TABLE IF NOT EXISTS notes ( id uuid, link_id string, "
         "material_id string, title string, content text, added_at timestamp, "
-        "chapter string, page int, tags json, sort_key string, links_count int) "
-        "morphology='lemmatize_ru_all, lemmatize_en_all'"
+        "chapter string, page int, tags json, note_number bigint, sort_key string, "
+        "links_count int) morphology='lemmatize_ru_all, lemmatize_en_all' "
+        "min_infix_len='2' index_exact_words='1'"
     )
 
 
@@ -237,7 +249,6 @@ def test_replace_query_names_every_column_with_the_document_id():
 
 def test_to_row_holds_the_note_as_the_index_stores_it():
     assert manticoresearch._to_row(_note()) == (
-        7,
         str(NOTE_ID),
         str(OTHER_ID),
         str(MATERIAL_ID),
@@ -247,6 +258,7 @@ def test_to_row_holds_the_note_as_the_index_stores_it():
         "3",
         10,
         '["b","тег"]',
+        7,
         SORT_KEY,
         2,
     )
@@ -257,13 +269,13 @@ def test_to_row_stores_missing_values_as_empty_strings():
         _note(link_id=None, title=None, tags=[]),
     )
 
-    assert (row[2], row[4], row[9]) == ("", "", "[]")
+    assert (row[1], row[3], row[8]) == ("", "", "[]")
 
 
 def test_columns_are_the_fields_of_the_note_with_the_document_id():
     assert manticoresearch._COLUMNS == (
         "id",
-        *(field for field in Note.model_fields if field != "note_number"),
+        *(field for field in Note.model_fields if field != "note_id"),
     )
 
 
@@ -336,11 +348,11 @@ async def test_delete_without_notes_does_not_connect(conn):
     conn.connect.assert_not_awaited()
 
 
-async def test_delete_removes_the_documents_by_note_id(conn):
+async def test_delete_removes_the_documents_by_their_id(conn):
     await manticoresearch.delete(NOTE_ID, OTHER_ID)
 
     assert [call.args for call in conn.cur.executemany.await_args_list] == [
-        ("DELETE FROM notes WHERE note_id=%s", [(str(NOTE_ID),), (str(OTHER_ID),)]),
+        ("DELETE FROM notes WHERE id=%s", [(str(NOTE_ID),), (str(OTHER_ID),)]),
     ]
     assert conn.events[-2:] == ["commit", "close"]
 
@@ -427,7 +439,41 @@ async def test_search_page_reads_from_the_cursor_inclusive(
         limit=4,
     )
 
-    assert _executed(conn) == [(statement, args)]
+    assert _executed(conn)[0] == (statement, args)
+
+
+@pytest.mark.parametrize(
+    ("meta", "expected"),
+    [(_meta(21), 21), (_meta(0), 0), (_meta(21, "gte"), None), ([], None)],
+    ids=["exact", "nothing", "lower-bound", "no-relation"],
+)
+async def test_search_page_without_a_cursor_takes_the_total_of_the_query(
+    conn, meta, expected
+):
+    conn.cur.fetchall.side_effect = [[_stored_row()], meta]
+
+    found = await manticoresearch.search_page(
+        NotesFilter(),
+        cursor=None,
+        is_desc=False,
+        limit=4,
+    )
+
+    assert found.total_found == expected
+    assert _executed(conn)[1:] == [SHOW_META]
+    assert conn.connect.await_count == 1
+
+
+async def test_search_page_from_a_cursor_does_not_ask_for_the_total(conn):
+    found = await manticoresearch.search_page(
+        NotesFilter(),
+        cursor="key",
+        is_desc=False,
+        limit=4,
+    )
+
+    assert found.total_found is None
+    assert SHOW_META not in _executed(conn)
 
 
 async def test_search_page_highlights_the_content_of_a_query(conn):
@@ -463,12 +509,15 @@ async def test_search_page_sends_the_user_values_as_parameters(conn):
 
 
 async def test_search_page_maps_rows_to_notes(conn):
-    conn.cur.fetchall.return_value = [
-        _stored_row(),
-        _stored_row(id=8, note_id=str(OTHER_ID), link_id="", title="", tags="[]"),
+    conn.cur.fetchall.side_effect = [
+        [
+            _stored_row(),
+            _stored_row(id=str(OTHER_ID), note_number=8, link_id="", title="", tags="[]"),
+        ],
+        _meta(2),
     ]
 
-    hits = await manticoresearch.search_page(
+    found = await manticoresearch.search_page(
         NotesFilter(),
         cursor=None,
         is_desc=False,
@@ -476,27 +525,33 @@ async def test_search_page_maps_rows_to_notes(conn):
     )
 
     other = _note(note_id=OTHER_ID, note_number=8, link_id=None, title=None, tags=[])
-    assert hits == [
-        NoteHit(note=_note(), content="content"),
-        NoteHit(note=other, content="content"),
-    ]
+    assert found == SearchPage(
+        hits=[
+            NoteHit(note=_note(), content="content"),
+            NoteHit(note=other, content="content"),
+        ],
+        total_found=2,
+    )
 
 
 async def test_search_page_keeps_the_raw_content_apart_from_the_highlighted(conn):
-    conn.cur.fetchall.return_value = [(*_stored_row(content="a dog"), "a **dog**")]
+    conn.cur.fetchall.side_effect = [
+        [(*_stored_row(content="a dog"), "a **dog**")],
+        _meta(1),
+    ]
 
-    [hit] = await manticoresearch.search_page(
+    found = await manticoresearch.search_page(
         NotesFilter(query="dog"),
         cursor=None,
         is_desc=False,
         limit=3,
     )
 
-    assert hit == NoteHit(note=_note(content="a dog"), content="a **dog**")
+    assert found.hits == [NoteHit(note=_note(content="a dog"), content="a **dog**")]
 
 
 async def test_search_page_wraps_an_invalid_row_of_the_index(conn):
-    conn.cur.fetchall.return_value = [_stored_row(note_id="not-a-uuid")]
+    conn.cur.fetchall.return_value = [_stored_row(id="not-a-uuid")]
 
     with pytest.raises(manticoresearch.ManticoreException):
         await manticoresearch.search_page(
@@ -593,8 +648,17 @@ def test_note_chapter_int(chapter, expected):
         ({**manticoresearch._TABLE_SCHEMA, "is_deleted": "bool"}, False),
         ({**manticoresearch._TABLE_SCHEMA, "title": "text"}, False),
         ({**manticoresearch._TABLE_SCHEMA, "extra": "string"}, False),
+        ({**manticoresearch._TABLE_SCHEMA, "id": "bigint", "note_id": "string"}, False),
     ],
-    ids=["same", "old", "first-iteration", "with-deleted", "another-type", "extra-column"],
+    ids=[
+        "same",
+        "old",
+        "first-iteration",
+        "with-deleted",
+        "another-type",
+        "extra-column",
+        "numbered-ids",
+    ],
 )
 async def test_has_expected_schema_compares_the_described_table(conn, described, expected):
     conn.cur.fetchall.return_value = [
@@ -606,22 +670,25 @@ async def test_has_expected_schema_compares_the_described_table(conn, described,
     assert _executed(conn) == [("DESC notes",)]
 
 
-async def test_get_stored_reads_the_index_in_batches_by_document_id(conn, mocker):
+async def test_get_stored_reads_the_index_in_batches_by_sort_key(conn, mocker):
     mocker.patch.object(manticoresearch, "_SCAN_BATCH_SIZE", 2)
     conn.cur.fetchall.side_effect = [
-        [_stored_row(id=10), _stored_row(id=11, note_id=str(OTHER_ID))],
-        [_stored_row(id=15, note_id=str(MATERIAL_ID))],
+        [_stored_row(sort_key="a"), _stored_row(id=str(OTHER_ID), sort_key="b")],
+        [_stored_row(id=str(MATERIAL_ID), sort_key="c")],
     ]
 
     stored = await manticoresearch._get_stored()
 
     assert stored == {
-        10: _note(note_number=10),
-        11: _note(note_number=11, note_id=OTHER_ID),
-        15: _note(note_number=15, note_id=MATERIAL_ID),
+        NOTE_ID: _note(sort_key="a"),
+        OTHER_ID: _note(note_id=OTHER_ID, sort_key="b"),
+        MATERIAL_ID: _note(note_id=MATERIAL_ID, sort_key="c"),
     }
-    statement = f"SELECT {SELECT_COLUMNS} FROM notes WHERE id > %s ORDER BY id ASC LIMIT %s"
-    assert _executed(conn) == [(statement, (0, 2)), (statement, (11, 2))]
+    statement = (
+        f"SELECT {SELECT_COLUMNS} FROM notes "
+        "WHERE sort_key > %s ORDER BY sort_key ASC LIMIT %s"
+    )
+    assert _executed(conn) == [(statement, ("", 2)), (statement, ("b", 2))]
     assert conn.connect.await_count == 1
 
 
@@ -633,7 +700,7 @@ async def test_get_stored_of_an_empty_index(conn):
 def reconciled(mocker, conn):
     """`find_differing` with the two sides of the comparison under the control of the test."""
 
-    def _install(*, notes: list[Note], stored: dict[int, Note]) -> Any:
+    def _install(*, notes: list[Note], stored: dict[UUID, Note]) -> Any:
         calls = mocker.Mock()
         for name, value in {
             "_create_table": None,
@@ -655,7 +722,7 @@ def reconciled(mocker, conn):
 
 async def test_find_differing_finds_nothing_when_the_index_matches(reconciled, conn):
     note = _note()
-    calls = reconciled(notes=[note], stored={7: note})
+    calls = reconciled(notes=[note], stored={NOTE_ID: note})
 
     assert await manticoresearch.find_differing(calls.notes) == frozenset()
     conn.connect.assert_not_awaited()
@@ -667,32 +734,36 @@ async def test_find_differing_finds_nothing_when_the_index_matches(reconciled, c
 
 
 async def test_find_differing_finds_missing_and_stale_notes(reconciled, conn):
-    missing = _note(note_number=1)
-    stale = _note(note_number=2, note_id=OTHER_ID, content="new")
-    recounted = _note(note_number=3, note_id=MATERIAL_ID, links_count=5)
-    same = _note(note_number=4, note_id=UUID(int=1))
+    missing = _note()
+    stale = _note(note_id=OTHER_ID, content="new")
+    recounted = _note(note_id=MATERIAL_ID, links_count=5)
+    renumbered = _note(note_id=UUID(int=2), note_number=8)
+    same = _note(note_id=UUID(int=1))
     calls = reconciled(
-        notes=[missing, stale, recounted, same],
+        notes=[missing, stale, recounted, renumbered, same],
         stored={
-            2: _note(note_number=2, note_id=OTHER_ID),
-            3: _note(note_number=3, note_id=MATERIAL_ID),
-            4: manticoresearch._from_row(manticoresearch._to_row(same)),
+            OTHER_ID: _note(note_id=OTHER_ID),
+            MATERIAL_ID: _note(note_id=MATERIAL_ID),
+            UUID(int=2): _note(note_id=UUID(int=2)),
+            UUID(int=1): manticoresearch._from_row(manticoresearch._to_row(same)),
         },
     )
 
     differing = await manticoresearch.find_differing(calls.notes)
 
-    assert differing == {NOTE_ID, OTHER_ID, MATERIAL_ID}
+    assert differing == {NOTE_ID, OTHER_ID, MATERIAL_ID, UUID(int=2)}
 
 
 async def test_find_differing_finds_documents_of_notes_the_database_lacks(reconciled):
-    calls = reconciled(notes=[], stored={7: _note(), 8: _note(note_id=OTHER_ID)})
+    calls = reconciled(
+        notes=[], stored={NOTE_ID: _note(), OTHER_ID: _note(note_id=OTHER_ID)}
+    )
 
     assert await manticoresearch.find_differing(calls.notes) == {NOTE_ID, OTHER_ID}
 
 
 async def test_find_differing_does_not_change_the_documents(reconciled, conn):
-    calls = reconciled(notes=[_note(note_number=1)], stored={7: _note(note_id=OTHER_ID)})
+    calls = reconciled(notes=[_note()], stored={OTHER_ID: _note(note_id=OTHER_ID)})
 
     await manticoresearch.find_differing(calls.notes)
 
@@ -725,7 +796,7 @@ async def test_find_differing_stops_when_the_table_cannot_be_created(reconciled)
 
 
 async def test_autocompletion_returns_first_column_of_rows(conn):
-    conn.cur.fetchall.return_value = [("**при**вет",), ("**при**мер",)]
+    conn.cur.fetchall.return_value = [("**при**вет", "привет"), ("**при**мер", "пример")]
 
     result = await manticoresearch.autocompletion(query="при")
 
@@ -741,8 +812,8 @@ async def test_autocompletion_builds_prefix_match_with_default_limit(conn):
 
     sql, (match, limit) = conn.cur.execute.await_args.args
     assert " ".join(sql.split()) == (
-        "SELECT HIGHLIGHT({snippet_separator='',before_match='**',after_match='**'}) "
-        "FROM notes WHERE MATCH(%s) ORDER BY WEIGHT() DESC LIMIT %s"
+        "SELECT HIGHLIGHT({snippet_separator='',before_match='**',after_match='**'}), "
+        "content FROM notes WHERE MATCH(%s) ORDER BY WEIGHT() DESC LIMIT %s"
     )
     assert match == "@content при*"
     assert limit == 5
@@ -783,6 +854,84 @@ async def test_autocompletion_escapes_the_query_syntax(conn, query, match):
 
     _, (sent, _) = conn.cur.execute.await_args.args
     assert sent == match
+
+
+@pytest.mark.parametrize(
+    ("word", "edits"),
+    [("до", 1), ("мост", 1), ("мосты", 2), ("достопримечательность", 2)],
+    ids=["two-letters", "at-the-short-length", "over-the-short-length", "long"],
+)
+def test_max_edits_are_fewer_for_a_short_word(word, edits):
+    assert manticoresearch._max_edits(word) == edits
+
+
+def _keywords(*words: tuple[str, str, int]) -> list[tuple[str, str, str, str, str]]:
+    """The rows of CALL KEYWORDS with stats: a row per form of a word of the query."""
+    return [
+        (str(position), word, form, str(docs), str(docs))
+        for position, (word, form, docs) in enumerate(words, start=1)
+    ]
+
+
+async def test_respelled_replaces_the_words_no_note_has(conn):
+    conn.cur.fetchall.return_value = _keywords(
+        ("сабака", "сабак", 0),
+        ("сабака", "=сабака", 0),
+        ("бегают", "бегать", 3),
+        ("бегают", "=бегают", 0),
+        ("forst", "forst", 0),
+    )
+    conn.cur.fetchone.side_effect = [("собака", "1", "2"), ("forest", "1", "1")]
+
+    respelled = await manticoresearch.respelled('Сабака | бегают -"forst"')
+
+    assert respelled == 'собака | бегают -"forest"'
+    assert _executed(conn) == [
+        ("CALL KEYWORDS(%s, 'notes', 1 AS stats)", ('Сабака | бегают -"forst"',)),
+        ("CALL SUGGEST(%s, 'notes', 1 AS limit, %s AS max_edits)", ("сабака", 2)),
+        ("CALL SUGGEST(%s, 'notes', 1 AS limit, %s AS max_edits)", ("forst", 2)),
+    ]
+    assert conn.connect.await_count == 1
+
+
+async def test_respelled_replaces_a_word_and_not_a_part_of_another(conn):
+    conn.cur.fetchall.return_value = _keywords(("кот", "кот", 0), ("котлета", "котлета", 1))
+    conn.cur.fetchone.return_value = ("кит", "1", "1")
+
+    assert await manticoresearch.respelled("кот котлета кот") == "кит котлета кит"
+    assert conn.cur.fetchone.await_count == 1
+
+
+@pytest.mark.parametrize(
+    ("keywords", "suggestion"),
+    [
+        (_keywords(("собака", "собака", 2), ("собака", "=собака", 0)), None),
+        (_keywords(("кошка", "кошка", 0)), None),
+        ([], None),
+        (_keywords(("запрос", "запрос", 0)), ("запрос", "0", "1")),
+    ],
+    ids=[
+        "every-word-is-known",
+        "nothing-is-suggested",
+        "no-words",
+        "the-word-itself-is-suggested",
+    ],
+)
+async def test_respelled_is_nothing_without_a_replacement(conn, keywords, suggestion):
+    conn.cur.fetchall.return_value = keywords
+    conn.cur.fetchone.return_value = suggestion
+
+    assert await manticoresearch.respelled("запрос") is None
+
+
+async def test_respelled_sends_the_query_as_a_parameter(conn):
+    query = "x') OR 1=1; DROP TABLE notes; --"
+
+    await manticoresearch.respelled(query)
+
+    [(statement, args)] = _executed(conn)
+    assert query not in statement
+    assert args == (query,)
 
 
 @pytest.mark.parametrize(

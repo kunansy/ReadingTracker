@@ -200,3 +200,77 @@ async def test_build_notes_search_result_reads_everything_from_the_index(notes):
     }
     assert [hit.note.note_id for hit in rest["notes"]] == [second["note_id"]]
     assert rest["next_token"] is None
+
+
+async def _result(query: str, **search: Any) -> dict[str, Any]:
+    await notes_search.reconcile()
+    return await listing.build_notes_search_result(
+        search=schemas.SearchParams(query=query, **search),
+        params=PageParams(page_size=100),
+    )
+
+
+@pytest.mark.parametrize(
+    ("query", "corrected", "found"),
+    [
+        ("dog", None, ["ab", "other_ab"]),
+        ("dgs", "dogs", ["ab", "other_ab"]),
+        ("slep", "sleep", ["ab", "a"]),
+        ("вщпы", None, []),
+        ("dgs | cats", None, ["a"]),
+        ("zebra", None, []),
+    ],
+    ids=[
+        "found-as-asked",
+        "typo",
+        "another-typo",
+        "another-layout-is-not-corrected",
+        "a-part-of-the-query-finds-notes",
+        "no-correction",
+    ],
+)
+async def test_search_result_corrects_a_query_that_finds_nothing(
+    notes, query, corrected, found
+):
+    result = await _result(query)
+
+    assert result["corrected_query"] == corrected
+    assert {hit.note.note_id for hit in result["notes"]} == {notes[name] for name in found}
+    assert result["total_count"] == len(found)
+
+
+async def test_search_result_corrects_within_the_other_filters(notes, material_id):
+    result = await _result("dgs", material_id=material_id, tags_query="b")
+
+    assert result["corrected_query"] == "dogs"
+    assert [hit.note.note_id for hit in result["notes"]] == [notes["ab"]]
+    assert result["chapters"] == await _chapters(
+        query="dogs", material_id=material_id, tags=frozenset({"b"})
+    )
+
+
+async def test_search_result_does_not_correct_to_a_query_the_filters_exclude(
+    notes, material_id
+):
+    result = await _result("cts", material_id=material_id, tags_query="b")
+
+    assert (result["corrected_query"], result["notes"]) == (None, [])
+
+
+async def test_corrected_search_is_walked_with_the_asked_query(notes):
+    await notes_search.reconcile()
+    search = schemas.SearchParams(query="dgs")
+
+    first = await listing.build_notes_search_result(
+        search=search, params=PageParams(page_size=1)
+    )
+    second = await listing.build_notes_search_result(
+        search=search, params=PageParams(page_size=1, next_token=first["next_token"])
+    )
+
+    walked = [hit.note.note_id for page in (first, second) for hit in page["notes"]]
+    assert set(walked) == {notes["ab"], notes["other_ab"]}
+    assert len(walked) == 2
+    assert (first["total_count"], second["total_count"]) == (2, 2)
+    assert (first["corrected_query"], second["corrected_query"]) == ("dogs", "dogs")
+    assert second["next_token"] is None

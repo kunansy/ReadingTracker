@@ -90,6 +90,11 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 `VERSION=<version>` deploys another version for one run, which is also the rollback: `make deploy-frontend VERSION=291`.
 A tracker rollback does not downgrade the database schema.
 
+The tracker rebuilds the search index from PostgreSQL on its start, and recreates the table when its schema is another.
+So a release that changes the notes table of Manticore is deployed as `make deploy-search` and then `make deploy-tracker`.
+An older Manticore does not read the tables of a newer one: a search rollback across its major versions needs
+an empty `manticore-data` volume.
+
 Frontend bundles are published from version 291 on: 290 and older have none, so they can be neither deployed nor
 rolled back to. The first rollout is therefore `make patch`, a push of the tag, a finished `Build docker image` run
 and then `make deploy-all`.

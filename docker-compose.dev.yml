@@ -93,7 +93,6 @@ services:
       dockerfile: manticore/Dockerfile
     image: tracker-dev-search
     environment:
-      - MCL=1
       - TELEMETRY=0
     volumes:
       - search-data:/var/lib/manticore/
@@ -102,8 +101,7 @@ services:
       - "127.0.0.1:9308:9308"
     healthcheck:
       test: ["CMD-SHELL", "mysql -h127.0.0.1 -P9306 -e 'SHOW STATUS' > /dev/null"]
-      # With MCL=1 the first start downloads the columnar library before searchd listens.
-      start_period: 15m
+      start_period: 2m
       start_interval: 2s
       interval: 10s
       timeout: 5s
