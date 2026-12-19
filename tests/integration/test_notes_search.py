@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from tests.integration import factories
+from tests.integration import factories, helpers
 from tracker.common import manticoresearch
 from tracker.common.manticoresearch import NotesFilter, ReconcileReport
 from tracker.common.pagination import PageParams
@@ -35,24 +35,17 @@ async def _documents() -> dict[uuid.UUID, manticoresearch.Note]:
 
 
 async def _records() -> dict[uuid.UUID, manticoresearch.Note]:
-    """The notes of the database as the index holds them: at second precision."""
+    """The notes of the database as the index holds them."""
     documents = [search._to_document(note) for note in await notes_db.get_notes()]
-    return {
-        note.note_id: note.model_copy(
-            update={"added_at": note.added_at.replace(microsecond=0)},
-        )
-        for note in documents
-    }
+    return {note.note_id: note for note in documents}
 
 
 async def _found() -> list[manticoresearch.Note]:
     page = await listing.search_notes_page(
-        material_id=None,
-        query=None,
-        tags=set(),
+        filters=EVERYTHING,
         params=PageParams(page_size=100),
     )
-    return page.items
+    return [hit.note for hit in page.items]
 
 
 async def test_sync_notes_copies_every_column_of_the_row(material_id):
@@ -156,6 +149,41 @@ async def test_concurrent_syncs_of_a_note_leave_one_document(material_id):
     assert await _documents() == await _records()
 
 
+async def test_a_sync_after_a_slow_one_leaves_the_latest_version(material_id, mocker):
+    note_id = await factories.insert_note(material_id=material_id, content="Old.")
+    upsert = manticoresearch.upsert
+    first_has_read = asyncio.Event()
+
+    async def _slow_first_upsert(*notes: manticoresearch.Note) -> None:
+        if not first_has_read.is_set():
+            first_has_read.set()
+            # without the lock, the second sync writes the new version meanwhile
+            await asyncio.sleep(0.2)
+        await upsert(*notes)
+
+    mocker.patch.object(manticoresearch, "upsert", _slow_first_upsert)
+    first = asyncio.create_task(search.sync_notes(note_id))
+    await first_has_read.wait()
+    await factories.set_columns(models.Notes, note_id, content="New.")
+
+    await search.sync_notes(note_id)
+    await first
+
+    assert [note.content for note in (await _documents()).values()] == ["New."]
+
+
+async def test_sync_notes_does_not_hide_an_unexpected_error_under_the_lock(
+    material_id, mocker
+):
+    note_id = await factories.insert_note(material_id=material_id)
+    mocker.patch.object(
+        manticoresearch, "upsert", mocker.AsyncMock(side_effect=RuntimeError("bug"))
+    )
+
+    with pytest.raises(RuntimeError, match="^bug$"):
+        await search.sync_notes(note_id)
+
+
 async def test_sync_notes_succeeds_while_manticore_is_down(material_id, mocker, caplog):
     note_id = await factories.insert_note(material_id=material_id)
     mocker.patch.object(manticoresearch.settings, "MANTICORE_MYSQL_PORT", 1)
@@ -236,6 +264,22 @@ async def test_reconcile_on_start_is_skipped_while_another_worker_holds_the_lock
         await search.reconcile_on_start()
 
     assert await manticoresearch.count(EVERYTHING) == 0
+
+
+async def test_reconcile_lock_holds_no_transaction_and_is_released():
+    lock_holders = """
+        SELECT activity.state
+        FROM pg_locks AS locks JOIN pg_stat_activity AS activity USING (pid)
+        WHERE locks.locktype = 'advisory' AND locks.objid = :key AND locks.granted
+    """
+
+    async with notes_db.search_reconcile_lock() as is_locked:
+        assert is_locked is True
+        holders = await helpers.fetch_all(lock_holders, key=notes_db._SEARCH_RECONCILE_LOCK_ID)
+        assert [row.state for row in holders] == ["idle"]
+
+    async with notes_db.search_reconcile_lock() as is_locked_again:
+        assert is_locked_again is True
 
 
 async def test_reconcile_on_start_does_not_fail_while_manticore_is_down(

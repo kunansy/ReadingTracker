@@ -1,5 +1,4 @@
 import datetime as dt
-import json
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import asynccontextmanager
@@ -8,7 +7,9 @@ from typing import Any, Final
 from uuid import UUID
 
 import aiomysql
+import orjson
 from aiomysql.cursors import Cursor as MysqlCursor
+from pydantic import field_validator
 
 from tracker.common import settings, sort_keys
 from tracker.common.logger import logger
@@ -35,15 +36,29 @@ class Note(CustomBaseModel):
     sort_key: str
     links_count: int
 
+    @field_validator("added_at")
+    @classmethod
+    def _at_index_precision(cls, value: dt.datetime) -> dt.datetime:
+        # The index keeps whole seconds: a note equals its own stored document.
+        return value.replace(microsecond=0)
+
     @property
     def chapter_int(self) -> int:
         return sort_keys.chapter_int(self.chapter)
 
 
 @dataclass(frozen=True, slots=True)
+class NoteHit:
+    """A found note and its content to show: the matches are marked for a query."""
+
+    note: Note
+    content: str
+
+
+@dataclass(frozen=True, slots=True)
 class NotesFilter:
     query: str | None = None
-    material_id: UUID | str | None = None
+    material_id: UUID | None = None
     tags: frozenset[str] = frozenset()
 
 
@@ -53,35 +68,22 @@ class ReconcileReport:
     deleted: int
 
 
-type _Row = tuple[Any, ...]
-
 # https://manual.manticoresearch.com/Searching/Full_text_matching/Escaping
 _QUERY_SPECIAL_CHARACTERS = frozenset("!\"$'()-/<@\\^|~")
 
-# In the order of the fields of `Note`, the document id standing for `note_number`.
+# The fields of `Note`, the document id standing for `note_number`.
 _COLUMNS: Final[tuple[str, ...]] = (
     "id",
-    "note_id",
-    "link_id",
-    "material_id",
-    "title",
-    "content",
-    "added_at",
-    "chapter",
-    "page",
-    "tags",
-    "sort_key",
-    "links_count",
+    *(field for field in Note.model_fields if field != "note_number"),
 )
 _COLUMNS_SQL: Final[str] = ", ".join(_COLUMNS)
-_CONTENT_INDEX: Final[int] = _COLUMNS.index("content")
 
 # The document id is the unique `note_number`, so one statement replaces the document.
 REPLACE_QUERY = (
     f"REPLACE INTO notes ({_COLUMNS_SQL}) "  # noqa: S608
     f"VALUES ({','.join(['%s'] * len(_COLUMNS))})"
 )
-DELETE_QUERY = "DELETE FROM notes WHERE id=%s"
+DELETE_BY_DOC_ID_QUERY = "DELETE FROM notes WHERE id=%s"
 DELETE_BY_NOTE_ID_QUERY = "DELETE FROM notes WHERE note_id=%s"
 
 # Only `content` is a full-text field: the title is stored, and not searched.
@@ -176,41 +178,38 @@ def _from_unix_time(value: int) -> dt.datetime:
     return dt.datetime.fromtimestamp(value, tz=dt.UTC).replace(tzinfo=None)
 
 
-def _to_row(note: Note) -> _Row:
-    return (
-        note.note_number,
-        str(note.note_id),
-        str(note.link_id) if note.link_id else "",
-        str(note.material_id),
-        note.title or "",
-        note.content,
-        _to_unix_time(note.added_at),
-        note.chapter,
-        note.page,
-        json.dumps(note.tags, ensure_ascii=False),
-        note.sort_key,
-        note.links_count,
-    )
+def _column_value(note: Note, column: str) -> Any:
+    match column:
+        case "id":
+            return note.note_number
+        case "note_id" | "material_id":
+            return str(getattr(note, column))
+        case "link_id" | "title":
+            value = getattr(note, column)
+            return str(value) if value else ""
+        case "added_at":
+            return _to_unix_time(note.added_at)
+        case "tags":
+            return orjson.dumps(note.tags).decode()
+        case _:
+            return getattr(note, column)
 
 
-def _normalize(row: Sequence[Any]) -> _Row:
-    """Shape a stored row as `_to_row` does: Manticore formats the JSON its own way."""
-    values = dict(zip(_COLUMNS, row, strict=True))
-    values["tags"] = json.dumps(json.loads(values["tags"]), ensure_ascii=False)
-    return tuple(values[column] for column in _COLUMNS)
+def _to_row(note: Note) -> tuple[Any, ...]:
+    return tuple(_column_value(note, column) for column in _COLUMNS)
 
 
 def _from_row(row: Sequence[Any]) -> Note:
     values = dict(zip(_COLUMNS, row, strict=True))
-    doc_id = values["id"]
+    doc_id = values.pop("id")
     return Note(
         **{
-            **{column: value for column, value in values.items() if column != "id"},
+            **values,
             "note_number": doc_id,
             "link_id": values["link_id"] or None,
             "title": values["title"] or None,
             "added_at": _from_unix_time(values["added_at"]),
-            "tags": json.loads(values["tags"]),
+            "tags": orjson.loads(values["tags"]),
         },
     )
 
@@ -273,7 +272,7 @@ async def search_page(
     cursor: str | None,
     is_desc: bool,
     limit: int,
-) -> list[Note]:
+) -> list[NoteHit]:
     """Get notes in `sort_key` order from the `cursor` inclusive, matches highlighted."""
     logger.debug("Searching notes: %r", filters)
 
@@ -282,21 +281,27 @@ async def search_page(
         conditions.append(f"sort_key {'<=' if is_desc else '>='} %s")
         args.append(cursor)
 
-    columns = list(_COLUMNS)
+    columns = _COLUMNS_SQL
     if filters.query:
-        columns[_CONTENT_INDEX] = _HIGHLIGHTED_CONTENT
+        columns = f"{columns}, {_HIGHLIGHTED_CONTENT}"
 
     query = (
-        f"SELECT {', '.join(columns)} FROM notes{_where(conditions)} "  # noqa: S608
+        f"SELECT {columns} FROM notes{_where(conditions)} "  # noqa: S608
         f"ORDER BY sort_key {'DESC' if is_desc else 'ASC'} LIMIT %s"
     )
 
     async with _cursor() as cur:
         await cur.execute(query, (*args, limit))
-        notes = [_from_row(row) for row in await cur.fetchall()]
+        hits = [_to_hit(row) for row in await cur.fetchall()]
 
-    logger.debug("%s notes found", len(notes))
-    return notes
+    logger.debug("%s notes found", len(hits))
+    return hits
+
+
+def _to_hit(row: Sequence[Any]) -> NoteHit:
+    note = _from_row(row[: len(_COLUMNS)])
+    content = row[len(_COLUMNS)] if len(row) > len(_COLUMNS) else note.content
+    return NoteHit(note=note, content=content)
 
 
 async def count(filters: NotesFilter) -> int:
@@ -337,13 +342,13 @@ async def _has_expected_schema() -> bool:
     return schema == _TABLE_SCHEMA
 
 
-async def _get_stored() -> dict[int, _Row]:
+async def _get_stored() -> dict[int, Note]:
     """Every document of the index by its id."""
     query = (
         f"SELECT {_COLUMNS_SQL} FROM notes "  # noqa: S608
         "WHERE id > %s ORDER BY id ASC LIMIT %s"
     )
-    stored: dict[int, _Row] = {}
+    stored: dict[int, Note] = {}
     last_id = 0
 
     async with _cursor() as cur:
@@ -351,8 +356,9 @@ async def _get_stored() -> dict[int, _Row]:
             await cur.execute(query, (last_id, _SCAN_BATCH_SIZE))
             rows = await cur.fetchall()
             for row in rows:
-                last_id = row[0]
-                stored[last_id] = _normalize(row)
+                note = _from_row(row)
+                last_id = note.note_number
+                stored[last_id] = note
             if len(rows) < _SCAN_BATCH_SIZE:
                 return stored
 
@@ -370,15 +376,13 @@ async def reconcile(notes: Collection[Note]) -> ReconcileReport:
     stored = await _get_stored()
     expected = {note.note_number: note for note in notes}
 
-    stale = [
-        note for doc_id, note in expected.items() if stored.get(doc_id) != _to_row(note)
-    ]
+    stale = [note for doc_id, note in expected.items() if stored.get(doc_id) != note]
     extra = [(doc_id,) for doc_id in stored if doc_id not in expected]
 
     if stale or extra:
         async with _cursor() as cur:
             if extra:
-                await cur.executemany(DELETE_QUERY, extra)
+                await cur.executemany(DELETE_BY_DOC_ID_QUERY, extra)
             if stale:
                 await cur.executemany(REPLACE_QUERY, [_to_row(note) for note in stale])
 

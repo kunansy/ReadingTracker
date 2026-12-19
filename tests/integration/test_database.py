@@ -83,14 +83,13 @@ async def test_session_wraps_a_foreign_exception_current_behaviour():
     assert exc_info.value.__cause__ is error
 
 
-async def test_session_downgrades_a_not_found_raised_inside_it_current_behaviour():
-    with pytest.raises(database.DatabaseException) as exc_info:
-        async with database.session():
+async def test_session_keeps_a_not_found_raised_inside_it_and_rolls_back():
+    with pytest.raises(database.NotFoundException, match="^missing$"):
+        async with database.session() as ses:
+            await ses.execute(_material_insert(title="Rolled back", material_type="book"))
             raise database.NotFoundException("missing")
 
-    # the subclass is lost: callers must raise NotFoundException after the block
-    assert type(exc_info.value) is database.DatabaseException
-    assert isinstance(exc_info.value.__cause__, database.NotFoundException)
+    assert await factories.count_rows(models.Materials) == 0
 
 
 async def test_session_turns_a_unique_violation_into_already_exists():

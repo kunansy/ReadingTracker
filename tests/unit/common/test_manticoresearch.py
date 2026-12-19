@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 
 from tracker.common import manticoresearch
-from tracker.common.manticoresearch import Note, NotesFilter, ReconcileReport
+from tracker.common.manticoresearch import Note, NoteHit, NotesFilter, ReconcileReport
 
 
 NOTE_ID = UUID("018e9dbe-1d3d-7a5a-b437-9bfa65171b42")
@@ -212,7 +212,7 @@ def test_to_row_holds_the_note_as_the_index_stores_it():
         ADDED_AT_UNIX,
         "3",
         10,
-        '["b", "тег"]',
+        '["b","тег"]',
         SORT_KEY,
         2,
     )
@@ -226,16 +226,34 @@ def test_to_row_stores_missing_values_as_empty_strings():
     assert (row[2], row[4], row[9]) == ("", "", "[]")
 
 
-def test_normalize_gives_a_stored_row_the_shape_of_to_row():
-    note = _note()
-
-    assert manticoresearch._normalize(_stored_row()) == manticoresearch._to_row(note)
-
-
-def test_from_row_restores_the_note_at_second_precision():
-    assert manticoresearch._from_row(_stored_row()) == _note(
-        added_at=ADDED_AT.replace(microsecond=0),
+def test_columns_are_the_fields_of_the_note_with_the_document_id():
+    assert manticoresearch._COLUMNS == (
+        "id",
+        *(field for field in Note.model_fields if field != "note_number"),
     )
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{}, {"link_id": None, "title": None, "tags": []}, {"tags": ["с пробелом", "тег"]}],
+    ids=["full", "missing-values", "cyrillic-tags"],
+)
+def test_from_row_restores_the_note_of_to_row(fields):
+    note = _note(**fields)
+
+    assert manticoresearch._from_row(manticoresearch._to_row(note)) == note
+
+
+def test_note_keeps_added_at_at_the_precision_of_the_index():
+    assert _note().added_at == ADDED_AT.replace(microsecond=0)
+
+
+def test_from_row_restores_the_note_stored_by_manticore():
+    assert manticoresearch._from_row(_stored_row()) == _note()
+
+
+def test_from_row_reads_tags_in_any_json_format():
+    assert manticoresearch._from_row(_stored_row(tags='["b", "тег"]')) == _note()
 
 
 def test_from_row_restores_missing_values():
@@ -299,7 +317,7 @@ async def test_delete_removes_the_documents_by_note_id(conn):
             ["a", "b"],
         ),
         (
-            NotesFilter(query="q", material_id=str(MATERIAL_ID), tags=frozenset({"t"})),
+            NotesFilter(query="q", material_id=MATERIAL_ID, tags=frozenset({"t"})),
             ["MATCH(%s)", "material_id=%s", "tags IN (%s)"],
             ["q", str(MATERIAL_ID), "t"],
         ),
@@ -381,7 +399,7 @@ async def test_search_page_highlights_the_content_of_a_query(conn):
 
     [(statement, args)] = _executed(conn)
     assert statement == (
-        f"SELECT {SELECT_COLUMNS.replace('content', HIGHLIGHT)} FROM notes "
+        f"SELECT {SELECT_COLUMNS}, {HIGHLIGHT} FROM notes "
         "WHERE MATCH(%s) AND tags IN (%s) AND sort_key >= %s "
         "ORDER BY sort_key ASC LIMIT %s"
     )
@@ -392,7 +410,7 @@ async def test_search_page_sends_the_user_values_as_parameters(conn):
     query = "x') OR 1=1; DROP TABLE notes; --"
 
     await manticoresearch.search_page(
-        NotesFilter(query=query, material_id=query, tags=frozenset({query})),
+        NotesFilter(query=query, tags=frozenset({query})),
         cursor=query,
         is_desc=False,
         limit=2,
@@ -400,7 +418,7 @@ async def test_search_page_sends_the_user_values_as_parameters(conn):
 
     [(statement, args)] = _executed(conn)
     assert query not in statement
-    assert args == (query, query, query, query, 2)
+    assert args == (query, query, query, 2)
 
 
 async def test_search_page_maps_rows_to_notes(conn):
@@ -409,25 +427,31 @@ async def test_search_page_maps_rows_to_notes(conn):
         _stored_row(id=8, note_id=str(OTHER_ID), link_id="", title="", tags="[]"),
     ]
 
-    notes = await manticoresearch.search_page(
+    hits = await manticoresearch.search_page(
         NotesFilter(),
         cursor=None,
         is_desc=False,
         limit=3,
     )
 
-    at_seconds = ADDED_AT.replace(microsecond=0)
-    assert notes == [
-        _note(added_at=at_seconds),
-        _note(
-            note_id=OTHER_ID,
-            note_number=8,
-            link_id=None,
-            title=None,
-            tags=[],
-            added_at=at_seconds,
-        ),
+    other = _note(note_id=OTHER_ID, note_number=8, link_id=None, title=None, tags=[])
+    assert hits == [
+        NoteHit(note=_note(), content="content"),
+        NoteHit(note=other, content="content"),
     ]
+
+
+async def test_search_page_keeps_the_raw_content_apart_from_the_highlighted(conn):
+    conn.cur.fetchall.return_value = [(*_stored_row(content="a dog"), "a **dog**")]
+
+    [hit] = await manticoresearch.search_page(
+        NotesFilter(query="dog"),
+        cursor=None,
+        is_desc=False,
+        limit=3,
+    )
+
+    assert hit == NoteHit(note=_note(content="a dog"), content="a **dog**")
 
 
 async def test_search_page_wraps_an_invalid_row_of_the_index(conn):
@@ -535,9 +559,9 @@ async def test_get_stored_reads_the_index_in_batches_by_document_id(conn, mocker
     stored = await manticoresearch._get_stored()
 
     assert stored == {
-        10: manticoresearch._to_row(_note(note_number=10)),
-        11: manticoresearch._to_row(_note(note_number=11, note_id=OTHER_ID)),
-        15: manticoresearch._to_row(_note(note_number=15, note_id=MATERIAL_ID)),
+        10: _note(note_number=10),
+        11: _note(note_number=11, note_id=OTHER_ID),
+        15: _note(note_number=15, note_id=MATERIAL_ID),
     }
     statement = f"SELECT {SELECT_COLUMNS} FROM notes WHERE id > %s ORDER BY id ASC LIMIT %s"
     assert _executed(conn) == [(statement, (0, 2)), (statement, (11, 2))]
@@ -552,7 +576,7 @@ async def test_get_stored_of_an_empty_index(conn):
 def reconciled(mocker, conn):
     """`reconcile` with the two sides of the comparison under the control of the test."""
 
-    def _install(*, notes: list[Note], stored: dict[int, tuple]) -> Any:
+    def _install(*, notes: list[Note], stored: dict[int, Note]) -> Any:
         calls = mocker.Mock()
         for name, value in {
             "_create_table": None,
@@ -574,7 +598,7 @@ def reconciled(mocker, conn):
 
 async def test_reconcile_changes_nothing_when_the_index_matches(reconciled, conn):
     note = _note()
-    calls = reconciled(notes=[note], stored={7: manticoresearch._to_row(note)})
+    calls = reconciled(notes=[note], stored={7: note})
 
     report = await manticoresearch.reconcile(calls.notes)
 
@@ -595,9 +619,9 @@ async def test_reconcile_replaces_missing_and_stale_notes(reconciled, conn):
     calls = reconciled(
         notes=[missing, stale, recounted, same],
         stored={
-            2: manticoresearch._to_row(_note(note_number=2, note_id=OTHER_ID)),
-            3: manticoresearch._to_row(_note(note_number=3, note_id=MATERIAL_ID)),
-            4: manticoresearch._to_row(same),
+            2: _note(note_number=2, note_id=OTHER_ID),
+            3: _note(note_number=3, note_id=MATERIAL_ID),
+            4: manticoresearch._from_row(manticoresearch._to_row(same)),
         },
     )
 
@@ -613,7 +637,7 @@ async def test_reconcile_replaces_missing_and_stale_notes(reconciled, conn):
 
 
 async def test_reconcile_deletes_documents_of_notes_the_database_lacks(reconciled, conn):
-    calls = reconciled(notes=[], stored={7: manticoresearch._to_row(_note())})
+    calls = reconciled(notes=[], stored={7: _note()})
 
     report = await manticoresearch.reconcile(calls.notes)
 
@@ -626,13 +650,13 @@ async def test_reconcile_deletes_documents_of_notes_the_database_lacks(reconcile
 
 async def test_reconcile_deletes_and_replaces_in_one_transaction(reconciled, conn):
     note = _note(note_number=1)
-    calls = reconciled(notes=[note], stored={7: manticoresearch._to_row(_note())})
+    calls = reconciled(notes=[note], stored={7: _note()})
 
     report = await manticoresearch.reconcile(calls.notes)
 
     assert report == ReconcileReport(upserted=1, deleted=1)
     assert [call.args[0] for call in conn.cur.executemany.await_args_list] == [
-        manticoresearch.DELETE_QUERY,
+        manticoresearch.DELETE_BY_DOC_ID_QUERY,
         manticoresearch.REPLACE_QUERY,
     ]
     assert conn.connect.await_count == 1

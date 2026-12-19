@@ -93,8 +93,11 @@ async def notes_search_json(
     return {
         **result,
         "notes": [
-            schemas.SearchNotesItem.model_validate(note, from_attributes=True)
-            for note in result["notes"]
+            schemas.SearchNotesItem.model_validate(
+                hit.note,
+                from_attributes=True,
+            ).model_copy(update={"content": hit.content})
+            for hit in result["notes"]
         ],
     }
 

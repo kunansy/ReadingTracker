@@ -48,6 +48,14 @@ def stores(mocker):
             mocker.patch.object(module, name, mocker.AsyncMock(return_value=value)),
             name,
         )
+
+    @asynccontextmanager
+    async def _sync_lock(note_ids):
+        calls.locked(set(note_ids))
+        yield
+        calls.released()
+
+    mocker.patch.object(db, "notes_sync_lock", _sync_lock)
     return calls
 
 
@@ -86,6 +94,19 @@ async def test_sync_notes_copies_the_rows_and_deletes_the_missing_ones(stores):
         search._to_document(record), search._to_document(linked)
     )
     stores.delete.assert_awaited_once_with(MISSING_ID)
+
+
+async def test_sync_notes_reads_and_writes_under_the_lock_of_the_notes(stores):
+    await search.sync_notes(NOTE_ID, None, LINK_ID)
+
+    assert [call[0] for call in stores.mock_calls] == [
+        "locked",
+        "get_notes_by_ids",
+        "upsert",
+        "delete",
+        "released",
+    ]
+    stores.locked.assert_called_once_with({NOTE_ID, LINK_ID})
 
 
 async def test_sync_notes_deletes_the_document_of_a_note_that_is_not_read(stores):

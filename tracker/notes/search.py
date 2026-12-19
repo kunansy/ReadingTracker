@@ -12,16 +12,18 @@ def _to_document(note: db.Note) -> manticoresearch.Note:
 
 
 async def sync_notes(*note_ids: UUID | None) -> None:
-    """Bring the documents of the notes to the database: a deleted note has none.
+    """Make the Manticore documents of note_ids match the database.
 
+    Live notes are upserted and the rest are deleted.
     A failure is left to the reconciliation.
     """
     ids = {note_id for note_id in note_ids if note_id}
     try:
-        notes = await db.get_notes_by_ids(ids)
-        missing = ids.difference(note.note_id for note in notes)
-        await manticoresearch.upsert(*(_to_document(note) for note in notes))
-        await manticoresearch.delete(*missing)
+        async with db.notes_sync_lock(ids):
+            notes = await db.get_notes_by_ids(ids)
+            missing = ids.difference(note.note_id for note in notes)
+            await manticoresearch.upsert(*(_to_document(note) for note in notes))
+            await manticoresearch.delete(*missing)
     except manticoresearch.ManticoreException, database.DatabaseException:
         logger.error("Notes=%s are not synced to the search", sorted(map(str, ids)))
 

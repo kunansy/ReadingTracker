@@ -168,19 +168,19 @@ export function SearchNotesPage() {
             navigate(`/notes/${note.note_id}/update`);
           },
         },
+        {
+          label: "Delete",
+          action: () => {
+            deleteNote(note.note_id);
+          },
+        },
+        {
+          label: "Add card",
+          action: () => {
+            navigate(`/cards/add?note_id=${note.note_id}&material_id=${note.material_id}`);
+          },
+        },
       ];
-      items.push({
-        label: "Delete",
-        action: () => {
-          deleteNote(note.note_id);
-        },
-      });
-      items.push({
-        label: "Add card",
-        action: () => {
-          navigate(`/cards/add?note_id=${note.note_id}&material_id=${note.material_id}`);
-        },
-      });
       if (note.has_cards) {
         items.push({
           label: `Open cards (${note.cards_count})`,

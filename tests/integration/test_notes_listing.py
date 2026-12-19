@@ -23,13 +23,15 @@ async def material_id() -> uuid.UUID:
 
 
 async def _search(**kwargs: Any) -> list[uuid.UUID]:
-    filters = {"material_id": None, "query": None, "tags": set(), **kwargs}
     await notes_search.reconcile()
-    page = await listing.search_notes_page(**filters, params=PageParams(page_size=100))
+    page = await listing.search_notes_page(
+        filters=manticoresearch.NotesFilter(**kwargs),
+        params=PageParams(page_size=100),
+    )
 
     assert page.next_token is None
     assert page.total_count == len(page.items)
-    return [note.note_id for note in page.items]
+    return [hit.note.note_id for hit in page.items]
 
 
 async def _chapters(**kwargs: Any) -> dict[uuid.UUID, list[str]]:
@@ -82,11 +84,6 @@ async def notes(material_id) -> dict[str, uuid.UUID]:
 SEARCH_CASES = {
     "no-filters": ({}, {"ab", "a", "none", "other_ab", "other_c"}),
     "material": ({"material": "mine"}, {"ab", "a", "none"}),
-    "material-as-str": ({"material": "mine-str"}, {"ab", "a", "none"}),
-    "empty-material-string": (
-        {"material": ""},
-        {"ab", "a", "none", "other_ab", "other_c"},
-    ),
     "unknown-material": ({"material": "missing"}, set()),
     "one-tag": ({"tags": {"a"}}, {"ab", "a", "other_ab"}),
     "all-tags-required": ({"tags": {"a", "b"}}, {"ab", "other_ab"}),
@@ -107,17 +104,12 @@ SEARCH_CASES = {
 @pytest.mark.parametrize("case", SEARCH_CASES, ids=list(SEARCH_CASES))
 async def test_search_notes_page_filters(material_id, notes, case):
     filters, expected = SEARCH_CASES[case]
-    materials = {
-        "mine": material_id,
-        "mine-str": str(material_id),
-        "missing": MISSING_ID,
-        "": "",
-    }
+    materials = {"mine": material_id, "missing": MISSING_ID}
     kwargs: dict = {}
     if "material" in filters:
         kwargs["material_id"] = materials[filters["material"]]
     if "tags" in filters:
-        kwargs["tags"] = filters["tags"]
+        kwargs["tags"] = frozenset(filters["tags"])
     if "query" in filters:
         kwargs["query"] = filters["query"]
 
@@ -196,14 +188,15 @@ async def test_build_notes_search_result_reads_everything_from_the_index(notes):
         params=PageParams(page_size=1, next_token=result["next_token"]),
     )
 
-    assert [note.note_id for note in result["notes"]] == [first["note_id"]]
-    assert [note.content for note in result["notes"]] == [
+    assert [hit.note.note_id for hit in result["notes"]] == [first["note_id"]]
+    assert [hit.content for hit in result["notes"]] == [
         first["content"].replace("dog", "**dog**").replace("Dogs", "**Dogs**"),
     ]
+    assert [hit.note.content for hit in result["notes"]] == [first["content"]]
     assert result["total_count"] == 2
     assert result["chapters"] == {
         first["material_id"]: ["1"],
         second["material_id"]: ["1"],
     }
-    assert [note.note_id for note in rest["notes"]] == [second["note_id"]]
+    assert [hit.note.note_id for hit in rest["notes"]] == [second["note_id"]]
     assert rest["next_token"] is None

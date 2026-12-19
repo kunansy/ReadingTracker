@@ -1,7 +1,7 @@
 import asyncio
 import datetime as dt
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from enum import StrEnum
 from typing import Any, Final, cast
 from uuid import UUID
@@ -10,8 +10,13 @@ import orjson
 import sqlalchemy.sql as sa
 from sqlalchemy import inspect
 from sqlalchemy.engine import CursorResult, Result
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    create_async_engine,
+)
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.ddl import DropTable
 lazy from alembic import command
@@ -142,6 +147,9 @@ async def session(
 
         await new_session.rollback()
         raise DatabaseException(e) from e
+    except DatabaseException:
+        await new_session.rollback()
+        raise
     except Exception as e:
         logger.exception("Error with the session")
 
@@ -155,6 +163,27 @@ async def session(
 async def transaction(**kwargs) -> AsyncGenerator[AsyncSession]:
     async with session(**kwargs) as ses, ses.begin():
         yield ses
+
+
+@asynccontextmanager
+async def _bare_connection(bind: AsyncEngine) -> AsyncGenerator[AsyncConnection]:
+    # Only the errors of the database are wrapped: an error of the block is kept.
+    try:
+        async with bind.connect() as conn:
+            yield conn
+    except (SQLAlchemyError, OSError) as e:
+        logger.exception("Error with the connection")
+        raise DatabaseException(e) from e
+
+
+def connection() -> AbstractAsyncContextManager[AsyncConnection]:
+    """Open a connection at the level of the engine."""
+    return _bare_connection(engine)
+
+
+def autocommit_connection() -> AbstractAsyncContextManager[AsyncConnection]:
+    """Open a connection outside any transaction: each statement commits on its own."""
+    return _bare_connection(engine.execution_options(isolation_level="AUTOCOMMIT"))
 
 
 async def readiness() -> bool:
