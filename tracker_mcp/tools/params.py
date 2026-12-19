@@ -1,5 +1,7 @@
+from collections.abc import Callable
 from typing import Annotated, Final, Literal
 
+from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -41,6 +43,23 @@ type Tags = Annotated[
     list[str],
     Field(description="Tags of letters, digits and underscores, without '#'"),
 ]
+
+
+class ToolRegistry:
+    """Adds tools to the server; a read-only one skips the tools that write."""
+
+    def __init__(self, mcp: MCPServer, *, is_read_only: bool) -> None:
+        self._mcp = mcp
+        self._is_read_only = is_read_only
+
+    def tool[**P, R](
+        self,
+        *,
+        annotations: ToolAnnotations,
+    ) -> Callable[[Callable[P, R]], Callable[P, R]]:
+        if self._is_read_only and not annotations.read_only_hint:
+            return lambda function: function
+        return self._mcp.tool(annotations=annotations)
 
 
 def page_params(*, page_size: int, next_token: str | None, order: str | None) -> Params:

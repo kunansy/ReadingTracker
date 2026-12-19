@@ -77,6 +77,8 @@ async def call_tool(
     api: TrackerClient,
     name: str,
     arguments: dict[str, Any] | None = None,
+    *,
+    is_read_only: bool = False,
 ) -> CallToolResult:
-    async with Client(build_server(api)) as client:
+    async with Client(build_server(api, is_read_only=is_read_only)) as client:
         return await client.call_tool(name, arguments or {})

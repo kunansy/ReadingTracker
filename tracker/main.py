@@ -43,7 +43,7 @@ app.add_middleware(
     AuthMiddleware,
     config=get_auth_config(),
     clock=database.utcnow,
-    is_session_current=sessions.is_current,
+    find_access=sessions.find_access,
 )
 
 app.include_router(api_v1_auth_router, prefix="/api/v1")

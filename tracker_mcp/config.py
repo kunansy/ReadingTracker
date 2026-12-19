@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 URL_VARIABLE: Final[str] = "TRACKER_URL"
 USERNAME_VARIABLE: Final[str] = "TRACKER_USERNAME"
 PASSWORD_VARIABLE: Final[str] = "TRACKER_PASSWORD"  # noqa: S105
+READ_ONLY_VARIABLE: Final[str] = "TRACKER_READ_ONLY"
 
 _LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"localhost", "127.0.0.1", "::1"})
 
@@ -20,6 +21,7 @@ class Config:
     base_url: str
     username: str
     password: str = field(repr=False)
+    is_read_only: bool
 
 
 def _required(environ: Mapping[str, str], name: str) -> str:
@@ -45,10 +47,22 @@ def _base_url(raw: str) -> str:
     return raw.rstrip("/")
 
 
+def _is_read_only(environ: Mapping[str, str]) -> bool:
+    # A mistyped value must not turn the writes on.
+    match environ.get(READ_ONLY_VARIABLE, ""):
+        case "" | "true":
+            return True
+        case "false":
+            return False
+        case _:
+            raise ConfigError(f"{READ_ONLY_VARIABLE} must be true or false")
+
+
 def from_env(environ: Mapping[str, str]) -> Config:
-    """Raise ConfigError when a variable is missing or the URL is not acceptable."""
+    """Raise ConfigError when a variable is missing or its value is not acceptable."""
     return Config(
         base_url=_base_url(_required(environ, URL_VARIABLE)),
         username=_required(environ, USERNAME_VARIABLE),
         password=_required(environ, PASSWORD_VARIABLE),
+        is_read_only=_is_read_only(environ),
     )

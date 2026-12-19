@@ -22,6 +22,13 @@ PUBLIC_PATHS: Final[frozenset[str]] = frozenset(
         "/api/v1/auth/logout",
     },
 )
+# They fetch a third-party page and save nothing, so a read-only user may call them.
+READ_ONLY_POST_PATHS: Final[frozenset[str]] = frozenset(
+    {
+        "/api/v1/materials/parse/habr",
+        "/api/v1/materials/parse/youtube",
+    },
+)
 SESSION_STATE_KEY: Final[str] = "session"
 
 _SAFE_METHODS: Final[frozenset[str]] = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -40,6 +47,12 @@ def _is_same_origin(request: Request) -> bool:
     return urlsplit(origin).netloc == request.headers.get("host")
 
 
+def _is_read(request: Request) -> bool:
+    if request.method in _SAFE_METHODS:
+        return True
+    return request.method == "POST" and request.url.path in READ_ONLY_POST_PATHS
+
+
 class AuthMiddleware:
     """Refuse every request without a valid session cookie, except the public paths.
 
@@ -52,12 +65,12 @@ class AuthMiddleware:
         *,
         config: AuthConfig,
         clock: Callable[[], dt.datetime],
-        is_session_current: Callable[[tokens.Session], Awaitable[bool]],
+        find_access: Callable[[tokens.Session], Awaitable[sessions.Access | None]],
     ) -> None:
         self._app = app
         self._config = config
         self._clock = clock
-        self._is_session_current = is_session_current
+        self._find_access = find_access
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -87,9 +100,7 @@ class AuthMiddleware:
             now=self._clock(),
         )
         try:
-            is_authenticated = session is not None and await self._is_session_current(
-                session,
-            )
+            access = await self._find_access(session) if session is not None else None
         except Exception as error:
             # database.session() has already logged the traceback of its own errors.
             logger.error(
@@ -103,16 +114,25 @@ class AuthMiddleware:
             )(scope, receive, send)
             return
 
-        if not is_authenticated:
-            logger.info("Unauthorized request refused, (%s)", request.url)
-            await self._refuse(HTTPStatus.UNAUTHORIZED, "Not authenticated")(
-                scope,
-                receive,
-                send,
-            )
+        refusal = self._refusal(request, access)
+        if refusal is not None:
+            await refusal(scope, receive, send)
             return
 
         await self._app(self._with_session(scope, session), receive, send)
+
+    def _refusal(
+        self,
+        request: Request,
+        access: sessions.Access | None,
+    ) -> JSONResponse | None:
+        if access is None:
+            logger.info("Unauthorized request refused, (%s)", request.url)
+            return self._refuse(HTTPStatus.UNAUTHORIZED, "Not authenticated")
+        if access is sessions.Access.READ_ONLY and not _is_read(request):
+            logger.info("Write of a read-only user refused, (%s)", request.url)
+            return self._refuse(HTTPStatus.FORBIDDEN, "Read-only user")
+        return None
 
     @staticmethod
     def _with_session(scope: Scope, session: tokens.Session | None) -> Scope:

@@ -1,9 +1,9 @@
+import asyncio
 import datetime as dt
 from typing import Annotated, Any, Final, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
@@ -19,6 +19,7 @@ from tracker_mcp.tools.params import (
     Order,
     PageSize,
     Tags,
+    ToolRegistry,
     page_params,
     tags_query,
 )
@@ -32,10 +33,14 @@ _TITLES_PATHS: Final = {
 }
 _PARSERS: Final = {
     "habr.com": "habr",
+    "www.habr.com": "habr",
     "habr.ru": "habr",
+    "www.habr.ru": "habr",
     "youtube.com": "youtube",
+    "www.youtube.com": "youtube",
     "m.youtube.com": "youtube",
     "youtu.be": "youtube",
+    "www.youtu.be": "youtube",
 }
 
 type Pages = Annotated[
@@ -44,8 +49,8 @@ type Pages = Annotated[
 ]
 
 
-def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
-    @mcp.tool(annotations=READ_ONLY)
+def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
+    @tools.tool(annotations=READ_ONLY)
     async def list_material_titles(
         *,
         scope: Literal["all", "started", "reading", "with_cards"] = "all",
@@ -57,7 +62,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
         """
         return await api.get(_TITLES_PATHS[scope])
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def list_queue(
         *,
         start_date: dt.date | None = None,
@@ -78,7 +83,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
             },
         )
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def list_reading(
         *,
         page_size: PageSize = DEFAULT_PAGE_SIZE,
@@ -95,7 +100,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
             params=page_params(page_size=page_size, next_token=next_token, order=order),
         )
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def list_completed(
         *,
         material_type: MaterialType | None = None,
@@ -119,7 +124,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
             },
         )
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def list_repeat_queue(
         *,
         only_outlined: bool = False,
@@ -140,25 +145,30 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
             },
         )
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tools.tool(annotations=READ_ONLY)
     async def get_material(material_id: UUID) -> dict[str, Any]:
         """Get a material and its reading progress: pages read and days of reading."""
-        material = await api.get(f"/materials/{material_id}")
-        progress = await api.get(f"/materials/{material_id}/completion-info")
+        material, progress = await asyncio.gather(
+            api.get(f"/materials/{material_id}"),
+            api.get(f"/materials/{material_id}/completion-info"),
+        )
         return {**material, "progress": progress}
 
-    @mcp.tool(annotations=READ_ONLY_OPEN_WORLD)
+    @tools.tool(annotations=READ_ONLY_OPEN_WORLD)
     async def parse_material_link(link: str) -> dict[str, Any]:
         """Read the title, the authors and the duration behind a Habr or YouTube link.
 
         The reply is a draft for create_material; nothing is saved.
         """
-        host = (urlsplit(link).hostname or "").removeprefix("www.")
+        try:
+            host = urlsplit(link).hostname or ""
+        except ValueError:
+            host = ""
         if not (parser := _PARSERS.get(host)):
             raise ToolError("Only Habr and YouTube links can be parsed")
         return await api.post(f"/materials/parse/{parser}", json={"link": link})
 
-    @mcp.tool(annotations=ADDITIVE)
+    @tools.tool(annotations=ADDITIVE)
     async def create_material(
         *,
         title: str,
@@ -181,7 +191,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
             },
         )
 
-    @mcp.tool(annotations=OVERWRITING)
+    @tools.tool(annotations=OVERWRITING)
     async def update_material(
         *,
         material_id: UUID,
@@ -221,7 +231,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
         await api.patch(f"/materials/{material_id}", json=body)
         return body
 
-    @mcp.tool(annotations=ADDITIVE)
+    @tools.tool(annotations=ADDITIVE)
     async def start_material(
         *,
         material_id: UUID,
@@ -234,7 +244,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
         )
         return {"material_id": str(material_id), "is_started": True}
 
-    @mcp.tool(annotations=ADDITIVE)
+    @tools.tool(annotations=ADDITIVE)
     async def complete_material(
         *,
         material_id: UUID,
@@ -254,13 +264,13 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
         )
         return {"material_id": str(material_id), "is_completed": True}
 
-    @mcp.tool(annotations=ADDITIVE)
+    @tools.tool(annotations=ADDITIVE)
     async def outline_material(material_id: UUID) -> dict[str, Any]:
         """Mark a material as outlined: its notes are written in full."""
         await api.post(f"/materials/{material_id}/outline")
         return {"material_id": str(material_id), "is_outlined": True}
 
-    @mcp.tool(annotations=ADDITIVE)
+    @tools.tool(annotations=ADDITIVE)
     async def repeat_material(material_id: UUID) -> dict[str, Any]:
         """Record that a completed material was repeated today."""
         await api.post(f"/materials/{material_id}/repeat")

@@ -19,6 +19,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0010,
     REVISION_0011,
     REVISION_0012,
+    REVISION_0013,
     in_rolled_back_migration,
 )
 from tracker.common import sort_keys
@@ -862,5 +863,50 @@ async def test_0012_downgrade_without_the_column_is_a_no_op():
         REVISION_0012.downgrade()
         REVISION_0012.downgrade()
         return _rows(conn, LINKS_COUNT_COLUMN)
+
+    assert await in_rolled_back_migration(check) == []
+
+
+IS_READ_ONLY_COLUMN = sa.text(
+    "SELECT data_type, is_nullable, column_default FROM information_schema.columns "
+    "WHERE table_name = 'users' AND column_name = 'is_read_only'",
+)
+READ_ONLY_FLAGS = sa.text("SELECT username, is_read_only FROM users")
+
+
+async def test_0013_downgrade_drops_and_upgrade_adds_the_read_only_flag():
+    def check(conn: Connection) -> tuple[list[tuple], list[tuple], list[tuple]]:
+        _insert_user(conn)
+        REVISION_0013.downgrade()
+        column_at_0012 = _rows(conn, IS_READ_ONLY_COLUMN)
+        REVISION_0013.upgrade()
+        return (
+            column_at_0012,
+            _rows(conn, IS_READ_ONLY_COLUMN),
+            _rows(conn, READ_ONLY_FLAGS),
+        )
+
+    column_at_0012, column, users = await in_rolled_back_migration(check)
+
+    assert column_at_0012 == []
+    assert column == [("boolean", "NO", "false")]
+    assert users == [("reader", False)]
+
+
+async def test_0013_upgrade_over_an_existing_column_keeps_the_flags():
+    def check(conn: Connection) -> list[tuple]:
+        _insert_user(conn)
+        conn.execute(sa.text("UPDATE users SET is_read_only = true"))
+        REVISION_0013.upgrade()
+        return _rows(conn, READ_ONLY_FLAGS)
+
+    assert await in_rolled_back_migration(check) == [("reader", True)]
+
+
+async def test_0013_downgrade_without_the_column_is_a_no_op():
+    def check(conn: Connection) -> list[tuple]:
+        REVISION_0013.downgrade()
+        REVISION_0013.downgrade()
+        return _rows(conn, IS_READ_ONLY_COLUMN)
 
     assert await in_rolled_back_migration(check) == []

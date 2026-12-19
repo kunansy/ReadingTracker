@@ -3,12 +3,13 @@ import asyncio
 import datetime as dt
 import getpass
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Final
 
 from pydantic import TypeAdapter, ValidationError
 
 from tracker.auth import db, passwords, schemas
+from tracker.auth.sessions import Access
 from tracker.common import database
 from tracker.common.logger import logger
 
@@ -19,6 +20,7 @@ EXIT_INVALID_INPUT: Final[int] = 2
 
 _CREATE: Final[str] = "create"
 _SET_PASSWORD: Final[str] = "set-password"  # noqa: S105
+_SET_ACCESS: Final[str] = "set-access"
 _USERNAME_ADAPTER: Final[TypeAdapter[str]] = TypeAdapter(schemas.Username)
 
 
@@ -28,6 +30,7 @@ def _parse_args(argv: Sequence[str]) -> argparse.Namespace:
     for name, description in (
         (_CREATE, "Create a user"),
         (_SET_PASSWORD, "Change the password of a user"),
+        (_SET_ACCESS, "Let a user write, or only read"),
     ):
         command = commands.add_parser(name, help=description)
         command.add_argument("username")
@@ -37,6 +40,13 @@ def _parse_args(argv: Sequence[str]) -> argparse.Namespace:
                 action="store_true",
                 help="Succeed without changes when the user already exists",
             )
+            command.add_argument(
+                "--read-only",
+                action="store_true",
+                help="The user can read the tracker and change nothing",
+            )
+        if name == _SET_ACCESS:
+            command.add_argument("access", type=Access, choices=list(Access))
     return parser.parse_args(argv)
 
 
@@ -63,22 +73,9 @@ def _read_password(prompt: Callable[[str], str]) -> str | None:
     return password
 
 
-async def _save(
-    command: str,
-    *,
-    username: str,
-    password_hash: str,
-    created_at: dt.datetime,
-) -> int:
+async def _save(username: str, change: Awaitable[object]) -> int:
     try:
-        if command == _CREATE:
-            await db.add_user(
-                username=username,
-                password_hash=password_hash,
-                created_at=created_at,
-            )
-        else:
-            await db.set_password(username=username, password_hash=password_hash)
+        await change
     except database.AlreadyExistsException:
         logger.error("User %r already exists", username)
         return EXIT_FAILED
@@ -119,16 +116,31 @@ async def run(
             logger.info("User %r already exists, left as is", username)
             return EXIT_OK
 
+    if args.command == _SET_ACCESS:
+        return await _save(
+            username,
+            db.set_read_only(
+                username=username,
+                is_read_only=args.access is Access.READ_ONLY,
+            ),
+        )
+
     password = _read_password(prompt)
     if password is None:
         return EXIT_INVALID_INPUT
+    password_hash = hasher.hash(password)
 
-    return await _save(
-        args.command,
-        username=username,
-        password_hash=hasher.hash(password),
-        created_at=clock(),
-    )
+    change: Awaitable[object]
+    if args.command == _CREATE:
+        change = db.add_user(
+            username=username,
+            password_hash=password_hash,
+            is_read_only=args.read_only,
+            created_at=clock(),
+        )
+    else:
+        change = db.set_password(username=username, password_hash=password_hash)
+    return await _save(username, change)
 
 
 if __name__ == "__main__":

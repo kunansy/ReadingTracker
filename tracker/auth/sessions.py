@@ -1,8 +1,14 @@
 import datetime as dt
+import enum
 from collections.abc import Mapping
 
 from tracker.auth import db, tokens
 from tracker.auth.config import AuthConfig
+
+
+class Access(enum.StrEnum):
+    READ_WRITE = "read-write"
+    READ_ONLY = "read-only"
 
 
 def read_session(
@@ -18,7 +24,9 @@ def read_session(
     )
 
 
-async def is_current(session: tokens.Session) -> bool:
-    """Whether the user exists and has not closed the sessions of that version."""
-    current = await db.get_session_version(user_id=session.user_id)
-    return current == session.session_version
+async def find_access(session: tokens.Session) -> Access | None:
+    """None when the user is gone or has closed the sessions of that version."""
+    state = await db.get_session_state(user_id=session.user_id)
+    if state is None or state.session_version != session.session_version:
+        return None
+    return Access.READ_ONLY if state.is_read_only else Access.READ_WRITE

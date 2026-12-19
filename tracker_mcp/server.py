@@ -4,6 +4,7 @@ from mcp.server import MCPServer
 
 from tracker_mcp.client import TrackerClient
 from tracker_mcp.tools import analytics, cards, materials, notes, reading_log
+from tracker_mcp.tools.params import ToolRegistry
 
 
 SERVER_NAME: Final[str] = "reading-tracker"
@@ -13,10 +14,17 @@ INSTRUCTIONS: Final[str] = (
     "then to the repeat queue. Materials and notes are addressed by UUID: find the id "
     "of a material with list_material_titles and of a note with search_notes."
 )
+READ_ONLY_INSTRUCTIONS: Final[str] = (
+    f"{INSTRUCTIONS} This server is read-only: it has no tools that change the tracker."
+)
 
 
-def build_server(api: TrackerClient) -> MCPServer:
-    mcp = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS)
+def build_server(api: TrackerClient, *, is_read_only: bool) -> MCPServer:
+    mcp = MCPServer(
+        SERVER_NAME,
+        instructions=READ_ONLY_INSTRUCTIONS if is_read_only else INSTRUCTIONS,
+    )
+    tools = ToolRegistry(mcp, is_read_only=is_read_only)
     for module in (materials, notes, reading_log, cards, analytics):
-        module.register(mcp, api)
+        module.register(tools, api)
     return mcp

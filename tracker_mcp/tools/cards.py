@@ -1,8 +1,6 @@
 from typing import Any
 from uuid import UUID
 
-from mcp.server import MCPServer
-
 from tracker_mcp.client import TrackerClient
 from tracker_mcp.tools.params import (
     ADDITIVE,
@@ -11,12 +9,13 @@ from tracker_mcp.tools.params import (
     NextToken,
     Order,
     PageSize,
+    ToolRegistry,
     page_params,
 )
 
 
-def register(mcp: MCPServer, api: TrackerClient) -> None:
-    @mcp.tool(annotations=READ_ONLY)
+def register(tools: ToolRegistry, api: TrackerClient) -> None:
+    @tools.tool(annotations=READ_ONLY)
     async def list_cards(
         *,
         material_id: UUID | None = None,
@@ -33,7 +32,7 @@ def register(mcp: MCPServer, api: TrackerClient) -> None:
             },
         )
 
-    @mcp.tool(annotations=ADDITIVE)
+    @tools.tool(annotations=ADDITIVE)
     async def create_card(
         *,
         material_id: UUID,

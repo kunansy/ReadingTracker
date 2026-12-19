@@ -17,6 +17,12 @@ class User:
     session_version: int
 
 
+@dataclass(frozen=True, slots=True)
+class SessionState:
+    session_version: int
+    is_read_only: bool
+
+
 async def find_user(*, username: str) -> User | None:
     stmt = sa.select(
         models.Users.c.user_id,
@@ -38,19 +44,28 @@ async def find_user(*, username: str) -> User | None:
     )
 
 
-async def get_session_version(*, user_id: UUID) -> int | None:
-    stmt = sa.select(models.Users.c.session_version).where(
-        models.Users.c.user_id == user_id,
-    )
+async def get_session_state(*, user_id: UUID) -> SessionState | None:
+    stmt = sa.select(
+        models.Users.c.session_version,
+        models.Users.c.is_read_only,
+    ).where(models.Users.c.user_id == user_id)
 
     async with database.session() as ses:
-        return (await ses.execute(stmt)).scalar_one_or_none()
+        row = (await ses.execute(stmt)).one_or_none()
+
+    if row is None:
+        return None
+    return SessionState(
+        session_version=row.session_version,
+        is_read_only=row.is_read_only,
+    )
 
 
 async def add_user(
     *,
     username: str,
     password_hash: str,
+    is_read_only: bool,
     created_at: dt.datetime,
 ) -> UUID:
     user_id = models.generate_id()
@@ -58,6 +73,7 @@ async def add_user(
         user_id=user_id,
         username=username,
         password_hash=password_hash,
+        is_read_only=is_read_only,
         created_at=created_at,
     )
 
@@ -86,6 +102,21 @@ async def set_password(*, username: str, password_hash: str) -> None:
     database.check_updated_one(result, entity="User", entity_id=username)
 
     logger.info("Password of user %r changed, its sessions are closed", username)
+
+
+async def set_read_only(*, username: str, is_read_only: bool) -> None:
+    stmt = (
+        models.Users.update()
+        .where(models.Users.c.username == username)
+        .values(is_read_only=is_read_only)
+    )
+
+    async with database.session() as ses:
+        result = await ses.execute(stmt)
+
+    database.check_updated_one(result, entity="User", entity_id=username)
+
+    logger.info("User %r is read-only: %s", username, is_read_only)
 
 
 async def revoke_sessions(*, user_id: UUID, session_version: int) -> None:
