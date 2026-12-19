@@ -127,6 +127,13 @@ async def manticore_exception_handler(
     request: Request,
     exc: manticoresearch.ManticoreException,
 ):
+    if isinstance(exc, manticoresearch.InvalidQueryException):
+        logger.info("Invalid search query, (%s)", request.url)
+        return JSONResponse(
+            status_code=HTTPStatus.BAD_REQUEST,
+            content={"detail": "Invalid search query"},
+        )
+
     logger.exception(
         "Manticoresearch exception occurred, (%s), %s",
         request.url,

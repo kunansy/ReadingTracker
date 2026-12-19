@@ -1338,13 +1338,14 @@ async def test_links_count_equals_the_count_of_live_links(material_id):
     assert await _links_count(target, kept) == [1, 1]
 
 
-async def test_get_notes_by_ids_returns_the_found_not_deleted_ones(material_id):
+async def test_locked_notes_are_the_found_not_deleted_ones(material_id):
     target = await factories.insert_note(material_id=material_id, tags=["a"])
     deleted = await factories.insert_note(material_id=material_id, link_id=target)
     await factories.insert_note(material_id=material_id, link_id=target)
     await notes_db.delete_note(note_id=deleted)
 
-    notes = await notes_db.get_notes_by_ids({target, deleted, uuid.uuid4()})
+    async with notes_db.locked_notes({target, deleted, uuid.uuid4()}) as notes:
+        pass
 
     row = await _note_row(target)
     assert [note.model_dump() for note in notes] == [
@@ -1353,10 +1354,41 @@ async def test_get_notes_by_ids_returns_the_found_not_deleted_ones(material_id):
     assert notes[0].links_count == 1
 
 
-async def test_get_notes_by_ids_without_ids_is_empty(material_id):
+async def test_locked_notes_without_ids_are_empty(material_id):
     await factories.insert_note(material_id=material_id)
 
-    assert await notes_db.get_notes_by_ids(set()) == []
+    async with notes_db.locked_notes(set()) as notes:
+        assert notes == []
+
+
+async def test_locked_notes_are_read_on_the_connection_of_the_lock(material_id, mocker):
+    note_id = await factories.insert_note(material_id=material_id)
+    connection = mocker.spy(database, "connection")
+    mocker.patch.object(database, "session", side_effect=AssertionError("a session"))
+
+    async with notes_db.locked_notes({note_id}) as notes:
+        assert [note.note_id for note in notes] == [note_id]
+
+    assert connection.call_count == 1
+
+
+async def test_locked_notes_wait_for_the_holder_and_read_what_it_left(material_id):
+    note_id = await factories.insert_note(material_id=material_id, content="Old.")
+    is_held = asyncio.Event()
+
+    async def _hold_and_change() -> None:
+        async with notes_db.locked_notes({note_id}):
+            is_held.set()
+            await asyncio.sleep(0.2)
+            await factories.set_columns(models.Notes, note_id, content="New.")
+
+    holder = asyncio.create_task(_hold_and_change())
+    await is_held.wait()
+
+    # a snapshot taken before the wait would still hold the old content
+    async with notes_db.locked_notes({note_id}) as notes:
+        assert [note.content for note in notes] == ["New."]
+    await holder
 
 
 async def test_search_reconcile_lock_is_taken_by_one_holder_at_a_time():

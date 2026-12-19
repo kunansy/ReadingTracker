@@ -201,6 +201,22 @@ async def test_manticore_error_is_500_with_the_message(client, mocker, tracker_l
     assert len(tracker_log(logging.ERROR)) == 1
 
 
+async def test_invalid_search_query_is_400_and_not_an_error(client, mocker, tracker_log):
+    mocker.patch.object(
+        manticoresearch,
+        "autocompletion",
+        mocker.AsyncMock(
+            side_effect=manticoresearch.InvalidQueryException("P08: syntax error")
+        ),
+    )
+
+    response = await client.get("/api/v1/notes/autocompletion", params={"query": "a"})
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid search query"}
+    assert tracker_log(logging.WARNING) == []
+
+
 async def test_validation_error_is_flattened_to_one_string(client, tracker_log):
     response = await client.post("/api/v1/cards/", json={})
 

@@ -488,6 +488,19 @@ async def test_connection_binds_to_the_engine_at_its_level(
     assert autocommit_engine.events == ["connect", "close"]
 
 
+async def test_connection_at_an_isolation_level_binds_to_the_engine_at_it(
+    autocommit_engine, real_database_api
+):
+    level = database.IsolationLevel.READ_COMMITTED
+
+    async with real_database_api.connection(isolation_level=level) as conn:
+        assert conn is autocommit_engine.conn
+
+    autocommit_engine.execution_options.assert_called_once_with(
+        isolation_level="READ COMMITTED"
+    )
+
+
 @pytest.mark.parametrize(
     "error",
     [SQLAlchemyError("connection lost"), OSError("connection refused")],

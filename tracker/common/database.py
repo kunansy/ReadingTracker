@@ -176,9 +176,15 @@ async def _bare_connection(bind: AsyncEngine) -> AsyncGenerator[AsyncConnection]
         raise DatabaseException(e) from e
 
 
-def connection() -> AbstractAsyncContextManager[AsyncConnection]:
-    """Open a connection at the level of the engine."""
-    return _bare_connection(engine)
+def connection(
+    *,
+    isolation_level: IsolationLevel | None = None,
+) -> AbstractAsyncContextManager[AsyncConnection]:
+    """Open a connection, at `isolation_level` instead of the level of the engine."""
+    bind = engine
+    if isolation_level:
+        bind = engine.execution_options(isolation_level=isolation_level.value)
+    return _bare_connection(bind)
 
 
 def autocommit_connection() -> AbstractAsyncContextManager[AsyncConnection]:

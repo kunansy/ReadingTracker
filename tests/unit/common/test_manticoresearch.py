@@ -1,12 +1,14 @@
 import datetime
+import logging
 from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
+import aiomysql
 import pytest
 
 from tracker.common import manticoresearch
-from tracker.common.manticoresearch import Note, NoteHit, NotesFilter, ReconcileReport
+from tracker.common.manticoresearch import Note, NoteHit, NotesFilter
 
 
 NOTE_ID = UUID("018e9dbe-1d3d-7a5a-b437-9bfa65171b42")
@@ -139,6 +141,38 @@ async def test_cursor_rolls_back_and_wraps_error_of_the_block(conn):
     assert conn.events == ["cursor", "rollback", "close"]
 
 
+async def test_cursor_tells_a_query_syntax_error_from_a_failure(conn, tracker_log):
+    error = aiomysql.ProgrammingError(
+        1064, "table notes: P08: syntax error, unexpected $end near ''"
+    )
+
+    with pytest.raises(manticoresearch.InvalidQueryException) as exc_info:
+        async with manticoresearch._cursor():
+            raise error
+
+    assert exc_info.value.__cause__ is error
+    assert conn.events == ["cursor", "rollback", "close"]
+    # the input of the user is not a failure of the application
+    assert tracker_log(logging.ERROR) == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        aiomysql.ProgrammingError(1064, "unknown local table(s) 'notes'"),
+        RuntimeError("P08: not an error of Manticore"),
+    ],
+    ids=["another-manticore-error", "not-a-manticore-error"],
+)
+async def test_cursor_keeps_other_errors_a_failure(conn, tracker_log, error):
+    with pytest.raises(manticoresearch.ManticoreException) as exc_info:
+        async with manticoresearch._cursor():
+            raise error
+
+    assert type(exc_info.value) is manticoresearch.ManticoreException
+    assert len(tracker_log(logging.ERROR)) == 1
+
+
 async def test_cursor_rolls_back_when_commit_fails(conn):
     conn.commit_error = OSError("connection lost")
 
@@ -246,6 +280,13 @@ def test_from_row_restores_the_note_of_to_row(fields):
 
 def test_note_keeps_added_at_at_the_precision_of_the_index():
     assert _note().added_at == ADDED_AT.replace(microsecond=0)
+
+
+def test_note_without_a_title_equals_its_stored_document():
+    note = _note(title="")
+
+    assert note.title is None
+    assert manticoresearch._from_row(manticoresearch._to_row(note)) == note
 
 
 def test_from_row_restores_the_note_stored_by_manticore():
@@ -500,6 +541,22 @@ async def test_distinct_chapters_groups_by_material_in_listing_order(conn):
     ]
 
 
+@pytest.mark.parametrize(
+    ("max_chapters", "warnings"),
+    [(2, ["The chapters menu is cut to 2 chapters"]), (3, [])],
+    ids=["cut", "whole"],
+)
+async def test_distinct_chapters_warns_when_the_menu_is_cut(
+    conn, mocker, tracker_log, max_chapters, warnings
+):
+    mocker.patch.object(manticoresearch, "MAX_CHAPTERS", max_chapters)
+    conn.cur.fetchall.return_value = [(str(MATERIAL_ID), "1"), (str(MATERIAL_ID), "2")]
+
+    await manticoresearch.distinct_chapters(NotesFilter())
+
+    assert [r.getMessage() for r in tracker_log(logging.WARNING)] == warnings
+
+
 async def test_distinct_chapters_without_notes(conn):
     assert await manticoresearch.distinct_chapters(NotesFilter()) == {}
 
@@ -574,7 +631,7 @@ async def test_get_stored_of_an_empty_index(conn):
 
 @pytest.fixture
 def reconciled(mocker, conn):
-    """`reconcile` with the two sides of the comparison under the control of the test."""
+    """`find_differing` with the two sides of the comparison under the control of the test."""
 
     def _install(*, notes: list[Note], stored: dict[int, Note]) -> Any:
         calls = mocker.Mock()
@@ -596,13 +653,11 @@ def reconciled(mocker, conn):
     return _install
 
 
-async def test_reconcile_changes_nothing_when_the_index_matches(reconciled, conn):
+async def test_find_differing_finds_nothing_when_the_index_matches(reconciled, conn):
     note = _note()
     calls = reconciled(notes=[note], stored={7: note})
 
-    report = await manticoresearch.reconcile(calls.notes)
-
-    assert report == ReconcileReport(upserted=0, deleted=0)
+    assert await manticoresearch.find_differing(calls.notes) == frozenset()
     conn.connect.assert_not_awaited()
     assert [call[0] for call in calls.mock_calls] == [
         "_create_table",
@@ -611,7 +666,7 @@ async def test_reconcile_changes_nothing_when_the_index_matches(reconciled, conn
     ]
 
 
-async def test_reconcile_replaces_missing_and_stale_notes(reconciled, conn):
+async def test_find_differing_finds_missing_and_stale_notes(reconciled, conn):
     missing = _note(note_number=1)
     stale = _note(note_number=2, note_id=OTHER_ID, content="new")
     recounted = _note(note_number=3, note_id=MATERIAL_ID, links_count=5)
@@ -625,48 +680,30 @@ async def test_reconcile_replaces_missing_and_stale_notes(reconciled, conn):
         },
     )
 
-    report = await manticoresearch.reconcile(calls.notes)
+    differing = await manticoresearch.find_differing(calls.notes)
 
-    assert report == ReconcileReport(upserted=3, deleted=0)
-    assert [call.args for call in conn.cur.executemany.await_args_list] == [
-        (
-            manticoresearch.REPLACE_QUERY,
-            [manticoresearch._to_row(note) for note in (missing, stale, recounted)],
-        ),
-    ]
+    assert differing == {NOTE_ID, OTHER_ID, MATERIAL_ID}
 
 
-async def test_reconcile_deletes_documents_of_notes_the_database_lacks(reconciled, conn):
-    calls = reconciled(notes=[], stored={7: _note()})
+async def test_find_differing_finds_documents_of_notes_the_database_lacks(reconciled):
+    calls = reconciled(notes=[], stored={7: _note(), 8: _note(note_id=OTHER_ID)})
 
-    report = await manticoresearch.reconcile(calls.notes)
-
-    assert report == ReconcileReport(upserted=0, deleted=1)
-    assert [call.args for call in conn.cur.executemany.await_args_list] == [
-        ("DELETE FROM notes WHERE id=%s", [(7,)]),
-    ]
-    assert conn.events == ["cursor", "cursor closed", "commit", "close"]
+    assert await manticoresearch.find_differing(calls.notes) == {NOTE_ID, OTHER_ID}
 
 
-async def test_reconcile_deletes_and_replaces_in_one_transaction(reconciled, conn):
-    note = _note(note_number=1)
-    calls = reconciled(notes=[note], stored={7: _note()})
+async def test_find_differing_does_not_change_the_documents(reconciled, conn):
+    calls = reconciled(notes=[_note(note_number=1)], stored={7: _note(note_id=OTHER_ID)})
 
-    report = await manticoresearch.reconcile(calls.notes)
+    await manticoresearch.find_differing(calls.notes)
 
-    assert report == ReconcileReport(upserted=1, deleted=1)
-    assert [call.args[0] for call in conn.cur.executemany.await_args_list] == [
-        manticoresearch.DELETE_BY_DOC_ID_QUERY,
-        manticoresearch.REPLACE_QUERY,
-    ]
-    assert conn.connect.await_count == 1
+    conn.connect.assert_not_awaited()
 
 
-async def test_reconcile_recreates_a_table_of_another_schema(reconciled):
+async def test_find_differing_recreates_a_table_of_another_schema(reconciled):
     calls = reconciled(notes=[], stored={})
     calls._has_expected_schema.return_value = False
 
-    await manticoresearch.reconcile(calls.notes)
+    await manticoresearch.find_differing(calls.notes)
 
     assert [call[0] for call in calls.mock_calls] == [
         "_create_table",
@@ -677,12 +714,12 @@ async def test_reconcile_recreates_a_table_of_another_schema(reconciled):
     ]
 
 
-async def test_reconcile_stops_when_the_table_cannot_be_created(reconciled):
+async def test_find_differing_stops_when_the_table_cannot_be_created(reconciled):
     calls = reconciled(notes=[], stored={})
     calls._create_table.side_effect = manticoresearch.ManticoreException("down")
 
     with pytest.raises(manticoresearch.ManticoreException, match="down"):
-        await manticoresearch.reconcile(calls.notes)
+        await manticoresearch.find_differing(calls.notes)
 
     calls._get_stored.assert_not_awaited()
 
