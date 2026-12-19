@@ -24,8 +24,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-readonly docker_package_config=$work/etc-docker/daemon.json
-readonly docker_snap_config_dir=$work/snap-docker/config
+readonly docker_config=$work/etc-docker/daemon.json
 readonly docker_config_source=$deploy_dir/system/etc/docker/daemon.json
 
 mkdir -p "$deploy_dir/openbao" "$(dirname "$docker_config_source")"
@@ -41,8 +40,7 @@ run() {
     (
         set -e
         export HOME=$home SECRETS_CREDENTIALS_ROOT=$credentials_root STABLE_SECONDS=0
-        export DOCKER_PACKAGE_CONFIG=$docker_package_config DOCKER_SNAP_CONFIG_DIR=$docker_snap_config_dir
-        export DOCKER_RELOAD_SECONDS=0
+        export DOCKER_CONFIG=$docker_config DOCKER_RELOAD_SECONDS=0
         # shellcheck source=deploy/remote/apply.sh
         . "$repo_root/deploy/remote/apply.sh"
         "$@"
@@ -269,17 +267,17 @@ run credentials_issue
 check "a deploy issues the credentials" succeeded
 check "the credentials are readable by their owner alone and no .new file is left" credentials_are_installed
 
-# docker_configure <docker of the VM: snap|package> <live-restore after the reload: true|false>
+# docker_configure <live-restore after the reload: true|false> [the config docker already has]
 # shellcheck disable=SC2329
 docker_configure() {
-    stub_live_restore=$2
+    stub_live_restore=$1
 
-    rm -rf "$docker_snap_config_dir" "$(dirname "$docker_package_config")"
-    if [[ $1 == snap ]]; then
-        mkdir -p "$docker_snap_config_dir"
-        echo '{"log-level": "error"}' >"$docker_snap_config_dir/daemon.json"
+    rm -rf "$(dirname "$docker_config")"
+    if [[ -n ${2:-} ]]; then
+        mkdir -p "$(dirname "$docker_config")"
+        echo "$2" >"$docker_config"
     fi
-    stub systemctl snap
+    stub systemctl
     # install -D is of GNU alone, and this test also runs on macOS.
     sudo() {
         if [[ "$1 $2" == "install -D" ]]; then
@@ -299,72 +297,29 @@ same_file() {
     cmp -s "$1" "$2"
 }
 
-run docker_configure snap true
-check "docker of the snap gets its config where the snap reads it" \
-    same_file "$docker_config_source" "$docker_snap_config_dir/daemon.json"
-check "docker of the snap is told to read its config by a signal to its own unit" \
-    called "systemctl kill --signal=HUP --kill-whom=main snap.docker.dockerd.service"
-check "docker of the snap is held" called "snap refresh --hold docker"
-check "docker of the snap leaves /etc/docker alone" test ! -e "$docker_package_config"
-check "a configured docker leaves no copy of its earlier config" test ! -e "$docker_snap_config_dir/daemon.json.previous"
-
-run docker_configure package true
-check "docker of the package gets its config in /etc/docker" same_file "$docker_config_source" "$docker_package_config"
-check "docker of the package is told to read its config by a signal to docker.service" \
+run docker_configure true '{"log-level": "error"}'
+check "docker gets its config in /etc/docker" same_file "$docker_config_source" "$docker_config"
+check "docker is told to read its config by a signal to docker.service" \
     called "systemctl kill --signal=HUP --kill-whom=main docker.service"
-check "docker of the package is not held" never_called snap
+check "a configured docker leaves no copy of its earlier config" test ! -e "$docker_config.previous"
 
-run docker_configure snap false
+run docker_configure false '{"log-level": "error"}'
 check "a docker without live-restore fails the deploy" failed_with "docker did not turn live-restore on"
 check "a docker without live-restore gets its earlier config back" \
-    grep -qxF '{"log-level": "error"}' "$docker_snap_config_dir/daemon.json"
+    grep -qxF '{"log-level": "error"}' "$docker_config"
 check "a docker that got its config back reads it again" called_times "systemctl kill" 2
-check "a docker without live-restore is not held" never_called snap
 
-run docker_configure package false
-check "a docker that had no config is left without one" test ! -e "$docker_package_config"
+run docker_configure false
+check "a docker that had no config is left without one" test ! -e "$docker_config"
 
-# docker_snap_refresh <revision before> <revision after>
-# shellcheck disable=SC2329
-docker_snap_refresh() {
-    stub_revision=$1 stub_next_revision=$2
-
-    sudo() {
-        "$@"
-    }
-    # sudo is the function above.
-    # shellcheck disable=SC2032
-    snap() {
-        record snap "$@"
-        case "$*" in
-            "list docker") printf 'Name Version Rev Tracking Publisher Notes\ndocker 29.10.0 %s latest/stable canonical held\n' "$stub_revision" ;;
-            "refresh docker") stub_revision=$stub_next_revision ;;
-        esac
-    }
-    refresh_docker_snap
-}
-
-run docker_snap_refresh 3681 3700
-check "a held docker snap is refreshed by its name" called "snap refresh docker"
-check "a refreshed docker snap warns that the containers were restarted" \
-    grep -q "went from revision 3681 to 3700, which restarted every container" "$stderr"
-run docker_snap_refresh 3681 3681
-check "a docker snap without a new revision warns about nothing" test ! -s "$stderr"
-
-# verify_docker <docker of the VM: snap|package> <snap is held: yes|no> <live-restore: true|false>
-#     [what tracker-secrets publishes]
+# verify_docker <live-restore: true|false> [what tracker-secrets publishes]
 # shellcheck disable=SC2329
 verify_docker() {
-    stub_held=$2 stub_live_restore=$3 stub_published=${4:-}
+    stub_live_restore=$1 stub_published=${2:-}
 
-    rm -rf "$docker_snap_config_dir"
-    [[ $1 != snap ]] || mkdir -p "$docker_snap_config_dir"
     stub systemctl curl readlink sudo
     # shellcheck source=deploy/versions.env
     . "$DEPLOY_DIR/versions.env"
-    docker_snap_is_held() {
-        [[ $stub_held == yes ]]
-    }
     docker_keeps_containers() {
         [[ $stub_live_restore == true ]]
     }
@@ -380,34 +335,14 @@ verify_docker() {
     verify_stand
 }
 
-run verify_docker snap no true
-check "a docker snap that is not held fails the verification" grep -q "the docker snap is not held" "$stderr"
-check "live-restore proves nothing for the docker snap" never_called_in_stderr "docker has no live-restore"
-run verify_docker snap yes false
-check "a held docker snap is not asked for live-restore" never_called_in_stderr "docker has no live-restore"
-run verify_docker package no false
-check "a docker package without live-restore fails the verification" grep -q "docker has no live-restore" "$stderr"
-check "a docker package is not asked for a hold" never_called_in_stderr "the docker snap is not held"
+run verify_docker false
+check "a docker without live-restore fails the verification" grep -q "docker has no live-restore" "$stderr"
 check "an OpenBao that publishes no port passes the verification" never_called_in_stderr "publishes a port"
-run verify_docker package no true "8200/tcp -> 127.0.0.1:8200"
+run verify_docker true
+check "a docker with live-restore passes that check" never_called_in_stderr "docker has no live-restore"
+run verify_docker true "8200/tcp -> 127.0.0.1:8200"
 check "an OpenBao that publishes a port fails the verification" \
     grep -q "tracker-secrets publishes a port" "$stderr"
-
-# compose_privileges <docker of the VM: snap|package>: what compose hands to docker-compose.yml.
-# shellcheck disable=SC2329
-compose_privileges() {
-    rm -rf "$docker_snap_config_dir"
-    [[ $1 != snap ]] || mkdir -p "$docker_snap_config_dir"
-    docker() {
-        record "no-new-privileges:${SECRETS_NO_NEW_PRIVILEGES:-unset}"
-    }
-    compose config
-}
-
-run compose_privileges snap
-check "tracker-secrets of the docker snap runs without no-new-privileges" called "no-new-privileges:false"
-run compose_privileges package
-check "tracker-secrets of the docker package runs with no-new-privileges" called "no-new-privileges:true"
 
 # accessors_of <exit status of bao> <its stdout> [its stderr]
 # shellcheck disable=SC2329
