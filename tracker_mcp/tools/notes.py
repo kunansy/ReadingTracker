@@ -1,0 +1,199 @@
+from typing import Annotated, Any, Final, Literal
+from uuid import UUID
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import Field
+
+from tracker_mcp.client import TrackerClient
+from tracker_mcp.tools.params import (
+    ADDITIVE,
+    DEFAULT_PAGE_SIZE,
+    OVERWRITING,
+    READ_ONLY,
+    NextToken,
+    Order,
+    PageSize,
+    Tags,
+    page_params,
+    tags_query,
+)
+
+
+# The note is hidden, not erased: restore_note brings it back.
+HIDING: Final = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=True,
+)
+
+_TAGS_PATHS: Final = {"notes": "/notes/tags", "materials": "/materials/tags"}
+
+type Page = Annotated[
+    int,
+    Field(ge=0, description="Page of the material the note is about"),
+]
+type LinkId = Annotated[
+    UUID | None,
+    Field(description="Id of the note this one continues (Zettelkasten link)"),
+]
+
+
+def register(mcp: MCPServer, api: TrackerClient) -> None:  # noqa: C901
+    @mcp.tool(annotations=READ_ONLY)
+    async def search_notes(
+        *,
+        query: str | None = None,
+        material_id: UUID | None = None,
+        tags: Tags | None = None,
+        page_size: PageSize = DEFAULT_PAGE_SIZE,
+        next_token: NextToken = None,
+        order: Order = None,
+    ) -> dict[str, Any]:
+        """Search the notes: full-text by query, by material and by tags.
+
+        Every filter is optional; without any it lists all notes. A note must carry
+        every given tag. With a query the content holds the matched snippet in HTML.
+        """
+        return await api.get(
+            "/notes/search",
+            params={
+                "query": query,
+                "material_id": str(material_id) if material_id else None,
+                "tags_query": tags_query(tags),
+                **page_params(page_size=page_size, next_token=next_token, order=order),
+            },
+        )
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_note(note_id: UUID) -> dict[str, Any]:
+        """Get a note with its full content."""
+        return await api.get(f"/notes/{note_id}")
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_note_links(
+        *,
+        note_id: UUID,
+        page_size: PageSize = DEFAULT_PAGE_SIZE,
+        next_token: NextToken = None,
+        order: Order = None,
+    ) -> dict[str, Any]:
+        """Get the note a note links to and the page of the notes that link to it."""
+        return await api.get(
+            "/notes/links",
+            params={
+                "note_id": str(note_id),
+                **page_params(page_size=page_size, next_token=next_token, order=order),
+            },
+        )
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_possible_note_links(note_id: UUID) -> dict[str, Any]:
+        """List the notes a note could link to: the ones that share its tags."""
+        return await api.get("/notes/possible-links", params={"note_id": str(note_id)})
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def list_tags(
+        *,
+        kind: Literal["notes", "materials"],
+        material_id: Annotated[
+            UUID | None,
+            Field(description="For notes only: put the tags of this material first"),
+        ] = None,
+    ) -> dict[str, Any]:
+        """List the tags in use. Reuse them when writing instead of inventing new ones."""
+        params = (
+            {"material_id": str(material_id)} if material_id and kind == "notes" else None
+        )
+        return await api.get(_TAGS_PATHS[kind], params=params)
+
+    @mcp.tool(annotations=ADDITIVE)
+    async def add_note(
+        *,
+        material_id: UUID,
+        content: str,
+        title: str | None = None,
+        tags: Tags | None = None,
+        link_id: LinkId = None,
+        chapter: str = "",
+        page: Page = 0,
+    ) -> dict[str, Any]:
+        """Add a note to a material.
+
+        The tracker formats the content: pairs of straight quotes become «», ' -- '
+        becomes a dash and the first letter is capitalized.
+        """
+        return await api.post(
+            "/notes/add",
+            json={
+                "material_id": str(material_id),
+                "content": content,
+                "title": title,
+                "tags": tags or [],
+                "link_id": str(link_id) if link_id else None,
+                "chapter": chapter,
+                "page": page,
+            },
+        )
+
+    @mcp.tool(annotations=OVERWRITING)
+    async def update_note(
+        *,
+        note_id: UUID,
+        content: str | None = None,
+        title: str | None = None,
+        tags: Tags | None = None,
+        link_id: LinkId = None,
+        material_id: UUID | None = None,
+        chapter: str | None = None,
+        page: Page | None = None,
+        clear_title: bool = False,
+        clear_link: bool = False,
+    ) -> dict[str, Any]:
+        """Change the given fields of a note; an omitted field keeps its value.
+
+        tags replaces the whole list. clear_title and clear_link remove the title
+        and the link.
+        """
+        if clear_title and title is not None:
+            raise ToolError("Give either title or clear_title, not both")
+        if clear_link and link_id is not None:
+            raise ToolError("Give either link_id or clear_link, not both")
+        current = (await api.get(f"/notes/{note_id}"))["note"]
+        changes = {
+            "content": content,
+            "title": title,
+            "tags": tags,
+            "link_id": str(link_id) if link_id else None,
+            "material_id": str(material_id) if material_id else None,
+            "chapter": chapter,
+            "page": page,
+        }
+        body = {
+            name: current[name] if value is None else value
+            for name, value in changes.items()
+        }
+        if clear_title:
+            body["title"] = None
+        if clear_link:
+            body["link_id"] = None
+
+        await api.patch(f"/notes/{note_id}", json=body)
+        return {"note_id": str(note_id), **body}
+
+    @mcp.tool(annotations=HIDING)
+    async def delete_note(note_id: UUID) -> dict[str, Any]:
+        """Hide a note; restore_note brings it back.
+
+        get_note does not return a hidden note. The tracker refuses to hide a note
+        while other notes link to it.
+        """
+        await api.delete(f"/notes/{note_id}")
+        return {"note_id": str(note_id), "is_deleted": True}
+
+    @mcp.tool(annotations=ADDITIVE)
+    async def restore_note(note_id: UUID) -> dict[str, Any]:
+        """Bring a deleted note back."""
+        await api.post(f"/notes/{note_id}/restore")
+        return {"note_id": str(note_id), "is_deleted": False}

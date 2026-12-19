@@ -1,0 +1,235 @@
+"""The MCP tools against the real application, database and search."""
+
+import datetime as dt
+from typing import Any
+
+import httpx
+import pytest
+from mcp import Client
+
+from tracker.auth import db as auth_db, passwords
+from tracker.common import database
+from tracker.main import app
+from tracker_mcp.client import TrackerClient
+from tracker_mcp.server import build_server
+
+
+USERNAME = "claude"
+PASSWORD = "correct horse battery staple"
+MISSING_ID = "018f4e3a-0000-7000-8000-00000000dead"
+
+
+@pytest.fixture(scope="module")
+def password_hash() -> str:
+    return passwords.Argon2Hasher().hash(PASSWORD)
+
+
+@pytest.fixture
+async def user(password_hash) -> None:
+    await auth_db.add_user(
+        username=USERNAME,
+        password_hash=password_hash,
+        created_at=database.utcnow(),
+    )
+
+
+def _api(password: str = PASSWORD) -> TrackerClient:
+    http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+    return TrackerClient(http, username=USERNAME, password=password)
+
+
+class Tools:
+    def __init__(self, client: Client) -> None:
+        self._client = client
+
+    async def __call__(self, name: str, **arguments: Any) -> dict[str, Any]:
+        result = await self._client.call_tool(name, arguments)
+        assert not result.is_error, result.content
+        return result.structured_content
+
+    async def error(self, name: str, **arguments: Any) -> str:
+        result = await self._client.call_tool(name, arguments)
+        assert result.is_error
+        return result.content[0].text
+
+
+async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
+    user,
+    manticore,
+):
+    today = database.utc_today()
+    started_at = (today - dt.timedelta(days=2)).isoformat()
+
+    async with Client(build_server(_api())) as client:
+        tools = Tools(client)
+
+        material_id = (
+            await tools(
+                "create_material",
+                title="The Book",
+                authors="An Author",
+                pages=30,
+                material_type="book",
+                tags=["python"],
+            )
+        )["material_id"]
+        assert (await tools("list_material_titles"))["items"] == {material_id: "The Book"}
+        queue = await tools("list_queue")
+        assert [e["material"]["material_id"] for e in queue["estimates"]] == [material_id]
+
+        updated = await tools("update_material", material_id=material_id, pages=20)
+        assert updated["pages"] == 20
+        assert updated["title"] == "The Book"
+        assert updated["tags"] == ["python"]
+
+        await tools("start_material", material_id=material_id, started_at=started_at)
+        assert (await tools("list_material_titles", scope="reading"))["items"] == {
+            material_id: "The Book",
+        }
+        await tools("log_reading", material_id=material_id, count=12, date=started_at)
+        material = await tools("get_material", material_id=material_id)
+        assert material["material"]["pages"] == 20
+        assert material["progress"]["pages_read"] == 12
+        assert material["progress"]["read_days"] == 1
+        reading = await tools("list_reading")
+        assert reading["statistics"][0]["remaining_pages"] == 8
+        log = await tools("list_reading_log", material_id=material_id)
+        assert [(r["count"], r["date"]) for r in log["items"]] == [(12, started_at)]
+
+        note_id = (
+            await tools(
+                "add_note",
+                material_id=material_id,
+                content="generators are lazy",
+                tags=["python"],
+                page=5,
+            )
+        )["note_id"]
+        found = await tools("search_notes", query="generators")
+        assert [n["note_id"] for n in found["notes"]] == [note_id]
+        assert (await tools("list_tags", kind="notes"))["tags"] == ["python"]
+        assert (await tools("list_tags", kind="materials"))["tags"] == ["python"]
+
+        second_note_id = (
+            await tools(
+                "add_note",
+                material_id=material_id,
+                content="iterators too",
+                tags=["python"],
+                link_id=note_id,
+            )
+        )["note_id"]
+        possible = await tools("list_possible_note_links", note_id=second_note_id)
+        assert [n["note_id"] for n in possible["items"]] == [note_id]
+        links = await tools("get_note_links", note_id=note_id)
+        assert [n["note_id"] for n in links["links_from"]] == [second_note_id]
+        assert "HTTP 409: Note is linked from 1 notes" in await tools.error(
+            "delete_note",
+            note_id=note_id,
+        )
+
+        await tools("update_note", note_id=second_note_id, title="Iterators", clear_link=True)
+        note = (await tools("get_note", note_id=second_note_id))["note"]
+        assert (note["title"], note["link_id"], note["content"], note["tags"]) == (
+            "Iterators",
+            None,
+            "Iterators too",
+            ["python"],
+        )
+
+        await tools("delete_note", note_id=second_note_id)
+        assert "HTTP 404: NotFoundError" in await tools.error(
+            "get_note",
+            note_id=second_note_id,
+        )
+        await tools("restore_note", note_id=second_note_id)
+        assert not (await tools("get_note", note_id=second_note_id))["note"]["is_deleted"]
+
+        card_id = (
+            await tools(
+                "create_card",
+                material_id=material_id,
+                note_id=note_id,
+                question="Are generators lazy?",
+                answer="Yes",
+            )
+        )["card_id"]
+        cards = await tools("list_cards", material_id=material_id)
+        assert [c["card_id"] for c in cards["items"]] == [card_id]
+
+        assert "something is unread" in await tools.error(
+            "complete_material",
+            material_id=material_id,
+        )
+        await tools("log_reading", material_id=material_id, count=8, date=today.isoformat())
+        await tools("complete_material", material_id=material_id, is_outlined=True)
+        completed = await tools("list_completed", tags=["python"], is_outlined=True)
+        assert [s["material"]["material_id"] for s in completed["statistics"]] == [
+            material_id,
+        ]
+        assert (await tools("list_queue"))["estimates"] == []
+
+        await tools("repeat_material", material_id=material_id)
+
+        statistics = (await tools("get_tracker_statistics"))["tracker_statistics"]
+        assert statistics["total_pages_read"] == 20
+        assert statistics["total_materials_completed"] == 1
+        trend = await tools("get_trend", kind="reading", last_days=7)
+        assert trend["summary"]["total"] == 20
+        assert set(trend) == {"kind", "last_days", "summary"}
+        notes_trend = await tools("get_trend", kind="notes", last_days=7)
+        assert notes_trend["summary"]["total"] == 2
+
+
+async def test_pages_of_a_listing_are_walked_with_the_next_token(user):
+    async with Client(build_server(_api())) as client:
+        tools = Tools(client)
+        for number in range(3):
+            await tools(
+                "create_material",
+                title=f"Book {number}",
+                authors="An Author",
+                pages=10,
+                material_type="book",
+            )
+
+        first = await tools("list_queue", page_size=2)
+        second = await tools("list_queue", page_size=2, next_token=first["next_token"])
+
+        titles = [e["material"]["title"] for e in first["estimates"] + second["estimates"]]
+        assert sorted(titles) == ["Book 0", "Book 1", "Book 2"]
+        assert second["next_token"] is None
+        assert "HTTP 400: Invalid nextToken" in await tools.error(
+            "list_queue",
+            page_size=1,
+            next_token=first["next_token"],
+        )
+
+
+async def test_a_missing_material_is_reported_to_the_model(user):
+    async with Client(build_server(_api())) as client:
+        tools = Tools(client)
+
+        assert "HTTP 404: NotFoundError" in await tools.error(
+            "get_material",
+            material_id=MISSING_ID,
+        )
+        assert "HTTP 404: NotFoundError" in await tools.error(
+            "update_material",
+            material_id=MISSING_ID,
+            title="New",
+        )
+
+
+async def test_a_wrong_password_is_reported_and_tried_once(user, mocker):
+    verify = mocker.spy(passwords, "verify")
+
+    async with Client(build_server(_api(password="a wrong password"))) as client:
+        tools = Tools(client)
+
+        first = await tools.error("list_queue")
+        second = await tools.error("list_reading")
+
+    assert "HTTP 401: Login to the tracker failed: Invalid username or password" in first
+    assert "refused the credentials of the MCP server" in second
+    assert verify.await_count == 1

@@ -1,0 +1,746 @@
+import json
+
+import pytest
+from mcp import Client
+
+from tests.unit.tracker_mcp.conftest import call_tool
+from tests.unit.tracker_mcp.samples import LINK_ID, MATERIAL, MATERIAL_ID, NOTE, NOTE_ID
+from tracker_mcp.server import INSTRUCTIONS, SERVER_NAME, build_server
+
+
+READ_TOOLS = {
+    "list_material_titles",
+    "list_queue",
+    "list_reading",
+    "list_completed",
+    "list_repeat_queue",
+    "get_material",
+    "parse_material_link",
+    "search_notes",
+    "get_note",
+    "get_note_links",
+    "list_possible_note_links",
+    "list_tags",
+    "list_reading_log",
+    "list_cards",
+    "get_tracker_statistics",
+    "get_trend",
+}
+DESTRUCTIVE_TOOLS = {"update_material", "update_note", "delete_note"}
+ADDITIVE_TOOLS = {
+    "create_material",
+    "start_material",
+    "complete_material",
+    "outline_material",
+    "repeat_material",
+    "add_note",
+    "restore_note",
+    "log_reading",
+    "create_card",
+}
+
+PAGE = {"page_size": "10"}
+
+
+def _body(request):
+    return json.loads(request.content)
+
+
+def _query(request):
+    return dict(request.url.params)
+
+
+async def _tools(api):
+    async with Client(build_server(api)) as client:
+        return {tool.name: tool for tool in (await client.list_tools()).tools}
+
+
+async def test_server_names_itself_and_explains_the_tracker(api):
+    async with Client(build_server(api)) as client:
+        name, instructions = client.server_info.name, client.instructions
+
+    assert name == SERVER_NAME == "reading-tracker"
+    assert instructions == INSTRUCTIONS
+
+
+async def test_listing_the_tools_does_not_touch_the_tracker(tracker, api):
+    await _tools(api)
+
+    assert tracker.requests == []
+
+
+async def test_every_tool_is_read_only_destructive_or_additive(api):
+    tools = await _tools(api)
+
+    assert set(tools) == READ_TOOLS | DESTRUCTIVE_TOOLS | ADDITIVE_TOOLS
+    for name, tool in tools.items():
+        hints = tool.annotations
+        assert hints.read_only_hint is (name in READ_TOOLS), name
+        if name not in READ_TOOLS:
+            assert hints.destructive_hint is (name in DESTRUCTIVE_TOOLS), name
+
+
+async def test_every_tool_and_argument_is_described(api):
+    tools = await _tools(api)
+
+    for name, tool in tools.items():
+        assert tool.description, name
+        assert tool.input_schema.get("additionalProperties", True) is not None
+
+
+@pytest.mark.parametrize(
+    ("scope", "path"),
+    [
+        ("all", "/api/v1/materials/titles"),
+        ("started", "/api/v1/materials/read-titles"),
+        ("reading", "/api/v1/materials/reading-titles"),
+        ("with_cards", "/api/v1/materials/with-cards-titles"),
+    ],
+)
+async def test_list_material_titles_reads_the_scope(tracker, api, scope, path):
+    tracker.respond("GET", path, json={"items": {MATERIAL_ID: "Title"}})
+
+    result = await call_tool(api, "list_material_titles", {"scope": scope})
+
+    assert result.structured_content == {"items": {MATERIAL_ID: "Title"}}
+    assert [r.url.path for r in tracker.calls] == [path]
+
+
+async def test_list_material_titles_defaults_to_all(tracker, api):
+    await call_tool(api, "list_material_titles")
+
+    assert tracker.calls[0].url.path == "/api/v1/materials/titles"
+
+
+@pytest.mark.parametrize(
+    ("name", "path", "arguments", "query"),
+    [
+        ("list_queue", "/api/v1/materials/queue", {}, {}),
+        (
+            "list_queue",
+            "/api/v1/materials/queue",
+            {"start_date": "2026-12-01"},
+            {"start_date": "2026-12-01"},
+        ),
+        ("list_reading", "/api/v1/materials/reading", {}, {}),
+        ("list_completed", "/api/v1/materials/completed", {}, {}),
+        (
+            "list_completed",
+            "/api/v1/materials/completed",
+            {"material_type": "book", "is_outlined": False, "tags": ["a", "b"]},
+            {"material_type": "book", "is_outlined": "false", "tags_query": "a b"},
+        ),
+        (
+            "list_repeat_queue",
+            "/api/v1/materials/repeat",
+            {},
+            {"only_outlined": "false"},
+        ),
+        (
+            "list_repeat_queue",
+            "/api/v1/materials/repeat",
+            {"only_outlined": True},
+            {"only_outlined": "true"},
+        ),
+        ("search_notes", "/api/v1/notes/search", {}, {}),
+        (
+            "search_notes",
+            "/api/v1/notes/search",
+            {"query": "word", "material_id": MATERIAL_ID, "tags": ["a"]},
+            {"query": "word", "material_id": MATERIAL_ID, "tags_query": "a"},
+        ),
+        (
+            "get_note_links",
+            "/api/v1/notes/links",
+            {"note_id": NOTE_ID},
+            {"note_id": NOTE_ID},
+        ),
+        ("list_reading_log", "/api/v1/reading_logs/", {}, {}),
+        (
+            "list_reading_log",
+            "/api/v1/reading_logs/",
+            {"material_id": MATERIAL_ID},
+            {"material_id": MATERIAL_ID},
+        ),
+        ("list_cards", "/api/v1/cards/", {}, {}),
+        (
+            "list_cards",
+            "/api/v1/cards/",
+            {"material_id": MATERIAL_ID},
+            {"material_id": MATERIAL_ID},
+        ),
+    ],
+)
+async def test_listing_sends_its_filters_and_a_page_of_ten(
+    tracker,
+    api,
+    name,
+    path,
+    arguments,
+    query,
+):
+    reply = {"items": [1], "next_token": "next", "total_count": 11}
+    tracker.respond("GET", path, json=reply)
+
+    result = await call_tool(api, name, arguments)
+
+    assert result.structured_content == reply
+    request = tracker.calls[0]
+    assert (request.method, request.url.path) == ("GET", path)
+    assert _query(request) == {**query, **PAGE}
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["list_queue", "list_reading", "list_completed", "list_repeat_queue", "search_notes"],
+)
+async def test_listing_passes_the_page_arguments(tracker, api, name):
+    await call_tool(
+        api,
+        name,
+        {"page_size": 100, "next_token": "token", "order": "asc"},
+    )
+
+    query = _query(tracker.calls[0])
+    assert (query["page_size"], query["next_token"], query["order"]) == (
+        "100",
+        "token",
+        "asc",
+    )
+
+
+@pytest.mark.parametrize("page_size", [0, 101])
+async def test_listing_refuses_a_page_size_out_of_range(tracker, api, page_size):
+    result = await call_tool(api, "list_cards", {"page_size": page_size})
+
+    assert result.is_error
+    assert tracker.requests == []
+
+
+async def test_get_material_joins_the_material_and_its_progress(tracker, api):
+    progress = {"material_pages": 100, "pages_read": 40, "read_days": 4}
+    tracker.respond(
+        "GET", f"/api/v1/materials/{MATERIAL_ID}", json={"material": MATERIAL}
+    )
+    tracker.respond(
+        "GET",
+        f"/api/v1/materials/{MATERIAL_ID}/completion-info",
+        json=progress,
+    )
+
+    result = await call_tool(api, "get_material", {"material_id": MATERIAL_ID})
+
+    assert result.structured_content == {"material": MATERIAL, "progress": progress}
+
+
+async def test_a_malformed_id_is_refused_before_any_request(tracker, api):
+    result = await call_tool(api, "get_material", {"material_id": "../auth/logout"})
+
+    assert result.is_error
+    assert tracker.requests == []
+
+
+@pytest.mark.parametrize(
+    ("link", "parser"),
+    [
+        ("https://habr.com/ru/articles/1/", "habr"),
+        ("https://www.habr.com/ru/articles/1/", "habr"),
+        ("https://habr.ru/ru/articles/1/", "habr"),
+        ("https://www.youtube.com/watch?v=abc", "youtube"),
+        ("https://m.youtube.com/watch?v=abc", "youtube"),
+        ("https://youtu.be/abc", "youtube"),
+    ],
+)
+async def test_parse_material_link_picks_the_parser_by_host(tracker, api, link, parser):
+    path = f"/api/v1/materials/parse/{parser}"
+    tracker.respond("POST", path, json={"title": "Parsed"})
+
+    result = await call_tool(api, "parse_material_link", {"link": link})
+
+    assert result.structured_content == {"title": "Parsed"}
+    assert tracker.calls[0].url.path == path
+    assert _body(tracker.calls[0]) == {"link": link}
+
+
+@pytest.mark.parametrize(
+    "link", ["https://example.test/", "https://habr.com.evil.test/", ""]
+)
+async def test_parse_material_link_refuses_another_host(tracker, api, link):
+    result = await call_tool(api, "parse_material_link", {"link": link})
+
+    assert result.is_error
+    assert "Only Habr and YouTube links can be parsed" in result.content[0].text
+    assert tracker.requests == []
+
+
+async def test_create_material_sends_the_material(tracker, api):
+    tracker.respond("POST", "/api/v1/materials/", json={"material_id": MATERIAL_ID})
+
+    result = await call_tool(
+        api,
+        "create_material",
+        {"title": "T", "authors": "A", "pages": 5, "material_type": "book"},
+    )
+
+    assert result.structured_content == {"material_id": MATERIAL_ID}
+    assert _body(tracker.calls[0]) == {
+        "title": "T",
+        "authors": "A",
+        "pages": 5,
+        "material_type": "book",
+        "tags": [],
+        "link": None,
+    }
+
+
+async def test_create_material_refuses_an_unknown_type(tracker, api):
+    result = await call_tool(
+        api,
+        "create_material",
+        {"title": "T", "authors": "A", "pages": 5, "material_type": "podcast"},
+    )
+
+    assert result.is_error
+    assert tracker.requests == []
+
+
+@pytest.mark.parametrize(
+    ("arguments", "changed"),
+    [
+        ({}, {}),
+        ({"title": "New"}, {"title": "New"}),
+        ({"authors": "New"}, {"authors": "New"}),
+        ({"pages": 5}, {"pages": 5}),
+        ({"material_type": "course"}, {"material_type": "course"}),
+        ({"tags": ["new"]}, {"tags": ["new"]}),
+        ({"tags": []}, {"tags": []}),
+        ({"link": "https://new.test/"}, {"link": "https://new.test/"}),
+        ({"clear_link": True}, {"link": None}),
+    ],
+)
+async def test_update_material_changes_only_the_given_fields(
+    tracker,
+    api,
+    arguments,
+    changed,
+):
+    tracker.respond(
+        "GET", f"/api/v1/materials/{MATERIAL_ID}", json={"material": MATERIAL}
+    )
+    tracker.respond("PATCH", f"/api/v1/materials/{MATERIAL_ID}", status=204)
+    expected = {
+        "material_id": MATERIAL_ID,
+        "title": "Old title",
+        "authors": "Old author",
+        "pages": 100,
+        "material_type": "book",
+        "tags": ["old"],
+        "link": "https://old.test/",
+        **changed,
+    }
+
+    result = await call_tool(
+        api,
+        "update_material",
+        {"material_id": MATERIAL_ID, **arguments},
+    )
+
+    assert [r.method for r in tracker.calls] == ["GET", "PATCH"]
+    assert _body(tracker.calls[1]) == expected
+    assert result.structured_content == expected
+
+
+async def test_update_material_does_not_write_when_the_material_is_missing(tracker, api):
+    tracker.respond(
+        "GET",
+        f"/api/v1/materials/{MATERIAL_ID}",
+        status=404,
+        json={"detail": "NotFoundError: no material"},
+    )
+
+    result = await call_tool(
+        api,
+        "update_material",
+        {"material_id": MATERIAL_ID, "title": "New"},
+    )
+
+    assert result.is_error
+    assert "HTTP 404: NotFoundError: no material" in result.content[0].text
+    assert [r.method for r in tracker.calls] == ["GET"]
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "path", "body", "reply"),
+    [
+        ("start_material", {}, "start", {"started_at": None}, {"is_started": True}),
+        (
+            "start_material",
+            {"started_at": "2026-12-01"},
+            "start",
+            {"started_at": "2026-12-01"},
+            {"is_started": True},
+        ),
+        (
+            "complete_material",
+            {},
+            "complete",
+            {"completed_at": None, "is_outlined": False},
+            {"is_completed": True},
+        ),
+        (
+            "complete_material",
+            {"completed_at": "2026-12-02", "is_outlined": True},
+            "complete",
+            {"completed_at": "2026-12-02", "is_outlined": True},
+            {"is_completed": True},
+        ),
+        ("outline_material", {}, "outline", None, {"is_outlined": True}),
+        ("repeat_material", {}, "repeat", None, {"is_repeated": True}),
+    ],
+)
+async def test_material_transition_posts_to_its_route(
+    tracker,
+    api,
+    name,
+    arguments,
+    path,
+    body,
+    reply,
+):
+    route = f"/api/v1/materials/{MATERIAL_ID}/{path}"
+    tracker.respond("POST", route, status=204)
+
+    result = await call_tool(api, name, {"material_id": MATERIAL_ID, **arguments})
+
+    request = tracker.calls[0]
+    assert (request.method, request.url.path) == ("POST", route)
+    assert (_body(request) if request.content else None) == body
+    assert result.structured_content == {"material_id": MATERIAL_ID, **reply}
+
+
+async def test_a_refused_transition_is_a_tool_error_with_the_reason(tracker, api):
+    tracker.respond(
+        "POST",
+        f"/api/v1/materials/{MATERIAL_ID}/complete",
+        status=400,
+        json={"detail": "Invalid pages count, something is unread"},
+    )
+
+    result = await call_tool(api, "complete_material", {"material_id": MATERIAL_ID})
+
+    assert result.is_error
+    assert result.structured_content is None
+    assert result.content[0].text.endswith(
+        "HTTP 400: Invalid pages count, something is unread",
+    )
+
+
+async def test_get_note_reads_the_note(tracker, api):
+    tracker.respond("GET", f"/api/v1/notes/{NOTE_ID}", json={"note": NOTE})
+
+    result = await call_tool(api, "get_note", {"note_id": NOTE_ID})
+
+    assert result.structured_content == {"note": NOTE}
+
+
+async def test_list_possible_note_links_asks_for_the_note(tracker, api):
+    tracker.respond("GET", "/api/v1/notes/possible-links", json={"items": []})
+
+    result = await call_tool(api, "list_possible_note_links", {"note_id": NOTE_ID})
+
+    assert result.structured_content == {"items": []}
+    assert _query(tracker.calls[0]) == {"note_id": NOTE_ID}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "path", "query"),
+    [
+        ({"kind": "notes"}, "/api/v1/notes/tags", {}),
+        (
+            {"kind": "notes", "material_id": MATERIAL_ID},
+            "/api/v1/notes/tags",
+            {"material_id": MATERIAL_ID},
+        ),
+        ({"kind": "materials"}, "/api/v1/materials/tags", {}),
+        (
+            {"kind": "materials", "material_id": MATERIAL_ID},
+            "/api/v1/materials/tags",
+            {},
+        ),
+    ],
+)
+async def test_list_tags_reads_the_tags_of_the_kind(tracker, api, arguments, path, query):
+    tracker.respond("GET", path, json={"tags": ["a"]})
+
+    result = await call_tool(api, "list_tags", arguments)
+
+    assert result.structured_content == {"tags": ["a"]}
+    assert tracker.calls[0].url.path == path
+    assert _query(tracker.calls[0]) == query
+
+
+@pytest.mark.parametrize(
+    ("arguments", "body"),
+    [
+        (
+            {},
+            {"title": None, "tags": [], "link_id": None, "chapter": "", "page": 0},
+        ),
+        (
+            {
+                "title": "Title",
+                "tags": ["a"],
+                "link_id": LINK_ID,
+                "chapter": "2",
+                "page": 3,
+            },
+            {
+                "title": "Title",
+                "tags": ["a"],
+                "link_id": LINK_ID,
+                "chapter": "2",
+                "page": 3,
+            },
+        ),
+    ],
+)
+async def test_add_note_sends_the_note(tracker, api, arguments, body):
+    tracker.respond("POST", "/api/v1/notes/add", json={"note_id": NOTE_ID})
+
+    result = await call_tool(
+        api,
+        "add_note",
+        {"material_id": MATERIAL_ID, "content": "Content", **arguments},
+    )
+
+    assert result.structured_content == {"note_id": NOTE_ID}
+    assert _body(tracker.calls[0]) == {
+        "material_id": MATERIAL_ID,
+        "content": "Content",
+        **body,
+    }
+
+
+@pytest.mark.parametrize(
+    ("arguments", "changed"),
+    [
+        ({}, {}),
+        ({"content": "New"}, {"content": "New"}),
+        ({"title": "New"}, {"title": "New"}),
+        ({"tags": ["new"]}, {"tags": ["new"]}),
+        ({"tags": []}, {"tags": []}),
+        ({"link_id": MATERIAL_ID}, {"link_id": MATERIAL_ID}),
+        ({"material_id": LINK_ID}, {"material_id": LINK_ID}),
+        ({"chapter": ""}, {"chapter": ""}),
+        ({"page": 0}, {"page": 0}),
+        ({"clear_title": True}, {"title": None}),
+        ({"clear_link": True}, {"link_id": None}),
+    ],
+)
+async def test_update_note_changes_only_the_given_fields(
+    tracker, api, arguments, changed
+):
+    tracker.respond("GET", f"/api/v1/notes/{NOTE_ID}", json={"note": NOTE})
+    tracker.respond("PATCH", f"/api/v1/notes/{NOTE_ID}", status=204)
+    expected = {
+        "content": "Old content",
+        "title": "Old title",
+        "tags": ["old"],
+        "link_id": LINK_ID,
+        "material_id": MATERIAL_ID,
+        "chapter": "1",
+        "page": 7,
+        **changed,
+    }
+
+    result = await call_tool(api, "update_note", {"note_id": NOTE_ID, **arguments})
+
+    assert [r.method for r in tracker.calls] == ["GET", "PATCH"]
+    assert _body(tracker.calls[1]) == expected
+    assert result.structured_content == {"note_id": NOTE_ID, **expected}
+
+
+async def test_delete_note_hides_the_note(tracker, api):
+    tracker.respond("DELETE", f"/api/v1/notes/{NOTE_ID}", status=204)
+
+    result = await call_tool(api, "delete_note", {"note_id": NOTE_ID})
+
+    request = tracker.calls[0]
+    assert (request.method, request.url.path) == ("DELETE", f"/api/v1/notes/{NOTE_ID}")
+    assert result.structured_content == {"note_id": NOTE_ID, "is_deleted": True}
+
+
+async def test_delete_note_reports_the_notes_that_link_to_it(tracker, api):
+    tracker.respond(
+        "DELETE",
+        f"/api/v1/notes/{NOTE_ID}",
+        status=409,
+        json={"detail": "Note is linked from 2 notes"},
+    )
+
+    result = await call_tool(api, "delete_note", {"note_id": NOTE_ID})
+
+    assert result.is_error
+    assert "HTTP 409: Note is linked from 2 notes" in result.content[0].text
+
+
+async def test_restore_note_brings_the_note_back(tracker, api):
+    route = f"/api/v1/notes/{NOTE_ID}/restore"
+    tracker.respond("POST", route, status=204)
+
+    result = await call_tool(api, "restore_note", {"note_id": NOTE_ID})
+
+    request = tracker.calls[0]
+    assert (request.method, request.url.path) == ("POST", route)
+    assert result.structured_content == {"note_id": NOTE_ID, "is_deleted": False}
+
+
+async def test_log_reading_sends_the_record(tracker, api):
+    tracker.respond("POST", "/api/v1/reading_logs/", json={"log_id": NOTE_ID}, status=201)
+
+    result = await call_tool(
+        api,
+        "log_reading",
+        {"material_id": MATERIAL_ID, "count": 12, "date": "2026-12-01"},
+    )
+
+    assert result.structured_content == {"log_id": NOTE_ID}
+    assert _body(tracker.calls[0]) == {
+        "material_id": MATERIAL_ID,
+        "count": 12,
+        "date": "2026-12-01",
+    }
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{"count": 0, "date": "2026-12-01"}, {"count": 1, "date": "yesterday"}],
+)
+async def test_log_reading_refuses_a_bad_count_or_date(tracker, api, arguments):
+    result = await call_tool(
+        api, "log_reading", {"material_id": MATERIAL_ID, **arguments}
+    )
+
+    assert result.is_error
+    assert tracker.requests == []
+
+
+@pytest.mark.parametrize("answer", [None, "A"])
+async def test_create_card_sends_the_card(tracker, api, answer):
+    tracker.respond("POST", "/api/v1/cards/", json={"card_id": LINK_ID}, status=201)
+    arguments = {"material_id": MATERIAL_ID, "note_id": NOTE_ID, "question": "Q?"}
+    if answer:
+        arguments["answer"] = answer
+
+    result = await call_tool(api, "create_card", arguments)
+
+    assert result.structured_content == {"card_id": LINK_ID}
+    assert _body(tracker.calls[0]) == {
+        "material_id": MATERIAL_ID,
+        "note_id": NOTE_ID,
+        "question": "Q?",
+        "answer": answer,
+    }
+
+
+async def test_get_tracker_statistics_reads_the_summary(tracker, api):
+    reply = {"tracker_statistics": {"duration": 10}}
+    tracker.respond("GET", "/api/v1/system/summary", json=reply)
+
+    result = await call_tool(api, "get_tracker_statistics")
+
+    assert result.structured_content == reply
+
+
+@pytest.mark.parametrize(
+    ("kind", "path"),
+    [
+        ("reading", "reading-trend"),
+        ("notes", "notes-trend"),
+        ("completed_materials", "completed-materials-trend"),
+        ("repeated_materials", "repeated-materials-trend"),
+        ("outlined_materials", "outlined-materials-trend"),
+    ],
+)
+async def test_get_trend_returns_the_summary_without_the_image(tracker, api, kind, path):
+    route = f"/api/v1/system/graphics/{path}"
+    tracker.respond(
+        "GET", route, json={"image": "base64" * 1000, "summary": {"total": 7}}
+    )
+
+    result = await call_tool(api, "get_trend", {"kind": kind, "last_days": 30})
+
+    assert result.structured_content == {
+        "kind": kind,
+        "last_days": 30,
+        "summary": {"total": 7},
+    }
+    assert "base64" not in result.content[0].text
+    assert tracker.calls[0].url.path == route
+    assert _query(tracker.calls[0]) == {"last_days": "30"}
+
+
+async def test_get_trend_spans_a_week_by_default(tracker, api):
+    tracker.respond(
+        "GET",
+        "/api/v1/system/graphics/notes-trend",
+        json={"image": "", "summary": {}},
+    )
+
+    await call_tool(api, "get_trend", {"kind": "notes"})
+
+    assert _query(tracker.calls[0]) == {"last_days": "7"}
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "message"),
+    [
+        (
+            "update_material",
+            {"material_id": MATERIAL_ID, "link": "https://new.test/", "clear_link": True},
+            "Give either link or clear_link, not both",
+        ),
+        (
+            "update_note",
+            {"note_id": NOTE_ID, "title": "New", "clear_title": True},
+            "Give either title or clear_title, not both",
+        ),
+        (
+            "update_note",
+            {"note_id": NOTE_ID, "link_id": LINK_ID, "clear_link": True},
+            "Give either link_id or clear_link, not both",
+        ),
+    ],
+)
+async def test_update_refuses_a_value_together_with_its_clear_flag(
+    tracker,
+    api,
+    name,
+    arguments,
+    message,
+):
+    result = await call_tool(api, name, arguments)
+
+    assert result.is_error
+    assert result.content[0].text.endswith(message)
+    assert tracker.requests == []
+
+
+@pytest.mark.parametrize("last_days", [0, 3651])
+async def test_get_trend_refuses_a_span_out_of_range(tracker, api, last_days):
+    result = await call_tool(api, "get_trend", {"kind": "notes", "last_days": last_days})
+
+    assert result.is_error
+    assert tracker.requests == []
+
+
+async def test_get_trend_accepts_ten_years(tracker, api):
+    tracker.respond(
+        "GET",
+        "/api/v1/system/graphics/notes-trend",
+        json={"image": "", "summary": {}},
+    )
+
+    result = await call_tool(api, "get_trend", {"kind": "notes", "last_days": 3650})
+
+    assert not result.is_error
