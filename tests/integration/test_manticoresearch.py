@@ -58,19 +58,25 @@ async def _stored() -> dict[uuid.UUID, str]:
         return {uuid.UUID(note_id): content for note_id, content in await cur.fetchall()}
 
 
-async def _search(
+async def _hits(
     filters: NotesFilter = EVERYTHING,
     *,
     cursor: str | None = None,
     is_desc: bool = False,
     limit: int = 100,
-) -> list[manticoresearch.Note]:
+) -> list[manticoresearch.NoteHit]:
     return await manticoresearch.search_page(
         filters,
         cursor=cursor,
         is_desc=is_desc,
         limit=limit,
     )
+
+
+async def _search(
+    filters: NotesFilter = EVERYTHING, **kwargs: Any
+) -> list[manticoresearch.Note]:
+    return [hit.note for hit in await _hits(filters, **kwargs)]
 
 
 async def _found(query: str) -> set[uuid.UUID]:
@@ -177,9 +183,9 @@ async def test_search_matches_other_word_forms_and_highlights_them(
     await manticoresearch.upsert(note)
     await _insert("Совсем другой текст. Unrelated text.")
 
-    found = await _search(NotesFilter(query=query))
+    found = await _hits(NotesFilter(query=query))
 
-    assert found == [note.model_copy(update={"content": highlighted})]
+    assert found == [manticoresearch.NoteHit(note=note, content=highlighted)]
 
 
 async def test_search_highlights_the_whole_content_of_a_long_note(manticore):
@@ -190,7 +196,7 @@ async def test_search_highlights_the_whole_content_of_a_long_note(manticore):
     )
     await _insert(content)
 
-    [found] = await _search(NotesFilter(query="dog"))
+    [found] = await _hits(NotesFilter(query="dog"))
 
     expected = content.replace("dogs", "**dogs**").replace("A dog", "A **dog**")
     assert found.content == expected
@@ -199,9 +205,9 @@ async def test_search_highlights_the_whole_content_of_a_long_note(manticore):
 async def test_search_without_a_query_returns_the_content_as_stored(manticore):
     await _insert("Dogs **already bold**.")
 
-    [found] = await _search()
+    [found] = await _hits()
 
-    assert found.content == "Dogs **already bold**."
+    assert found.content == found.note.content == "Dogs **already bold**."
 
 
 async def test_search_does_not_match_the_title(manticore):
@@ -270,7 +276,8 @@ async def test_search_matches_the_material_id_exactly(manticore):
     material_id = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
     await _insert(material_id=material_id)
 
-    assert await _search(NotesFilter(material_id=str(material_id).upper())) == []
+    await _insert(material_id=uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab"))
+
     assert len(await _search(NotesFilter(material_id=material_id))) == 1
 
 

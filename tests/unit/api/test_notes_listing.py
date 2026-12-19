@@ -14,7 +14,7 @@ from tracker.notes import listing, schemas
 ADDED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)
 
 
-def _indexed(sort_key: str, **fields: Any) -> manticoresearch.Note:
+def _indexed(sort_key: str, **fields: Any) -> manticoresearch.NoteHit:
     values: dict[str, Any] = {
         "note_id": factories.NOTE_ID,
         "link_id": None,
@@ -29,7 +29,8 @@ def _indexed(sort_key: str, **fields: Any) -> manticoresearch.Note:
         "sort_key": sort_key,
         "links_count": 0,
     }
-    return manticoresearch.Note(**{**values, **fields})
+    note = manticoresearch.Note(**{**values, **fields})
+    return manticoresearch.NoteHit(note=note, content=note.content)
 
 
 def decode_token(token: str | None) -> dict[str, Any]:
@@ -48,10 +49,14 @@ def index(mocker):
     }
 
 
-async def _page(**kwargs: Any) -> pagination.Page:
-    arguments = {"material_id": None, "query": None, "tags": set(), **kwargs}
-    arguments.setdefault("params", pagination.PageParams())
-    return await listing.search_notes_page(**arguments)
+async def _page(
+    filters: NotesFilter = NotesFilter(),  # noqa: B008
+    params: pagination.PageParams | None = None,
+) -> pagination.Page:
+    return await listing.search_notes_page(
+        filters=filters,
+        params=params or pagination.PageParams(),
+    )
 
 
 async def test_search_notes_page_reads_one_row_more_than_the_page(index):
@@ -67,16 +72,12 @@ async def test_search_notes_page_reads_one_row_more_than_the_page(index):
 
 
 async def test_search_notes_page_passes_the_filters_and_the_order(index):
-    await _page(
-        material_id=factories.MATERIAL_ID,
-        query="war",
-        tags={"b", "a"},
-        params=pagination.PageParams(order=pagination.Order.DESC),
-    )
-
     filters = NotesFilter(
         query="war", material_id=factories.MATERIAL_ID, tags=frozenset({"a", "b"})
     )
+
+    await _page(filters, params=pagination.PageParams(order=pagination.Order.DESC))
+
     index["search_page"].assert_awaited_once_with(
         filters,
         cursor=None,
@@ -102,7 +103,7 @@ async def test_search_notes_page_token_anchors_on_the_extra_row(index):
     index["count"].return_value = 22
     params = pagination.PageParams(page_size=2)
 
-    page = await _page(query="war", params=params)
+    page = await _page(NotesFilter(query="war"), params=params)
 
     assert len(page.items) == 2
     assert page.total_count == 22
@@ -136,7 +137,7 @@ async def test_search_notes_page_rejects_a_token_of_another_search(index):
 
     with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
         await _page(
-            query="other",
+            NotesFilter(query="other"),
             params=pagination.PageParams(page_size=1, next_token=first.next_token),
         )
 
@@ -189,17 +190,11 @@ async def test_build_notes_search_result_joins_the_page_and_the_chapters(mocker,
         "next_token": "next",
         "chapters": {factories.MATERIAL_ID: ["1", "2"]},
     }
-    search_notes_page.assert_awaited_once_with(
-        material_id=factories.MATERIAL_ID,
-        query="war",
-        tags={"a", "b"},
-        params=params,
+    filters = NotesFilter(
+        query="war", material_id=factories.MATERIAL_ID, tags=frozenset({"a", "b"})
     )
-    index["distinct_chapters"].assert_awaited_once_with(
-        NotesFilter(
-            query="war", material_id=factories.MATERIAL_ID, tags=frozenset({"a", "b"})
-        )
-    )
+    search_notes_page.assert_awaited_once_with(filters=filters, params=params)
+    index["distinct_chapters"].assert_awaited_once_with(filters)
 
 
 @pytest.mark.parametrize("query", [None, ""], ids=["none", "empty"])

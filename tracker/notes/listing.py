@@ -1,6 +1,5 @@
 import asyncio
 from typing import Any
-from uuid import UUID
 
 from tracker.common import manticoresearch, pagination
 from tracker.notes import schemas
@@ -8,26 +7,19 @@ from tracker.notes import schemas
 
 async def search_notes_page(
     *,
-    material_id: UUID | str | None,
-    query: str | None,
-    tags: set[str],
+    filters: manticoresearch.NotesFilter,
     params: pagination.PageParams,
-) -> pagination.Page[manticoresearch.Note]:
+) -> pagination.Page[manticoresearch.NoteHit]:
     request = pagination.page_request(
         params,
         default_order=pagination.Order.ASC,
-        material_id=material_id,
-        query=query,
-        tags=tags,
-    )
-    filters = manticoresearch.NotesFilter(
-        query=query,
-        material_id=material_id,
-        tags=frozenset(tags),
+        material_id=filters.material_id,
+        query=filters.query,
+        tags=filters.tags,
     )
 
     async with asyncio.TaskGroup() as tg:
-        get_notes_task = tg.create_task(
+        get_hits_task = tg.create_task(
             manticoresearch.search_page(
                 filters,
                 cursor=request.cursor,
@@ -37,14 +29,14 @@ async def search_notes_page(
         )
         count_task = tg.create_task(manticoresearch.count(filters))
 
-    notes, next_cursor = pagination.split_items(
-        get_notes_task.result(),
+    hits, next_cursor = pagination.split_items(
+        get_hits_task.result(),
         request.page_size,
-        cursor_of=lambda note: note.sort_key,
+        cursor_of=lambda hit: hit.note.sort_key,
     )
 
     return pagination.Page(
-        items=list(notes),
+        items=list(hits),
         next_token=request.next_token(next_cursor),
         total_count=count_task.result(),
     )
@@ -55,29 +47,17 @@ async def build_notes_search_result(
     search: schemas.SearchParams,
     params: pagination.PageParams,
 ) -> dict[str, Any]:
-    material_id = search.material_id
-    requested_tags = search.requested_tags()
+    filters = manticoresearch.NotesFilter(
+        query=search.query,
+        material_id=search.material_id,
+        tags=frozenset(search.requested_tags()),
+    )
 
     async with asyncio.TaskGroup() as tg:
-        get_notes_task = tg.create_task(
-            search_notes_page(
-                material_id=material_id,
-                query=search.query,
-                tags=requested_tags,
-                params=params,
-            ),
-        )
-        get_chapters_task = tg.create_task(
-            manticoresearch.distinct_chapters(
-                manticoresearch.NotesFilter(
-                    query=search.query,
-                    material_id=material_id,
-                    tags=frozenset(requested_tags),
-                ),
-            ),
-        )
+        get_hits_task = tg.create_task(search_notes_page(filters=filters, params=params))
+        get_chapters_task = tg.create_task(manticoresearch.distinct_chapters(filters))
 
-    page = get_notes_task.result()
+    page = get_hits_task.result()
     return {
         "notes": page.items,
         "total_count": page.total_count,

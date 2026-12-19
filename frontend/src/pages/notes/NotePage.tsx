@@ -151,11 +151,9 @@ export function NotePage() {
                     }}
                   </QueryStateFromResult>
 
-                  {typeof note.links_count === "number" ? (
-                    <p className="medium-text" title="How many notes link to this one">
-                      Links count: {note.links_count}
-                    </p>
-                  ) : null}
+                  <p className="medium-text" title="How many notes link to this one">
+                    Links count: {note.links_count}
+                  </p>
 
                   {note.is_deleted ? <p className="error">Deleted</p> : null}
                 </div>

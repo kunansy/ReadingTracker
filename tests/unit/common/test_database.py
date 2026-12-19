@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql, sqlite
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.sql.ddl import DropTable
 
 from tracker.common import database, settings
@@ -274,26 +274,57 @@ async def test_session_rolls_back_when_commit_fails(mocker, real_database_api):
     ses.close.assert_awaited_once_with()
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        ValueError("page must be positive"),
-        database.NotFoundException("Note id=1 not found"),
-        database.ConflictException("Material is not in the queue"),
-    ],
-    ids=["value-error", "not-found", "conflict"],
-)
-async def test_session_flattens_domain_errors_current_behaviour(
-    fake_session,
-    real_database_api,
-    error,
-):
+async def test_session_wraps_a_value_error(fake_session, real_database_api):
+    error = ValueError("page must be positive")
+
     with pytest.raises(database.DatabaseException) as exc_info:
         async with real_database_api.session():
             raise error
 
     assert type(exc_info.value) is database.DatabaseException
     assert exc_info.value.__cause__ is error
+    fake_session.rollback.assert_awaited_once_with()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        database.NotFoundException("Note id=1 not found"),
+        database.ConflictException("Material is not in the queue"),
+        database.DatabaseException("Note insert affected 0 rows, expected 1"),
+    ],
+    ids=["not-found", "conflict", "database"],
+)
+async def test_session_rolls_back_and_keeps_a_database_error(
+    fake_session,
+    real_database_api,
+    error,
+):
+    with pytest.raises(type(error)) as exc_info:
+        async with real_database_api.session():
+            raise error
+
+    assert exc_info.value is error
+    fake_session.commit.assert_not_awaited()
+    fake_session.rollback.assert_awaited_once_with()
+    fake_session.close.assert_awaited_once_with()
+
+
+async def test_transaction_rolls_back_and_keeps_a_not_found_error(
+    monkeypatch,
+    fake_session,
+    real_database_api,
+):
+    monkeypatch.setattr(database, "session", real_database_api.session)
+    error = database.NotFoundException("Note id=1 not found")
+
+    with pytest.raises(database.NotFoundException) as exc_info:
+        async with real_database_api.transaction():
+            raise error
+
+    assert exc_info.value is error
+    assert fake_session.begin_events == ["enter", "exit"]
+    fake_session.commit.assert_not_awaited()
     fake_session.rollback.assert_awaited_once_with()
 
 
@@ -404,6 +435,85 @@ async def test_transaction_rolls_back_and_wraps_error(
     fake_session.commit.assert_not_awaited()
     fake_session.rollback.assert_awaited_once_with()
     fake_session.close.assert_awaited_once_with()
+
+
+class _FakeConnectionContext:
+    def __init__(self, conn: object, events: list[str]) -> None:
+        self.conn = conn
+        self.events = events
+
+    async def __aenter__(self) -> object:
+        self.events.append("connect")
+        return self.conn
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        self.events.append("close")
+
+
+@pytest.fixture
+def autocommit_engine(mocker):
+    engine = mocker.patch.object(database, "engine")
+    engine.events = []
+    engine.conn = object()
+    engine.execution_options.return_value.connect.return_value = _FakeConnectionContext(
+        engine.conn, engine.events
+    )
+    return engine
+
+
+async def test_autocommit_connection_binds_to_the_engine_at_autocommit(
+    autocommit_engine, real_database_api
+):
+    async with real_database_api.autocommit_connection() as conn:
+        assert conn is autocommit_engine.conn
+        assert autocommit_engine.events == ["connect"]
+
+    autocommit_engine.execution_options.assert_called_once_with(
+        isolation_level="AUTOCOMMIT"
+    )
+    assert autocommit_engine.events == ["connect", "close"]
+
+
+async def test_connection_binds_to_the_engine_at_its_level(
+    autocommit_engine, real_database_api
+):
+    autocommit_engine.connect.return_value = _FakeConnectionContext(
+        autocommit_engine.conn, autocommit_engine.events
+    )
+
+    async with real_database_api.connection() as conn:
+        assert conn is autocommit_engine.conn
+
+    autocommit_engine.execution_options.assert_not_called()
+    assert autocommit_engine.events == ["connect", "close"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [SQLAlchemyError("connection lost"), OSError("connection refused")],
+    ids=["sqlalchemy", "os"],
+)
+async def test_autocommit_connection_wraps_a_database_error(
+    autocommit_engine, real_database_api, error
+):
+    with pytest.raises(database.DatabaseException) as exc_info:
+        async with real_database_api.autocommit_connection():
+            raise error
+
+    assert exc_info.value.__cause__ is error
+
+
+async def test_autocommit_connection_keeps_an_error_of_the_block(
+    autocommit_engine, real_database_api
+):
+    error = RuntimeError("search is down")
+
+    with pytest.raises(RuntimeError) as exc_info:
+        async with real_database_api.autocommit_connection():
+            raise error
+
+    assert exc_info.value is error
+    assert autocommit_engine.events == ["connect", "close"]
 
 
 def _patch_session(mocker, *, scalar):

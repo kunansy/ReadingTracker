@@ -252,6 +252,19 @@ describe("SearchNotesPage note id", () => {
 });
 
 describe("SearchNotesPage note actions", () => {
+  it("offers the actions of a note without cards", async () => {
+    stubFetch();
+    renderPage();
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+
+    fireEvent.contextMenu(document.getElementById(ACTIVE_NOTE_ID) as HTMLElement);
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual(["Open", "Edit", "Delete", "Add card"]);
+  });
+
   it("deletes an active note through the API", async () => {
     const fetchMock = stubFetch();
     renderPage();

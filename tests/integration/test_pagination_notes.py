@@ -2,7 +2,8 @@
 
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
+from typing import Any
 
 import pytest
 
@@ -20,13 +21,14 @@ type Fetch = Callable[[PageParams], Awaitable[Page[notes_db.Note]]]
 PAGE_SIZE = 3
 
 
-def _search(**filters) -> Fetch:
-    kwargs = {"material_id": None, "query": None, "tags": set(), **filters}
+def _search(*, tags: Iterable[str] = (), **filters: Any) -> Fetch:
+    notes_filter = manticoresearch.NotesFilter(tags=frozenset(tags), **filters)
 
-    async def fetch(params: PageParams) -> Page[notes_db.Note]:
+    async def fetch(params: PageParams) -> Page[manticoresearch.Note]:
         # the tests write to the database only; the search reads the index
         await notes_search.reconcile()
-        return await listing.search_notes_page(**kwargs, params=params)
+        page = await listing.search_notes_page(filters=notes_filter, params=params)
+        return page.with_items([hit.note for hit in page.items])
 
     return fetch
 
@@ -421,9 +423,7 @@ async def test_rejected_token_touches_neither_the_database_nor_the_index(mocker)
         ),
     ):
         await listing.search_notes_page(
-            material_id=None,
-            query=None,
-            tags=set(),
+            filters=manticoresearch.NotesFilter(),
             params=PageParams(page_size=2, next_token=MALFORMED_TOKENS["json-list"]),
         )
 
@@ -609,14 +609,14 @@ async def test_search_page_holds_the_notes_of_the_database():
     )
     expected = notes_search._to_document(await notes_db.get_note(note_id=note_id))
 
-    page = await _search(query="собака", tags={"a"})(PageParams())
+    await notes_search.reconcile()
+
+    page = await listing.search_notes_page(
+        filters=manticoresearch.NotesFilter(query="собака", tags=frozenset({"a"})),
+        params=PageParams(),
+    )
 
     assert page.items == [
-        expected.model_copy(
-            update={
-                "content": "**Собаки** бегают по лесу.",
-                "added_at": expected.added_at.replace(microsecond=0),
-            },
-        ),
+        manticoresearch.NoteHit(note=expected, content="**Собаки** бегают по лесу."),
     ]
     assert page.total_count == 1

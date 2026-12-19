@@ -263,9 +263,13 @@ class TestNoteJson:
             "tags": {"b", "a"},
             "is_deleted": False,
             "note_number": 7,
-            "links_count": None,
+            "links_count": 0,
         }
         return schemas.NoteJson(**(values | fields))
+
+    def test_links_count_is_required(self):
+        with pytest.raises(ValidationError, match="links_count"):
+            self._note(links_count=None)
 
     def test_added_at_is_serialized_as_utc(self):
         dumped = self._note().model_dump(mode="json")

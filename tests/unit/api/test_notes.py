@@ -48,9 +48,7 @@ async def test_search_without_filters_returns_an_empty_page(client, search_db):
         "next_token": None,
     }
     search_db["search_notes_page"].assert_awaited_once_with(
-        material_id=None,
-        query=None,
-        tags=set(),
+        filters=manticoresearch.NotesFilter(),
         params=pagination.PageParams(),
     )
     search_db["distinct_chapters"].assert_awaited_once_with(
@@ -59,14 +57,14 @@ async def test_search_without_filters_returns_an_empty_page(client, search_db):
 
 
 async def test_search_serializes_notes_and_chapters(client, search_db):
-    linked = factories.note(
+    linked = factories.hit(
         title="Заголовок",
         link_id=factories.OTHER_NOTE_ID,
         links_count=2,
         tags=["tag", "тег"],
         chapter="1.2",
     )
-    plain = factories.note(
+    plain = factories.hit(
         note_id=factories.OTHER_NOTE_ID, content="plain", tags=[], chapter="", page=0
     )
     search_db["search_notes_page"].return_value = pagination.Page(
@@ -116,22 +114,19 @@ async def test_search_serializes_notes_and_chapters(client, search_db):
         "chapters": {key: ["", "1.2"]},
         "next_token": "next",
     }
+    filters = manticoresearch.NotesFilter(
+        material_id=factories.MATERIAL_ID, tags=frozenset({"tag", "тег"})
+    )
     search_db["search_notes_page"].assert_awaited_once_with(
-        material_id=factories.MATERIAL_ID,
-        query=None,
-        tags={"tag", "тег"},
+        filters=filters,
         params=pagination.PageParams(page_size=2),
     )
-    search_db["distinct_chapters"].assert_awaited_once_with(
-        manticoresearch.NotesFilter(
-            material_id=factories.MATERIAL_ID, tags=frozenset({"tag", "тег"})
-        )
-    )
+    search_db["distinct_chapters"].assert_awaited_once_with(filters)
 
 
 async def test_search_with_query_returns_the_highlighted_notes(client, search_db):
     search_db["search_notes_page"].return_value = factories.page(
-        [factories.note(content="Война и **мир**")]
+        [factories.hit(content="Война и **мир**")]
     )
 
     response = await client.get(f"{BASE}/search", params={"query": "мир"})
@@ -139,7 +134,8 @@ async def test_search_with_query_returns_the_highlighted_notes(client, search_db
     assert response.status_code == 200
     body = response.json()
     assert [n["content"] for n in body["notes"]] == ["Война и **мир**"]
-    assert search_db["search_notes_page"].await_args.kwargs["query"] == "мир"
+    filters = search_db["search_notes_page"].await_args.kwargs["filters"]
+    assert filters.query == "мир"
     search_db["distinct_chapters"].assert_awaited_once_with(
         manticoresearch.NotesFilter(query="мир")
     )

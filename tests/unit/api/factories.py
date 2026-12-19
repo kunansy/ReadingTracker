@@ -4,7 +4,7 @@ from uuid import UUID
 
 from tests.unit.helpers import make_material, make_note
 from tracker.cards import db as cards_db
-from tracker.common import database, pagination
+from tracker.common import database, manticoresearch, pagination
 from tracker.materials import db as materials_db
 from tracker.models import enums
 from tracker.notes import db as notes_db
@@ -41,6 +41,14 @@ def note(**fields: Any) -> notes_db.Note:
         "note_number": 7,
     }
     return make_note(**{"link_id": None, **defaults, **fields})
+
+
+def hit(*, content: str | None = None, **fields: Any) -> manticoresearch.NoteHit:
+    found = manticoresearch.Note.model_validate(note(**fields), from_attributes=True)
+    return manticoresearch.NoteHit(
+        note=found,
+        content=found.content if content is None else content,
+    )
 
 
 def note_json(**fields: Any) -> dict[str, Any]:

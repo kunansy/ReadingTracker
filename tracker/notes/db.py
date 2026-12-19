@@ -1,7 +1,7 @@
 import asyncio
 import datetime as dt
-from collections.abc import AsyncGenerator, Collection, Iterable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Collection, Iterable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any, Final, NamedTuple
 from uuid import UUID
 
@@ -62,6 +62,8 @@ class Note(CustomBaseModel):
 
 # Any constant: it only has to differ from the other advisory locks of the database.
 _SEARCH_RECONCILE_LOCK_ID: Final[int] = 7_306_001
+# The two-key form: a key space apart from the single-key reconcile lock.
+_SEARCH_SYNC_LOCK_CLASS: Final[int] = 7_306
 
 
 def _to_note(row: Row) -> Note:
@@ -198,16 +200,11 @@ async def insert_note(
 
     stmt = models.Notes.insert().values(values)
 
-    # Under REPEATABLE READ, adding to a count another transaction has just changed
-    # fails; under READ COMMITTED the update waits for the row.
-    async with database.transaction(
-        isolation_level=database.IsolationLevel.READ_COMMITTED,
-    ) as ses:
+    async with _links_count_transaction() as ses:
         if link_id:
-            await _shift_links_count(ses, link_id, 1)
+            await _shift_links_counts(ses, {link_id: 1}, required=link_id)
         result = await ses.execute(stmt)
-
-    database.check_inserted_one(result, entity="Note")
+        database.check_inserted_one(result, entity="Note")
 
     logger.debug("Note_id='%s' inserted", note_id)
     return UUID(note_id)
@@ -244,22 +241,14 @@ async def update_note(
 
     stmt = models.Notes.update().values(values).where(models.Notes.c.note_id == note_id)
 
-    async with database.transaction(
-        isolation_level=database.IsolationLevel.READ_COMMITTED,
-    ) as ses:
+    async with _links_count_transaction() as ses:
         current = await _lock_note(ses, note_id)
-        previous_link_id = current.link_id if current else None
         # a deleted note is not counted in the note it links to
-        is_relinked = (
-            current is not None and not current.is_deleted and previous_link_id != link_id
-        )
-        if is_relinked and link_id:
-            await _shift_links_count(ses, link_id, 1)
-        if is_relinked and previous_link_id:
-            await _shift_links_count(ses, previous_link_id, -1)
+        if current is not None and not current.is_deleted and current.link_id != link_id:
+            deltas = {link_id: 1, current.link_id: -1}
+            await _shift_links_counts(ses, deltas, required=link_id)
         result = await ses.execute(stmt)
-
-    database.check_updated_one(result, entity="Note", entity_id=note_id)
+        database.check_updated_one(result, entity="Note", entity_id=note_id)
 
     logger.debug("Note updated")
 
@@ -273,14 +262,34 @@ async def _lock_note(ses: AsyncSession, note_id: UUID) -> Row | None:
     return (await ses.execute(stmt)).one_or_none()
 
 
-async def _shift_links_count(ses: AsyncSession, note_id: UUID, delta: int) -> None:
-    # No rows-affected check: a link of old data may point to a note that is gone.
-    stmt = (
-        models.Notes.update()
-        .values(links_count=models.Notes.c.links_count + delta)
-        .where(models.Notes.c.note_id == note_id)
-    )
-    await ses.execute(stmt)
+def _links_count_transaction() -> AbstractAsyncContextManager[AsyncSession]:
+    # Under REPEATABLE READ, adding to a count another transaction has just changed
+    # fails; under READ COMMITTED the update waits for the row.
+    return database.transaction(isolation_level=database.IsolationLevel.READ_COMMITTED)
+
+
+async def _shift_links_counts(
+    ses: AsyncSession,
+    deltas: Mapping[UUID | None, int],
+    *,
+    required: UUID | None = None,
+) -> None:
+    """Add `deltas` to the counts of the targets, locked in one order.
+
+    `required` was checked by the caller and must exist; a target of old data may not.
+    """
+    for target_id in sorted(target for target in deltas if target):
+        stmt = (
+            models.Notes.update()
+            .values(links_count=models.Notes.c.links_count + deltas[target_id])
+            .where(models.Notes.c.note_id == target_id)
+        )
+        result = await ses.execute(stmt)
+        if database.affected_rows(result) == 1:
+            continue
+        if target_id == required:
+            database.check_updated_one(result, entity="Note", entity_id=target_id)
+        logger.info("Link target note_id='%s' is gone", target_id)
 
 
 async def _del_or_restore(*, note_id: UUID, is_deleted: bool) -> Note:
@@ -291,18 +300,14 @@ async def _del_or_restore(*, note_id: UUID, is_deleted: bool) -> Note:
         .returning(models.Notes)
     )
 
-    async with database.transaction(
-        isolation_level=database.IsolationLevel.READ_COMMITTED,
-    ) as ses:
+    async with _links_count_transaction() as ses:
         current = await _lock_note(ses, note_id)
-        link_id = current.link_id if current else None
-        is_changed = current is not None and current.is_deleted != is_deleted
-        if is_changed and link_id:
-            await _shift_links_count(ses, link_id, -1 if is_deleted else 1)
+        if current is not None and current.is_deleted != is_deleted:
+            await _shift_links_counts(ses, {current.link_id: -1 if is_deleted else 1})
         result = await ses.execute(stmt)
-        row = result.one_or_none()
+        database.check_updated_one(result, entity="Note", entity_id=note_id)
+        row = result.one()
 
-    database.check_updated_one(result, entity="Note", entity_id=note_id)
     return Note.model_validate(row, from_attributes=True)
 
 
@@ -376,11 +381,33 @@ async def search_reconcile_lock() -> AsyncGenerator[bool]:
     """Whether this worker is the one to reconcile the search index.
 
     The lock is held until the block ends; the other workers find it taken.
+    A session lock on an autocommit connection: no transaction idles meanwhile.
     """
-    stmt = sa.select(sa.func.pg_try_advisory_xact_lock(_SEARCH_RECONCILE_LOCK_ID))
+    lock = sa.select(sa.func.pg_try_advisory_lock(_SEARCH_RECONCILE_LOCK_ID))
+    unlock = sa.select(sa.func.pg_advisory_unlock(_SEARCH_RECONCILE_LOCK_ID))
 
-    async with database.session() as ses:
-        yield bool(await ses.scalar(stmt))
+    async with database.autocommit_connection() as conn:
+        is_locked = bool(await conn.scalar(lock))
+        try:
+            yield is_locked
+        finally:
+            if is_locked:
+                await conn.execute(unlock)
+
+
+@asynccontextmanager
+async def notes_sync_lock(note_ids: Collection[UUID]) -> AsyncGenerator[None]:
+    """Let one writer at a time copy each of the notes to the search index."""
+    async with database.connection() as conn, conn.begin():
+        for note_id in sorted(note_ids):
+            stmt = sa.select(
+                sa.func.pg_advisory_xact_lock(
+                    _SEARCH_SYNC_LOCK_CLASS,
+                    sa.func.hashtext(str(note_id)),
+                ),
+            )
+            await conn.execute(stmt)
+        yield
 
 
 def _note_tag() -> sa.ColumnElement[str]:

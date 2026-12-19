@@ -1136,15 +1136,49 @@ async def test_insert_note_with_a_link_counts_it_in_the_target(material_id):
     assert await _links_count(target, other, linker) == [2, 0, 0]
 
 
-async def test_insert_note_linked_to_a_missing_note_is_stored_current_behaviour(
-    material_id,
-):
-    # the controller checks the link; the table has no foreign key on it
-    link_id = uuid.uuid4()
+async def test_insert_note_linked_to_a_missing_note_is_not_stored(material_id):
+    with pytest.raises(database.NotFoundException):
+        await factories.insert_note(material_id=material_id, link_id=uuid.uuid4())
 
-    note_id = await factories.insert_note(material_id=material_id, link_id=link_id)
+    assert await factories.count_rows(models.Notes) == 0
 
-    assert (await _note_row(note_id))["link_id"] == link_id
+
+async def test_update_note_linked_to_a_missing_note_changes_nothing(material_id):
+    old = await factories.insert_note(material_id=material_id)
+    note_id = await factories.insert_note(material_id=material_id, link_id=old)
+    before = await _note_row(note_id)
+
+    with pytest.raises(database.NotFoundException):
+        await _update(note_id, material_id, link_id=uuid.uuid4(), content="New.")
+
+    assert await _note_row(note_id) == before
+    assert await _links_count(old) == [1]
+
+
+async def test_update_of_a_missing_note_moves_no_count(material_id):
+    target = await factories.insert_note(material_id=material_id)
+
+    with pytest.raises(database.NotFoundException):
+        await _update(uuid.uuid4(), material_id, link_id=target)
+
+    assert await _links_count(target) == [0]
+
+
+async def test_crossed_relinks_do_not_deadlock(material_id):
+    first, second = [
+        await factories.insert_note(material_id=material_id) for _ in range(2)
+    ]
+    to_first = await factories.insert_note(material_id=material_id, link_id=first)
+    to_second = await factories.insert_note(material_id=material_id, link_id=second)
+
+    for _ in range(10):
+        await asyncio.gather(
+            _update(to_first, material_id, link_id=second),
+            _update(to_second, material_id, link_id=first),
+        )
+        to_first, to_second = to_second, to_first
+
+    assert await _links_count(first, second) == [1, 1]
 
 
 async def test_update_note_moves_the_link_from_one_target_to_another(material_id):
@@ -1338,6 +1372,8 @@ async def test_counter_transactions_do_not_change_the_level_of_later_sessions(
     material_id,
 ):
     await factories.insert_note(material_id=material_id)
+    async with notes_db.search_reconcile_lock():
+        pass
 
     async with database.session() as ses:
         level = await ses.scalar(sa.text("SHOW transaction_isolation"))

@@ -1291,7 +1291,7 @@ export interface components {
             /** Link Id */
             link_id: string | null;
             /** Links Count */
-            links_count: number | null;
+            links_count: number;
             /**
              * Material Id
              * Format: uuid
@@ -1400,7 +1400,7 @@ export interface components {
             /** Link Id */
             link_id: string | null;
             /** Links Count */
-            links_count: number | null;
+            links_count: number;
             /**
              * Material Id
              * Format: uuid

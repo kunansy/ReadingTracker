@@ -16,11 +16,15 @@ from tracker.main import app
 class RealDatabaseApi(NamedTuple):
     session: Callable[..., Any]
     transaction: Callable[..., Any]
+    connection: Callable[..., Any]
+    autocommit_connection: Callable[..., Any]
 
 
 _REAL_DATABASE_API = RealDatabaseApi(
     session=database.session,
     transaction=database.transaction,
+    connection=database.connection,
+    autocommit_connection=database.autocommit_connection,
 )
 
 
@@ -37,6 +41,8 @@ async def _forbidden_session(**_kwargs) -> AsyncGenerator[None]:
 def forbid_database(monkeypatch):
     monkeypatch.setattr(database, "session", _forbidden_session)
     monkeypatch.setattr(database, "transaction", _forbidden_session)
+    monkeypatch.setattr(database, "connection", _forbidden_session)
+    monkeypatch.setattr(database, "autocommit_connection", _forbidden_session)
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +57,7 @@ def stored_session_version(mocker):
 
 @pytest.fixture
 def real_database_api() -> RealDatabaseApi:
-    """The unpatched session()/transaction(), for tests of those two functions."""
+    """The unpatched database openers, for tests of those functions."""
     return _REAL_DATABASE_API
 
 

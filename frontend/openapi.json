@@ -1289,15 +1289,8 @@
             "title": "Link Id"
           },
           "links_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Links Count"
+            "title": "Links Count",
+            "type": "integer"
           },
           "material_id": {
             "format": "uuid",
@@ -1611,15 +1604,8 @@
             "title": "Link Id"
           },
           "links_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Links Count"
+            "title": "Links Count",
+            "type": "integer"
           },
           "material_id": {
             "format": "uuid",
