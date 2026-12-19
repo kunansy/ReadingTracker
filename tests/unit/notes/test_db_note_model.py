@@ -36,10 +36,11 @@ class TestSerialization:
             "page": 1,
             "is_deleted": False,
             "note_number": 1,
+            "sort_key": "sort-key",
             "links_count": 4,
         }
 
-    def test_optional_fields_default_to_none(self):
+    def test_link_and_title_default_to_none(self):
         note = db.Note(
             note_id=note_id(1),
             material_id=MATERIAL_ID,
@@ -50,9 +51,11 @@ class TestSerialization:
             tags=[],
             is_deleted=True,
             note_number=1,
+            sort_key="key",
+            links_count=0,
         )
 
-        assert (note.link_id, note.title, note.links_count) == (None, None, None)
+        assert (note.link_id, note.title) == (None, None)
 
     def test_to_note_reads_row_attributes(self, mocker):
         row = mocker.Mock(
@@ -68,6 +71,7 @@ class TestSerialization:
             tags=["x"],
             is_deleted=False,
             note_number=9,
+            sort_key="sort-key",
             links_count=0,
         )
 

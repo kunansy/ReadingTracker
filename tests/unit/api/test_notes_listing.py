@@ -25,9 +25,9 @@ def _indexed(sort_key: str, **fields: Any) -> manticoresearch.Note:
         "chapter": "3",
         "page": 10,
         "tags": ["tag"],
-        "is_deleted": False,
         "note_number": 7,
         "sort_key": sort_key,
+        "links_count": 0,
     }
     return manticoresearch.Note(**{**values, **fields})
 
@@ -39,7 +39,7 @@ def decode_token(token: str | None) -> dict[str, Any]:
 
 @pytest.fixture
 def index(mocker):
-    values = {"search_page": [], "count": 0, "distinct_chapters": {}, "links_count": {}}
+    values = {"search_page": [], "count": 0, "distinct_chapters": {}}
     return {
         name: mocker.patch.object(
             manticoresearch, name, mocker.AsyncMock(return_value=value)
@@ -144,36 +144,24 @@ async def test_search_notes_page_rejects_a_token_of_another_search(index):
         mock.assert_not_awaited()
 
 
-async def test_search_notes_page_maps_the_notes_with_their_links_count(index):
+async def test_search_notes_page_returns_the_documents_of_the_index(index):
     linked = _indexed("a", title="Заголовок", link_id=factories.OTHER_NOTE_ID)
-    plain = _indexed("b", note_id=factories.OTHER_NOTE_ID, content="**war**")
+    plain = _indexed(
+        "b", note_id=factories.OTHER_NOTE_ID, content="**war**", links_count=2
+    )
     index["search_page"].return_value = [linked, plain]
-    index["links_count"].return_value = {factories.OTHER_NOTE_ID: 2}
 
     page = await _page()
 
-    assert page.items == [
-        factories.note(
-            title="Заголовок", link_id=factories.OTHER_NOTE_ID, links_count=0
-        ),
-        factories.note(
-            note_id=factories.OTHER_NOTE_ID, content="**war**", links_count=2
-        ),
-    ]
-    index["links_count"].assert_awaited_once_with(
-        [factories.NOTE_ID, factories.OTHER_NOTE_ID]
-    )
+    assert page.items == [linked, plain]
 
 
-async def test_search_notes_page_does_not_count_the_links_of_the_extra_row(index):
-    index["search_page"].return_value = [
-        _indexed("a"),
-        _indexed("b", note_id=factories.OTHER_NOTE_ID),
-    ]
+async def test_search_notes_page_reads_the_index_once_per_page(index):
+    index["search_page"].return_value = [_indexed("a"), _indexed("b")]
 
     await _page(params=pagination.PageParams(page_size=1))
 
-    index["links_count"].assert_awaited_once_with([factories.NOTE_ID])
+    assert [mock.await_count for mock in index.values()] == [1, 1, 0]
 
 
 async def test_build_notes_search_result_joins_the_page_and_the_chapters(mocker, index):

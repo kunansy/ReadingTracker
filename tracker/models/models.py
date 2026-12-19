@@ -146,6 +146,13 @@ Notes = Table(
     Column("page", Integer),
     Column("tags", JSONB, nullable=False, server_default=EMPTY_TAGS),
     Column("is_deleted", Boolean, default=False),
+    Column(
+        "links_count",
+        Integer,
+        nullable=False,
+        server_default="0",
+        comment="Not deleted notes linking to the note",
+    ),
     SortKey(),
     UniqueConstraint("note_number", name="uix_notes_note_number", deferrable=True),
     Index("ix_notes_link_id_note_number_sort_key", "link_id", "note_number", "sort_key"),

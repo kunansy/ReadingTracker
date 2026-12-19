@@ -85,5 +85,7 @@ def make_note(**overrides: Any) -> notes_db.Note:
         "tags": [],
         "is_deleted": False,
         "note_number": 1,
+        "sort_key": "sort-key",
+        "links_count": 0,
     }
     return notes_db.Note(**(fields | overrides))

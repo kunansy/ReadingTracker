@@ -3,11 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from tracker.common import manticoresearch, pagination
-from tracker.notes import db, schemas
-
-
-def _to_note(note: manticoresearch.Note, *, links_count: int) -> db.Note:
-    return db.Note(**note.model_dump(exclude={"sort_key"}), links_count=links_count)
+from tracker.notes import schemas
 
 
 async def search_notes_page(
@@ -16,7 +12,7 @@ async def search_notes_page(
     query: str | None,
     tags: set[str],
     params: pagination.PageParams,
-) -> pagination.Page[db.Note]:
+) -> pagination.Page[manticoresearch.Note]:
     request = pagination.page_request(
         params,
         default_order=pagination.Order.ASC,
@@ -46,12 +42,9 @@ async def search_notes_page(
         request.page_size,
         cursor_of=lambda note: note.sort_key,
     )
-    links_count = await manticoresearch.links_count([note.note_id for note in notes])
 
     return pagination.Page(
-        items=[
-            _to_note(note, links_count=links_count.get(note.note_id, 0)) for note in notes
-        ],
+        items=list(notes),
         next_token=request.next_token(next_cursor),
         total_count=count_task.result(),
     )

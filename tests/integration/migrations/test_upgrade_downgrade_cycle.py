@@ -307,9 +307,14 @@ async def test_upgrade_downgrade_cycle_with_rows_seeded_at_every_revision():
         assert await _matview_statuses() == {NOTE_AT_0003: "queue"}
 
         await migration_helpers.alembic_downgrade("0002")
-        assert (await factories.fetch_row(models.Notes, NOTE_AT_0003))[
-            "chapter"
-        ] == "9" * 256
+        # plain SQL: the model has columns the table of 0002 lacks
+        assert (
+            await helpers.scalar(
+                "SELECT chapter FROM notes WHERE note_id = :note_id",
+                note_id=NOTE_AT_0003,
+            )
+            == "9" * 256
+        )
 
         await migration_helpers.alembic_downgrade("0001")
         assert await helpers.scalar("SELECT count(*) FROM materials") == 5

@@ -4,14 +4,12 @@ import uuid
 from typing import Any
 
 import pytest
-import sqlalchemy.sql as sa
 
 from tests.integration import factories
-from tracker import main
-from tracker.common import database, manticoresearch
+from tracker.common import manticoresearch
 from tracker.common.pagination import PageParams
 from tracker.models import models
-from tracker.notes import db as notes_db, listing, schemas
+from tracker.notes import db as notes_db, listing, schemas, search as notes_search
 
 
 pytestmark = pytest.mark.usefixtures("manticore")
@@ -26,7 +24,7 @@ async def material_id() -> uuid.UUID:
 
 async def _search(**kwargs: Any) -> list[uuid.UUID]:
     filters = {"material_id": None, "query": None, "tags": set(), **kwargs}
-    await manticoresearch.reconcile()
+    await notes_search.reconcile()
     page = await listing.search_notes_page(**filters, params=PageParams(page_size=100))
 
     assert page.next_token is None
@@ -35,7 +33,7 @@ async def _search(**kwargs: Any) -> list[uuid.UUID]:
 
 
 async def _chapters(**kwargs: Any) -> dict[uuid.UUID, list[str]]:
-    await manticoresearch.reconcile()
+    await notes_search.reconcile()
     return await manticoresearch.distinct_chapters(
         manticoresearch.NotesFilter(**kwargs),
     )
@@ -181,7 +179,7 @@ async def test_distinct_chapters_on_an_empty_database_are_empty():
 
 
 async def test_build_notes_search_result_reads_everything_from_the_index(notes):
-    await manticoresearch.reconcile()
+    await notes_search.reconcile()
     rows = [
         await factories.fetch_row(models.Notes, notes[name])
         for name in ("ab", "other_ab")
@@ -209,35 +207,3 @@ async def test_build_notes_search_result_reads_everything_from_the_index(notes):
     }
     assert [note.note_id for note in rest["notes"]] == [second["note_id"]]
     assert rest["next_token"] is None
-
-
-async def test_reconcile_search_fills_the_index_on_start(material_id):
-    note_id = await factories.insert_note(material_id=material_id)
-
-    await main.reconcile_search()
-
-    assert await manticoresearch.count(manticoresearch.NotesFilter()) == 1
-    assert [note.note_id for note in await _page()] == [note_id]
-
-
-async def test_reconcile_search_is_skipped_while_another_worker_holds_the_lock(
-    material_id,
-):
-    await factories.insert_note(material_id=material_id)
-    lock = sa.select(sa.func.pg_advisory_xact_lock(main._SEARCH_RECONCILE_LOCK_ID))
-
-    async with database.session() as ses:
-        await ses.execute(lock)
-        await main.reconcile_search()
-
-    assert await manticoresearch.count(manticoresearch.NotesFilter()) == 0
-
-
-async def _page() -> list[notes_db.Note]:
-    page = await listing.search_notes_page(
-        material_id=None,
-        query=None,
-        tags=set(),
-        params=PageParams(),
-    )
-    return page.items

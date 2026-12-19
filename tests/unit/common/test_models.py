@@ -226,6 +226,7 @@ def test_notes_table_ddl():
         "page INTEGER NOT NULL, "
         "tags JSONB DEFAULT '[]'::jsonb NOT NULL, "
         "is_deleted BOOLEAN NOT NULL, "
+        "links_count INTEGER DEFAULT '0' NOT NULL, "
         'sort_key VARCHAR(512) COLLATE "C" NOT NULL, '
         "PRIMARY KEY (note_id), "
         "CONSTRAINT uix_notes_note_number UNIQUE (note_number) DEFERRABLE, "

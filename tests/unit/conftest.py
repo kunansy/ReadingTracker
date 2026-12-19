@@ -1,4 +1,5 @@
 import datetime
+import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import Any, NamedTuple
@@ -8,7 +9,7 @@ import pytest
 
 from tests.unit.helpers import NOW, SESSION, session_cookies
 from tracker.auth import db as auth_db
-from tracker.common import database
+from tracker.common import database, settings
 from tracker.main import app
 
 
@@ -81,3 +82,17 @@ def dependency_overrides():
 def frozen_now(mocker) -> datetime.datetime:
     mocker.patch.object(database, "utcnow", return_value=NOW)
     return NOW
+
+
+@pytest.fixture
+def tracker_log(caplog):
+    caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
+
+    def records(min_level: int = logging.DEBUG) -> list[logging.LogRecord]:
+        return [
+            record
+            for record in caplog.records
+            if record.name == settings.LOGGER_NAME and record.levelno >= min_level
+        ]
+
+    return records

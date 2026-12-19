@@ -5,13 +5,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
-from tracker.common import database, manticoresearch
+from tracker.common import manticoresearch
 from tracker.common.errors import JSON_ERROR_RESPONSES
-from tracker.common.logger import logger
 from tracker.common.pagination import PageParams
 from tracker.common.theme import DEFAULT_THEME, Theme
 from tracker.materials import db as materials_db
-from tracker.notes import db, schemas
+from tracker.notes import (
+    db,
+    schemas,
+    search as notes_search,
+)
 from tracker.notes.listing import build_notes_search_result
 
 
@@ -96,14 +99,6 @@ async def notes_search_json(
     }
 
 
-async def _sync_search(note_id: UUID) -> None:
-    # The note is saved; the reconciliation brings the index up to date.
-    try:
-        await manticoresearch.sync_note(note_id=note_id)
-    except manticoresearch.ManticoreException, database.DatabaseException:
-        logger.error("Note=%s is not synced to the search", note_id)
-
-
 async def _check_note_refs(*, material_id: UUID, link_id: UUID | None) -> None:
     link_lookup = [db.get_note(note_id=link_id)] if link_id else []
     await asyncio.gather(materials_db.get_material(material_id=material_id), *link_lookup)
@@ -122,13 +117,16 @@ async def add_note(note: schemas.AddNoteRequest):
         page=note.page,
         tags=note.tags,
     )
-    await _sync_search(note_id)
+    await notes_search.sync_notes(note_id, note.link_id)
     return {"note_id": note_id}
 
 
 @router.patch("/{note_id}", status_code=204)
 async def update_note(note_id: UUID, body: schemas.UpdateNoteRequest):
-    await _check_note_refs(material_id=body.material_id, link_id=body.link_id)
+    current, _ = await asyncio.gather(
+        db.get_note(note_id=note_id),
+        _check_note_refs(material_id=body.material_id, link_id=body.link_id),
+    )
     if body.link_id and await db.is_link_cyclic(note_id=note_id, link_id=body.link_id):
         raise HTTPException(status_code=400, detail="Link would create a cycle")
 
@@ -142,7 +140,7 @@ async def update_note(note_id: UUID, body: schemas.UpdateNoteRequest):
         page=body.page,
         tags=body.tags,
     )
-    await _sync_search(note_id)
+    await notes_search.sync_notes(note_id, body.link_id, current.link_id)
 
 
 @router.get("/autocompletion", response_model=schemas.AutocompletionResponse)
@@ -230,11 +228,11 @@ async def delete_note(note_id: UUID):
             detail=f"Note is linked from {links_count} notes",
         )
 
-    await db.delete_note(note_id=note_id)
-    await _sync_search(note_id)
+    note = await db.delete_note(note_id=note_id)
+    await notes_search.sync_notes(note.note_id, note.link_id)
 
 
 @router.post("/{note_id}/restore", status_code=204)
 async def restore_note(note_id: UUID):
-    await db.restore_note(note_id=note_id)
-    await _sync_search(note_id)
+    note = await db.restore_note(note_id=note_id)
+    await notes_search.sync_notes(note.note_id, note.link_id)

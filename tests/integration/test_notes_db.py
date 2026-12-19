@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 import uuid
 
@@ -39,6 +40,7 @@ async def test_insert_note_stores_every_column(material_id):
     )
 
     row = await _note_row(note_id)
+    assert row.pop("links_count") == 0
     added_at = row.pop("added_at")
     assert isinstance(added_at, datetime.datetime)
     assert added_at.tzinfo is None
@@ -258,6 +260,7 @@ async def test_update_note_changes_every_editable_column(material_id):
         "page": 77,
         "tags": ["new", "тег"],
         "is_deleted": False,
+        "links_count": 0,
         "sort_key": f"{other_material_id}$$0000000012$$0000000077$${note_id}",
     }
 
@@ -466,6 +469,7 @@ async def test_get_note_returns_the_stored_note(material_id):
         tags=["a", "b"],
         is_deleted=False,
         note_number=2,
+        sort_key=row["sort_key"],
         links_count=0,
     )
 
@@ -733,7 +737,7 @@ async def test_get_possible_links_orders_by_shared_tags(material_id):
     links = await notes_db.get_possible_links(note_id, {"a", "b", "c"})
 
     assert [link.note_id for link in links] == [three_shared, two_shared, one_shared]
-    assert [link.links_count for link in links] == [None, None, None]
+    assert [link.links_count for link in links] == [0, 0, 0]
 
 
 async def test_get_possible_links_uses_the_stored_tags_not_the_passed_ones(material_id):
@@ -1097,3 +1101,254 @@ async def test_count_links_to_a_note_without_links_is_zero(material_id):
     target = await factories.insert_note(material_id=material_id)
 
     assert await notes_db.count_links_to(note_id=target) == 0
+
+
+async def _links_count(*note_ids: uuid.UUID) -> list[int]:
+    return [(await _note_row(note_id))["links_count"] for note_id in note_ids]
+
+
+async def _update(note_id: uuid.UUID, material_id: uuid.UUID, **fields) -> None:
+    values = {
+        "link_id": None,
+        "title": None,
+        "content": "Content.",
+        "page": 1,
+        "chapter": "1",
+        "tags": [],
+        **fields,
+    }
+    await notes_db.update_note(note_id=note_id, material_id=material_id, **values)
+
+
+async def test_links_count_of_a_new_note_is_zero(material_id):
+    note_id = await factories.insert_note(material_id=material_id)
+
+    assert await _links_count(note_id) == [0]
+
+
+async def test_insert_note_with_a_link_counts_it_in_the_target(material_id):
+    target = await factories.insert_note(material_id=material_id)
+    other = await factories.insert_note(material_id=material_id)
+
+    linker = await factories.insert_note(material_id=material_id, link_id=target)
+    await factories.insert_note(material_id=material_id, link_id=target)
+
+    assert await _links_count(target, other, linker) == [2, 0, 0]
+
+
+async def test_insert_note_linked_to_a_missing_note_is_stored_current_behaviour(
+    material_id,
+):
+    # the controller checks the link; the table has no foreign key on it
+    link_id = uuid.uuid4()
+
+    note_id = await factories.insert_note(material_id=material_id, link_id=link_id)
+
+    assert (await _note_row(note_id))["link_id"] == link_id
+
+
+async def test_update_note_moves_the_link_from_one_target_to_another(material_id):
+    old, new = [await factories.insert_note(material_id=material_id) for _ in range(2)]
+    note_id = await factories.insert_note(material_id=material_id, link_id=old)
+
+    await _update(note_id, material_id, link_id=new)
+
+    assert await _links_count(old, new) == [0, 1]
+
+
+async def test_update_note_that_sets_a_link_counts_it(material_id):
+    target = await factories.insert_note(material_id=material_id)
+    note_id = await factories.insert_note(material_id=material_id)
+
+    await _update(note_id, material_id, link_id=target)
+
+    assert await _links_count(target) == [1]
+
+
+async def test_update_note_that_drops_the_link_uncounts_it(material_id):
+    target = await factories.insert_note(material_id=material_id)
+    note_id = await factories.insert_note(material_id=material_id, link_id=target)
+
+    await _update(note_id, material_id, link_id=None)
+
+    assert await _links_count(target) == [0]
+
+
+async def test_update_note_that_keeps_the_link_keeps_the_count(material_id):
+    target = await factories.insert_note(material_id=material_id)
+    note_id = await factories.insert_note(material_id=material_id, link_id=target)
+
+    await _update(note_id, material_id, link_id=target, content="New.")
+
+    assert await _links_count(target) == [1]
+
+
+async def test_update_note_from_a_missing_target_to_a_real_one(material_id):
+    target = await factories.insert_note(material_id=material_id)
+    note_id = await factories.insert_raw_note(material_id=material_id, link_id=uuid.uuid4())
+
+    await _update(note_id, material_id, link_id=target)
+
+    assert await _links_count(target) == [1]
+
+
+async def test_update_note_of_a_deleted_note_does_not_move_the_counts(material_id):
+    old, new = [await factories.insert_note(material_id=material_id) for _ in range(2)]
+    note_id = await factories.insert_note(material_id=material_id, link_id=old)
+    await notes_db.delete_note(note_id=note_id)
+
+    await _update(note_id, material_id, link_id=new)
+
+    assert await _links_count(old, new) == [0, 0]
+
+    await notes_db.restore_note(note_id=note_id)
+
+    assert await _links_count(old, new) == [0, 1]
+
+
+async def test_update_note_does_not_overwrite_the_links_count_of_the_note(material_id):
+    note_id = await factories.insert_note(material_id=material_id)
+    await factories.insert_note(material_id=material_id, link_id=note_id)
+
+    await _update(note_id, material_id, content="New.")
+
+    assert await _links_count(note_id) == [1]
+
+
+async def test_update_note_returns_nothing(material_id):
+    note_id = await factories.insert_note(material_id=material_id)
+
+    assert await notes_db.update_note(
+        note_id=note_id,
+        material_id=material_id,
+        link_id=None,
+        title=None,
+        content="Content.",
+        page=1,
+        chapter="1",
+        tags=[],
+    ) is None
+
+
+@pytest.mark.parametrize(
+    ("change", "is_deleted"),
+    [(notes_db.delete_note, True), (notes_db.restore_note, False)],
+    ids=["delete", "restore"],
+)
+async def test_delete_and_restore_return_the_changed_note(material_id, change, is_deleted):
+    target = await factories.insert_note(material_id=material_id)
+    note_id = await factories.insert_note(
+        material_id=material_id,
+        link_id=target,
+        title="Title",
+        tags=["a"],
+    )
+    await factories.insert_note(material_id=material_id, link_id=note_id)
+    await factories.set_columns(models.Notes, note_id, is_deleted=not is_deleted)
+
+    note = await change(note_id=note_id)
+
+    row = await _note_row(note_id)
+    assert type(note) is notes_db.Note
+    assert note.model_dump() == {key: row[key] for key in notes_db.Note.model_fields}
+    assert (note.is_deleted, note.link_id, note.links_count) == (is_deleted, target, 1)
+
+
+async def test_delete_and_restore_move_the_count_of_the_target_once(material_id):
+    target = await factories.insert_note(material_id=material_id)
+    note_id = await factories.insert_note(material_id=material_id, link_id=target)
+
+    await notes_db.delete_note(note_id=note_id)
+    await notes_db.delete_note(note_id=note_id)
+    assert await _links_count(target) == [0]
+
+    await notes_db.restore_note(note_id=note_id)
+    await notes_db.restore_note(note_id=note_id)
+    assert await _links_count(target) == [1]
+
+
+async def test_delete_note_whose_target_is_gone_still_deletes_it(material_id):
+    note_id = await factories.insert_raw_note(material_id=material_id, link_id=uuid.uuid4())
+
+    note = await notes_db.delete_note(note_id=note_id)
+
+    assert note.is_deleted is True
+    assert (await _note_row(note_id))["is_deleted"] is True
+
+
+async def test_concurrent_links_to_a_note_are_all_counted(material_id):
+    target = await factories.insert_note(material_id=material_id)
+
+    await asyncio.gather(
+        *(
+            factories.insert_note(material_id=material_id, link_id=target, page=page)
+            for page in range(10)
+        ),
+    )
+
+    assert await _links_count(target) == [10]
+
+
+async def test_links_count_equals_the_count_of_live_links(material_id):
+    target = await factories.insert_note(material_id=material_id)
+    kept = await factories.insert_note(material_id=material_id, link_id=target)
+    deleted = await factories.insert_note(material_id=material_id, link_id=target)
+    moved = await factories.insert_note(material_id=material_id, link_id=target)
+    await notes_db.delete_note(note_id=deleted)
+    await _update(moved, material_id, link_id=kept)
+
+    assert await _links_count(target, kept) == [
+        await notes_db.count_links_to(note_id=target),
+        await notes_db.count_links_to(note_id=kept),
+    ]
+    assert await _links_count(target, kept) == [1, 1]
+
+
+async def test_get_notes_by_ids_returns_the_found_not_deleted_ones(material_id):
+    target = await factories.insert_note(material_id=material_id, tags=["a"])
+    deleted = await factories.insert_note(material_id=material_id, link_id=target)
+    await factories.insert_note(material_id=material_id, link_id=target)
+    await notes_db.delete_note(note_id=deleted)
+
+    notes = await notes_db.get_notes_by_ids({target, deleted, uuid.uuid4()})
+
+    row = await _note_row(target)
+    assert [note.model_dump() for note in notes] == [
+        {key: row[key] for key in notes_db.Note.model_fields},
+    ]
+    assert notes[0].links_count == 1
+
+
+async def test_get_notes_by_ids_without_ids_is_empty(material_id):
+    await factories.insert_note(material_id=material_id)
+
+    assert await notes_db.get_notes_by_ids(set()) == []
+
+
+async def test_search_reconcile_lock_is_taken_by_one_holder_at_a_time():
+    async with notes_db.search_reconcile_lock() as is_locked:
+        async with notes_db.search_reconcile_lock() as is_locked_again:
+            assert (is_locked, is_locked_again) == (True, False)
+
+    async with notes_db.search_reconcile_lock() as is_released:
+        assert is_released is True
+
+
+async def test_counter_transactions_do_not_change_the_level_of_later_sessions(
+    material_id,
+):
+    await factories.insert_note(material_id=material_id)
+
+    async with database.session() as ses:
+        level = await ses.scalar(sa.text("SHOW transaction_isolation"))
+
+    assert level == "repeatable read"
+
+
+async def test_session_at_an_isolation_level_runs_at_it():
+    async with database.session(
+        isolation_level=database.IsolationLevel.READ_COMMITTED,
+    ) as ses:
+        level = await ses.scalar(sa.text("SHOW transaction_isolation"))
+
+    assert level == "read committed"

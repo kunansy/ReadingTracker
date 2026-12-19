@@ -217,7 +217,6 @@ class SearchNotesItem(CustomBaseModel):
     chapter_int: int
     page: int
     links_count: int | None
-    is_deleted: bool
 
 
 class SearchNotesResponse(PageResponse):

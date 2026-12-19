@@ -8,6 +8,7 @@
 ## Contents
 - [What is this?](#what-is-this)
 - [Installation](#installation)
+- [Architecture rules](#architecture-rules)
 - [Structure](#structure)
   - [Queue](#queue)
   - [Reading](#reading)
@@ -251,6 +252,21 @@ The same operations are available from the command line:
 
 A restore from the System page (`POST /api/v1/system/restore`) restarts the tracker workers itself, so none of them keeps
 connections to the replaced tables. After `--restore` from the command line, run `docker compose restart tracker-app`.
+
+## Architecture rules
+The backend keeps every store behind one module. `tests/unit/test_architecture.py` checks the rules.
+
+- A PostgreSQL table is read and written only by the `db.py` of its domain (`tracker/notes/db.py` owns `notes`).
+  No other module reaches into the table.
+- Sessions, transactions and SQL live only in `db.py`.
+- `tracker/common/manticoresearch.py` talks only to Manticore: it does not import the database, the models or SQLAlchemy.
+- `tracker/main.py` and `tracker/api/` are controllers: they call `db.py` and services, and hold no SQL.
+- Code that joins several stores lives in a service module of the domain: `tracker/notes/search.py` copies
+  the notes of PostgreSQL to Manticore.
+
+`tracker/common/database.py` and `tracker/common/pagination.py` are the database infrastructure.
+The modules that still break the rules are listed in the test and tracked in
+[#200](https://github.com/kunansy/ReadingTracker/issues/200).
 
 ## Structure
 ### Queue

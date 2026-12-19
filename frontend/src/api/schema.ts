@@ -1397,8 +1397,6 @@ export interface components {
             chapter_int: number;
             /** Content */
             content: string;
-            /** Is Deleted */
-            is_deleted: boolean;
             /** Link Id */
             link_id: string | null;
             /** Links Count */
