@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
-import { api, errorMessage, unwrap, unwrapEmpty } from "../../api/client";
+import { api, errorMessage, unwrapEmpty } from "../../api/client";
 import type { UpdateNoteRequest } from "../../api/schema";
 import { CelebrateButton } from "../../components/CelebrateButton";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
@@ -10,6 +10,8 @@ import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { useMaterialTitles } from "../../materials/queries";
 import { noteKeys, useNote, useNoteTags } from "../../notes/queries";
+import { SimilarNotes } from "./SimilarNotes";
+import { TagNotes } from "./TagNotes";
 import {
   NOTE_CONTENT_MAX_LENGTH,
   NOTE_TITLE_MAX_LENGTH,
@@ -52,12 +54,7 @@ export function UpdateNotePage() {
   const q = useNote(noteId);
   const materialTitlesQ = useMaterialTitles();
   const noteTagsQ = useNoteTags(materialId, { requireMaterial: true });
-  const possibleLinksQ = useQuery({
-    queryKey: noteKeys.possibleLinks(noteId),
-    enabled: Boolean(noteId),
-    queryFn: () =>
-      unwrap(api.GET("/api/v1/notes/possible-links", { params: { query: { note_id: noteId } } })),
-  });
+  const notePick = { selectedId: linkId.trim(), onPick: setLinkId };
 
   const updateMut = useMutation({
     mutationFn: async () => {
@@ -230,27 +227,16 @@ export function UpdateNotePage() {
         </form>
       </div>
 
-      {possibleLinksQ.error ? (
-        <p className="error" role="alert">
-          Failed to load possible links: {possibleLinksQ.error.message}
-        </p>
-      ) : null}
-      {possibleLinksQ.data?.items.length ? (
-        <div className="links-list">
-          {possibleLinksQ.data.items.map((link) => (
-            <button
-              type="button"
-              key={link.note_id}
-              className="plain-button links-list-item"
-              title={link.title ?? undefined}
-              onClick={() => {
-                setLinkId(link.note_id);
-              }}
-            >
-              {link.content}
-            </button>
-          ))}
-        </div>
+      {noteId && q.data ? (
+        <>
+          <SimilarNotes key={`similar-${noteId}`} noteId={noteId} pick={notePick} />
+          <TagNotes
+            key={`tags-${noteId}`}
+            noteId={noteId}
+            noteTags={q.data.note.tags}
+            pick={notePick}
+          />
+        </>
       ) : null}
 
       {error ? <p className="error">{error}</p> : null}

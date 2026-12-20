@@ -70,6 +70,23 @@ export function useNoteTags(materialId: string, { requireMaterial = false } = {}
   });
 }
 
+const POSSIBLE_LINKS_LIMIT = 20;
+
+/** The notes sharing at least one tag with the note, the most shared tags first. */
+export function usePossibleLinks(noteId: string) {
+  return useQuery({
+    queryKey: noteKeys.possibleLinks(noteId),
+    queryFn: isUuid(noteId)
+      ? () =>
+          unwrap(
+            api.GET("/api/v1/notes/possible-links", {
+              params: { query: { note_id: noteId, limit: POSSIBLE_LINKS_LIMIT } },
+            }),
+          )
+      : skipToken,
+  });
+}
+
 const SIMILAR_NOTES_LIMIT = 5;
 
 /** The notes closest to the note by meaning. */

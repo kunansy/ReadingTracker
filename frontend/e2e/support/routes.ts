@@ -15,6 +15,7 @@ export const APP_ROUTES: readonly AppRoute[] = [
   { name: "materials-add", path: "/materials/add" },
   { name: "materials-update", path: `/materials/update?material_id=${MATERIAL_ID}` },
   { name: "notes-search", path: "/notes" },
+  { name: "notes-search-ranked", path: "/notes?query=replication&mode=hybrid" },
   { name: "notes-add", path: "/notes/add" },
   { name: "notes-graph", path: "/notes/graph" },
   { name: "notes-one", path: `/notes/${NOTE_ID}` },

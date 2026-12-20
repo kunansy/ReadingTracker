@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
@@ -93,9 +93,17 @@ interface NoteMenuTarget {
   cards_count?: number;
 }
 
+function RankBadge({ rank, total }: { rank: number; total: number }) {
+  return (
+    <span className="rank-badge" aria-label={`Rank ${rank} of ${total}`}>
+      #{rank}
+    </span>
+  );
+}
+
 interface FoundNoteProps {
   note: SearchNotesItem;
-  position: string;
+  position: ReactNode;
   pageName: string;
   menuItems: () => MenuItem[];
   onCopyId: () => void;
@@ -564,8 +572,8 @@ export function SearchNotesPage() {
       ) : null}
 
       {isRanked && data.notes.length > 0 ? (
-        <p className="medium-text" role="status">
-          The {data.notes.length} best notes, the best first.
+        <p className="ranking-chip" role="status">
+          Ranked by relevance · {data.notes.length}
         </p>
       ) : null}
       {pageNav}
@@ -579,7 +587,7 @@ export function SearchNotesPage() {
             <FoundNote
               key={note.note_id}
               note={note}
-              position={`${index + 1} / ${data.notes.length}`}
+              position={<RankBadge rank={index + 1} total={data.notes.length} />}
               pageName={labelsForMaterialType(materialTypes[note.material_id]).pageName}
               materialTitle={titles[note.material_id] ?? "Without material"}
               menuItems={() => noteMenuItems(note)}

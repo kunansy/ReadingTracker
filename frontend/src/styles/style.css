@@ -814,6 +814,29 @@ fieldset.segmented {
     min-width: 0;
 }
 
+/* The search ranks the notes instead of grouping them by material. */
+.ranking-chip {
+    display: block;
+    width: fit-content;
+    margin: var(--space-sm) auto;
+    padding: var(--space-2xs) var(--space-sm);
+    border-radius: 999px;
+    background-color: var(--color-chip-surface);
+    color: var(--color-text);
+    font-size: var(--text-sm);
+}
+.rank-badge {
+    display: inline-block;
+    min-width: 2.25em;
+    padding: 0.1em 0.5em;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-accent);
+    color: var(--color-on-inverse);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
 .visually-hidden {
     position: absolute;
     width: 1px;
