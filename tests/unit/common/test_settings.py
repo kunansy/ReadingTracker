@@ -77,6 +77,7 @@ def test_reload_with_test_environment_gives_pinned_values(load_settings):
     assert loaded.DB_NAME == "tracker_unit"
     assert loaded.DB_USERNAME == "tracker"
     assert loaded.DB_TIMEOUT == 5
+    assert loaded.DB_POOL_SIZE == 12
     assert loaded.DB_ISOLATION_LEVEL == "REPEATABLE READ"
     assert loaded.DB_URI.render_as_string(hide_password=False) == (
         "postgresql+asyncpg://tracker:tracker@127.0.0.1:1/tracker_unit"
@@ -105,6 +106,7 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
             "AUTH_SESSION_TTL",
             "AUTH_COOKIE_SECURE",
             "DB_TIMEOUT",
+            "DB_POOL_SIZE",
             "DB_ISOLATION_LEVEL",
             "LOGGER_NAME",
             "LOGGER_LEVEL",
@@ -118,6 +120,7 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
     assert loaded.AUTH_SESSION_TTL == datetime.timedelta(days=30)
     assert loaded.AUTH_COOKIE_SECURE is True
     assert loaded.DB_TIMEOUT == 5
+    assert loaded.DB_POOL_SIZE == 10
     assert loaded.DB_ISOLATION_LEVEL == "REPEATABLE READ"
     assert loaded.LOGGER_NAME == "ReadingTracker"
     assert loaded.LOGGER_LEVEL == logging.DEBUG
@@ -249,11 +252,12 @@ def test_secret_in_the_environment_is_ignored(load_settings, name):
     [
         ("DB_PORT", "five"),
         ("DB_TIMEOUT", "1.5"),
+        ("DB_POOL_SIZE", "many"),
         ("API_DEBUG", "maybe"),
         ("LOGGER_LEVEL", "LOUD"),
         ("MANTICORE_MYSQL_PORT", ""),
     ],
-    ids=["port", "timeout", "bool", "log-level", "empty-port"],
+    ids=["port", "timeout", "pool-size", "bool", "log-level", "empty-port"],
 )
 def test_unparsable_value_is_an_error(load_settings, name, value):
     with pytest.raises(environs.EnvError, match=name):

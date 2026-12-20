@@ -15,7 +15,7 @@ from tracker import main
 from tracker.common import database, manticoresearch
 from tracker.notes import db as notes_db
 from tracker.notes import search as notes_search
-from tracker.system import trends
+from tracker.system import analytics
 
 
 NOTE_PATH = f"/api/v1/notes/{factories.NOTE_ID}"
@@ -95,7 +95,7 @@ async def test_client_database_error_is_mapped_to_its_status(
     "exc",
     [
         database.DatabaseException("connection lost"),
-        trends.TrendException("connection lost"),
+        analytics.TrendException("connection lost"),
     ],
     ids=["base", "unmapped-subclass"],
 )

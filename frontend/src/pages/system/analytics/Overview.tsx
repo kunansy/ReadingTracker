@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import type { Overview as OverviewData } from "../../../api/schema";
+import type { GetOverviewResponse } from "../../../api/schema";
 import { formatFullDay, formatMonth, formatNumber, plural } from "../../../charts/format";
 import { itemsLabelLower } from "../../../materials/format";
 import { useOverview, useSystemSummary } from "../../../system/queries";
@@ -11,7 +11,7 @@ function streakNote(longest: number): string {
   return `longest: ${plural(longest, "day")}`;
 }
 
-function notesStep(overview: OverviewData): string {
+function notesStep(overview: GetOverviewResponse): string {
   const { current } = overview.notes_streak;
   if (overview.notes_today > 0) {
     return `${plural(overview.notes_today, "note")} today: the streak stands at ${plural(current, "day")}.`;
@@ -22,7 +22,7 @@ function notesStep(overview: OverviewData): string {
   return "One note today starts a new streak.";
 }
 
-function notesMonth(overview: OverviewData): string | null {
+function notesMonth(overview: GetOverviewResponse): string | null {
   const best = overview.best_notes_month;
   if (!best) {
     return null;
@@ -105,7 +105,7 @@ interface OverviewProps {
   chartsId: string;
 }
 
-function OverviewBody({ overview, chartsId }: OverviewProps & { overview: OverviewData }) {
+function OverviewBody({ overview, chartsId }: OverviewProps & { overview: GetOverviewResponse }) {
   const [searchParams] = useSearchParams();
   const monthNote = notesMonth(overview);
   const candidates = new URLSearchParams(searchParams);

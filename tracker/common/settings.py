@@ -41,6 +41,8 @@ with env.prefixed("DB_"):
     DB_USERNAME = env("USERNAME")
 
     DB_TIMEOUT = env.int("TIMEOUT", 5)
+    # connections a worker keeps open; reads of one request above it reconnect every time
+    DB_POOL_SIZE = env.int("POOL_SIZE", 10)
     DB_ISOLATION_LEVEL = env(
         "ISOLATION_LEVEL",
         "REPEATABLE READ",

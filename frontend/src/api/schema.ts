@@ -1181,6 +1181,35 @@ export interface components {
             /** Items */
             items: components["schemas"]["OutlineShare"][];
         };
+        /** GetOverviewResponse */
+        GetOverviewResponse: {
+            /** Active Days */
+            active_days: number;
+            best_notes_month: components["schemas"]["MonthRecord"] | null;
+            notes_streak: components["schemas"]["Streak"];
+            /** Notes This Month */
+            notes_this_month: number;
+            /** Notes Today */
+            notes_today: number;
+            /** Outline Ready */
+            outline_ready: number;
+            /** Pages This Month */
+            pages_this_month: number;
+            /** Pages Today */
+            pages_today: number;
+            /** Projected Pages */
+            projected_pages: number;
+            reading_streak: components["schemas"]["Streak"];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Total Notes */
+            total_notes: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** GetReadingProgressResponse */
         GetReadingProgressResponse: {
             /** Days */
@@ -1367,7 +1396,7 @@ export interface components {
             /** Notes */
             notes: number;
             /** Notes Per 100 Pages */
-            readonly notes_per_100_pages: number;
+            notes_per_100_pages: number;
             /** Pages */
             pages: number;
         };
@@ -1454,35 +1483,6 @@ export interface components {
             outlined: number;
             /** Total */
             total: number;
-        };
-        /** Overview */
-        Overview: {
-            /** Active Days */
-            active_days: number;
-            best_notes_month: components["schemas"]["MonthRecord"] | null;
-            notes_streak: components["schemas"]["Streak"];
-            /** Notes This Month */
-            notes_this_month: number;
-            /** Notes Today */
-            notes_today: number;
-            /** Outline Ready */
-            outline_ready: number;
-            /** Pages This Month */
-            pages_this_month: number;
-            /** Pages Today */
-            pages_today: number;
-            /** Projected Pages */
-            projected_pages: number;
-            reading_streak: components["schemas"]["Streak"];
-            /**
-             * Today
-             * Format: date
-             */
-            today: string;
-            /** Total Notes */
-            total_notes: number;
-            /** Total Pages */
-            total_pages: number;
         };
         /** ParseLinkRequest */
         ParseLinkRequest: {
@@ -1654,7 +1654,7 @@ export interface components {
             /** Duration */
             duration: number;
             /** Duration Period */
-            readonly duration_period: string;
+            duration_period: string;
             /**
              * Finished At
              * Format: date
@@ -1664,7 +1664,7 @@ export interface components {
             materials_completed: {
                 [key: string]: number;
             };
-            max_log_record: components["schemas"]["tracker__common__database__MinMax"] | null;
+            max_log_record: components["schemas"]["tracker__system__schemas__MinMax"] | null;
             /** Mean */
             mean: number;
             /** Median */
@@ -1681,7 +1681,7 @@ export interface components {
             /** Total Materials Completed */
             total_materials_completed: number;
             /** Total Pages Read */
-            readonly total_pages_read: number;
+            total_pages_read: number;
         };
         /** TrendDay */
         TrendDay: {
@@ -1706,7 +1706,7 @@ export interface components {
             /** Notes */
             notes: number;
             /** Notes Per 100 Pages */
-            readonly notes_per_100_pages: number;
+            notes_per_100_pages: number;
             /** Pages */
             pages: number;
         };
@@ -1819,7 +1819,29 @@ export interface components {
             material_id: string;
         };
         /** MinMax */
-        tracker__common__database__MinMax: {
+        tracker__common__schemas__MinMax: {
+            /** Count */
+            count: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Log Id
+             * Format: uuid
+             */
+            log_id: string;
+            /**
+             * Material Id
+             * Format: uuid
+             */
+            material_id: string;
+            /** Material Title */
+            material_title: string;
+        };
+        /** MinMax */
+        tracker__system__schemas__MinMax: {
             /** Count */
             count: number;
             /**
@@ -1841,28 +1863,6 @@ export interface components {
              * Material Title
              * @default
              */
-            material_title: string;
-        };
-        /** MinMax */
-        tracker__common__schemas__MinMax: {
-            /** Count */
-            count: number;
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /**
-             * Log Id
-             * Format: uuid
-             */
-            log_id: string;
-            /**
-             * Material Id
-             * Format: uuid
-             */
-            material_id: string;
-            /** Material Title */
             material_title: string;
         };
     };
@@ -1903,6 +1903,7 @@ export type GetNotesGraphResponse = components['schemas']['GetNotesGraphResponse
 export type GetNotesMetaResponse = components['schemas']['GetNotesMetaResponse'];
 export type GetOutlineCandidatesResponse = components['schemas']['GetOutlineCandidatesResponse'];
 export type GetOutlineShareResponse = components['schemas']['GetOutlineShareResponse'];
+export type GetOverviewResponse = components['schemas']['GetOverviewResponse'];
 export type GetReadingProgressResponse = components['schemas']['GetReadingProgressResponse'];
 export type GetSystemSummaryResponse = components['schemas']['GetSystemSummaryResponse'];
 export type GetTotalReadResponse = components['schemas']['GetTotalReadResponse'];
@@ -1931,7 +1932,6 @@ export type NoteTitle = components['schemas']['NoteTitle'];
 export type Order = components['schemas']['Order'];
 export type OutlineCandidate = components['schemas']['OutlineCandidate'];
 export type OutlineShare = components['schemas']['OutlineShare'];
-export type Overview = components['schemas']['Overview'];
 export type ParseLinkRequest = components['schemas']['ParseLinkRequest'];
 export type ParsedMaterialResponse = components['schemas']['ParsedMaterialResponse'];
 export type Password = components['schemas']['Password'];
@@ -1957,8 +1957,8 @@ export type Username = components['schemas']['Username'];
 export type DayRecord = components['schemas']['_DayRecord'];
 export type ListCardsItem = components['schemas']['_ListCardsItem'];
 export type ListLogRecordItem = components['schemas']['_ListLogRecordItem'];
-export type TrackerCommonDatabaseMinMax = components['schemas']['tracker__common__database__MinMax'];
 export type TrackerCommonSchemasMinMax = components['schemas']['tracker__common__schemas__MinMax'];
+export type TrackerSystemSchemasMinMax = components['schemas']['tracker__system__schemas__MinMax'];
 export type $defs = Record<string, never>;
 export interface operations {
     login_api_v1_auth_login_post: {
@@ -6945,7 +6945,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Overview"];
+                    "application/json": components["schemas"]["GetOverviewResponse"];
                 };
             };
             /** @description The request is refused */

@@ -1,15 +1,13 @@
 import asyncio
 import datetime as dt
-import statistics
 from uuid import UUID
 
-import sqlalchemy.sql as sa
 from pydantic import computed_field
 
 from tracker.common import database
 from tracker.common.schemas import CustomBaseModel
 from tracker.materials.db import _convert_duration_to_period
-from tracker.models import enums, models
+from tracker.models import enums
 from tracker.reading_log import db
 
 
@@ -92,125 +90,8 @@ async def calculate_materials_stat(material_ids: set[UUID]) -> dict[UUID, LogSta
     return stat
 
 
-def _calc_started_at(logs: list[db.LogRecord]) -> dt.date:
-    if not logs:
-        raise ValueError("Could not find start date, no records found")
-
-    first_record = min(logs, key=lambda log: log.date)
-    return first_record.date
-
-
-def _calc_finished_at(logs: list[db.LogRecord]) -> dt.date:
-    if not logs:
-        raise ValueError("Could not find last date, no records found")
-
-    last_record = max(logs, key=lambda log: log.date)
-    return last_record.date
-
-
 def _calc_log_duration(started_at: dt.date, finished_at: dt.date) -> int:
     return (finished_at - started_at).days + 1
-
-
-async def _get_read_pages() -> dict[enums.MaterialTypesEnum, int]:
-    stmt = (
-        sa.select(
-            models.Materials.c.material_type,
-            sa.func.sum(models.ReadingLog.c.count).label("cnt"),
-        )
-        .join(
-            models.Materials,
-            models.Materials.c.material_id == models.ReadingLog.c.material_id,
-        )
-        .group_by(models.Materials.c.material_type)
-    )
-
-    async with database.session() as ses:
-        return dict((await ses.execute(stmt)).all())  # type: ignore[arg-type]
-
-
-def _calc_active_days(logs: list[db.LogRecord]) -> int:
-    return len({r.date for r in logs if r.count})
-
-
-async def get_means() -> enums.MEANS:
-    """Mean read pages, articles, seen lectures, listen audiobooks ect."""
-    group = (
-        sa.select(
-            models.Materials.c.material_type,
-            models.ReadingLog.c.date,
-            sa.func.sum(models.ReadingLog.c.count).label("sum"),
-        )
-        .join(
-            models.ReadingLog,
-            models.ReadingLog.c.material_id == models.Materials.c.material_id,
-        )
-        .group_by(models.ReadingLog.c.date, models.Materials.c.material_type)
-    ).cte("by_date")
-
-    stmt = sa.select(
-        group.c.material_type,
-        sa.func.avg(group.c.sum).label("cnt"),
-    ).group_by(group.c.material_type)
-
-    async with database.session() as ses:
-        return {
-            row.material_type: round(row.cnt, 2)
-            for row in (await ses.execute(stmt)).all()
-        }
-
-
-def _calc_median_pages_read_per_day(logs: list[db.LogRecord]) -> float:
-    return round(statistics.median(r.count for r in logs), 2)
-
-
-async def contains(*, material_id: UUID) -> bool:
-    stmt = (
-        sa.select(sa.func.count(1) >= 1)  # type: ignore[arg-type]
-        .select_from(models.ReadingLog)
-        .where(models.ReadingLog.c.material_id == material_id)
-    )
-
-    async with database.session() as ses:
-        return await ses.scalar(stmt) or False
-
-
-async def _get_max_record(*, material_id: UUID | None = None) -> database.MinMax | None:
-    stmt = (
-        sa.select(models.ReadingLog, models.Materials.c.title.label("material_title"))
-        .join(
-            models.Materials,
-            models.ReadingLog.c.material_id == models.Materials.c.material_id,
-        )
-        .order_by(models.ReadingLog.c.count.desc())
-        .limit(1)
-    )
-
-    if material_id:
-        stmt = stmt.where(models.ReadingLog.c.material_id == material_id)
-
-    async with database.session() as ses:
-        if minmax := (await ses.execute(stmt)).first():
-            return database.MinMax.model_validate(minmax, from_attributes=True)
-    return None
-
-
-async def _get_total_materials_completed() -> int:
-    stmt = sa.select(sa.func.count(1)).where(models.MATERIAL_IS_COMPLETED)  # type: ignore[arg-type]
-
-    async with database.session() as ses:
-        return await ses.scalar(stmt) or 0
-
-
-async def _get_materials_completed() -> dict[enums.MaterialTypesEnum, int]:
-    stmt = (
-        sa.select(models.Materials.c.material_type, sa.func.count(1).label("cnt"))
-        .where(models.MATERIAL_IS_COMPLETED)
-        .group_by(models.Materials.c.material_type)
-    )  # type: ignore[arg-type]
-
-    async with database.session() as ses:
-        return {row.material_type: row.cnt for row in (await ses.execute(stmt)).all()}
 
 
 def _tracker_mean(means: enums.MEANS) -> float:
@@ -235,33 +116,35 @@ def _tracker_mean(means: enums.MEANS) -> float:
 
 async def get_tracker_statistics() -> TrackerStatistics | None:
     """Statistics of the whole reading log, None while the log is empty."""
-    if not (log_records := await db.list_log_records()):
+    async with asyncio.TaskGroup() as tg:
+        log_task = tg.create_task(db.get_log_totals())
+        by_type_task = tg.create_task(db.get_type_totals())
+        completed_task = tg.create_task(db.get_completed_counts())
+        max_record_task = tg.create_task(db.get_max_record())
+
+    if not (log := log_task.result()):
         return None
 
-    async with asyncio.TaskGroup() as tg:
-        mean_task = tg.create_task(get_means())
-        read_pages_task = tg.create_task(_get_read_pages())
-        max_log_record_task = tg.create_task(_get_max_record())
-        materials_completed_task = tg.create_task(_get_materials_completed())
-
-    started_at = _calc_started_at(log_records)
-    finished_at = _calc_finished_at(log_records)
-    duration = _calc_log_duration(started_at, finished_at)
-    median = _calc_median_pages_read_per_day(log_records)
-
-    total_materials_completed = sum(materials_completed_task.result().values())
-
-    means: enums.MEANS = mean_task.result()
+    means: enums.MEANS = {}
+    pages_read = {}
+    for material_type, totals in by_type_task.result().items():
+        means[material_type] = totals.mean_per_day
+        pages_read[material_type] = totals.pages
+    materials_completed = completed_task.result()
+    duration = _calc_log_duration(log.started_at, log.finished_at)
+    mean = _tracker_mean(means)
+    median = round(log.median, 2)
+    total_materials_completed = sum(materials_completed.values())
 
     return TrackerStatistics(
-        started_at=started_at,
-        finished_at=finished_at,
+        started_at=log.started_at,
+        finished_at=log.finished_at,
         duration=duration,
-        active_days=_calc_active_days(log_records),
-        mean=_tracker_mean(means),
+        active_days=log.active_days,
+        mean=mean,
         median=median,
-        pages_read=read_pages_task.result(),
+        pages_read=pages_read,
         total_materials_completed=total_materials_completed,
-        materials_completed=materials_completed_task.result(),
-        max_log_record=max_log_record_task.result(),
+        materials_completed=materials_completed,
+        max_log_record=max_record_task.result(),
     )

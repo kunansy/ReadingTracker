@@ -9,6 +9,7 @@ from tracker.materials import db as materials_db
 from tracker.models import enums, models
 from tracker.notes import db as notes_db
 from tracker.system import (
+    analytics,
     db as system_db,
     schemas,
 )
@@ -288,6 +289,20 @@ async def test_pages_by_day_start_from_the_inclusive_date():
     }
 
 
+async def test_pages_by_day_stop_at_the_inclusive_date():
+    await _seed_pages()
+
+    pages = await system_db.get_pages_by_day(
+        from_date=helpers.day(-5),
+        to_date=helpers.day(0),
+    )
+
+    assert pages == {helpers.day(-5): 16, helpers.day(-3): 7, helpers.day(0): 20}
+    assert await system_db.get_pages_by_day(to_date=helpers.day(-6)) == {
+        helpers.day(-6): 100,
+    }
+
+
 async def test_pages_by_day_after_the_last_log_are_empty():
     await _seed_pages()
 
@@ -327,6 +342,20 @@ async def test_notes_by_day_start_from_the_inclusive_date():
     notes = await system_db.get_notes_by_day(from_date=helpers.day(-5))
 
     assert notes == {helpers.day(-5): 3, helpers.day(0): 1, helpers.day(1): 1}
+
+
+async def test_notes_by_day_stop_at_the_inclusive_date():
+    await _seed_notes()
+
+    notes = await system_db.get_notes_by_day(
+        from_date=helpers.day(-5),
+        to_date=helpers.day(0),
+    )
+
+    assert notes == {helpers.day(-5): 3, helpers.day(0): 1}
+    assert await system_db.get_notes_by_day(to_date=helpers.day(-6)) == {
+        helpers.day(-6): 1,
+    }
 
 
 @pytest.mark.parametrize(
@@ -380,6 +409,10 @@ async def test_activity_calendar_on_an_empty_database_has_no_days():
         stop=helpers.TODAY,
         days=[],
     )
+
+
+async def _outline_ready() -> int:
+    return await system_db.count_outline_ready()
 
 
 async def _completed(
@@ -463,7 +496,7 @@ async def test_outline_candidates_skip_outlined_and_not_completed_materials():
     candidates = await system_db.list_outline_candidates()
 
     assert [c.material_id for c in candidates] == [candidate]
-    assert await system_db.count_outline_ready() == 1
+    assert await _outline_ready() == 1
 
 
 async def test_outline_candidates_of_equal_rank_follow_the_sort_key():
@@ -487,7 +520,7 @@ async def test_outline_candidates_are_limited_to_ten(extra):
     candidates = await system_db.list_outline_candidates()
 
     assert [c.material_id for c in candidates] == material_ids[:10]
-    assert await system_db.count_outline_ready() == 10 + extra
+    assert await _outline_ready() == 10 + extra
 
 
 async def test_outline_candidates_with_more_notes_push_out_the_latest_completed():
@@ -504,7 +537,6 @@ async def test_outline_candidates_with_more_notes_push_out_the_latest_completed(
 
 async def test_outline_candidates_on_an_empty_database_are_empty():
     assert await system_db.list_outline_candidates() == []
-    assert await system_db.count_outline_ready() == 0
 
 
 async def test_outline_ready_counts_completed_not_outlined_materials_with_live_notes():
@@ -518,6 +550,184 @@ async def test_outline_ready_counts_completed_not_outlined_materials_with_live_n
     await _note(MISSING_ID, helpers.at(helpers.day(-1)))
 
     assert await system_db.count_outline_ready() == 2
+
+
+EMPTY_TOTALS = system_db.ActivityTotals(total=0, active_days=0, first_day=None)
+
+
+async def test_overview_reads_on_an_empty_database_are_empty():
+    assert await system_db.get_pages_totals() == EMPTY_TOTALS
+    assert await system_db.get_notes_totals() == EMPTY_TOTALS
+    assert await system_db.list_reading_days() == []
+    assert await system_db.list_note_days() == []
+    assert await system_db.get_best_notes_month() is None
+    assert await system_db.count_outline_ready() == 0
+
+
+async def test_overview_on_an_empty_database_is_empty():
+    overview = await analytics.get_overview(today=helpers.TODAY)
+
+    assert overview == analytics.Overview(
+        today=helpers.TODAY,
+        pages_today=0,
+        notes_today=0,
+        reading_streak=analytics.Streak(current=0, longest=0),
+        notes_streak=analytics.Streak(current=0, longest=0),
+        pages_this_month=0,
+        projected_pages=0,
+        notes_this_month=0,
+        best_notes_month=None,
+        outline_ready=0,
+        total_pages=0,
+        total_notes=0,
+        active_days=0,
+    )
+
+
+async def test_totals_count_everything_the_days_after_today_included():
+    await _seed_pages()
+    await _seed_notes()
+
+    assert await system_db.get_pages_totals() == system_db.ActivityTotals(
+        total=183,
+        active_days=5,
+        first_day=helpers.day(-6),
+    )
+    assert await system_db.get_notes_totals() == system_db.ActivityTotals(
+        total=6,
+        active_days=4,
+        first_day=helpers.day(-6),
+    )
+
+
+async def test_active_days_are_listed_once_each():
+    await _seed_pages()
+    await _seed_notes()
+
+    assert sorted(await system_db.list_reading_days()) == [
+        helpers.day(-6),
+        helpers.day(-5),
+        helpers.day(-3),
+        helpers.day(0),
+        helpers.day(1),
+    ]
+    assert sorted(await system_db.list_note_days()) == [
+        helpers.day(-6),
+        helpers.day(-5),
+        helpers.day(0),
+        helpers.day(1),
+    ]
+
+
+async def test_overview_folds_the_days_of_reading_and_of_notes():
+    await _seed_pages()
+    await _seed_notes()
+
+    overview = await analytics.get_overview(today=helpers.TODAY)
+
+    assert overview == analytics.Overview(
+        today=helpers.TODAY,
+        pages_today=20,
+        notes_today=1,
+        reading_streak=analytics.Streak(current=1, longest=2),
+        notes_streak=analytics.Streak(current=1, longest=2),
+        # the day after today counts into the totals, not into today or the month
+        pages_this_month=143,
+        # 7 tracked days hold 100, 16, 7 and 20: median 18, 4 of 7 days, 16 days left
+        projected_pages=165,
+        notes_this_month=5,
+        best_notes_month=system_db.MonthAmount(month=D(2024, 3, 1), amount=6),
+        outline_ready=0,
+        total_pages=183,
+        total_notes=6,
+        active_days=5,
+    )
+
+
+@pytest.mark.parametrize(
+    ("offsets", "current", "longest"),
+    [
+        ([0, -1, -2], 3, 3),
+        ([-1, -2], 2, 2),
+        ([-2, -3], 0, 2),
+        ([0, -2, -3, -4], 1, 3),
+        ([-1, -3, -4, -5, -6], 1, 4),
+        ([1, 0, -1], 2, 3),
+        ([1], 0, 1),
+        ([2, 1, -1], 1, 2),
+        (list(range(-16, 1)), 17, 17),
+        (list(range(-80, -74)), 0, 6),
+    ],
+    ids=[
+        "up-to-today",
+        "up-to-yesterday",
+        "broken-two-days-ago",
+        "gap-before-today",
+        "longest-in-the-past",
+        "a-day-after-today-is-not-in-the-current-run",
+        "only-after-today",
+        "after-today-and-yesterday",
+        "over-a-month-border",
+        "over-a-year-border",
+    ],
+)
+async def test_overview_measures_the_runs_of_consecutive_days(offsets, current, longest):
+    material_id = await factories.start_material(started=D(2023, 1, 1))
+    for offset in offsets:
+        await _log(material_id, helpers.day(offset), 5)
+        await _note(material_id, helpers.at(helpers.day(offset), 12))
+
+    overview = await analytics.get_overview(today=helpers.TODAY)
+
+    streak = analytics.Streak(current=current, longest=longest)
+    assert overview.reading_streak == streak
+    assert overview.notes_streak == streak
+
+
+async def test_overview_takes_the_pace_from_the_last_30_days():
+    material_id = await factories.start_material(started=D(2023, 1, 1))
+    await _log(material_id, helpers.day(-30), 1000)
+    await _log(material_id, helpers.day(-29), 10)
+    await _log(material_id, helpers.day(-1), 30)
+    await _log(material_id, helpers.day(0), 70)
+    await _log(material_id, helpers.day(1), 2000)
+
+    overview = await analytics.get_overview(today=helpers.TODAY)
+
+    # 10, 30 and 70: median 30, 3 of 30 days, 16 days left
+    assert overview.projected_pages == 48
+
+
+async def test_overview_keeps_the_month_inside_its_borders():
+    material_id = await factories.start_material(started=D(2023, 1, 1))
+    await _log(material_id, D(2024, 2, 29), 1000)
+    await _log(material_id, D(2024, 3, 1), 10)
+    await _log(material_id, helpers.TODAY, 5)
+    await _log(material_id, helpers.day(1), 2000)
+    await _note(material_id, helpers.at(D(2024, 2, 29), 23, 59, 59))
+    await _note(material_id, helpers.at(D(2024, 3, 1), 0, 0, 0))
+
+    overview = await analytics.get_overview(today=helpers.TODAY)
+
+    assert overview.pages_this_month == 15
+    assert overview.notes_this_month == 1
+
+
+async def test_best_notes_month_is_the_earliest_of_the_equal_ones():
+    material_id = await factories.start_material(started=D(2022, 1, 1))
+    for added_at in [
+        helpers.at(D(2023, 12, 31), 23, 59, 59),
+        helpers.at(D(2024, 1, 1), 0, 0, 0),
+        helpers.at(D(2024, 1, 31), 12),
+        helpers.at(D(2023, 5, 1), 12),
+        helpers.at(D(2023, 5, 31), 12),
+    ]:
+        await _note(material_id, added_at)
+    await _note(material_id, helpers.at(D(2024, 2, 1), 12), is_deleted=True)
+
+    best_month = await system_db.get_best_notes_month()
+
+    assert best_month == system_db.MonthAmount(month=D(2023, 5, 1), amount=2)
 
 
 async def _seed_density() -> None:

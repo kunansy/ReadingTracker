@@ -104,29 +104,6 @@ def test_total_pages_read_of_nothing_is_zero():
     assert _tracker_statistics(pages_read={}).total_pages_read == 0
 
 
-def test_started_and_finished_dates_are_the_extreme_log_dates():
-    logs = [_log(A, -3), _log(B, -7), _log(A, 0), _log(B, -1)]
-
-    assert st._calc_started_at(logs) == day(-7)
-    assert st._calc_finished_at(logs) == day(0)
-
-
-def test_started_and_finished_dates_of_a_single_log_coincide():
-    logs = [_log(A, -3)]
-
-    assert st._calc_started_at(logs) == st._calc_finished_at(logs) == day(-3)
-
-
-def test_started_at_of_empty_log_raises():
-    with pytest.raises(ValueError, match="^Could not find start date, no records found$"):
-        st._calc_started_at([])
-
-
-def test_finished_at_of_empty_log_raises():
-    with pytest.raises(ValueError, match="^Could not find last date, no records found$"):
-        st._calc_finished_at([])
-
-
 @pytest.mark.parametrize(
     ("started_at", "finished_at", "expected"),
     [
@@ -140,56 +117,6 @@ def test_finished_at_of_empty_log_raises():
 )
 def test_log_duration_includes_both_ends(started_at, finished_at, expected):
     assert st._calc_log_duration(started_at, finished_at) == expected
-
-
-@pytest.mark.parametrize(
-    ("logs", "expected"),
-    [
-        ([_log(A, 0)], 1),
-        ([_log(A, -4), _log(A, 0)], 2),
-        ([_log(A, -2), _log(B, -2), _log(A, 0)], 2),
-        ([_log(A, -2), _filler(A, -1), _log(A, 0)], 2),
-        ([_log(A, -2, 0), _log(B, -2, 3)], 1),
-        ([_filler(A, -1), _filler(A, 0)], 0),
-        ([], 0),
-    ],
-    ids=[
-        "single-day",
-        "gap",
-        "two-materials-on-one-day-count-once",
-        "zero-count-day-is-not-active",
-        "zero-and-non-zero-on-one-day",
-        "only-zero-counts",
-        "no-logs",
-    ],
-)
-def test_active_days_are_the_days_with_something_read(logs, expected):
-    assert st._calc_active_days(logs) == expected
-
-
-@pytest.mark.parametrize(
-    ("counts", "expected"),
-    [
-        ([7], 7),
-        ([1, 3], 2.0),
-        ([1, 2], 1.5),
-        ([5, 1, 3], 3),
-        ([10, 10, 10, 1], 10.0),
-        ([0, 0, 9], 0),
-    ],
-    ids=["single", "even", "even-fractional", "odd-unsorted", "duplicates", "zeroes"],
-)
-def test_median_pages_read_per_day(counts, expected):
-    logs = [_log(A, -index, count) for index, count in enumerate(counts)]
-
-    assert st._calc_median_pages_read_per_day(logs) == expected
-
-
-def test_median_of_empty_log_raises():
-    import statistics
-
-    with pytest.raises(statistics.StatisticsError):
-        st._calc_median_pages_read_per_day([])
 
 
 @pytest.mark.parametrize(
@@ -350,47 +277,39 @@ async def test_filler_days_of_the_real_log_never_reach_min_max_records(mocker, f
     assert stat[B].min_record.log_id == stat[B].max_record.log_id == UUID(int=2)
 
 
+MAX_RECORD = database.MinMax(
+    log_id=uid(2),
+    material_id=B,
+    material_title="b",
+    count=50,
+    date=day(0),
+)
+
+
 @pytest.fixture
-def tracker_sources(mocker):
-    max_record = database.MinMax(log_id=uid(2), material_id=B, material_title="b", count=50, date=day(0))
-    return SimpleNamespace(
-        max_record=max_record,
-        list_log_records=mocker.patch.object(
-            db,
-            "list_log_records",
-            mocker.AsyncMock(
-                return_value=[
-                    _log(B, 0, 50),
-                    _log(A, -5, 10),
-                    _log(B, -5, 20),
-                    _log(A, -9, 1),
-                ],
-            ),
+def tracker_totals(mocker):
+    """The four reads the tracker statistics are assembled from."""
+    results = {
+        "get_log_totals": db.LogTotals(
+            started_at=day(-9),
+            finished_at=day(0),
+            active_days=3,
+            median=15.004,
         ),
-        get_means=mocker.patch.object(
-            st,
-            "get_means",
-            mocker.AsyncMock(return_value={BOOK: Decimal("15.5"), ARTICLE: Decimal(5)}),
-        ),
-        get_read_pages=mocker.patch.object(
-            st,
-            "_get_read_pages",
-            mocker.AsyncMock(return_value={BOOK: 61, ARTICLE: 20}),
-        ),
-        get_max_record=mocker.patch.object(
-            st,
-            "_get_max_record",
-            mocker.AsyncMock(return_value=max_record),
-        ),
-        get_materials_completed=mocker.patch.object(
-            st,
-            "_get_materials_completed",
-            mocker.AsyncMock(return_value={BOOK: 2, ARTICLE: 3}),
-        ),
-    )
+        "get_type_totals": {
+            BOOK: db.TypeTotals(pages=61, mean_per_day=Decimal("15.5")),
+            ARTICLE: db.TypeTotals(pages=20, mean_per_day=Decimal(5)),
+        },
+        "get_completed_counts": {BOOK: 2, ARTICLE: 3},
+        "get_max_record": MAX_RECORD,
+    }
+    return {
+        name: mocker.patch.object(db, name, mocker.AsyncMock(return_value=result))
+        for name, result in results.items()
+    }
 
 
-async def test_tracker_statistics_are_assembled_from_the_log(tracker_sources):
+async def test_tracker_statistics_are_assembled_from_the_totals(tracker_totals):
     stat = await st.get_tracker_statistics()
 
     assert stat == st.TrackerStatistics(
@@ -403,19 +322,26 @@ async def test_tracker_statistics_are_assembled_from_the_log(tracker_sources):
         pages_read={BOOK: 61, ARTICLE: 20},
         materials_completed={BOOK: 2, ARTICLE: 3},
         total_materials_completed=5,
-        max_log_record=tracker_sources.max_record,
+        max_log_record=MAX_RECORD,
     )
     assert stat.total_pages_read == 81
     assert stat.duration_period == "10 days"
-    tracker_sources.list_log_records.assert_awaited_once_with()
-    tracker_sources.get_max_record.assert_awaited_once_with()
+    for read in tracker_totals.values():
+        read.assert_awaited_once_with()
 
 
-async def test_tracker_statistics_of_a_single_log_day(tracker_sources):
-    tracker_sources.list_log_records.return_value = [_log(A, 0, 8)]
-    tracker_sources.get_read_pages.return_value = {BOOK: 8}
-    tracker_sources.get_materials_completed.return_value = {}
-    tracker_sources.get_max_record.return_value = None
+async def test_tracker_statistics_of_a_single_log_day(tracker_totals):
+    tracker_totals["get_log_totals"].return_value = db.LogTotals(
+        started_at=day(0),
+        finished_at=day(0),
+        active_days=1,
+        median=8,
+    )
+    tracker_totals["get_type_totals"].return_value = {
+        BOOK: db.TypeTotals(pages=8, mean_per_day=Decimal(8)),
+    }
+    tracker_totals["get_completed_counts"].return_value = {}
+    tracker_totals["get_max_record"].return_value = None
 
     stat = await st.get_tracker_statistics()
 
@@ -426,31 +352,30 @@ async def test_tracker_statistics_of_a_single_log_day(tracker_sources):
     assert stat.max_log_record is None
 
 
-async def test_tracker_statistics_of_empty_log_are_none(tracker_sources):
-    tracker_sources.list_log_records.return_value = []
+async def test_tracker_statistics_of_empty_log_are_none(tracker_totals):
+    tracker_totals["get_log_totals"].return_value = None
 
     assert await st.get_tracker_statistics() is None
-    tracker_sources.get_means.assert_not_awaited()
-    tracker_sources.get_read_pages.assert_not_awaited()
 
 
-async def test_tracker_statistics_without_means_have_a_zero_mean(tracker_sources):
+async def test_tracker_statistics_without_types_have_a_zero_mean(tracker_totals):
     """Reachable only when every log record points to a material that no longer exists."""
-    tracker_sources.get_means.return_value = {}
+    tracker_totals["get_type_totals"].return_value = {}
 
     stat = await st.get_tracker_statistics()
 
     assert stat.mean == 0.0
+    assert stat.pages_read == {}
     assert stat.active_days == 3
 
 
-async def test_tracker_statistics_do_not_count_zero_records_as_active_days(tracker_sources):
-    tracker_sources.list_log_records.return_value = [
-        _log(A, -3, 5),
-        _log(A, -2, 0),
-        _log(A, 0, 7),
-    ]
+async def test_tracker_mean_of_the_statistics_ignores_courses(tracker_totals):
+    tracker_totals["get_type_totals"].return_value = {
+        BOOK: db.TypeTotals(pages=30, mean_per_day=Decimal(10)),
+        COURSE: db.TypeTotals(pages=4, mean_per_day=Decimal(1)),
+    }
 
     stat = await st.get_tracker_statistics()
 
-    assert (stat.duration, stat.active_days) == (4, 2)
+    assert stat.mean == 10.0
+    assert stat.pages_read == {BOOK: 30, COURSE: 4}

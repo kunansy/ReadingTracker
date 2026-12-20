@@ -17,13 +17,7 @@ INFRASTRUCTURE = frozenset(
     }
 )
 # https://github.com/kunansy/ReadingTracker/issues/200: a fix removes its entry.
-KNOWN_OFFENDERS = frozenset(
-    {
-        "tracker/reading_log/statistics.py",
-        "tracker/refresh_view.py",
-        "tracker/system/trends.py",
-    }
-)
+KNOWN_OFFENDERS = frozenset({"tracker/refresh_view.py"})
 SESSION_FACTORIES = frozenset({"session", "transaction"})
 
 
@@ -180,6 +174,198 @@ def test_controllers_hold_no_sql():
     assert [
         name for name, tree in controllers.items() if _imports_package(tree, "sqlalchemy")
     ] == []
+
+
+def _is_schema(node: ast.expr) -> bool:
+    """Whether the expression is `schemas.X`, or a generic of such: `list[schemas.X]`."""
+    if isinstance(node, ast.Subscript):
+        return _is_schema(node.slice)
+    if isinstance(node, ast.Tuple):
+        return all(_is_schema(item) for item in node.elts)
+    return (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and (node.value.id == "schemas" or node.value.id.endswith("_schemas"))
+    )
+
+
+def _response_models(tree: ast.AST) -> list[ast.expr]:
+    return [
+        keyword.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        for keyword in node.keywords
+        if keyword.arg == "response_model"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("schemas.GetNoteResponse", True),
+        ("list[schemas.GetNoteResponse]", True),
+        ("dict[str, list[schemas.GetNoteResponse]]", False),
+        ("dict[schemas.Key, list[schemas.GetNoteResponse]]", True),
+        ("notes_schemas.GetNoteResponse", True),
+        ("db.Note", False),
+        ("list[db.Note]", False),
+        ("analytics.Overview", False),
+        ("Overview", False),
+        ("None", False),
+    ],
+)
+def test_is_schema_accepts_only_the_schemas_module(source, expected):
+    assert _is_schema(ast.parse(source, mode="eval").body) is expected
+
+
+def test_controllers_respond_only_with_schemas():
+    models = {
+        name: _response_models(tree)
+        for name, tree in _modules().items()
+        if name == "tracker/main.py" or name.startswith("tracker/api/")
+    }
+
+    assert sum(map(len, models.values())) > 20
+    assert {
+        name: ast.unparse(model)
+        for name, found in models.items()
+        for model in found
+        if not _is_schema(model)
+    } == {}
+
+
+# What a `schemas.py` may import of the tracker: no `db.py` and no service module.
+SCHEMA_DEPENDENCIES = ("tracker.common", "tracker.models")
+
+
+def _tracker_dependencies(tree: ast.AST) -> set[str]:
+    """Imports of the tracker outside `SCHEMA_DEPENDENCIES`."""
+    return {
+        name
+        for name in _imports(tree)
+        if name.split(".")[0] == "tracker"
+        and not any(
+            name == allowed or name.startswith(f"{allowed}.")
+            for allowed in SCHEMA_DEPENDENCIES
+        )
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("from tracker.system import db", {"tracker.system", "tracker.system.db"}),
+        (
+            "from tracker.system.db import TotalRead",
+            {"tracker.system.db", "tracker.system.db.TotalRead"},
+        ),
+        ("import tracker.notes.db", {"tracker.notes.db"}),
+        (
+            "from tracker.reading_log.statistics import TrackerStatistics",
+            {
+                "tracker.reading_log.statistics",
+                "tracker.reading_log.statistics.TrackerStatistics",
+            },
+        ),
+        ("from tracker.common.schemas import CustomBaseModel", set()),
+        ("from tracker.common import database", set()),
+        ("from tracker.models import enums", set()),
+        ("from tracker.models.models import MAX_TITLE", set()),
+        ("from pydantic import Field", set()),
+        ("import tracker_mcp.client", set()),
+    ],
+)
+def test_tracker_dependencies_are_the_imports_outside_common_and_models(source, expected):
+    assert _tracker_dependencies(ast.parse(source)) - {"tracker"} == expected
+
+
+def test_schemas_depend_on_no_db_and_no_service():
+    schemas = {
+        name: tree for name, tree in _modules().items() if name.endswith("/schemas.py")
+    }
+
+    assert len(schemas) > 5
+    assert {
+        name: sorted(_tracker_dependencies(tree))
+        for name, tree in schemas.items()
+        if _tracker_dependencies(tree)
+    } == {}
+    assert [name for name, tree in schemas.items() if _uses_table_models(tree)] == []
+
+
+# The ternaries written before the rule: a fix removes its entry, a new one fails.
+KNOWN_TERNARIES = {
+    "tracker/api/v1/auth.py": 1,
+    "tracker/api/v1/notes.py": 1,
+    "tracker/auth/cookies.py": 1,
+    "tracker/auth/middleware.py": 1,
+    "tracker/auth/sessions.py": 1,
+    "tracker/common/manticoresearch.py": 6,
+    "tracker/common/pagination.py": 5,
+    "tracker/main.py": 2,
+    "tracker/notes/db.py": 3,
+    "tracker/reading_log/db.py": 1,
+    "tracker_mcp/client.py": 1,
+    "tracker_mcp/server.py": 1,
+    "tracker_mcp/tools/cards.py": 1,
+    "tracker_mcp/tools/materials.py": 4,
+    "tracker_mcp/tools/notes.py": 6,
+    "tracker_mcp/tools/params.py": 1,
+    "tracker_mcp/tools/reading_log.py": 3,
+    "tests/integration/factories.py": 1,
+    "tests/integration/test_manticoresearch.py": 1,
+    "tests/integration/test_materials_db.py": 1,
+    "tests/integration/test_pagination_materials.py": 7,
+    "tests/integration/test_pagination_notes.py": 3,
+    "tests/unit/api/factories.py": 1,
+    "tests/unit/api/test_notes.py": 1,
+    "tests/unit/auth/test_middleware.py": 1,
+    "tests/unit/auth/test_tokens.py": 1,
+    "tests/unit/cards/test_cards.py": 1,
+    "tests/unit/common/test_manticoresearch.py": 1,
+    "tests/unit/common/test_pagination.py": 2,
+    "tests/unit/materials/test_parsers.py": 2,
+    "tests/unit/notes/conftest.py": 1,
+    "tests/unit/notes/test_db_statements.py": 3,
+    "tests/unit/reading_log/test_log_db.py": 1,
+    "tests/unit/test_architecture.py": 1,
+    "tests/unit/tracker_mcp/conftest.py": 1,
+    "tests/unit/tracker_mcp/test_client.py": 1,
+    "tests/unit/tracker_mcp/test_tools.py": 1,
+}
+
+
+def _ternaries(tree: ast.AST) -> int:
+    return sum(isinstance(node, ast.IfExp) for node in ast.walk(tree))
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("x = 1 if flag else 2", 1),
+        ("f(a if b else c, d if e else g)", 2),
+        ("x = [item for item in items if item]", 0),
+        ("if flag:\n    x = 1\nelse:\n    x = 2", 0),
+        ("x = flag and 1 or 2", 0),
+    ],
+)
+def test_ternaries_are_counted(source, expected):
+    assert _ternaries(ast.parse(source)) == expected
+
+
+def test_python_has_no_new_ternaries():
+    paths = [
+        path
+        for package in ("tracker", "tracker_mcp", "tests")
+        for path in sorted((ROOT / package).rglob("*.py"))
+    ]
+    found = {
+        path.relative_to(ROOT).as_posix(): _ternaries(ast.parse(path.read_text()))
+        for path in paths
+    }
+
+    assert len(paths) > 150
+    assert {name: count for name, count in found.items() if count} == KNOWN_TERNARIES
 
 
 def test_the_mcp_server_does_not_import_the_tracker():

@@ -1,7 +1,6 @@
 import asyncio
 import datetime as dt
-from collections.abc import Callable, Coroutine
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks
 from fastapi.params import Depends
@@ -13,18 +12,15 @@ from tracker.reading_log import (
     db as logs_db,
     statistics,
 )
-from tracker.system import analytics, db, schemas, trends
+from tracker.system import analytics, db, schemas
 
 
-TREND_STATISTICS: dict[
-    schemas.TrendKind,
-    Callable[..., Coroutine[Any, Any, trends.SpanStatistics]],
-] = {
-    schemas.TrendKind.reading: trends.get_span_reading_statistics,
-    schemas.TrendKind.notes: trends.get_span_notes_statistics,
-    schemas.TrendKind.completed_materials: trends.get_span_completed_materials_statistics,
-    schemas.TrendKind.repeated_materials: trends.get_span_repeated_materials_statistics,
-    schemas.TrendKind.outlined_materials: trends.get_span_outlined_materials_statistics,
+TREND_READERS: dict[schemas.TrendKind, analytics.AmountsReader] = {
+    schemas.TrendKind.reading: db.get_pages_by_day,
+    schemas.TrendKind.notes: db.get_notes_by_day,
+    schemas.TrendKind.completed_materials: db.get_completed_materials_by_day,
+    schemas.TrendKind.repeated_materials: db.get_repeated_materials_by_day,
+    schemas.TrendKind.outlined_materials: db.get_outlined_materials_by_day,
 }
 
 
@@ -45,25 +41,17 @@ async def _completion_days(kind: schemas.TrendKind) -> set[dt.date]:
     }
 
 
-@router.get("/analytics/overview", response_model=analytics.Overview)
+@router.get("/analytics/overview", response_model=schemas.GetOverviewResponse)
 async def get_analytics_overview():
-    async with asyncio.TaskGroup() as tg:
-        pages_task = tg.create_task(db.get_pages_by_day())
-        notes_task = tg.create_task(db.get_notes_by_day())
-        outline_ready_task = tg.create_task(db.count_outline_ready())
-
-    return analytics.build_overview(
-        pages=pages_task.result(),
-        notes=notes_task.result(),
-        outline_ready=outline_ready_task.result(),
-        today=database.utc_today(),
-    )
+    return await analytics.get_overview(today=database.utc_today())
 
 
 @router.get("/analytics/trend", response_model=schemas.GetTrendResponse)
 async def get_analytics_trend(r: Annotated[schemas.GetTrendRequest, Depends()]):
     async with asyncio.TaskGroup() as tg:
-        stat_task = tg.create_task(TREND_STATISTICS[r.kind](span_size=r.last_days))
+        stat_task = tg.create_task(
+            analytics.get_span_statistics(TREND_READERS[r.kind], span_size=r.last_days),
+        )
         completion_days_task = tg.create_task(_completion_days(r.kind))
     stat, completion_days = stat_task.result(), completion_days_task.result()
 
@@ -84,7 +72,7 @@ async def get_analytics_trend(r: Annotated[schemas.GetTrendRequest, Depends()]):
 async def get_analytics_total_read(
     r: Annotated[schemas.GetTotalReadRequest, Depends()],
 ):
-    return await trends.get_span_total_read_statistics(span_size=r.last_days)
+    return await analytics.get_span_total_read_statistics(span_size=r.last_days)
 
 
 @router.get(

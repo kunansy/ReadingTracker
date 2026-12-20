@@ -3,7 +3,8 @@ import datetime
 import pytest
 from pydantic import ValidationError
 
-from tracker.system import analytics
+from tracker.common import database
+from tracker.system import analytics, db
 
 
 D = datetime.date
@@ -127,60 +128,107 @@ class TestProjectMonthRest:
         assert analytics.project_month_rest([7, 0, 0], today=TODAY) == 37
 
 
-class TestBestMonth:
-    def test_no_days_give_no_month(self):
-        assert analytics._best_month({}) is None
-
-    def test_days_are_summed_per_month(self):
-        by_day = {
-            D(2024, 1, 31): 2,
-            D(2024, 2, 1): 2,
-            D(2024, 2, 29): 3,
-            D(2023, 2, 10): 4,
-        }
-
-        assert analytics._best_month(by_day) == analytics.MonthRecord(
-            month=D(2024, 2, 1),
-            amount=5,
-        )
-
-    @pytest.mark.parametrize(
-        "days",
-        [
-            [D(2024, 3, 1), D(2023, 11, 5), D(2024, 1, 9)],
-            [D(2024, 1, 9), D(2024, 3, 1), D(2023, 11, 5)],
-        ],
-        ids=["latest-first", "earliest-last"],
-    )
-    def test_the_earliest_of_equal_months_wins(self, days):
-        by_day = dict.fromkeys(days, 3)
-
-        assert analytics._best_month(by_day) == analytics.MonthRecord(
-            month=D(2023, 11, 1),
-            amount=3,
-        )
-
-
-class TestThisMonth:
-    def test_only_days_of_the_month_of_today_are_summed(self):
+class TestSumThisMonth:
+    def test_only_days_of_the_month_up_to_today_are_summed(self):
         by_day = {
             D(2024, 2, 29): 100,
             D(2024, 3, 1): 1,
             D(2024, 3, 15): 2,
-            D(2024, 3, 31): 4,
-            D(2024, 4, 1): 100,
+            D(2024, 3, 16): 100,
             D(2023, 3, 15): 100,
         }
 
-        assert analytics._this_month(by_day, TODAY) == 7
+        assert analytics._sum_this_month(by_day, today=TODAY) == 3
 
     def test_no_days_sum_to_zero(self):
-        assert analytics._this_month({}, TODAY) == 0
+        assert analytics._sum_this_month({}, today=TODAY) == 0
 
 
-class TestBuildOverview:
-    def test_empty_tracker(self):
-        overview = analytics.build_overview(pages={}, notes={}, outline_ready=0, today=TODAY)
+class TestRecentStart:
+    @pytest.mark.parametrize(
+        ("today", "start"),
+        [
+            (D(2024, 3, 15), D(2024, 2, 15)),
+            (D(2024, 3, 30), D(2024, 3, 1)),
+            (D(2024, 3, 31), D(2024, 3, 1)),
+            (D(2024, 3, 1), D(2024, 2, 1)),
+            (D(2024, 1, 10), D(2023, 12, 12)),
+        ],
+        ids=["window", "day-30", "day-31", "first-day", "year-border"],
+    )
+    def test_range_covers_the_month_and_the_pace_window(self, today, start):
+        assert analytics._recent_start(today) == start
+
+
+class TestPaceWindow:
+    def test_nothing_read_gives_no_window(self):
+        assert analytics._pace_window({}, first_day=None, today=TODAY) == []
+
+    def test_window_starts_at_the_first_session(self):
+        by_day = {D(2024, 3, 13): 30, D(2024, 3, 15): 10}
+
+        window = analytics._pace_window(by_day, first_day=D(2024, 3, 13), today=TODAY)
+
+        assert window == [10, 0, 30]
+
+    def test_window_is_not_longer_than_30_days(self):
+        window = analytics._pace_window({}, first_day=D(2023, 1, 1), today=TODAY)
+
+        assert window == [0] * 30
+
+    def test_a_first_session_after_today_keeps_the_day_of_today(self):
+        window = analytics._pace_window({}, first_day=D(2024, 3, 16), today=TODAY)
+
+        assert window == [0]
+
+
+def _in_range(by_day, from_date, to_date):
+    return {day: amount for day, amount in by_day.items() if from_date <= day <= to_date}
+
+
+def _totals(by_day) -> db.ActivityTotals:
+    return db.ActivityTotals(
+        total=sum(by_day.values()),
+        active_days=len(by_day),
+        first_day=min(by_day, default=None),
+    )
+
+
+@pytest.fixture
+def tracker(mocker):
+    """Replace the reads of the overview with reads of the given days."""
+
+    def fill(*, pages=None, notes=None, best_notes_month=None, outline_ready=0):
+        pages, notes = pages or {}, notes or {}
+
+        async def get_pages_by_day(*, from_date, to_date):
+            return _in_range(pages, from_date, to_date)
+
+        async def get_notes_by_day(*, from_date, to_date):
+            return _in_range(notes, from_date, to_date)
+
+        results = {
+            "get_pages_totals": mocker.AsyncMock(return_value=_totals(pages)),
+            "get_notes_totals": mocker.AsyncMock(return_value=_totals(notes)),
+            "get_pages_by_day": mocker.AsyncMock(side_effect=get_pages_by_day),
+            "get_notes_by_day": mocker.AsyncMock(side_effect=get_notes_by_day),
+            "list_reading_days": mocker.AsyncMock(return_value=list(pages)),
+            "list_note_days": mocker.AsyncMock(return_value=list(notes)),
+            "get_best_notes_month": mocker.AsyncMock(return_value=best_notes_month),
+            "count_outline_ready": mocker.AsyncMock(return_value=outline_ready),
+        }
+        return {
+            name: mocker.patch.object(db, name, mock) for name, mock in results.items()
+        }
+
+    return fill
+
+
+class TestGetOverview:
+    async def test_empty_tracker(self, tracker):
+        tracker()
+
+        overview = await analytics.get_overview(today=TODAY)
 
         assert overview.model_dump() == {
             "today": TODAY,
@@ -198,26 +246,36 @@ class TestBuildOverview:
             "active_days": 0,
         }
 
-    def test_days_before_the_first_session_do_not_dilute_the_pace(self):
-        pages = {D(2024, 3, 13): 30, D(2024, 3, 14): 30, D(2024, 3, 15): 30}
+    async def test_recent_days_are_read_from_the_window_start_to_today(self, tracker):
+        mocks = tracker()
 
-        overview = analytics.build_overview(
-            pages=pages, notes={}, outline_ready=0, today=TODAY
-        )
+        await analytics.get_overview(today=TODAY)
+
+        for name in ("get_pages_by_day", "get_notes_by_day"):
+            mocks[name].assert_awaited_once_with(from_date=D(2024, 2, 15), to_date=TODAY)
+        for name in mocks.keys() - {"get_pages_by_day", "get_notes_by_day"}:
+            mocks[name].assert_awaited_once_with()
+
+    async def test_days_before_the_first_session_do_not_dilute_the_pace(self, tracker):
+        tracker(pages={D(2024, 3, 13): 30, D(2024, 3, 14): 30, D(2024, 3, 15): 30})
+
+        overview = await analytics.get_overview(today=TODAY)
 
         # 3 tracked days, all active: 30 a day for the 16 days left
         assert overview.projected_pages == 480
 
-    def test_a_session_dated_after_today_keeps_the_window_of_today(self):
-        pages = {TODAY + datetime.timedelta(days=1): 30}
+    async def test_a_session_dated_after_today_is_not_in_the_numbers_of_today(
+        self, tracker
+    ):
+        tracker(pages={TODAY + datetime.timedelta(days=1): 30})
 
-        overview = analytics.build_overview(
-            pages=pages, notes={}, outline_ready=0, today=TODAY
-        )
+        overview = await analytics.get_overview(today=TODAY)
 
         assert overview.projected_pages == 0
+        assert overview.pages_this_month == 0
+        assert overview.reading_streak == analytics.Streak(current=0, longest=1)
 
-    def test_overview_of_pages_and_notes(self):
+    async def test_overview_of_pages_and_notes(self, tracker):
         pages = {
             D(2023, 12, 31): 100,
             D(2024, 2, 14): 40,
@@ -232,13 +290,10 @@ class TestBuildOverview:
             D(2024, 3, 12): 2,
             D(2024, 3, 14): 1,
         }
+        best_month = db.MonthAmount(month=D(2024, 1, 1), amount=7)
+        tracker(pages=pages, notes=notes, best_notes_month=best_month, outline_ready=3)
 
-        overview = analytics.build_overview(
-            pages=pages,
-            notes=notes,
-            outline_ready=3,
-            today=TODAY,
-        )
+        overview = await analytics.get_overview(today=TODAY)
 
         assert overview.model_dump() == {
             "today": TODAY,
@@ -257,27 +312,40 @@ class TestBuildOverview:
             "active_days": 6,
         }
 
-    def test_pace_window_is_the_30_days_ending_today(self):
-        # 2024-02-15 is the first day of the window, 2024-02-14 is outside it
-        inside = analytics.build_overview(
-            pages={D(2024, 2, 15): 30},
-            notes={},
-            outline_ready=0,
-            today=TODAY,
-        )
-        outside = analytics.build_overview(
-            pages={D(2024, 2, 14): 30},
-            notes={},
-            outline_ready=0,
-            today=TODAY,
-        )
+    @pytest.mark.parametrize(
+        ("day", "projected"),
+        [(D(2024, 2, 15), 16), (D(2024, 2, 14), 0)],
+        ids=["first-day-of-the-window", "day-before-the-window"],
+    )
+    async def test_pace_window_is_the_30_days_ending_today(self, tracker, day, projected):
+        tracker(pages={day: 30})
 
-        assert inside.projected_pages == 16
-        assert outside.projected_pages == 0
+        overview = await analytics.get_overview(today=TODAY)
 
-    def test_negative_outline_ready_is_rejected(self):
+        assert overview.projected_pages == projected
+
+    async def test_month_longer_than_the_window_is_summed_whole(self, tracker):
+        today = D(2024, 3, 31)
+        tracker(pages={D(2024, 3, 1): 5, D(2024, 3, 31): 7, D(2024, 2, 29): 100})
+
+        overview = await analytics.get_overview(today=today)
+
+        assert overview.pages_this_month == 12
+
+    async def test_negative_outline_ready_is_rejected(self, tracker):
+        tracker(outline_ready=-1)
+
         with pytest.raises(ValidationError, match="outline_ready"):
-            analytics.build_overview(pages={}, notes={}, outline_ready=-1, today=TODAY)
+            await analytics.get_overview(today=TODAY)
+
+    async def test_a_failed_read_fails_the_overview(self, tracker):
+        mocks = tracker()
+        mocks["list_note_days"].side_effect = database.DatabaseException("lost")
+
+        with pytest.raises(ExceptionGroup) as error:
+            await analytics.get_overview(today=TODAY)
+
+        assert error.group_contains(database.DatabaseException, match="lost")
 
 
 def test_pace_window_is_30_days():

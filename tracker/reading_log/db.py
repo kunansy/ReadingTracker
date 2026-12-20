@@ -2,6 +2,7 @@ import asyncio
 import datetime as dt
 from collections import defaultdict
 from collections.abc import AsyncGenerator
+from decimal import Decimal
 from uuid import UUID
 
 import sqlalchemy.sql as sa
@@ -10,7 +11,7 @@ from tracker.common import database, pagination, sort_keys
 from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
 from tracker.materials import db as materials_db
-from tracker.models import models
+from tracker.models import enums, models
 
 
 class LogRecord(CustomBaseModel):
@@ -332,3 +333,132 @@ async def records_sum(
 
     async with database.session() as ses:
         return await ses.scalar(stmt) or 0
+
+
+class LogTotals(CustomBaseModel):
+    started_at: dt.date
+    finished_at: dt.date
+    # days with something read
+    active_days: int
+    # of the records, the empty ones included
+    median: float
+
+
+class TypeTotals(CustomBaseModel):
+    pages: int
+    mean_per_day: Decimal
+
+
+def _amounts_by_day_and_type() -> sa.expression.CTE:
+    return (
+        sa.select(
+            models.Materials.c.material_type,
+            models.ReadingLog.c.date,
+            sa.func.sum(models.ReadingLog.c.count).label("sum"),
+        )
+        .join(
+            models.ReadingLog,
+            models.ReadingLog.c.material_id == models.Materials.c.material_id,
+        )
+        .group_by(models.ReadingLog.c.date, models.Materials.c.material_type)
+    ).cte("by_date")
+
+
+async def get_means() -> enums.MEANS:
+    """Mean read pages, articles, seen lectures, listen audiobooks ect."""
+    by_date = _amounts_by_day_and_type()
+    stmt = sa.select(
+        by_date.c.material_type,
+        sa.func.avg(by_date.c.sum).label("cnt"),
+    ).group_by(by_date.c.material_type)
+
+    async with database.session() as ses:
+        return {
+            row.material_type: round(row.cnt, 2)
+            for row in (await ses.execute(stmt)).all()
+        }
+
+
+async def contains(*, material_id: UUID) -> bool:
+    stmt = (
+        sa.select(sa.func.count(1) >= 1)  # type: ignore[arg-type]
+        .select_from(models.ReadingLog)
+        .where(models.ReadingLog.c.material_id == material_id)
+    )
+
+    async with database.session() as ses:
+        return await ses.scalar(stmt) or False
+
+
+async def get_max_record(*, material_id: UUID | None = None) -> database.MinMax | None:
+    stmt = (
+        sa.select(models.ReadingLog, models.Materials.c.title.label("material_title"))
+        .join(
+            models.Materials,
+            models.ReadingLog.c.material_id == models.Materials.c.material_id,
+        )
+        .order_by(models.ReadingLog.c.count.desc())
+        .limit(1)
+    )
+    if material_id:
+        stmt = stmt.where(models.ReadingLog.c.material_id == material_id)
+
+    async with database.session() as ses:
+        row = (await ses.execute(stmt)).first()
+
+    if not row:
+        return None
+    return database.MinMax.model_validate(row, from_attributes=True)
+
+
+async def get_log_totals() -> LogTotals | None:
+    """Borders, active days and the median record of the log, None while it is empty."""
+    stmt = sa.select(
+        sa.func.min(models.ReadingLog.c.date).label("started_at"),
+        sa.func.max(models.ReadingLog.c.date).label("finished_at"),
+        sa.func.count(sa.distinct(models.ReadingLog.c.date))
+        .filter(models.ReadingLog.c.count != 0)
+        .label("active_days"),
+        sa.func.percentile_cont(0.5)
+        .within_group(models.ReadingLog.c.count)
+        .label("median"),
+    )
+
+    async with database.session() as ses:
+        row = (await ses.execute(stmt)).one()
+
+    if row.started_at is None:
+        return None
+    return LogTotals.model_validate(row, from_attributes=True)
+
+
+async def get_type_totals() -> dict[enums.MaterialTypesEnum, TypeTotals]:
+    """Everything read and the mean of a day with reading, by material type."""
+    by_date = _amounts_by_day_and_type()
+    stmt = sa.select(
+        by_date.c.material_type,
+        sa.func.sum(by_date.c.sum).label("pages"),
+        sa.func.avg(by_date.c.sum).label("mean_per_day"),
+    ).group_by(by_date.c.material_type)
+
+    async with database.session() as ses:
+        rows = (await ses.execute(stmt)).all()
+
+    totals = {}
+    for row in rows:
+        mean_per_day = round(row.mean_per_day, 2)
+        totals[row.material_type] = TypeTotals(pages=row.pages, mean_per_day=mean_per_day)
+    return totals
+
+
+async def get_completed_counts() -> dict[enums.MaterialTypesEnum, int]:
+    stmt = (
+        sa.select(models.Materials.c.material_type, sa.func.count(1).label("cnt"))
+        .where(models.MATERIAL_IS_COMPLETED)
+        .group_by(models.Materials.c.material_type)
+    )
+
+    async with database.session() as ses:
+        rows = (await ses.execute(stmt)).all()
+
+    return {row.material_type: row.cnt for row in rows}

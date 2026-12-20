@@ -12,7 +12,7 @@ from tracker.common.sort_keys import SEPARATOR
 from tracker.materials import db
 from tracker.models import enums
 from tracker.notes import db as notes_db
-from tracker.reading_log import statistics
+from tracker.reading_log import db as logs_db, statistics
 
 
 def _log_stat(material_id=None, **overrides) -> statistics.LogStatistics:
@@ -328,10 +328,10 @@ async def test_materials_statistics_of_no_materials(statistics_sources):
     statistics_sources.materials_stat.assert_awaited_once_with(set())
 
 
-async def test_get_means_delegates_to_reading_log_statistics(mocker):
+async def test_get_means_delegates_to_the_reading_log(mocker):
     means = {enums.MaterialTypesEnum.lecture: Decimal("12.5")}
     get_means = mocker.patch.object(
-        statistics,
+        logs_db,
         "get_means",
         mocker.AsyncMock(return_value=means),
     )

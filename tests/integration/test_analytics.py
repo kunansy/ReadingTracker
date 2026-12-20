@@ -8,7 +8,10 @@ from tests.integration import factories, helpers
 from tracker.materials import db as materials_db
 from tracker.models import enums, models
 from tracker.notes import db as notes_db
-from tracker.system import trends
+from tracker.system import (
+    analytics,
+    db as system_db,
+)
 
 
 SPAN_SIZE = 7
@@ -16,20 +19,24 @@ FIRST_DAY = helpers.day(-6)
 LAST_DAY = helpers.day(0)
 DAY_BEFORE = helpers.day(-7)
 DAY_AFTER = helpers.day(1)
-SPAN = trends.TimeSpan(start=FIRST_DAY, stop=LAST_DAY, span_size=SPAN_SIZE)
-ONE_DAY_SPAN = trends.TimeSpan(start=LAST_DAY, stop=LAST_DAY, span_size=1)
+SPAN = analytics.TimeSpan(start=FIRST_DAY, stop=LAST_DAY, span_size=SPAN_SIZE)
+ONE_DAY_SPAN = analytics.TimeSpan(start=LAST_DAY, stop=LAST_DAY, span_size=1)
 
 
 pytestmark = pytest.mark.usefixtures("frozen_clock")
+
+
+async def _read(read, span: analytics.TimeSpan) -> dict[datetime.date, int]:
+    return await read(from_date=span.start, to_date=span.stop)
 
 
 def _days(
     amounts: dict[datetime.date, int],
     *,
     size: int = SPAN_SIZE,
-) -> list[trends.DayStatistics]:
+) -> list[analytics.DayStatistics]:
     return [
-        trends.DayStatistics(
+        analytics.DayStatistics(
             date=helpers.day(offset),
             amount=amounts.get(helpers.day(offset), 0),
         )
@@ -79,7 +86,7 @@ READING_IN_SPAN = {FIRST_DAY: 10, helpers.day(-3): 25, LAST_DAY: 7}
 async def test_reading_statistics_sum_the_log_per_day_inside_the_inclusive_span():
     await _seed_reading_log()
 
-    stat = await trends._calculate_span_reading_statistics(SPAN)
+    stat = await _read(system_db.get_pages_by_day, SPAN)
 
     assert stat == READING_IN_SPAN
 
@@ -87,7 +94,7 @@ async def test_reading_statistics_sum_the_log_per_day_inside_the_inclusive_span(
 async def test_reading_statistics_of_a_one_day_span():
     await _seed_reading_log()
 
-    assert await trends._calculate_span_reading_statistics(ONE_DAY_SPAN) == {LAST_DAY: 7}
+    assert await _read(system_db.get_pages_by_day, ONE_DAY_SPAN) == {LAST_DAY: 7}
 
 
 async def _seed_notes() -> None:
@@ -108,7 +115,7 @@ NOTES_IN_SPAN = {FIRST_DAY: 1, helpers.day(-2): 2, LAST_DAY: 1}
 async def test_notes_statistics_count_live_notes_per_day_inside_the_inclusive_span():
     await _seed_notes()
 
-    assert await trends._calculate_span_notes_statistics(SPAN) == NOTES_IN_SPAN
+    assert await _read(system_db.get_notes_by_day, SPAN) == NOTES_IN_SPAN
 
 
 async def _seed_completed_materials() -> None:
@@ -128,7 +135,7 @@ COMPLETED_IN_SPAN = {FIRST_DAY: 1, helpers.day(-1): 2, LAST_DAY: 1}
 async def test_completed_materials_statistics_count_completions_per_day_inside_the_span():
     await _seed_completed_materials()
 
-    stat = await trends._calculate_span_completed_materials_statistics(SPAN)
+    stat = await _read(system_db.get_completed_materials_by_day, SPAN)
 
     assert stat == COMPLETED_IN_SPAN
 
@@ -166,7 +173,7 @@ REPEATS_IN_SPAN = {FIRST_DAY: 1, helpers.day(-4): 3, LAST_DAY: 1}
 async def test_repeated_materials_statistics_count_repeats_per_day_inside_the_span():
     await _seed_repeats()
 
-    stat = await trends._calculate_span_repeated_materials_statistics(SPAN)
+    stat = await _read(system_db.get_repeated_materials_by_day, SPAN)
 
     assert stat == REPEATS_IN_SPAN
 
@@ -208,23 +215,23 @@ OUTLINED_IN_SPAN = {FIRST_DAY: 1, helpers.day(-5): 3, LAST_DAY: 1}
 async def test_outlined_materials_statistics_use_the_last_note_inside_the_span():
     await _seed_outlined_materials()
 
-    stat = await trends._calculate_span_outlined_materials_statistics(SPAN)
+    stat = await _read(system_db.get_outlined_materials_by_day, SPAN)
 
     assert stat == OUTLINED_IN_SPAN
 
 
 SPAN_STATISTICS = [
-    trends._calculate_span_reading_statistics,
-    trends._calculate_span_notes_statistics,
-    trends._calculate_span_completed_materials_statistics,
-    trends._calculate_span_repeated_materials_statistics,
-    trends._calculate_span_outlined_materials_statistics,
+    system_db.get_pages_by_day,
+    system_db.get_notes_by_day,
+    system_db.get_completed_materials_by_day,
+    system_db.get_repeated_materials_by_day,
+    system_db.get_outlined_materials_by_day,
 ]
 
 
 @pytest.mark.parametrize("calculate", SPAN_STATISTICS, ids=lambda fn: fn.__name__)
 async def test_span_statistics_on_an_empty_database_are_empty(calculate):
-    assert await calculate(SPAN) == {}
+    assert await _read(calculate, SPAN) == {}
 
 
 @pytest.mark.parametrize("calculate", SPAN_STATISTICS, ids=lambda fn: fn.__name__)
@@ -240,7 +247,7 @@ async def test_span_statistics_ignore_rows_outside_the_span(calculate):
             repeated_at=helpers.at(date, 12),
         )
 
-    assert await calculate(SPAN) == {}
+    assert await _read(calculate, SPAN) == {}
 
 
 
@@ -264,9 +271,9 @@ COURSE = enums.MaterialTypesEnum.course
 async def test_span_total_read_accumulates_per_type_from_everything_read_before_the_span():
     await _seed_reading_log()
 
-    total = await trends._calculate_span_total_read(span=SPAN)
+    total = await system_db.get_total_read(start=SPAN.start, stop=SPAN.stop)
 
-    assert total == trends.TotalRead(
+    assert total == system_db.TotalRead(
         dates=SPAN_DATES,
         series={
             ARTICLE: [0, 0, 0, 5, 5, 5, 12],
@@ -289,7 +296,7 @@ async def test_span_total_read_sums_materials_of_one_type_and_records_of_one_day
     ]:
         await _log(material_id, date, count)
 
-    total = await trends._calculate_span_total_read(span=SPAN)
+    total = await system_db.get_total_read(start=SPAN.start, stop=SPAN.stop)
 
     assert total.series == {BOOK: [303, 303, 303, 303, 303, 307, 315]}
 
@@ -298,7 +305,7 @@ async def test_span_total_read_keeps_a_type_read_only_before_the_span():
     course = await factories.start_material(material_type=COURSE)
     await _log(course, DAY_BEFORE, 40)
 
-    total = await trends._calculate_span_total_read(span=SPAN)
+    total = await system_db.get_total_read(start=SPAN.start, stop=SPAN.stop)
 
     assert total.series == {COURSE: [40] * 7}
 
@@ -308,16 +315,16 @@ async def test_span_total_read_omits_types_read_only_after_the_span_or_never():
     await factories.start_material(material_type=ARTICLE)
     await _log(book, DAY_AFTER, 40)
 
-    total = await trends._calculate_span_total_read(span=SPAN)
+    total = await system_db.get_total_read(start=SPAN.start, stop=SPAN.stop)
 
-    assert total == trends.TotalRead(dates=SPAN_DATES, series={})
+    assert total == system_db.TotalRead(dates=SPAN_DATES, series={})
 
 
 async def test_span_total_read_omits_a_type_with_only_zero_counts():
     book = await factories.start_material(material_type=BOOK)
     await _log(book, FIRST_DAY, 0)
 
-    total = await trends._calculate_span_total_read(span=SPAN)
+    total = await system_db.get_total_read(start=SPAN.start, stop=SPAN.stop)
 
     assert total.series == {}
 
@@ -327,43 +334,43 @@ async def test_span_total_read_skips_logs_of_a_missing_material():
     await _log(book, LAST_DAY, 3)
     await _log(uuid.uuid4(), LAST_DAY, 500)
 
-    total = await trends._calculate_span_total_read(span=ONE_DAY_SPAN)
+    total = await system_db.get_total_read(start=ONE_DAY_SPAN.start, stop=ONE_DAY_SPAN.stop)
 
-    assert total == trends.TotalRead(dates=[LAST_DAY], series={BOOK: [3]})
+    assert total == system_db.TotalRead(dates=[LAST_DAY], series={BOOK: [3]})
 
 
 async def test_span_total_read_of_a_one_day_span():
     await _seed_reading_log()
 
-    total = await trends._calculate_span_total_read(span=ONE_DAY_SPAN)
+    total = await system_db.get_total_read(start=ONE_DAY_SPAN.start, stop=ONE_DAY_SPAN.stop)
 
-    assert total == trends.TotalRead(
+    assert total == system_db.TotalRead(
         dates=[LAST_DAY],
         series={ARTICLE: [12], BOOK: [1030]},
     )
 
 
 async def test_span_total_read_on_an_empty_database_has_no_series():
-    total = await trends._calculate_span_total_read(span=SPAN)
+    total = await system_db.get_total_read(start=SPAN.start, stop=SPAN.stop)
 
-    assert total == trends.TotalRead(dates=SPAN_DATES, series={})
+    assert total == system_db.TotalRead(dates=SPAN_DATES, series={})
 
 
 WRAPPERS = {
-    "reading": (trends.get_span_reading_statistics, _seed_reading_log, READING_IN_SPAN),
-    "notes": (trends.get_span_notes_statistics, _seed_notes, NOTES_IN_SPAN),
+    "reading": (system_db.get_pages_by_day, _seed_reading_log, READING_IN_SPAN),
+    "notes": (system_db.get_notes_by_day, _seed_notes, NOTES_IN_SPAN),
     "completed": (
-        trends.get_span_completed_materials_statistics,
+        system_db.get_completed_materials_by_day,
         _seed_completed_materials,
         COMPLETED_IN_SPAN,
     ),
     "repeated": (
-        trends.get_span_repeated_materials_statistics,
+        system_db.get_repeated_materials_by_day,
         _seed_repeats,
         REPEATS_IN_SPAN,
     ),
     "outlined": (
-        trends.get_span_outlined_materials_statistics,
+        system_db.get_outlined_materials_by_day,
         _seed_outlined_materials,
         OUTLINED_IN_SPAN,
     ),
@@ -375,7 +382,7 @@ async def test_get_span_statistics_cover_the_days_up_to_today(name):
     get_statistics, seed, expected = WRAPPERS[name]
     await seed()
 
-    stat = await get_statistics(span_size=SPAN_SIZE)
+    stat = await analytics.get_span_statistics(get_statistics, span_size=SPAN_SIZE)
 
     assert stat.span_size == SPAN_SIZE
     assert stat.data == _days(expected)
@@ -389,16 +396,16 @@ async def test_get_span_statistics_of_one_day_is_today_only(name):
     get_statistics, seed, expected = WRAPPERS[name]
     await seed()
 
-    stat = await get_statistics(span_size=1)
+    stat = await analytics.get_span_statistics(get_statistics, span_size=1)
 
-    assert stat.data == [trends.DayStatistics(date=LAST_DAY, amount=expected[LAST_DAY])]
+    assert stat.data == [analytics.DayStatistics(date=LAST_DAY, amount=expected[LAST_DAY])]
 
 
 @pytest.mark.parametrize("name", WRAPPERS)
 async def test_get_span_statistics_on_an_empty_database_are_all_zero(name):
     get_statistics, _, _ = WRAPPERS[name]
 
-    stat = await get_statistics(span_size=3)
+    stat = await analytics.get_span_statistics(get_statistics, span_size=3)
 
     assert stat.data == _days({}, size=3)
     assert stat.total == 0
@@ -412,40 +419,40 @@ async def test_get_span_statistics_on_an_empty_database_are_all_zero(name):
 async def test_get_span_statistics_reject_an_empty_span(name):
     get_statistics, _, _ = WRAPPERS[name]
 
-    with pytest.raises(trends.TrendException, match="Start is better than stop"):
-        await get_statistics(span_size=0)
+    with pytest.raises(analytics.TrendException, match="Start is better than stop"):
+        await analytics.get_span_statistics(get_statistics, span_size=0)
 
 
 async def test_get_span_reading_statistics_derives_the_aggregates():
     await _seed_reading_log()
 
-    stat = await trends.get_span_reading_statistics(span_size=SPAN_SIZE)
+    stat = await analytics.get_span_statistics(system_db.get_pages_by_day, span_size=SPAN_SIZE)
 
     assert (stat.total, stat.active_days) == (42, 3)
     assert (stat.mean, stat.median, stat.typical_day) == (Decimal("6.00"), 0, 10)
-    assert stat.best_day == trends.DayStatistics(date=helpers.day(-3), amount=25)
+    assert stat.best_day == analytics.DayStatistics(date=helpers.day(-3), amount=25)
 
 
 async def test_get_span_total_read_statistics_covers_the_days_up_to_today():
     await _seed_reading_log()
 
-    total = await trends.get_span_total_read_statistics(span_size=3)
+    total = await analytics.get_span_total_read_statistics(span_size=3)
 
-    assert total == trends.TotalRead(
+    assert total == system_db.TotalRead(
         dates=[helpers.day(-2), helpers.day(-1), helpers.day(0)],
         series={ARTICLE: [5, 5, 12], BOOK: [1030, 1030, 1030]},
     )
 
 
 async def test_get_span_total_read_statistics_rejects_an_empty_span():
-    with pytest.raises(trends.TrendException, match="Start is better than stop"):
-        await trends.get_span_total_read_statistics(span_size=0)
+    with pytest.raises(analytics.TrendException, match="Start is better than stop"):
+        await analytics.get_span_total_read_statistics(span_size=0)
 
 
 async def test_span_statistics_render_as_text():
     await _seed_reading_log()
 
-    stat = await trends.get_span_reading_statistics(span_size=2)
+    stat = await analytics.get_span_statistics(system_db.get_pages_by_day, span_size=2)
 
     assert str(stat) == f"{helpers.day(-1)}: 0\n{LAST_DAY}: 7"
     assert stat.days == [str(helpers.day(-1)), str(LAST_DAY)]
@@ -455,17 +462,17 @@ async def test_span_statistics_render_as_text():
 
 def test_span_statistics_reject_a_size_that_differs_from_the_data():
     with pytest.raises(
-        trends.TrendException,
+        analytics.TrendException,
         match="Wrong span size: expected=2, found=1",
     ):
-        trends.SpanStatistics(data=_days({}, size=1), span_size=2)
+        analytics.SpanStatistics(data=_days({}, size=1), span_size=2)
 
 
 @pytest.mark.parametrize("edge", ["start", "stop"])
 def test_empty_span_statistics_have_no_edges(edge):
-    stat = trends.SpanStatistics(data=[], span_size=0)
+    stat = analytics.SpanStatistics(data=[], span_size=0)
 
-    with pytest.raises(trends.TrendException, match="Span statistics is empty"):
+    with pytest.raises(analytics.TrendException, match="Span statistics is empty"):
         getattr(stat, edge)
 
 
@@ -473,9 +480,8 @@ def test_time_span_renders_and_iterates_its_inclusive_days():
     assert SPAN.format() == f"{FIRST_DAY}_{LAST_DAY}"
     assert str(SPAN) == f"[{FIRST_DAY}; {LAST_DAY}]"
     assert list(SPAN.iter()) == [helpers.day(offset) for offset in range(-6, 1)]
-    assert list(trends._iterate_over_span(SPAN, size=2)) == [FIRST_DAY, helpers.day(-5)]
 
 
 def test_time_span_rejects_a_size_that_differs_from_the_dates():
-    with pytest.raises(trends.TrendException, match="Wrong span got"):
-        trends.TimeSpan(start=FIRST_DAY, stop=LAST_DAY, span_size=SPAN_SIZE + 1)
+    with pytest.raises(analytics.TrendException, match="Wrong span got"):
+        analytics.TimeSpan(start=FIRST_DAY, stop=LAST_DAY, span_size=SPAN_SIZE + 1)

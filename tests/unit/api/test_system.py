@@ -13,8 +13,9 @@ from tracker.reading_log import (
     statistics,
 )
 from tracker.system import (
+    analytics,
     db as system_db,
-    trends,
+    schemas,
 )
 
 
@@ -31,11 +32,11 @@ TABLES_STAT = {
 }
 
 
-def _span(*amounts: int) -> trends.SpanStatistics:
+def _span(*amounts: int) -> analytics.SpanStatistics:
     first = DAY - datetime.timedelta(days=len(amounts) - 1)
-    return trends.SpanStatistics(
+    return analytics.SpanStatistics(
         data=[
-            trends.DayStatistics(date=first + datetime.timedelta(days=i), amount=amount)
+            analytics.DayStatistics(date=first + datetime.timedelta(days=i), amount=amount)
             for i, amount in enumerate(amounts)
         ],
         span_size=len(amounts),
@@ -109,39 +110,38 @@ LAST_DAYS_ENDPOINTS = [
 
 
 TREND_KINDS = {
-    "reading": "get_span_reading_statistics",
-    "notes": "get_span_notes_statistics",
-    "completed_materials": "get_span_completed_materials_statistics",
-    "repeated_materials": "get_span_repeated_materials_statistics",
-    "outlined_materials": "get_span_outlined_materials_statistics",
+    "reading": "get_pages_by_day",
+    "notes": "get_notes_by_day",
+    "completed_materials": "get_completed_materials_by_day",
+    "repeated_materials": "get_repeated_materials_by_day",
+    "outlined_materials": "get_outlined_materials_by_day",
 }
 
 
-def test_every_trend_kind_reads_its_own_statistics():
+def _reader(kind: str):
+    return system_api.TREND_READERS[schemas.TrendKind(kind)]
+
+
+def test_every_trend_kind_reads_its_own_amounts():
     assert {
-        str(kind): get_statistics.__name__
-        for kind, get_statistics in system_api.TREND_STATISTICS.items()
+        str(kind): read.__name__ for kind, read in system_api.TREND_READERS.items()
     } == TREND_KINDS
 
 
 @pytest.fixture
 def analytics_layer(mocker):
-    """Every db and trends function the analytics endpoints read from."""
+    """Every service and db function the analytics endpoints read from."""
     mocks = {
-        f"trends.{get_statistics}": mocker.patch.dict(
-            system_api.TREND_STATISTICS, {kind: mocker.AsyncMock()}
-        )[kind]
-        for kind, get_statistics in TREND_KINDS.items()
+        f"analytics.{name}": mocker.patch.object(analytics, name, mocker.AsyncMock())
+        for name in (
+            "get_span_statistics",
+            "get_span_total_read_statistics",
+            "get_overview",
+        )
     }
-    mocks["trends.get_span_total_read_statistics"] = mocker.patch.object(
-        trends, "get_span_total_read_statistics", mocker.AsyncMock()
-    )
     mocks |= {
         f"db.{name}": mocker.patch.object(system_db, name, mocker.AsyncMock())
         for name in (
-            "get_pages_by_day",
-            "get_notes_by_day",
-            "count_outline_ready",
             "get_reading_progress",
             "get_outline_share",
             "get_activity_calendar",
@@ -211,17 +211,40 @@ async def test_graphics_endpoints_are_gone(client, path):
     assert response.status_code == 404
 
 
-async def test_overview(client, analytics_layer, frozen_now):
-    analytics_layer["db.get_pages_by_day"].return_value = {
-        datetime.date(2024, 3, 8): 30,
-        datetime.date(2024, 3, 9): 10,
-        datetime.date(2024, 3, 10): 20,
+def _overview(**fields) -> analytics.Overview:
+    empty = {
+        "today": datetime.date(2024, 3, 10),
+        "pages_today": 0,
+        "notes_today": 0,
+        "reading_streak": analytics.Streak(current=0, longest=0),
+        "notes_streak": analytics.Streak(current=0, longest=0),
+        "pages_this_month": 0,
+        "projected_pages": 0,
+        "notes_this_month": 0,
+        "best_notes_month": None,
+        "outline_ready": 0,
+        "total_pages": 0,
+        "total_notes": 0,
+        "active_days": 0,
     }
-    analytics_layer["db.get_notes_by_day"].return_value = {
-        datetime.date(2024, 2, 1): 5,
-        datetime.date(2024, 3, 9): 2,
-    }
-    analytics_layer["db.count_outline_ready"].return_value = 4
+    return analytics.Overview(**empty | fields)
+
+
+@pytest.mark.usefixtures("frozen_now")
+async def test_overview(client, analytics_layer):
+    analytics_layer["analytics.get_overview"].return_value = _overview(
+        pages_today=20,
+        reading_streak=analytics.Streak(current=3, longest=5),
+        notes_streak=analytics.Streak(current=1, longest=2),
+        pages_this_month=60,
+        projected_pages=420,
+        notes_this_month=2,
+        best_notes_month=system_db.MonthAmount(month=datetime.date(2024, 2, 1), amount=5),
+        outline_ready=4,
+        total_pages=60,
+        total_notes=7,
+        active_days=3,
+    )
 
     response = await client.get(f"{BASE}/analytics/overview")
 
@@ -230,10 +253,9 @@ async def test_overview(client, analytics_layer, frozen_now):
         "today": "2024-03-10",
         "pages_today": 20,
         "notes_today": 0,
-        "reading_streak": {"current": 3, "longest": 3},
-        "notes_streak": {"current": 1, "longest": 1},
+        "reading_streak": {"current": 3, "longest": 5},
+        "notes_streak": {"current": 1, "longest": 2},
         "pages_this_month": 60,
-        # median 20 on each of the 3 tracked days, 21 days of March left
         "projected_pages": 420,
         "notes_this_month": 2,
         "best_notes_month": {"month": "2024-02-01", "amount": 5},
@@ -242,16 +264,14 @@ async def test_overview(client, analytics_layer, frozen_now):
         "total_notes": 7,
         "active_days": 3,
     }
-    analytics_layer["db.get_pages_by_day"].assert_awaited_once_with()
-    analytics_layer["db.get_notes_by_day"].assert_awaited_once_with()
-    analytics_layer["db.count_outline_ready"].assert_awaited_once_with()
+    analytics_layer["analytics.get_overview"].assert_awaited_once_with(
+        today=datetime.date(2024, 3, 10),
+    )
 
 
 @pytest.mark.usefixtures("frozen_now")
 async def test_overview_of_an_empty_tracker(client, analytics_layer):
-    analytics_layer["db.get_pages_by_day"].return_value = {}
-    analytics_layer["db.get_notes_by_day"].return_value = {}
-    analytics_layer["db.count_outline_ready"].return_value = 0
+    analytics_layer["analytics.get_overview"].return_value = _overview()
 
     response = await client.get(f"{BASE}/analytics/overview")
 
@@ -264,11 +284,9 @@ async def test_overview_of_an_empty_tracker(client, analytics_layer):
 
 @pytest.mark.usefixtures("frozen_now")
 async def test_overview_reports_a_database_failure_as_json(lenient_client, analytics_layer):
-    analytics_layer["db.get_pages_by_day"].return_value = {}
-    analytics_layer["db.get_notes_by_day"].side_effect = database.DatabaseException(
+    analytics_layer["analytics.get_overview"].side_effect = database.DatabaseException(
         "connection lost"
     )
-    analytics_layer["db.count_outline_ready"].return_value = 0
 
     response = await lenient_client.get(f"{BASE}/analytics/overview")
 
@@ -279,7 +297,7 @@ async def test_overview_reports_a_database_failure_as_json(lenient_client, analy
 async def test_reading_trend_marks_the_days_a_material_was_completed_in(
     client, analytics_layer
 ):
-    analytics_layer["trends.get_span_reading_statistics"].return_value = _span(4, 0, 5)
+    analytics_layer["analytics.get_span_statistics"].return_value = _span(4, 0, 5)
     analytics_layer["get_completion_dates"].return_value = {
         factories.MATERIAL_ID: datetime.datetime(2026, 1, 2, 23, 59),
         factories.OTHER_MATERIAL_ID: datetime.datetime(2025, 12, 31, 10, 0),
@@ -306,11 +324,11 @@ async def test_reading_trend_marks_the_days_a_material_was_completed_in(
         },
     }
     assert _awaited(analytics_layer) == [
-        "trends.get_span_reading_statistics",
+        "analytics.get_span_statistics",
         "get_completion_dates",
     ]
-    analytics_layer["trends.get_span_reading_statistics"].assert_awaited_once_with(
-        span_size=3
+    analytics_layer["analytics.get_span_statistics"].assert_awaited_once_with(
+        system_db.get_pages_by_day, span_size=3
     )
     analytics_layer["get_completion_dates"].assert_awaited_once_with()
 
@@ -318,7 +336,7 @@ async def test_reading_trend_marks_the_days_a_material_was_completed_in(
 async def test_reading_trend_reports_a_database_failure_as_json(
     lenient_client, analytics_layer
 ):
-    analytics_layer["trends.get_span_reading_statistics"].return_value = _span(4, 5)
+    analytics_layer["analytics.get_span_statistics"].return_value = _span(4, 5)
     analytics_layer["get_completion_dates"].side_effect = database.DatabaseException(
         "connection lost"
     )
@@ -334,17 +352,17 @@ async def test_reading_trend_reports_a_database_failure_as_json(
 @pytest.mark.parametrize(
     ("kind", "get_statistics"),
     [
-        ("notes", "get_span_notes_statistics"),
-        ("completed_materials", "get_span_completed_materials_statistics"),
-        ("repeated_materials", "get_span_repeated_materials_statistics"),
-        ("outlined_materials", "get_span_outlined_materials_statistics"),
+        ("notes", "get_notes_by_day"),
+        ("completed_materials", "get_completed_materials_by_day"),
+        ("repeated_materials", "get_repeated_materials_by_day"),
+        ("outlined_materials", "get_outlined_materials_by_day"),
     ],
 )
 class TestOtherTrends:
     async def test_days_are_never_marked_and_completions_are_not_read(
         self, client, analytics_layer, kind, get_statistics
     ):
-        analytics_layer[f"trends.{get_statistics}"].return_value = _span(1, 2, 3)
+        analytics_layer["analytics.get_span_statistics"].return_value = _span(1, 2, 3)
         analytics_layer["get_completion_dates"].return_value = {
             factories.MATERIAL_ID: datetime.datetime(2026, 1, 2, 10, 0),
         }
@@ -369,13 +387,15 @@ class TestOtherTrends:
                 "best_day": {"date": "2026-01-03", "amount": 3},
             },
         }
-        assert _awaited(analytics_layer) == [f"trends.{get_statistics}"]
-        analytics_layer[f"trends.{get_statistics}"].assert_awaited_once_with(span_size=3)
+        assert _awaited(analytics_layer) == ["analytics.get_span_statistics"]
+        analytics_layer["analytics.get_span_statistics"].assert_awaited_once_with(
+            _reader(kind), span_size=3
+        )
 
     async def test_summary_of_an_all_zero_span_has_no_best_day(
         self, client, analytics_layer, kind, get_statistics
     ):
-        analytics_layer[f"trends.{get_statistics}"].return_value = _span(0)
+        analytics_layer["analytics.get_span_statistics"].return_value = _span(0)
 
         response = await client.get(
             f"{BASE}/analytics/trend", params={"kind": kind, "last_days": 1}
@@ -396,7 +416,7 @@ class TestOtherTrends:
     async def test_reports_a_trend_failure(
         self, client, analytics_layer, kind, get_statistics
     ):
-        analytics_layer[f"trends.{get_statistics}"].side_effect = trends.TrendException(
+        analytics_layer["analytics.get_span_statistics"].side_effect = analytics.TrendException(
             "Wrong span size"
         )
 
@@ -428,7 +448,7 @@ async def test_trend_rejects_an_unknown_kind(client, analytics_layer, params):
 
 
 async def test_total_read(client, analytics_layer):
-    analytics_layer["trends.get_span_total_read_statistics"].return_value = trends.TotalRead(
+    analytics_layer["analytics.get_span_total_read_statistics"].return_value = system_db.TotalRead(
         dates=[DAY - datetime.timedelta(days=1), DAY],
         series={
             enums.MaterialTypesEnum.article: [0, 3],
@@ -443,7 +463,7 @@ async def test_total_read(client, analytics_layer):
         "dates": ["2026-01-02", "2026-01-03"],
         "series": {"article": [0, 3], "book": [100, 110]},
     }
-    analytics_layer["trends.get_span_total_read_statistics"].assert_awaited_once_with(
+    analytics_layer["analytics.get_span_total_read_statistics"].assert_awaited_once_with(
         span_size=2
     )
 
