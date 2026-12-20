@@ -1,3 +1,4 @@
+import asyncio
 import datetime as dt
 import re
 from collections import defaultdict
@@ -23,6 +24,10 @@ class ManticoreException(Exception):
 
 class InvalidQueryException(ManticoreException):
     """The full-text query of the user is not a valid Manticore query."""
+
+
+class SemanticSearchDisabledException(ManticoreException):
+    """The index keeps no embeddings: no embedding model is set."""
 
 
 class Note(CustomBaseModel):
@@ -100,7 +105,7 @@ DELETE_BY_NOTE_ID_QUERY = "DELETE FROM notes WHERE id=%s"
 
 # Only `content` is a full-text field: the title is stored, and not searched.
 # min_infix_len lets a query end with `*`; index_exact_words lets it complete a word form.
-CREATE_TABLE_QUERY = """CREATE TABLE IF NOT EXISTS notes (
+_CREATE_TABLE_TEMPLATE: Final[str] = """CREATE TABLE IF NOT EXISTS notes (
     id uuid,
     link_id string,
     material_id string,
@@ -112,11 +117,18 @@ CREATE_TABLE_QUERY = """CREATE TABLE IF NOT EXISTS notes (
     tags json,
     note_number bigint,
     sort_key string,
-    links_count int)
+    links_count int{embedding})
     morphology='lemmatize_ru_all, lemmatize_en_all'
     min_infix_len='2'
     index_exact_words='1'
 """
+
+# Manticore computes the vector itself from the content, on every insert of a document.
+_EMBEDDING_COLUMN: Final[str] = "embedding"
+_EMBEDDING_COLUMN_TEMPLATE: Final[str] = (
+    ",\n    embedding float_vector knn_type='hnsw' hnsw_similarity='cosine' "
+    "model_name='{model}' from='content'"
+)
 
 _TABLE_SCHEMA: Final[frozendict[str, str]] = frozendict(
     {
@@ -134,6 +146,12 @@ _TABLE_SCHEMA: Final[frozendict[str, str]] = frozendict(
         "links_count": "uint",
     },
 )
+
+_EMBEDDING_TYPE: Final[str] = "float_vector"
+# What a stored vector looks like: it is put into the statement of the similar notes.
+_VECTOR_PATTERN: Final = re.compile(r"-?[0-9][0-9.eE+-]*(?:,-?[0-9][0-9.eE+-]*)*")
+# The constant of Reciprocal Rank Fusion: how little the first places differ.
+_RRF_K: Final[int] = 60
 
 # Manticore returns 20 rows unless told otherwise, and never more than max_matches.
 MAX_CHAPTERS: Final[int] = 10_000
@@ -199,9 +217,33 @@ async def _drop_table() -> None:
         await cur.execute(query)
 
 
+def is_semantic_enabled() -> bool:
+    return bool(settings.MANTICORE_EMBEDDING_MODEL)
+
+
+def _require_semantic() -> None:
+    if not is_semantic_enabled():
+        raise SemanticSearchDisabledException("No embedding model is set")
+
+
+def _create_table_query() -> str:
+    embedding = ""
+    if is_semantic_enabled():
+        embedding = _EMBEDDING_COLUMN_TEMPLATE.format(
+            model=settings.MANTICORE_EMBEDDING_MODEL,
+        )
+    return _CREATE_TABLE_TEMPLATE.format(embedding=embedding)
+
+
+def _table_schema() -> dict[str, str]:
+    if not is_semantic_enabled():
+        return dict(_TABLE_SCHEMA)
+    return {**_TABLE_SCHEMA, _EMBEDDING_COLUMN: _EMBEDDING_TYPE}
+
+
 async def _create_table() -> None:
     async with _cursor() as cur:
-        await cur.execute(CREATE_TABLE_QUERY)
+        await cur.execute(_create_table_query())
 
 
 def _to_unix_time(value: dt.datetime) -> int:
@@ -289,6 +331,16 @@ def _conditions(filters: NotesFilter) -> tuple[list[str], list[Any]]:
     if filters.query:
         conditions.append("MATCH(%s)")
         args.append(filters.query)
+    attribute_conditions, attribute_args = _attribute_conditions(filters)
+
+    return [*conditions, *attribute_conditions], [*args, *attribute_args]
+
+
+def _attribute_conditions(filters: NotesFilter) -> tuple[list[str], list[Any]]:
+    """Get the conditions on the material and the tags, without the query."""
+    conditions: list[str] = []
+    args: list[Any] = []
+
     if filters.material_id:
         conditions.append("material_id=%s")
         args.append(str(filters.material_id))
@@ -353,6 +405,123 @@ def _to_hit(row: Sequence[Any]) -> NoteHit:
     note = _from_row(row[: len(_COLUMNS)])
     content = row[len(_COLUMNS)] if len(row) > len(_COLUMNS) else note.content
     return NoteHit(note=note, content=content)
+
+
+async def semantic_page(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
+    """Get the notes closest to the query by meaning, the closest first.
+
+    There are always notes to return: the closest ones may still be far from the query.
+    """
+    _require_semantic()
+    logger.debug("Searching notes by meaning: %r", filters)
+
+    conditions, args = _attribute_conditions(filters)
+    query = (
+        f"SELECT {_COLUMNS_SQL} FROM notes"  # noqa: S608
+        f"{_where([f'knn({_EMBEDDING_COLUMN}, %s, %s)', *conditions])} LIMIT %s"
+    )
+
+    async with _cursor() as cur:
+        await cur.execute(query, (limit, filters.query, *args, limit))
+        hits = [_to_hit(row) for row in await cur.fetchall()]
+
+    logger.debug("%s notes found by meaning", len(hits))
+    return hits
+
+
+async def _most_relevant(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
+    """Get the notes that match the query, the best match first, matches highlighted."""
+    conditions, args = _conditions(filters)
+    query = (
+        f"SELECT {_COLUMNS_SQL}, {_HIGHLIGHTED_CONTENT} FROM notes"  # noqa: S608
+        f"{_where(conditions)} ORDER BY WEIGHT() DESC, sort_key ASC LIMIT %s"
+    )
+
+    async with _cursor() as cur:
+        await cur.execute(query, (*args, limit))
+        return [_to_hit(row) for row in await cur.fetchall()]
+
+
+async def _most_relevant_of_valid(
+    filters: NotesFilter,
+    *,
+    limit: int,
+) -> list[NoteHit]:
+    """Get the notes that match the query, none when the query is not a valid one.
+
+    A question is not written in the query syntax: its meaning is still searched.
+    """
+    try:
+        return await _most_relevant(filters, limit=limit)
+    except InvalidQueryException:
+        logger.info("The query=%r is searched by meaning only", filters.query)
+        return []
+
+
+def _fused(*rankings: Sequence[NoteHit]) -> list[NoteHit]:
+    """Merge the rankings into one by Reciprocal Rank Fusion.
+
+    A note of several rankings is kept as the first of them gives it.
+    """
+    scores: defaultdict[UUID, float] = defaultdict(float)
+    hits: dict[UUID, NoteHit] = {}
+
+    for ranking in rankings:
+        for rank, hit in enumerate(ranking, start=1):
+            scores[hit.note.note_id] += 1 / (_RRF_K + rank)
+            hits.setdefault(hit.note.note_id, hit)
+
+    # The sort is stable: equal scores keep the order of the rankings.
+    return sorted(hits.values(), key=lambda hit: -scores[hit.note.note_id])
+
+
+async def hybrid_page(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
+    """Get the notes found by the words or by the meaning of the query, the best first.
+
+    The two searches are fused here: Manticore 32.1.3 does not merge the two
+    places of one document of a table with uuid ids.
+    """
+    _require_semantic()
+
+    async with asyncio.TaskGroup() as tg:
+        matched_task = tg.create_task(_most_relevant_of_valid(filters, limit=limit))
+        closest_task = tg.create_task(semantic_page(filters, limit=limit))
+
+    return _fused(matched_task.result(), closest_task.result())[:limit]
+
+
+async def similar(note_id: UUID, *, limit: int) -> list[Note]:
+    """Get the notes closest by meaning to the note, the closest first.
+
+    Nothing for a note the index does not hold.
+    """
+    _require_semantic()
+    logger.debug("Searching notes similar to note=%s", note_id)
+
+    async with _cursor() as cur:
+        await cur.execute(
+            f"SELECT {_EMBEDDING_COLUMN} FROM notes WHERE id=%s",  # noqa: S608
+            (str(note_id),),
+        )
+        stored = await cur.fetchone()
+        if stored is None or not stored[0]:
+            return []
+
+        vector = stored[0]
+        if not _VECTOR_PATTERN.fullmatch(vector):
+            raise ManticoreException(f"Note={note_id} has an invalid vector")
+
+        # A vector cannot be a parameter; the pattern above leaves only numbers in it.
+        query = (
+            f"SELECT {_COLUMNS_SQL} FROM notes "  # noqa: S608
+            f"WHERE knn({_EMBEDDING_COLUMN}, %s, ({vector})) AND id != %s LIMIT %s"
+        )
+        # One more: the closest note to a vector is the note itself.
+        await cur.execute(query, (limit + 1, str(note_id), limit))
+        notes = [_from_row(row) for row in await cur.fetchall()]
+
+    logger.debug("%s similar notes found", len(notes))
+    return notes
 
 
 async def count(filters: NotesFilter) -> int:
@@ -435,8 +604,16 @@ async def _has_expected_schema() -> bool:
     async with _cursor() as cur:
         await cur.execute("DESC notes")
         schema = {field: type_ for field, type_, *_ in await cur.fetchall()}
+        if schema != _table_schema():
+            return False
+        if not is_semantic_enabled():
+            return True
 
-    return schema == _TABLE_SCHEMA
+        # The vectors of another model are not comparable with the ones of this model.
+        await cur.execute("SHOW CREATE TABLE notes")
+        _, statement = await cur.fetchone()
+
+    return f"model_name='{settings.MANTICORE_EMBEDDING_MODEL}'" in statement
 
 
 async def _get_stored() -> dict[UUID, Note]:

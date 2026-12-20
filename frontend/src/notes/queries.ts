@@ -14,6 +14,7 @@ export const noteKeys = {
   links: (noteId: string, nextToken: string | undefined, order: string) =>
     ["notes", "links", noteId, nextToken, order] as const,
   possibleLinks: (noteId: string) => ["notes", "possible-links", noteId] as const,
+  similar: (noteId: string) => ["notes", "similar", noteId] as const,
   tags: (materialId: string) => ["notes", "tags", materialId] as const,
   graph: (materialId: string, theme: ResolvedTheme) =>
     ["notes", "graph", materialId, theme] as const,
@@ -66,5 +67,22 @@ export function useNoteTags(materialId: string, { requireMaterial = false } = {}
               params: { query: { material_id: materialId || undefined } },
             }),
           ),
+  });
+}
+
+const SIMILAR_NOTES_LIMIT = 5;
+
+/** The notes closest to the note by meaning. */
+export function useSimilarNotes(noteId: string) {
+  return useQuery({
+    queryKey: noteKeys.similar(noteId),
+    queryFn: isUuid(noteId)
+      ? () =>
+          unwrap(
+            api.GET("/api/v1/notes/similar", {
+              params: { query: { note_id: noteId, limit: SIMILAR_NOTES_LIMIT } },
+            }),
+          )
+      : skipToken,
   });
 }

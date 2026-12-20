@@ -32,6 +32,8 @@ TEST_ENVIRONMENT = {
     "MANTICORE_MYSQL_HOST": "127.0.0.1",
     "MANTICORE_MYSQL_PORT": "1",
     "MANTICORE_MYSQL_DB_NAME": "Manticore",
+    # no embedding model: the index of the tests keeps no vectors unless a test sets one
+    "MANTICORE_EMBEDDING_MODEL": "",
     "BACKUP_HOST": "127.0.0.1",
     "BACKUP_PORT": "1",
     "YOUTUBE_API_URL": "https://youtube.test/v3/videos",

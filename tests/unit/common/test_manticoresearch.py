@@ -24,6 +24,8 @@ SELECT_COLUMNS = (
 )
 HIGHLIGHT = "HIGHLIGHT({before_match='**',after_match='**',limit=0}, content)"
 SHOW_META = ("SHOW META",)
+EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2"
+VECTOR = "0.5,-0.25,1e-05"
 
 
 class _FakeConnection:
@@ -58,6 +60,16 @@ class _FakeConnection:
 
     def close(self) -> None:
         self.events.append("close")
+
+
+@pytest.fixture
+def embedding_model(monkeypatch) -> None:
+    """The index keeps the vectors of a model: the search by meaning is on."""
+    monkeypatch.setattr(
+        manticoresearch.settings,
+        "MANTICORE_EMBEDDING_MODEL",
+        EMBEDDING_MODEL,
+    )
 
 
 @pytest.fixture
@@ -230,14 +242,34 @@ async def test_drop_table_executes_drop(conn):
 async def test_create_table_executes_create_with_morphology(conn):
     await manticoresearch._create_table()
 
-    assert _executed(conn) == [(manticoresearch.CREATE_TABLE_QUERY,)]
-    assert _sql(manticoresearch.CREATE_TABLE_QUERY) == (
+    [[statement]] = _executed(conn)
+    assert _sql(statement) == (
         "CREATE TABLE IF NOT EXISTS notes ( id uuid, link_id string, "
         "material_id string, title string, content text, added_at timestamp, "
         "chapter string, page int, tags json, note_number bigint, sort_key string, "
         "links_count int) morphology='lemmatize_ru_all, lemmatize_en_all' "
         "min_infix_len='2' index_exact_words='1'"
     )
+
+
+async def test_create_table_adds_the_embedding_column_of_the_model(conn, embedding_model):
+    await manticoresearch._create_table()
+
+    [[statement]] = _executed(conn)
+    assert _sql(statement) == (
+        "CREATE TABLE IF NOT EXISTS notes ( id uuid, link_id string, "
+        "material_id string, title string, content text, added_at timestamp, "
+        "chapter string, page int, tags json, note_number bigint, sort_key string, "
+        "links_count int, embedding float_vector knn_type='hnsw' "
+        f"hnsw_similarity='cosine' model_name='{EMBEDDING_MODEL}' from='content') "
+        "morphology='lemmatize_ru_all, lemmatize_en_all' "
+        "min_infix_len='2' index_exact_words='1'"
+    )
+
+
+def test_replace_query_leaves_the_embedding_to_manticore(embedding_model):
+    assert "embedding" not in manticoresearch.REPLACE_QUERY
+    assert "embedding" not in manticoresearch._COLUMNS
 
 
 def test_replace_query_names_every_column_with_the_document_id():
@@ -668,6 +700,256 @@ async def test_has_expected_schema_compares_the_described_table(conn, described,
 
     assert await manticoresearch._has_expected_schema() is expected
     assert _executed(conn) == [("DESC notes",)]
+
+
+def _described(schema: dict[str, str]) -> list[tuple[str, str, str]]:
+    return [(field, type_, "") for field, type_ in schema.items()]
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [(EMBEDDING_MODEL, True), ("BAAI/bge-m3", False)],
+    ids=["same-model", "another-model"],
+)
+async def test_has_expected_schema_compares_the_model_of_the_vectors(
+    conn,
+    embedding_model,
+    model,
+    expected,
+):
+    conn.cur.fetchall.return_value = _described(
+        {**manticoresearch._TABLE_SCHEMA, "embedding": "float_vector"},
+    )
+    conn.cur.fetchone.return_value = (
+        "notes",
+        f"CREATE TABLE notes (\nembedding float_vector model_name='{model}' from='content')",
+    )
+
+    assert await manticoresearch._has_expected_schema() is expected
+    assert _executed(conn) == [("DESC notes",), ("SHOW CREATE TABLE notes",)]
+
+
+async def test_has_expected_schema_misses_the_embedding_column(conn, embedding_model):
+    conn.cur.fetchall.return_value = _described(dict(manticoresearch._TABLE_SCHEMA))
+
+    assert await manticoresearch._has_expected_schema() is False
+    assert _executed(conn) == [("DESC notes",)]
+
+
+async def test_has_expected_schema_refuses_vectors_when_no_model_is_set(conn):
+    conn.cur.fetchall.return_value = _described(
+        {**manticoresearch._TABLE_SCHEMA, "embedding": "float_vector"},
+    )
+
+    assert await manticoresearch._has_expected_schema() is False
+
+
+def test_semantic_is_enabled_by_a_model(embedding_model):
+    assert manticoresearch.is_semantic_enabled() is True
+
+
+def test_semantic_is_disabled_without_a_model():
+    assert manticoresearch.is_semantic_enabled() is False
+
+
+async def test_semantic_page_asks_for_the_closest_notes(conn, embedding_model):
+    conn.cur.fetchall.return_value = [_stored_row()]
+
+    hits = await manticoresearch.semantic_page(NotesFilter(query="по смыслу"), limit=5)
+
+    assert hits == [NoteHit(note=_note(), content="content")]
+    assert _executed(conn) == [
+        (
+            f"SELECT {SELECT_COLUMNS} FROM notes WHERE knn(embedding, %s, %s) LIMIT %s",
+            (5, "по смыслу", 5),
+        ),
+    ]
+
+
+async def test_semantic_page_applies_the_material_and_the_tags(conn, embedding_model):
+    filters = NotesFilter(query="q", material_id=MATERIAL_ID, tags=frozenset({"b", "a"}))
+
+    await manticoresearch.semantic_page(filters, limit=3)
+
+    assert _executed(conn) == [
+        (
+            f"SELECT {SELECT_COLUMNS} FROM notes WHERE knn(embedding, %s, %s) "
+            "AND material_id=%s AND tags IN (%s) AND tags IN (%s) LIMIT %s",
+            (3, "q", str(MATERIAL_ID), "a", "b", 3),
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "search",
+    [
+        lambda: manticoresearch.semantic_page(NotesFilter(query="q"), limit=5),
+        lambda: manticoresearch.hybrid_page(NotesFilter(query="q"), limit=5),
+        lambda: manticoresearch.similar(NOTE_ID, limit=5),
+    ],
+    ids=["semantic", "hybrid", "similar"],
+)
+async def test_search_by_meaning_is_refused_without_a_model(conn, search):
+    with pytest.raises(manticoresearch.SemanticSearchDisabledException):
+        await search()
+
+    conn.connect.assert_not_awaited()
+
+
+def _hit(note_id: UUID, content: str = "content") -> NoteHit:
+    return NoteHit(note=_note(note_id=note_id), content=content)
+
+
+THIRD_ID = UUID("5b1f1a52-6a0e-4c1b-8d41-6d0b6f5c2a11")
+
+
+def test_fused_puts_first_the_note_of_both_rankings():
+    matched = [_hit(NOTE_ID), _hit(OTHER_ID, "**highlighted**")]
+    closest = [_hit(THIRD_ID), _hit(OTHER_ID)]
+
+    fused = manticoresearch._fused(matched, closest)
+
+    assert [hit.note.note_id for hit in fused] == [OTHER_ID, NOTE_ID, THIRD_ID]
+    # the note of both rankings is shown as the first of them gives it
+    assert fused[0].content == "**highlighted**"
+
+
+def test_fused_keeps_the_order_of_a_single_ranking():
+    ranking = [_hit(NOTE_ID), _hit(OTHER_ID), _hit(THIRD_ID)]
+
+    assert manticoresearch._fused(ranking, []) == ranking
+    assert manticoresearch._fused([], ranking) == ranking
+
+
+def test_fused_of_nothing():
+    assert manticoresearch._fused([], []) == []
+
+
+def test_fused_prefers_a_higher_place_to_a_lower_one():
+    matched = [_hit(NOTE_ID), _hit(OTHER_ID)]
+    closest = [_hit(THIRD_ID)]
+
+    fused = manticoresearch._fused(matched, closest)
+
+    # the first places tie and keep the order of the rankings; the second place is last
+    assert [hit.note.note_id for hit in fused] == [NOTE_ID, THIRD_ID, OTHER_ID]
+
+
+async def test_hybrid_page_fuses_the_words_and_the_meaning(mocker, embedding_model):
+    filters = NotesFilter(query="q", material_id=MATERIAL_ID)
+    matched = mocker.patch.object(
+        manticoresearch,
+        "_most_relevant",
+        mocker.AsyncMock(return_value=[_hit(NOTE_ID), _hit(OTHER_ID)]),
+    )
+    closest = mocker.patch.object(
+        manticoresearch,
+        "semantic_page",
+        mocker.AsyncMock(return_value=[_hit(OTHER_ID), _hit(THIRD_ID)]),
+    )
+
+    hits = await manticoresearch.hybrid_page(filters, limit=2)
+
+    assert [hit.note.note_id for hit in hits] == [OTHER_ID, NOTE_ID]
+    matched.assert_awaited_once_with(filters, limit=2)
+    closest.assert_awaited_once_with(filters, limit=2)
+
+
+async def test_hybrid_page_searches_an_invalid_query_by_its_meaning(
+    mocker,
+    embedding_model,
+):
+    filters = NotesFilter(query='"unbalanced')
+    mocker.patch.object(
+        manticoresearch,
+        "_most_relevant",
+        mocker.AsyncMock(side_effect=manticoresearch.InvalidQueryException("syntax")),
+    )
+    closest = [_hit(OTHER_ID), _hit(THIRD_ID)]
+    mocker.patch.object(
+        manticoresearch,
+        "semantic_page",
+        mocker.AsyncMock(return_value=closest),
+    )
+
+    assert await manticoresearch.hybrid_page(filters, limit=2) == closest
+
+
+async def test_hybrid_page_fails_when_the_search_by_words_fails(
+    mocker,
+    embedding_model,
+):
+    mocker.patch.object(
+        manticoresearch,
+        "_most_relevant",
+        mocker.AsyncMock(side_effect=manticoresearch.ManticoreException("down")),
+    )
+    mocker.patch.object(
+        manticoresearch,
+        "semantic_page",
+        mocker.AsyncMock(return_value=[]),
+    )
+
+    with pytest.raises(ExceptionGroup) as raised:
+        await manticoresearch.hybrid_page(NotesFilter(query="q"), limit=2)
+
+    assert raised.group_contains(manticoresearch.ManticoreException)
+
+
+async def test_most_relevant_orders_the_matches_by_weight(conn):
+    conn.cur.fetchall.return_value = [(*_stored_row(), "**content**")]
+
+    hits = await manticoresearch._most_relevant(
+        NotesFilter(query="q", material_id=MATERIAL_ID),
+        limit=4,
+    )
+
+    assert hits == [NoteHit(note=_note(), content="**content**")]
+    assert _executed(conn) == [
+        (
+            f"SELECT {SELECT_COLUMNS}, {HIGHLIGHT} FROM notes WHERE MATCH(%s) "
+            "AND material_id=%s ORDER BY WEIGHT() DESC, sort_key ASC LIMIT %s",
+            ("q", str(MATERIAL_ID), 4),
+        ),
+    ]
+
+
+async def test_similar_searches_by_the_stored_vector_of_the_note(conn, embedding_model):
+    conn.cur.fetchone.return_value = (VECTOR,)
+    conn.cur.fetchall.return_value = [_stored_row(id=str(OTHER_ID))]
+
+    notes = await manticoresearch.similar(NOTE_ID, limit=3)
+
+    assert notes == [_note(note_id=OTHER_ID)]
+    assert _executed(conn) == [
+        ("SELECT embedding FROM notes WHERE id=%s", (str(NOTE_ID),)),
+        (
+            f"SELECT {SELECT_COLUMNS} FROM notes "
+            f"WHERE knn(embedding, %s, ({VECTOR})) AND id != %s LIMIT %s",
+            (4, str(NOTE_ID), 3),
+        ),
+    ]
+
+
+@pytest.mark.parametrize("stored", [None, ("",)], ids=["no-document", "no-vector"])
+async def test_similar_of_a_note_the_index_does_not_hold(conn, embedding_model, stored):
+    conn.cur.fetchone.return_value = stored
+
+    assert await manticoresearch.similar(NOTE_ID, limit=3) == []
+    assert len(_executed(conn)) == 1
+
+
+@pytest.mark.parametrize(
+    "vector",
+    ["0.5) OR 1=1 --", "0.5,,0.1", "abc", "0.5, 0.1", "(0.5)"],
+)
+async def test_similar_refuses_a_vector_that_is_not_numbers(conn, embedding_model, vector):
+    conn.cur.fetchone.return_value = (vector,)
+
+    with pytest.raises(manticoresearch.ManticoreException, match="invalid vector"):
+        await manticoresearch.similar(NOTE_ID, limit=3)
+
+    assert len(_executed(conn)) == 1
 
 
 async def test_get_stored_reads_the_index_in_batches_by_sort_key(conn, mocker):

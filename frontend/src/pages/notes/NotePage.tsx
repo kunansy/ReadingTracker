@@ -16,6 +16,7 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useMaterial } from "../../materials/queries";
 import { isLinksKeyOf, noteKeys, useNote } from "../../notes/queries";
 import { formatDateTime } from "../../utils/formatDate";
+import { SimilarNotes } from "./SimilarNotes";
 
 export function NotePage() {
   const { noteId: noteIdParam } = useParams();
@@ -206,6 +207,8 @@ export function NotePage() {
           }}
         </QueryStateFromResult>
       </div>
+
+      <SimilarNotes key={`similar-${noteId}`} noteId={noteId} />
 
       {Boolean(noteId) && isUuid(noteId) ? (
         <NetworkIframe key={noteId} noteId={noteId} title="Note links network" />

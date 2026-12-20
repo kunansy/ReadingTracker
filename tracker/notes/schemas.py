@@ -1,4 +1,5 @@
 import re
+from enum import StrEnum, auto
 from typing import Annotated
 from uuid import UUID
 
@@ -151,9 +152,28 @@ class UpdateNoteRequest(_NoteBody):
     page: NonNegativeInt = 0
 
 
+class SearchMode(StrEnum):
+    """How a query finds the notes: by its words, by its meaning or by both."""
+
+    FULLTEXT = auto()
+    SEMANTIC = auto()
+    HYBRID = auto()
+
+
 class SearchParams(TagsSearchParams):
     material_id: UUID | None = None
     query: Annotated[str | None, Field(max_length=MAX_SEARCH_QUERY_LENGTH)] = None
+    mode: Annotated[
+        SearchMode,
+        Field(
+            description=(
+                "fulltext: the notes with the words of the query, in the listing order, "
+                "paged and counted. semantic: the page_size notes closest to the query "
+                "by meaning. hybrid: the page_size best notes by words and by meaning. "
+                "semantic and hybrid need a query and have no next page."
+            ),
+        ),
+    ] = SearchMode.FULLTEXT
 
 
 class NoteJson(CustomBaseModel):
@@ -226,6 +246,20 @@ class SearchNotesResponse(PageResponse):
         default=None,
         description="The query searched instead of the asked one, which found nothing",
     )
+
+
+class ListSimilarNotesItem(CustomBaseModel):
+    note_id: UUID
+    material_id: UUID
+    title: str | None
+    content: str
+    tags: list[str]
+    chapter: str
+    page: int
+
+
+class ListSimilarNotesResponse(CustomBaseModel):
+    items: list[ListSimilarNotesItem]
 
 
 class ListPossibleLinksItem(CustomBaseModel):

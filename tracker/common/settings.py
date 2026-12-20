@@ -65,10 +65,28 @@ with env.prefixed("LOGGER_"):
     LOGGER_NAME = env("NAME", "ReadingTracker")
     LOGGER_LEVEL = env.log_level("LEVEL", logging.DEBUG)
 
-with env.prefixed("MANTICORE_MYSQL_"):
-    MANTICORE_MYSQL_HOST = env("HOST")
-    MANTICORE_MYSQL_PORT = env.int("PORT", 9306)
-    MANTICORE_MYSQL_DB_NAME = env("DB_NAME", "Manticore")
+# The models Manticore may embed the notes with. Empty: no vectors, no search by meaning.
+MANTICORE_EMBEDDING_MODELS = (
+    "",
+    "BAAI/bge-m3",
+    "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+    "Xenova/all-MiniLM-L6-v2",
+)
+
+with env.prefixed("MANTICORE_"):
+    with env.prefixed("MYSQL_"):
+        MANTICORE_MYSQL_HOST = env("HOST")
+        MANTICORE_MYSQL_PORT = env.int("PORT", 9306)
+        MANTICORE_MYSQL_DB_NAME = env("DB_NAME", "Manticore")
+
+    MANTICORE_EMBEDDING_MODEL = env(
+        "EMBEDDING_MODEL",
+        "BAAI/bge-m3",
+        validate=OneOf(
+            MANTICORE_EMBEDDING_MODELS,
+            error="invalid embedding model: expected one of {choices}",
+        ),
+    )
 
 with env.prefixed("BACKUP_"):
     BACKUP_HOST = env("HOST")

@@ -1,7 +1,7 @@
 import asyncio
 import inspect
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
@@ -24,10 +24,22 @@ from tracker.common.logger import logger
 from tracker.notes import search as notes_search
 
 
+async def _reconcile_search() -> None:
+    try:
+        await notes_search.reconcile_on_start()
+    # Nothing awaits the task while the application serves: an error would stay unseen.
+    except Exception:
+        logger.exception("The search is not reconciled")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-    await notes_search.reconcile_on_start()
+    # Not awaited: a new index embeds every note, which takes minutes.
+    reconcile_task = asyncio.create_task(_reconcile_search())
     yield
+    reconcile_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await reconcile_task
 
 
 app = FastAPI(
@@ -132,6 +144,13 @@ async def manticore_exception_handler(
         return JSONResponse(
             status_code=HTTPStatus.BAD_REQUEST,
             content={"detail": "Invalid search query"},
+        )
+
+    if isinstance(exc, manticoresearch.SemanticSearchDisabledException):
+        logger.info("The search by meaning is off, (%s)", request.url)
+        return JSONResponse(
+            status_code=HTTPStatus.NOT_IMPLEMENTED,
+            content={"detail": "The search by meaning is off"},
         )
 
     logger.exception(

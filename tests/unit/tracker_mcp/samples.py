@@ -80,11 +80,18 @@ SAMPLES: dict[str, Sample] = {
     "outline_material": Sample({"material_id": MATERIAL_ID}),
     "repeat_material": Sample({"material_id": MATERIAL_ID}),
     "search_notes": Sample(
-        {"query": "word", "material_id": MATERIAL_ID, "tags": ["a"], **_PAGE},
+        {
+            "query": "word",
+            "material_id": MATERIAL_ID,
+            "tags": ["a"],
+            "mode": "hybrid",
+            **_PAGE,
+        },
     ),
     "get_note": Sample({"note_id": NOTE_ID}, (_GET_NOTE,)),
     "get_note_links": Sample({"note_id": NOTE_ID, **_PAGE}),
     "list_possible_note_links": Sample({"note_id": NOTE_ID}),
+    "list_similar_notes": Sample({"note_id": NOTE_ID, "limit": 5}),
     "list_tags": Sample({"kind": "notes", "material_id": MATERIAL_ID}),
     "add_note": Sample(
         {

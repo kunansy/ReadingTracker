@@ -4,6 +4,7 @@ from uuid import UUID
 import pytest
 
 from tests.unit.api import factories
+from tracker.api.v1 import notes as notes_api
 from tracker.common import database, manticoresearch, pagination
 from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
@@ -173,6 +174,59 @@ async def test_search_with_query_returns_the_highlighted_notes(client, search_db
 _TAGS_QUERY_OF_MAX_LENGTH = " ".join(
     f"{i}" + "a" * (MAX_TAG_LENGTH - 2) for i in range(4)
 ).ljust(MAX_SEARCH_QUERY_LENGTH)
+
+
+@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
+async def test_search_by_relevance_passes_the_mode(client, mocker, search_db, mode):
+    best = factories.hit(content="closest")
+    build = mocker.patch.object(
+        notes_api,
+        "build_notes_search_result",
+        mocker.AsyncMock(
+            return_value={
+                "notes": [best],
+                "total_count": 1,
+                "next_token": None,
+                "chapters": {},
+                "corrected_query": None,
+            },
+        ),
+    )
+
+    response = await client.get(
+        f"{BASE}/search", params={"query": "по смыслу", "mode": mode, "page_size": 5}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [note["content"] for note in body["notes"]] == ["closest"]
+    assert body["total_count"] == 1
+    assert body["next_token"] is None
+    (_, kwargs) = build.await_args
+    assert kwargs["search"].mode == mode
+    assert kwargs["search"].query == "по смыслу"
+    assert kwargs["params"] == pagination.PageParams(page_size=5)
+
+
+@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
+@pytest.mark.parametrize("params", [{}, {"query": ""}, {"query": "   "}])
+async def test_search_by_relevance_needs_a_query(client, mocker, mode, params):
+    build = mocker.patch.object(
+        notes_api, "build_notes_search_result", mocker.AsyncMock()
+    )
+
+    response = await client.get(f"{BASE}/search", params={**params, "mode": mode})
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": f"The {mode} search needs a query"}
+    build.assert_not_awaited()
+
+
+async def test_search_rejects_an_unknown_mode(client, search_db):
+    response = await client.get(f"{BASE}/search", params={"mode": "fuzzy"})
+
+    assert response.status_code == 422
+    search_db["search_notes_page"].assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -914,6 +968,79 @@ async def test_possible_links_of_a_note_without_candidates(client, mocker, get_n
     assert response.json() == {"items": []}
 
 
+@pytest.fixture
+def similar(mocker):
+    return mocker.patch.object(
+        manticoresearch, "similar", mocker.AsyncMock(return_value=[])
+    )
+
+
+async def test_similar_notes_are_the_closest_ones_of_the_index(client, get_note, similar):
+    closest = factories.note(
+        note_id=factories.OTHER_NOTE_ID,
+        title="T",
+        content="closest",
+        tags=["a"],
+        chapter="2",
+        page=5,
+    )
+    similar.return_value = [
+        manticoresearch.Note.model_validate(closest, from_attributes=True),
+    ]
+
+    response = await client.get(
+        f"{BASE}/similar", params={"note_id": str(factories.NOTE_ID), "limit": 3}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "note_id": str(factories.OTHER_NOTE_ID),
+                "material_id": str(factories.MATERIAL_ID),
+                "title": "T",
+                "content": "closest",
+                "tags": ["a"],
+                "chapter": "2",
+                "page": 5,
+            },
+        ],
+    }
+    get_note.assert_awaited_once_with(note_id=factories.NOTE_ID)
+    similar.assert_awaited_once_with(factories.NOTE_ID, limit=3)
+
+
+async def test_similar_notes_default_to_ten(client, get_note, similar):
+    response = await client.get(
+        f"{BASE}/similar", params={"note_id": str(factories.NOTE_ID)}
+    )
+
+    assert response.json() == {"items": []}
+    similar.assert_awaited_once_with(factories.NOTE_ID, limit=10)
+
+
+@pytest.mark.parametrize("limit", [0, 51, "x"])
+async def test_similar_notes_reject_a_limit_out_of_range(client, get_note, similar, limit):
+    response = await client.get(
+        f"{BASE}/similar", params={"note_id": str(factories.NOTE_ID), "limit": limit}
+    )
+
+    assert response.status_code == 422
+    similar.assert_not_awaited()
+
+
+async def test_similar_notes_of_a_missing_note_are_404(client, get_note, similar):
+    get_note.side_effect = NOT_FOUND
+
+    response = await client.get(
+        f"{BASE}/similar", params={"note_id": str(factories.NOTE_ID)}
+    )
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND_BODY
+    similar.assert_not_awaited()
+
+
 async def test_links_network_draws_the_linked_notes(client, mocker):
     get_note = _patch(mocker, "get_note", return_value=factories.note())
     root = factories.note()
@@ -1121,7 +1248,7 @@ async def test_reads_of_a_missing_note_are_404(
     get_links.assert_not_awaited()
 
 
-@pytest.mark.parametrize("path", ["links", "possible-links", "links-network"])
+@pytest.mark.parametrize("path", ["links", "possible-links", "links-network", "similar"])
 @pytest.mark.parametrize("params", [{}, {"note_id": "x"}], ids=["missing", "bad-uuid"])
 async def test_link_reads_require_a_valid_note_id(client, get_note, path, params):
     response = await client.get(f"{BASE}/{path}", params=params)

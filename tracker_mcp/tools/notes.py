@@ -26,6 +26,17 @@ type Page = Annotated[
     int,
     Field(ge=0, description="Page of the material the note is about"),
 ]
+type SearchMode = Annotated[
+    Literal["fulltext", "semantic", "hybrid"],
+    Field(
+        description=(
+            "fulltext finds the notes that hold the words of the query. "
+            "semantic finds the notes closest to the query by meaning, whatever "
+            "their words are. hybrid ranks the notes by both."
+        ),
+    ),
+]
+type SimilarNotesLimit = Annotated[int, Field(ge=1, le=50)]
 type LinkId = Annotated[
     UUID | None,
     Field(description="Id of the note this one continues (Zettelkasten link)"),
@@ -39,21 +50,28 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         query: str | None = None,
         material_id: UUID | None = None,
         tags: Tags | None = None,
+        mode: SearchMode = "fulltext",
         page_size: PageSize = DEFAULT_PAGE_SIZE,
         next_token: NextToken = None,
         order: Order = None,
     ) -> dict[str, Any]:
-        """Search the notes: full-text by query, by material and by tags.
+        """Search the notes: by query, by material and by tags.
 
         Every filter is optional; without any it lists all notes. A note must carry
         every given tag. With a query the content holds the matched snippet in HTML.
         A query that finds nothing is searched with its typos fixed: corrected_query
         then holds the query the notes belong to. Keep passing the query as it was.
+
+        Use the mode semantic when the words of the note are not known, only what it
+        is about, and hybrid when the query may hold an exact term too. Both need a
+        query and return the page_size best notes, the best first: there is no next
+        page, total_count is the number of the returned notes, a typo is not fixed.
         """
         return await api.get(
             "/notes/search",
             params={
                 "query": query,
+                "mode": mode,
                 "material_id": str(material_id) if material_id else None,
                 "tags_query": tags_query(tags),
                 **page_params(page_size=page_size, next_token=next_token, order=order),
@@ -86,6 +104,22 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     async def list_possible_note_links(note_id: UUID) -> dict[str, Any]:
         """List the notes a note could link to: the ones that share its tags."""
         return await api.get("/notes/possible-links", params={"note_id": str(note_id)})
+
+    @tools.tool(annotations=READ_ONLY)
+    async def list_similar_notes(
+        *,
+        note_id: UUID,
+        limit: SimilarNotesLimit = 10,
+    ) -> dict[str, Any]:
+        """List the notes closest to a note by meaning, the closest first.
+
+        They may share no tag and no word with the note: use it to find the notes
+        about the same thing, for example the ones worth linking.
+        """
+        return await api.get(
+            "/notes/similar",
+            params={"note_id": str(note_id), "limit": limit},
+        )
 
     @tools.tool(annotations=READ_ONLY)
     async def list_tags(

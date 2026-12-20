@@ -87,6 +87,7 @@ def test_reload_with_test_environment_gives_pinned_values(load_settings):
     assert loaded.MANTICORE_MYSQL_HOST == "127.0.0.1"
     assert loaded.MANTICORE_MYSQL_PORT == 1
     assert loaded.MANTICORE_MYSQL_DB_NAME == "Manticore"
+    assert loaded.MANTICORE_EMBEDDING_MODEL == ""
     assert loaded.BACKUP_TARGET == "127.0.0.1:1"
     assert loaded.YOUTUBE_API_URL == "https://youtube.test/v3/videos"
     assert loaded.YOUTUBE_API_KEY.get_secret_value() == "test-youtube-key"
@@ -112,6 +113,7 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
             "LOGGER_LEVEL",
             "MANTICORE_MYSQL_PORT",
             "MANTICORE_MYSQL_DB_NAME",
+            "MANTICORE_EMBEDDING_MODEL",
             "YOUTUBE_API_URL",
         ),
     )
@@ -126,6 +128,7 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
     assert loaded.LOGGER_LEVEL == logging.DEBUG
     assert loaded.MANTICORE_MYSQL_PORT == 9306
     assert loaded.MANTICORE_MYSQL_DB_NAME == "Manticore"
+    assert loaded.MANTICORE_EMBEDDING_MODEL == "BAAI/bge-m3"
     assert loaded.YOUTUBE_API_URL == "https://youtube.googleapis.com/youtube/v3/videos"
 
 
@@ -200,6 +203,32 @@ def test_supported_isolation_levels_are_accepted(load_settings, level):
 def test_unsupported_isolation_level_is_rejected(load_settings, level):
     with pytest.raises(environs.EnvValidationError, match="invalid isolation level"):
         load_settings(DB_ISOLATION_LEVEL=level)
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "",
+        "BAAI/bge-m3",
+        "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+        "Xenova/all-MiniLM-L6-v2",
+    ],
+    ids=["off", "bge-m3", "multilingual-minilm", "minilm"],
+)
+def test_embedding_model_is_an_allowed_one_or_nothing(load_settings, model):
+    loaded = load_settings(MANTICORE_EMBEDDING_MODEL=model)
+
+    assert loaded.MANTICORE_EMBEDDING_MODEL == model
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["bge-m3", "BAAI/bge-m3' from='title", "baai/bge-m3", "sentence-transformers/a_b.c"],
+    ids=["no-organization", "quote", "lower-case", "another-repository"],
+)
+def test_embedding_model_that_is_not_allowed_is_rejected(load_settings, model):
+    with pytest.raises(environs.EnvValidationError, match="invalid embedding model"):
+        load_settings(MANTICORE_EMBEDDING_MODEL=model)
 
 
 def test_short_auth_secret_key_is_rejected(load_settings):

@@ -3,7 +3,7 @@ import dataclasses
 from collections.abc import Coroutine
 from typing import Any
 
-from tracker.common import manticoresearch, pagination
+from tracker.common import database, manticoresearch, pagination
 from tracker.notes import schemas
 
 
@@ -117,17 +117,48 @@ async def _with_chapters(
     }
 
 
+async def _most_relevant_result(
+    *,
+    mode: schemas.SearchMode,
+    filters: manticoresearch.NotesFilter,
+    params: pagination.PageParams,
+) -> dict[str, Any]:
+    """Get the `page_size` best notes: a ranking by relevance has no next page."""
+    if params.next_token is not None:
+        raise database.InvalidNextTokenException(database.INVALID_NEXT_TOKEN_MSG)
+
+    if mode == schemas.SearchMode.SEMANTIC:
+        hits = await manticoresearch.semantic_page(filters, limit=params.page_size)
+    else:
+        hits = await manticoresearch.hybrid_page(filters, limit=params.page_size)
+
+    return {
+        "notes": hits,
+        "total_count": len(hits),
+        "next_token": None,
+        # The menu of the chapters follows the listing order, which a ranking has not.
+        "chapters": {},
+        "corrected_query": None,
+    }
+
+
 async def build_notes_search_result(
     *,
     search: schemas.SearchParams,
     params: pagination.PageParams,
 ) -> dict[str, Any]:
-    """Search the notes; a query that finds nothing is searched as its correction."""
+    """Search the notes; a query by words that finds nothing is searched corrected."""
     filters = manticoresearch.NotesFilter(
         query=search.query,
         material_id=search.material_id,
         tags=frozenset(search.requested_tags()),
     )
+    if search.mode != schemas.SearchMode.FULLTEXT:
+        return await _most_relevant_result(
+            mode=search.mode,
+            filters=filters,
+            params=params,
+        )
 
     result = await _with_chapters(
         search_notes_page(filters=filters, params=params),
