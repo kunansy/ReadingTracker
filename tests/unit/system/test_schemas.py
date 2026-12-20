@@ -5,7 +5,10 @@ import pytest
 from pydantic import ValidationError
 
 from tests.unit.system.conftest import build_statistics
-from tracker.system import schemas
+from tracker.common import database
+from tracker.models import enums
+from tracker.reading_log import statistics
+from tracker.system import analytics, db, schemas
 
 
 LAST_DAYS_REQUESTS = [
@@ -174,3 +177,78 @@ def test_trend_day_requires_the_completion_mark():
     assert schemas.TrendDay(**day, has_completion=True).has_completion is True
     with pytest.raises(ValidationError, match="has_completion"):
         schemas.TrendDay(**day)
+
+
+# A schema copies the fields of the model it answers with: it does not inherit them.
+SCHEMA_SOURCES = [
+    (schemas.MinMax, database.MinMax),
+    (schemas.TrackerStatistics, statistics.TrackerStatistics),
+    (schemas.GetTotalReadResponse, db.TotalRead),
+    (schemas.ProgressDay, db.ProgressDay),
+    (schemas.GetReadingProgressResponse, db.ReadingProgress),
+    (schemas.OutlineShare, db.OutlineShare),
+    (schemas.ActivityDay, db.ActivityDay),
+    (schemas.GetActivityCalendarResponse, db.ActivityCalendar),
+    (schemas.OutlineCandidate, db.OutlineCandidate),
+    (schemas.MonthDensity, db.MonthDensity),
+    (schemas.TypeDensity, db.TypeDensity),
+    (schemas.GetNoteDensityResponse, db.NoteDensity),
+    (schemas.GetKnowledgeGrowthResponse, db.KnowledgeGrowth),
+    (schemas.Streak, analytics.Streak),
+    (schemas.MonthRecord, db.MonthAmount),
+    (schemas.GetOverviewResponse, analytics.Overview),
+]
+
+
+@pytest.mark.parametrize(
+    ("schema", "source"),
+    SCHEMA_SOURCES,
+    ids=[schema.__name__ for schema, _ in SCHEMA_SOURCES],
+)
+class TestSchemaSources:
+    def test_schema_has_the_fields_of_its_source(self, schema, source):
+        source_fields = set(source.model_fields) | set(source.model_computed_fields)
+
+        assert set(schema.model_fields) == source_fields
+
+    def test_schema_does_not_inherit_its_source(self, schema, source):
+        assert not issubclass(schema, source)
+        assert schema.__module__ == schemas.__name__
+
+
+def test_summary_is_serialized_from_the_tracker_statistics():
+    book = enums.MaterialTypesEnum.book
+    record = database.MinMax(count=50, date=datetime.date(2024, 1, 2))
+    tracker_statistics = statistics.TrackerStatistics(
+        started_at=datetime.date(2024, 1, 1),
+        finished_at=datetime.date(2024, 1, 10),
+        duration=10,
+        active_days=3,
+        mean=10.25,
+        median=15.0,
+        pages_read={book: 61},
+        materials_completed={book: 2},
+        total_materials_completed=2,
+        max_log_record=record,
+    )
+
+    response = schemas.GetSystemSummaryResponse.model_validate(
+        {"tracker_statistics": tracker_statistics.model_dump()},
+    )
+
+    assert response.model_dump() == {"tracker_statistics": tracker_statistics.model_dump()}
+    assert response.tracker_statistics.duration_period == "10 days"
+    assert response.tracker_statistics.total_pages_read == 61
+
+
+def test_note_density_is_serialized_with_the_computed_ratio():
+    density = db.NoteDensity(
+        months=[db.MonthDensity(month=datetime.date(2024, 1, 1), notes=3, pages=200)],
+        by_type=[db.TypeDensity(material_type="book", notes=0, pages=0)],
+    )
+
+    response = schemas.GetNoteDensityResponse.model_validate(density.model_dump())
+
+    assert response.months[0].notes_per_100_pages == 1.5
+    assert response.by_type[0].notes_per_100_pages == 0.0
+    assert response.model_dump() == density.model_dump()

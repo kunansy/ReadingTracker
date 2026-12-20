@@ -25,6 +25,7 @@ TEST_ENVIRONMENT = {
     "DB_NAME": "tracker_unit",
     "DB_USERNAME": "tracker",
     "DB_TIMEOUT": "5",
+    "DB_POOL_SIZE": "12",
     "DB_ISOLATION_LEVEL": "REPEATABLE READ",
     "LOGGER_NAME": "ReadingTrackerTests",
     "LOGGER_LEVEL": "DEBUG",

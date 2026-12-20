@@ -303,6 +303,22 @@ The backend keeps every store behind one module. `tests/unit/test_architecture.p
 - `tracker/main.py` and `tracker/api/` are controllers: they call `db.py` and services, and hold no SQL.
 - Code that joins several stores lives in a service module of the domain: `tracker/notes/search.py` copies
   the notes of PostgreSQL to Manticore.
+- A model follows its role. The result of a query lives in `db.py`, next to the query. A request or a response
+  of the API lives in `schemas.py`, and a controller takes its `response_model` only from there.
+  A structure that only a calculation uses may stay in the module of the calculation
+  (`TimeSpan` in `tracker/system/analytics.py`).
+- `schemas.py` imports no `db.py` and no service module. A response that mirrors a model of the database
+  copies its fields; a test compares the two sets of fields.
+- The database is a storage, the logic lives in the code. A query answers one question: no window functions,
+  no scalar subqueries, no CTE built on another CTE. A calculation over the rows (a streak, a pace)
+  is a pure function of a service module.
+
+The code style rules:
+
+- Python code has no ternary operator: write an `if` or an early `return`. The ternaries written before
+  the rule are listed in the test. The frontend may render conditionally.
+- A model is created from ready values. A comprehension, a conversion or a calculation gets a name
+  on its own line before the constructor call.
 
 `tracker/common/database.py` and `tracker/common/pagination.py` are the database infrastructure.
 The modules that still break the rules are listed in the test and tracked in

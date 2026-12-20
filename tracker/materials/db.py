@@ -116,7 +116,7 @@ class RepeatingQueue(CustomBaseModel):
 
 
 async def get_means() -> enums.MEANS:
-    return await logs_statistics.get_means()
+    return await logs_db.get_means()
 
 
 async def get_material(*, material_id: UUID) -> Material:

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import type { GetSystemSummaryResponse, Overview as OverviewData } from "../../../api/schema";
+import type { GetOverviewResponse, GetSystemSummaryResponse } from "../../../api/schema";
 import { renderAt, requestsTo, stubApi } from "../../../test/api";
 import { Overview } from "./Overview";
 
@@ -14,7 +14,7 @@ vi.mock("../../../api/client", async (importOriginal) => {
 const OVERVIEW_PATH = "/api/v1/system/analytics/overview";
 const SUMMARY_PATH = "/api/v1/system/summary";
 
-const OVERVIEW: OverviewData = {
+const OVERVIEW: GetOverviewResponse = {
   today: "2026-12-19",
   pages_today: 42,
   notes_today: 0,
@@ -53,7 +53,7 @@ const SUMMARY: GetSystemSummaryResponse = {
   },
 };
 
-function renderOverview(overview: Partial<OverviewData> = {}, summary = SUMMARY) {
+function renderOverview(overview: Partial<GetOverviewResponse> = {}, summary = SUMMARY) {
   const fetchMock = stubApi({
     [OVERVIEW_PATH]: { body: { ...OVERVIEW, ...overview } },
     [SUMMARY_PATH]: { body: summary },

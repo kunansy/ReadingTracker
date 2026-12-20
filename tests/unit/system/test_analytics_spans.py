@@ -7,18 +7,18 @@ import pytest
 
 from tests.unit.system.conftest import build_statistics
 from tracker.common import database
-from tracker.system import trends
+from tracker.system import analytics
 
 
 D = datetime.date
 
 
-def _day(day: int, amount: int) -> trends.DayStatistics:
-    return trends.DayStatistics(date=D(2024, 1, day), amount=amount)
+def _day(day: int, amount: int) -> analytics.DayStatistics:
+    return analytics.DayStatistics(date=D(2024, 1, day), amount=amount)
 
 
 def test_trend_exception_is_a_database_exception():
-    assert issubclass(trends.TrendException, database.DatabaseException)
+    assert issubclass(analytics.TrendException, database.DatabaseException)
 
 
 class TestDayStatistics:
@@ -33,14 +33,14 @@ class TestDayStatistics:
 class TestSpanStatistics:
     @pytest.mark.parametrize("size", [1, 5, 7])
     def test_span_size_larger_than_data_is_rejected(self, size):
-        with pytest.raises(trends.TrendException) as e:
-            trends.SpanStatistics(data=[], span_size=size)
+        with pytest.raises(analytics.TrendException) as e:
+            analytics.SpanStatistics(data=[], span_size=size)
 
         assert str(e.value) == f"Wrong span size: expected={size}, found=0"
 
     def test_span_size_smaller_than_data_is_rejected(self):
-        with pytest.raises(trends.TrendException) as e:
-            trends.SpanStatistics(data=[_day(1, 1), _day(2, 2)], span_size=1)
+        with pytest.raises(analytics.TrendException) as e:
+            analytics.SpanStatistics(data=[_day(1, 1), _day(2, 2)], span_size=1)
 
         assert str(e.value) == "Wrong span size: expected=1, found=2"
 
@@ -51,17 +51,17 @@ class TestSpanStatistics:
         assert stat.stop == D(2024, 1, 3)
 
     def test_empty_start_raises(self):
-        stat = trends.SpanStatistics(data=[], span_size=0)
+        stat = analytics.SpanStatistics(data=[], span_size=0)
 
-        with pytest.raises(trends.TrendException) as e:
+        with pytest.raises(analytics.TrendException) as e:
             stat.start  # noqa: B018
 
         assert str(e.value) == "Span statistics is empty"
 
     def test_empty_stop_raises(self):
-        stat = trends.SpanStatistics(data=[], span_size=0)
+        stat = analytics.SpanStatistics(data=[], span_size=0)
 
-        with pytest.raises(trends.TrendException) as e:
+        with pytest.raises(analytics.TrendException) as e:
             stat.stop  # noqa: B018
 
         assert str(e.value) == "Span statistics is empty"
@@ -176,7 +176,7 @@ class TestSpanStatistics:
         assert dumped["typical_day"] == 0.0
 
     def test_empty_span_counters_are_zero(self):
-        stat = trends.SpanStatistics(data=[], span_size=0)
+        stat = analytics.SpanStatistics(data=[], span_size=0)
 
         assert stat.total == 0
         assert stat.active_days == 0
@@ -194,20 +194,20 @@ class TestSpanStatistics:
         ],
     )
     def test_empty_span_aggregates_raise_current_behaviour(self, attribute, error):
-        stat = trends.SpanStatistics(data=[], span_size=0)
+        stat = analytics.SpanStatistics(data=[], span_size=0)
 
         with pytest.raises(error):
             getattr(stat, attribute)
 
     def test_empty_span_cannot_be_dumped_current_behaviour(self):
-        stat = trends.SpanStatistics(data=[], span_size=0)
+        stat = analytics.SpanStatistics(data=[], span_size=0)
 
         with pytest.raises(decimal.InvalidOperation):
             stat.model_dump()
 
     def test_negative_span_size_is_rejected(self):
-        with pytest.raises(trends.TrendException, match="expected=-1, found=0"):
-            trends.SpanStatistics(data=[], span_size=-1)
+        with pytest.raises(analytics.TrendException, match="expected=-1, found=0"):
+            analytics.SpanStatistics(data=[], span_size=-1)
 
 
 class TestTimeSpan:
@@ -223,29 +223,29 @@ class TestTimeSpan:
         ids=["one-day", "four-days", "over-month", "leap-day", "over-year"],
     )
     def test_valid_span(self, start, stop, size):
-        span = trends.TimeSpan(start=start, stop=stop, span_size=size)
+        span = analytics.TimeSpan(start=start, stop=stop, span_size=size)
 
         assert (span.start, span.stop, span.span_size) == (start, stop, size)
 
     def test_negative_size_is_rejected(self):
         day = D(2020, 1, 1)
 
-        with pytest.raises(trends.TrendException) as e:
-            trends.TimeSpan(start=day, stop=day, span_size=-1)
+        with pytest.raises(analytics.TrendException) as e:
+            analytics.TimeSpan(start=day, stop=day, span_size=-1)
 
         assert str(e.value) == "Wrong span got: [2020-01-01; 2020-01-01; -1]"
 
     @pytest.mark.parametrize("size", [0, 1, 3], ids=["zero", "one-less", "one-more"])
     def test_size_different_from_the_range_is_rejected(self, size):
-        with pytest.raises(trends.TrendException) as e:
-            trends.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 2), span_size=size)
+        with pytest.raises(analytics.TrendException) as e:
+            analytics.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 2), span_size=size)
 
         assert str(e.value) == f"Wrong span got: [2024-01-01; 2024-01-02; {size}]"
 
     @pytest.mark.parametrize("size", [0, 1], ids=["size-matching-the-range", "wrong-size"])
     def test_start_after_stop_is_rejected(self, size):
-        with pytest.raises(trends.TrendException) as e:
-            trends.TimeSpan(start=D(1970, 1, 2), stop=D(1970, 1, 1), span_size=size)
+        with pytest.raises(analytics.TrendException) as e:
+            analytics.TimeSpan(start=D(1970, 1, 2), stop=D(1970, 1, 1), span_size=size)
 
         assert str(e.value) == "Start is better than stop: 1970-01-02 > 1970-01-01"
 
@@ -255,25 +255,25 @@ class TestTimeSpan:
         del values[missing]
 
         with pytest.raises(KeyError, match=missing):
-            trends.TimeSpan(**values)
+            analytics.TimeSpan(**values)
 
     def test_format(self):
-        span = trends.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 7), span_size=7)
+        span = analytics.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 7), span_size=7)
 
         assert span.format() == "2024-01-01_2024-01-07"
 
     def test_str(self):
-        span = trends.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 7), span_size=7)
+        span = analytics.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 7), span_size=7)
 
         assert str(span) == "[2024-01-01; 2024-01-07]"
 
     def test_iter_yields_every_day_including_borders(self):
-        span = trends.TimeSpan(start=D(2024, 2, 28), stop=D(2024, 3, 1), span_size=3)
+        span = analytics.TimeSpan(start=D(2024, 2, 28), stop=D(2024, 3, 1), span_size=3)
 
         assert list(span.iter()) == [D(2024, 2, 28), D(2024, 2, 29), D(2024, 3, 1)]
 
     def test_iter_of_one_day_span(self):
-        span = trends.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 1), span_size=1)
+        span = analytics.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 1), span_size=1)
 
         assert list(span.iter()) == [D(2024, 1, 1)]
 
@@ -292,13 +292,13 @@ class TestGetSpan:
         [(1, D(2024, 3, 1)), (2, D(2024, 2, 29)), (7, D(2024, 2, 24)), (34, D(2024, 1, 28))],
     )
     def test_span_ends_today_and_has_the_requested_size(self, size, start):
-        span = trends._get_span(size)
+        span = analytics._get_span(size)
 
-        assert span == trends.TimeSpan(start=start, stop=D(2024, 3, 1), span_size=size)
+        assert span == analytics.TimeSpan(start=start, stop=D(2024, 3, 1), span_size=size)
 
     @pytest.mark.parametrize("size", [1, 6, 7, 34])
     def test_span_methods(self, size):
-        span = trends._get_span(size)
+        span = analytics._get_span(size)
 
         start = (D(2024, 3, 1) - datetime.timedelta(days=size - 1)).isoformat()
         assert span.format() == f"{start}_2024-03-01"
@@ -306,62 +306,37 @@ class TestGetSpan:
 
     @pytest.mark.parametrize("size", [0, -1])
     def test_non_positive_size_is_rejected(self, size):
-        with pytest.raises(trends.TrendException, match="Start is better than stop"):
-            trends._get_span(size)
-
-
-class TestIterateOverSpan:
-    @pytest.mark.parametrize(
-        ("start", "size"),
-        [(D(2023, 1, 1), 10), (D(2023, 1, 1), 5), (D(2023, 1, 1), 1), (D(2023, 12, 30), 4)],
-    )
-    def test_yields_size_days_from_the_span_start(self, start, size):
-        stop = start + datetime.timedelta(days=size - 1)
-        span = trends.TimeSpan(start=start, stop=stop, span_size=size)
-
-        result = list(trends._iterate_over_span(span, size=size))
-
-        assert result == [start + datetime.timedelta(days=day) for day in range(size)]
-        assert result[-1] == stop
-
-    def test_zero_size_yields_nothing(self):
-        span = trends.TimeSpan(start=D(2023, 1, 1), stop=D(2023, 1, 3), span_size=3)
-
-        assert list(trends._iterate_over_span(span, size=0)) == []
-
-    def test_size_is_not_limited_by_the_span(self):
-        span = trends.TimeSpan(start=D(2023, 1, 1), stop=D(2023, 1, 1), span_size=1)
-
-        assert list(trends._iterate_over_span(span, size=2)) == [D(2023, 1, 1), D(2023, 1, 2)]
+        with pytest.raises(analytics.TrendException, match="Start is better than stop"):
+            analytics._get_span(size)
 
 
 class TestGetSpanStatistics:
-    SPAN = trends.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 4), span_size=4)
+    SPAN = analytics.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 4), span_size=4)
 
     def test_missing_days_are_filled_with_zeros(self):
         stat = {D(2024, 1, 2): 5, D(2024, 1, 4): 7}
 
-        result = trends._get_span_statistics(stat=stat, span=self.SPAN, span_size=4)
+        result = analytics._get_span_statistics(stat=stat, span=self.SPAN)
 
         assert result == build_statistics([0, 5, 0, 7])
         assert result.active_days == 2
 
     def test_empty_stat_gives_all_zero_days(self):
-        result = trends._get_span_statistics(stat={}, span=self.SPAN, span_size=4)
+        result = analytics._get_span_statistics(stat={}, span=self.SPAN)
 
         assert result == build_statistics([0, 0, 0, 0])
 
     def test_days_outside_the_span_are_ignored(self):
         stat = {D(2023, 12, 31): 9, D(2024, 1, 1): 1, D(2024, 1, 5): 9}
 
-        result = trends._get_span_statistics(stat=stat, span=self.SPAN, span_size=4)
+        result = analytics._get_span_statistics(stat=stat, span=self.SPAN)
 
         assert result == build_statistics([1, 0, 0, 0])
 
     def test_one_day_span(self):
-        span = trends.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 1), span_size=1)
+        span = analytics.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 1), span_size=1)
 
-        result = trends._get_span_statistics(stat={D(2024, 1, 1): 3}, span=span, span_size=1)
+        result = analytics._get_span_statistics(stat={D(2024, 1, 1): 3}, span=span)
 
         assert result == build_statistics([3])
         assert (result.start, result.stop) == (D(2024, 1, 1), D(2024, 1, 1))

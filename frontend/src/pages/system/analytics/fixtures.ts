@@ -1,10 +1,15 @@
-import type { GetTrendResponse, Overview, SpanStatsResponse, TrendDay } from "../../../api/schema";
+import type {
+  GetOverviewResponse,
+  GetTrendResponse,
+  SpanStatsResponse,
+  TrendDay,
+} from "../../../api/schema";
 import { addDays } from "../../../charts/format";
 
 export const TODAY = "2026-12-19";
 export const ANALYTICS = "/api/v1/system/analytics";
 
-export const OVERVIEW: Overview = {
+export const OVERVIEW: GetOverviewResponse = {
   today: TODAY,
   pages_today: 42,
   notes_today: 0,

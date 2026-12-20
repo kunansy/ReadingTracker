@@ -17,13 +17,29 @@ function watchCharts(page: Page): string[] {
   return asked;
 }
 
-function middles(page: Page, selector: string): Promise<number[]> {
-  return page.locator(selector).evaluateAll((elements) =>
-    elements.map((element) => {
-      const box = element.getBoundingClientRect();
+interface Middles {
+  bars: number[];
+  labels: number[];
+}
+
+/**
+ * Screen x of the middle of every bar and of the anchor of every date under them.
+ * The anchor, not the middle of the text box: the ink of a "J" hangs to the left of its box.
+ */
+function barAndLabelMiddles(page: Page): Promise<Middles> {
+  return page.evaluate(() => {
+    const bars = [...document.querySelectorAll("rect.chart-hit")].map((bar) => {
+      const box = bar.getBoundingClientRect();
       return box.left + box.width / 2;
-    }),
-  );
+    });
+    const labels = [
+      ...document.querySelectorAll<SVGTextElement>('text.chart-tick[text-anchor="middle"]'),
+    ].map((label) => {
+      const anchor = new DOMPoint(label.x.baseVal[0]?.value ?? 0, 0);
+      return anchor.matrixTransform(label.getScreenCTM() ?? new DOMMatrix()).x;
+    });
+    return { bars, labels };
+  });
 }
 
 test.describe("analytics", () => {
@@ -51,8 +67,7 @@ test.describe("analytics", () => {
       await page.goto(`/system?last_days=${lastDays}`);
       await expect(page.locator("rect.chart-hit").first()).toBeVisible();
 
-      const bars = await middles(page, "rect.chart-hit");
-      const labels = await middles(page, 'text.chart-tick[text-anchor="middle"]');
+      const { bars, labels } = await barAndLabelMiddles(page);
 
       expect(labels.length).toBeGreaterThan(1);
       for (const label of labels) {

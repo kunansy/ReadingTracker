@@ -4,9 +4,8 @@ from uuid import UUID
 
 from pydantic import Field, NonNegativeFloat, NonNegativeInt
 
-from tracker.common.schemas import CustomBaseModel
-from tracker.reading_log.statistics import TrackerStatistics
-from tracker.system import db, trends
+from tracker.common.schemas import CustomBaseModel, UtcDatetime
+from tracker.models import enums
 
 
 MAX_SPAN_DAYS = 3650
@@ -54,6 +53,29 @@ class SpanStatsResponse(CustomBaseModel):
     best_day: _DayRecord | None
 
 
+class MinMax(CustomBaseModel):
+    log_id: UUID | str = ""
+    material_id: UUID | str = ""
+    material_title: str = ""
+    count: int
+    date: dt.date
+
+
+class TrackerStatistics(CustomBaseModel):
+    started_at: dt.date
+    finished_at: dt.date
+    duration: int
+    active_days: int
+    mean: float
+    median: float
+    pages_read: dict[enums.MaterialTypesEnum, int]
+    materials_completed: dict[enums.MaterialTypesEnum, int]
+    total_materials_completed: int
+    max_log_record: MinMax | None
+    duration_period: str
+    total_pages_read: int
+
+
 class GetSystemSummaryResponse(CustomBaseModel):
     tracker_statistics: TrackerStatistics | None
 
@@ -68,32 +90,106 @@ class GetTrendResponse(CustomBaseModel):
     summary: SpanStatsResponse
 
 
-class GetTotalReadResponse(trends.TotalRead):
-    pass
+class GetTotalReadResponse(CustomBaseModel):
+    dates: list[dt.date]
+    series: dict[enums.MaterialTypesEnum, list[int]]
 
 
-class GetReadingProgressResponse(db.ReadingProgress):
-    pass
+class ProgressDay(CustomBaseModel):
+    date: dt.date
+    total: NonNegativeInt
+
+
+class GetReadingProgressResponse(CustomBaseModel):
+    pages: NonNegativeInt
+    days: list[ProgressDay]
+
+
+class OutlineShare(CustomBaseModel):
+    material_type: enums.MaterialTypesEnum
+    outlined: NonNegativeInt
+    total: NonNegativeInt
 
 
 class GetOutlineShareResponse(CustomBaseModel):
-    items: list[db.OutlineShare]
+    items: list[OutlineShare]
 
 
-class GetActivityCalendarResponse(db.ActivityCalendar):
-    pass
+class ActivityDay(CustomBaseModel):
+    date: dt.date
+    pages: NonNegativeInt
+    notes: NonNegativeInt
+
+
+class GetActivityCalendarResponse(CustomBaseModel):
+    start: dt.date
+    stop: dt.date
+    # Only the days with something read or written.
+    days: list[ActivityDay]
+
+
+class OutlineCandidate(CustomBaseModel):
+    material_id: UUID
+    title: str
+    material_type: enums.MaterialTypesEnum
+    notes_count: NonNegativeInt
+    completed_at: UtcDatetime
 
 
 class GetOutlineCandidatesResponse(CustomBaseModel):
-    items: list[db.OutlineCandidate]
+    items: list[OutlineCandidate]
 
 
-class GetNoteDensityResponse(db.NoteDensity):
-    pass
+class MonthDensity(CustomBaseModel):
+    month: dt.date
+    notes: NonNegativeInt
+    pages: NonNegativeInt
+    notes_per_100_pages: NonNegativeFloat
 
 
-class GetKnowledgeGrowthResponse(db.KnowledgeGrowth):
-    pass
+class TypeDensity(CustomBaseModel):
+    material_type: enums.MaterialTypesEnum
+    notes: NonNegativeInt
+    pages: NonNegativeInt
+    notes_per_100_pages: NonNegativeFloat
+
+
+class GetNoteDensityResponse(CustomBaseModel):
+    months: list[MonthDensity]
+    by_type: list[TypeDensity]
+
+
+class GetKnowledgeGrowthResponse(CustomBaseModel):
+    dates: list[dt.date]
+    notes: list[NonNegativeInt]
+    links: list[NonNegativeInt]
+    cards: list[NonNegativeInt]
+
+
+class Streak(CustomBaseModel):
+    current: NonNegativeInt
+    longest: NonNegativeInt
+
+
+class MonthRecord(CustomBaseModel):
+    month: dt.date
+    amount: NonNegativeInt
+
+
+class GetOverviewResponse(CustomBaseModel):
+    today: dt.date
+    pages_today: NonNegativeInt
+    notes_today: NonNegativeInt
+    reading_streak: Streak
+    notes_streak: Streak
+    pages_this_month: NonNegativeInt
+    projected_pages: NonNegativeInt
+    notes_this_month: NonNegativeInt
+    best_notes_month: MonthRecord | None
+    outline_ready: NonNegativeInt
+    total_pages: NonNegativeInt
+    total_notes: NonNegativeInt
+    active_days: NonNegativeInt
 
 
 class _SpanRequest(CustomBaseModel):

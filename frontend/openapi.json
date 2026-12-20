@@ -851,6 +851,94 @@
         "title": "GetOutlineShareResponse",
         "type": "object"
       },
+      "GetOverviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "active_days": {
+            "minimum": 0.0,
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "best_notes_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonthRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes_streak": {
+            "$ref": "#/components/schemas/Streak"
+          },
+          "notes_this_month": {
+            "minimum": 0.0,
+            "title": "Notes This Month",
+            "type": "integer"
+          },
+          "notes_today": {
+            "minimum": 0.0,
+            "title": "Notes Today",
+            "type": "integer"
+          },
+          "outline_ready": {
+            "minimum": 0.0,
+            "title": "Outline Ready",
+            "type": "integer"
+          },
+          "pages_this_month": {
+            "minimum": 0.0,
+            "title": "Pages This Month",
+            "type": "integer"
+          },
+          "pages_today": {
+            "minimum": 0.0,
+            "title": "Pages Today",
+            "type": "integer"
+          },
+          "projected_pages": {
+            "minimum": 0.0,
+            "title": "Projected Pages",
+            "type": "integer"
+          },
+          "reading_streak": {
+            "$ref": "#/components/schemas/Streak"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "total_notes": {
+            "minimum": 0.0,
+            "title": "Total Notes",
+            "type": "integer"
+          },
+          "total_pages": {
+            "minimum": 0.0,
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "today",
+          "pages_today",
+          "notes_today",
+          "reading_streak",
+          "notes_streak",
+          "pages_this_month",
+          "projected_pages",
+          "notes_this_month",
+          "best_notes_month",
+          "outline_ready",
+          "total_pages",
+          "total_notes",
+          "active_days"
+        ],
+        "title": "GetOverviewResponse",
+        "type": "object"
+      },
       "GetReadingProgressResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1470,7 +1558,7 @@
             "type": "integer"
           },
           "notes_per_100_pages": {
-            "readOnly": true,
+            "minimum": 0.0,
             "title": "Notes Per 100 Pages",
             "type": "number"
           },
@@ -1481,9 +1569,9 @@
           }
         },
         "required": [
+          "month",
           "notes",
           "pages",
-          "month",
           "notes_per_100_pages"
         ],
         "title": "MonthDensity",
@@ -1692,94 +1780,6 @@
           "total"
         ],
         "title": "OutlineShare",
-        "type": "object"
-      },
-      "Overview": {
-        "additionalProperties": false,
-        "properties": {
-          "active_days": {
-            "minimum": 0.0,
-            "title": "Active Days",
-            "type": "integer"
-          },
-          "best_notes_month": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MonthRecord"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "notes_streak": {
-            "$ref": "#/components/schemas/Streak"
-          },
-          "notes_this_month": {
-            "minimum": 0.0,
-            "title": "Notes This Month",
-            "type": "integer"
-          },
-          "notes_today": {
-            "minimum": 0.0,
-            "title": "Notes Today",
-            "type": "integer"
-          },
-          "outline_ready": {
-            "minimum": 0.0,
-            "title": "Outline Ready",
-            "type": "integer"
-          },
-          "pages_this_month": {
-            "minimum": 0.0,
-            "title": "Pages This Month",
-            "type": "integer"
-          },
-          "pages_today": {
-            "minimum": 0.0,
-            "title": "Pages Today",
-            "type": "integer"
-          },
-          "projected_pages": {
-            "minimum": 0.0,
-            "title": "Projected Pages",
-            "type": "integer"
-          },
-          "reading_streak": {
-            "$ref": "#/components/schemas/Streak"
-          },
-          "today": {
-            "format": "date",
-            "title": "Today",
-            "type": "string"
-          },
-          "total_notes": {
-            "minimum": 0.0,
-            "title": "Total Notes",
-            "type": "integer"
-          },
-          "total_pages": {
-            "minimum": 0.0,
-            "title": "Total Pages",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "today",
-          "pages_today",
-          "notes_today",
-          "reading_streak",
-          "notes_streak",
-          "pages_this_month",
-          "projected_pages",
-          "notes_this_month",
-          "best_notes_month",
-          "outline_ready",
-          "total_pages",
-          "total_notes",
-          "active_days"
-        ],
-        "title": "Overview",
         "type": "object"
       },
       "ParseLinkRequest": {
@@ -2280,7 +2280,6 @@
             "type": "integer"
           },
           "duration_period": {
-            "readOnly": true,
             "title": "Duration Period",
             "type": "string"
           },
@@ -2302,7 +2301,7 @@
           "max_log_record": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/tracker__common__database__MinMax"
+                "$ref": "#/components/schemas/tracker__system__schemas__MinMax"
               },
               {
                 "type": "null"
@@ -2337,7 +2336,6 @@
             "type": "integer"
           },
           "total_pages_read": {
-            "readOnly": true,
             "title": "Total Pages Read",
             "type": "integer"
           }
@@ -2408,7 +2406,7 @@
             "type": "integer"
           },
           "notes_per_100_pages": {
-            "readOnly": true,
+            "minimum": 0.0,
             "title": "Notes Per 100 Pages",
             "type": "number"
           },
@@ -2419,9 +2417,9 @@
           }
         },
         "required": [
+          "material_type",
           "notes",
           "pages",
-          "material_type",
           "notes_per_100_pages"
         ],
         "title": "TypeDensity",
@@ -2686,7 +2684,45 @@
         "title": "_ListLogRecordItem",
         "type": "object"
       },
-      "tracker__common__database__MinMax": {
+      "tracker__common__schemas__MinMax": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "log_id": {
+            "format": "uuid",
+            "title": "Log Id",
+            "type": "string"
+          },
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "material_title": {
+            "title": "Material Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "log_id",
+          "material_id",
+          "material_title",
+          "count",
+          "date"
+        ],
+        "title": "MinMax",
+        "type": "object"
+      },
+      "tracker__system__schemas__MinMax": {
         "additionalProperties": false,
         "properties": {
           "count": {
@@ -2731,44 +2767,6 @@
           }
         },
         "required": [
-          "count",
-          "date"
-        ],
-        "title": "MinMax",
-        "type": "object"
-      },
-      "tracker__common__schemas__MinMax": {
-        "additionalProperties": false,
-        "properties": {
-          "count": {
-            "minimum": 0.0,
-            "title": "Count",
-            "type": "integer"
-          },
-          "date": {
-            "format": "date",
-            "title": "Date",
-            "type": "string"
-          },
-          "log_id": {
-            "format": "uuid",
-            "title": "Log Id",
-            "type": "string"
-          },
-          "material_id": {
-            "format": "uuid",
-            "title": "Material Id",
-            "type": "string"
-          },
-          "material_title": {
-            "title": "Material Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "log_id",
-          "material_id",
-          "material_title",
           "count",
           "date"
         ],
@@ -9088,7 +9086,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Overview"
+                  "$ref": "#/components/schemas/GetOverviewResponse"
                 }
               }
             },

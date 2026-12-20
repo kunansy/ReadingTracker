@@ -104,6 +104,7 @@ async def db_engine(postgres_uri: str) -> AsyncGenerator[AsyncEngine]:
     engine = create_async_engine(
         postgres_uri,
         isolation_level=settings.DB_ISOLATION_LEVEL,
+        pool_size=settings.DB_POOL_SIZE,
         connect_args={
             "timeout": settings.DB_TIMEOUT,
             "statement_cache_size": 50,
