@@ -63,7 +63,6 @@ def article_log_statistics(history: h.ReadingHistory) -> statistics.LogStatistic
 
 async def test_statistics_parts_are_empty_on_an_empty_database():
     assert await statistics.calculate_materials_stat({h.MISSING_ID}) == {}
-    assert await logs_db.get_means() == {}
     assert await logs_db.contains(material_id=h.MISSING_ID) is False
     assert await logs_db.get_max_record() is None
     assert await logs_db.get_log_totals() is None
@@ -137,7 +136,7 @@ async def test_materials_stat_of_a_single_log_today(clock):
     assert stat[material_id].mean == 9
 
 
-# get_log_totals, get_type_totals, get_means
+# get_log_totals, get_type_totals
 
 
 async def test_totals_sum_and_average_the_days_of_every_material_type(clock):
@@ -151,9 +150,6 @@ async def test_totals_sum_and_average_the_days_of_every_material_type(clock):
         BOOK: logs_db.TypeTotals(pages=102, mean_per_day=Decimal("34.00")),
         ARTICLE: logs_db.TypeTotals(pages=15, mean_per_day=Decimal("7.50")),
     }
-    assert {t: totals.mean_per_day for t, totals in by_type.items()} == (
-        await logs_db.get_means()
-    )
 
 
 @pytest.mark.parametrize(
@@ -204,32 +200,28 @@ async def test_totals_span_the_log_and_count_the_days_with_something_read(clock)
     )
 
 
-async def test_means_are_the_average_of_daily_sums_by_type(clock):
-    await h.reading_history(clock)
-
-    means = await logs_db.get_means()
-
-    # books: (30 + 50 + 22) / 3 days, articles: (10 + 5) / 2 days
-    assert means == {BOOK: Decimal("34.00"), ARTICLE: Decimal("7.50")}
-
-
-async def test_means_sum_several_logs_of_one_type_within_a_day(clock):
+async def test_totals_sum_several_logs_of_one_type_within_a_day(clock):
     await h.reading_history(clock)
     second_book = await h.reading(clock, started=helpers.day(-10), title="Second book")
     await logs_db.insert_log_record(material_id=second_book, count=10, date=helpers.day(-10))
 
-    means = await logs_db.get_means()
+    by_type = await logs_db.get_type_totals()
 
     # books: (30 + 10, 50, 22) / 3 days
-    assert means == {BOOK: Decimal("37.33"), ARTICLE: Decimal("7.50")}
+    assert by_type == {
+        BOOK: logs_db.TypeTotals(pages=112, mean_per_day=Decimal("37.33")),
+        ARTICLE: logs_db.TypeTotals(pages=15, mean_per_day=Decimal("7.50")),
+    }
 
 
-async def test_means_skip_types_without_logs(clock):
+async def test_totals_skip_types_without_logs(clock):
     await h.reading(clock, started=helpers.day(-3), material_type=COURSE)
     book = await h.reading(clock, started=helpers.day(-3))
     await logs_db.insert_log_record(material_id=book, count=3, date=helpers.day(-1))
 
-    assert await logs_db.get_means() == {BOOK: Decimal("3.00")}
+    assert await logs_db.get_type_totals() == {
+        BOOK: logs_db.TypeTotals(pages=3, mean_per_day=Decimal("3.00")),
+    }
 
 
 # contains, min and max records, completed materials

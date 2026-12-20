@@ -21,15 +21,6 @@ def test_trend_exception_is_a_database_exception():
     assert issubclass(analytics.TrendException, database.DatabaseException)
 
 
-class TestDayStatistics:
-    def test_format_is_the_iso_date(self):
-        assert _day(5, 10).format() == "2024-01-05"
-
-    @pytest.mark.parametrize(("amount", "expected"), [(0, "2024-01-05: 0"), (42, "2024-01-05: 42")])
-    def test_str(self, amount, expected):
-        assert str(_day(5, amount)) == expected
-
-
 class TestSpanStatistics:
     @pytest.mark.parametrize("size", [2, 5, 7])
     def test_span_size_larger_than_data_is_rejected(self, size):
@@ -51,20 +42,10 @@ class TestSpanStatistics:
 
         assert str(e.value) == "Wrong span size: expected=1, found=2"
 
-    def test_start_and_stop_are_the_border_days(self):
-        stat = build_statistics([1, 2, 3])
-
-        assert stat.start == D(2024, 1, 1)
-        assert stat.stop == D(2024, 1, 3)
-
-    def test_days_and_values_keep_data_order(self):
+    def test_values_keep_data_order(self):
         stat = build_statistics([3, 0, 7])
 
-        assert stat.days == ["2024-01-01", "2024-01-02", "2024-01-03"]
         assert stat.values == [3, 0, 7]
-
-    def test_str_lists_every_day(self):
-        assert str(build_statistics([3, 0])) == "2024-01-01: 3\n2024-01-02: 0"
 
     def test_several_days_with_a_zero_day(self):
         stat = build_statistics([1, 2, 3, 0])
@@ -166,6 +147,7 @@ class TestSpanStatistics:
         assert dumped["active_days"] == 0
         assert dumped["typical_day"] == 0.0
 
+
 class TestTimeSpan:
     @pytest.mark.parametrize(
         ("start", "stop", "size"),
@@ -213,16 +195,6 @@ class TestTimeSpan:
         with pytest.raises(KeyError, match=missing):
             analytics.TimeSpan(**values)
 
-    def test_format(self):
-        span = analytics.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 7), span_size=7)
-
-        assert span.format() == "2024-01-01_2024-01-07"
-
-    def test_str(self):
-        span = analytics.TimeSpan(start=D(2024, 1, 1), stop=D(2024, 1, 7), span_size=7)
-
-        assert str(span) == "[2024-01-01; 2024-01-07]"
-
     def test_iter_yields_every_day_including_borders(self):
         span = analytics.TimeSpan(start=D(2024, 2, 28), stop=D(2024, 3, 1), span_size=3)
 
@@ -245,14 +217,6 @@ class TestGetSpan:
         span = analytics._get_span(size, today=self.TODAY)
 
         assert span == analytics.TimeSpan(start=start, stop=self.TODAY, span_size=size)
-
-    @pytest.mark.parametrize("size", [1, 6, 7, 34])
-    def test_span_methods(self, size):
-        span = analytics._get_span(size, today=self.TODAY)
-
-        start = (self.TODAY - datetime.timedelta(days=size - 1)).isoformat()
-        assert span.format() == f"{start}_2024-03-01"
-        assert str(span) == f"[{start}; 2024-03-01]"
 
     @pytest.mark.parametrize("size", [0, -1])
     def test_non_positive_size_is_rejected(self, size):
@@ -289,4 +253,4 @@ class TestGetSpanStatistics:
         result = analytics._get_span_statistics(stat={D(2024, 1, 1): 3}, span=span)
 
         assert result == build_statistics([3])
-        assert (result.start, result.stop) == (D(2024, 1, 1), D(2024, 1, 1))
+        assert [day.date for day in result.data] == [D(2024, 1, 1)]

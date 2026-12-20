@@ -400,11 +400,13 @@ minimums or lost pages on the page.
 The overview on top is always loaded: the reading and the notes streaks, today, the current month and
 the next steps — a note that starts or extends a streak, the finished materials that already have notes,
 the best month for notes, and the pages the rest of the month brings at the usual pace
-(the median of an active day × the share of active days in the last 30 days × the days left).
+(the median of an active day × the share of active days in the last 30 days, or since the first
+record when that is shorter, × the days left).
 The all-time totals are loaded when they are opened.
 
 The charts are grouped, and a group is a carousel: flip it with a swipe, the arrows, the tabs or the
-arrow keys. Only the chart on screen is requested; the next one is requested when it is flipped to.
+arrow keys. Only the chart on screen is drawn; the slides next to it are fetched in advance, so a flip
+shows its data at once.
 The chart and the period (a week, a month, a quarter, a year) are kept in the address, so a chart can
 be linked to.
 

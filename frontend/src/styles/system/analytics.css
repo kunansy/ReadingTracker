@@ -255,6 +255,11 @@
     background-color: var(--color-muted-surface);
     color: var(--color-muted-text);
 }
+.slide__stale {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--color-error-text);
+}
 .slide__takeaway {
     margin: 0;
     font-size: var(--text-lg);

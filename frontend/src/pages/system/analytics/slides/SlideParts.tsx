@@ -11,6 +11,11 @@ export function SlideQuery<T>({ query, children }: SlideQueryProps<T>) {
   if (query.data !== undefined) {
     return (
       <div className="slide__body" aria-busy={query.isPlaceholderData}>
+        {query.isRefetchError ? (
+          <p className="slide__stale" role="status">
+            Could not refresh, showing earlier data.
+          </p>
+        ) : null}
         {children(query.data)}
       </div>
     );

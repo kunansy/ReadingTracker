@@ -116,7 +116,11 @@ class RepeatingQueue(CustomBaseModel):
 
 
 async def get_means() -> enums.MEANS:
-    return await logs_db.get_means()
+    """Mean amount of a day with reading, by material type."""
+    totals = await logs_db.get_type_totals()
+    return {
+        material_type: by_type.mean_per_day for material_type, by_type in totals.items()
+    }
 
 
 async def get_material(*, material_id: UUID) -> Material:

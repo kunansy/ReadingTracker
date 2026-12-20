@@ -102,6 +102,11 @@ export function ReadingProgressSlide({ lastDays }: SlideProps) {
           Could not load the materials: {titlesQuery.error.message}
         </p>
       ) : null}
+      {readingNow.error ? (
+        <p className="error" role="alert">
+          Could not load the material being read: {readingNow.error.message}
+        </p>
+      ) : null}
       <div className="slide__control">
         <ComboboxRoot
           options={options}
@@ -120,7 +125,7 @@ export function ReadingProgressSlide({ lastDays }: SlideProps) {
         <p className="slide__loading" role="status">
           Loading the material…
         </p>
-      ) : (
+      ) : readingNow.error ? null : (
         <Takeaway>Choose a material to see its progress.</Takeaway>
       )}
     </>
