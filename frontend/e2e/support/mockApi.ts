@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 
 import type { Page, Route } from "@playwright/test";
 
+import { mockAnalytics } from "./analyticsMocks";
+
 type Schema = {
   $ref?: string;
   type?: string;
@@ -187,7 +189,13 @@ function matchOperation(method: string, pathname: string): Operation | undefined
 
 async function fulfill(route: Route): Promise<void> {
   const request = route.request();
-  const pathname = new URL(request.url()).pathname;
+  const url = new URL(request.url());
+  const pathname = url.pathname;
+  const analytics = request.method() === "GET" ? mockAnalytics(url) : undefined;
+  if (analytics !== undefined) {
+    await route.fulfill({ status: 200, json: analytics });
+    return;
+  }
   const operation = matchOperation(request.method().toLowerCase(), pathname);
   if (!operation) {
     await route.fulfill({ status: 404, json: { detail: `no mock for ${pathname}` } });

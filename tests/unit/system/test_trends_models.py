@@ -7,8 +7,7 @@ import pytest
 
 from tests.unit.system.conftest import build_statistics
 from tracker.common import database
-from tracker.common.theme import Theme
-from tracker.system import figures, trends
+from tracker.system import trends
 
 
 D = datetime.date
@@ -82,11 +81,9 @@ class TestSpanStatistics:
         assert stat.total == 6
         assert stat.mean == Decimal("1.50")
         assert stat.median == 1.5
-        assert stat.max_record == _day(3, 3)
-        assert stat.min_record == _day(1, 1)
-        assert stat.zero_days == 1
-        assert stat.lost_pages == 2
-        assert stat.would_be_total == 8
+        assert stat.active_days == 3
+        assert stat.best_day == _day(3, 3)
+        assert stat.typical_day == 2
 
     def test_all_zero_days(self):
         stat = build_statistics([0, 0, 0])
@@ -94,11 +91,9 @@ class TestSpanStatistics:
         assert stat.total == 0
         assert stat.mean == Decimal(0)
         assert stat.median == 0
-        assert stat.max_record == _day(1, 0)
-        assert stat.min_record == _day(1, 0)
-        assert stat.zero_days == 3
-        assert stat.lost_pages == 0
-        assert stat.would_be_total == 0
+        assert stat.active_days == 0
+        assert stat.best_day is None
+        assert stat.typical_day == 0.0
 
     def test_single_day(self):
         stat = build_statistics([5])
@@ -106,11 +101,9 @@ class TestSpanStatistics:
         assert stat.total == 5
         assert stat.mean == Decimal(5)
         assert stat.median == 5
-        assert stat.max_record == _day(1, 5)
-        assert stat.min_record == _day(1, 5)
-        assert stat.zero_days == 0
-        assert stat.lost_pages == 0
-        assert stat.would_be_total == 5
+        assert stat.active_days == 1
+        assert stat.best_day == _day(1, 5)
+        assert stat.typical_day == 5
 
     @pytest.mark.parametrize(
         ("amounts", "mean"),
@@ -133,29 +126,32 @@ class TestSpanStatistics:
     def test_median(self, amounts, median):
         assert build_statistics(amounts).median == median
 
-    def test_max_record_is_the_first_of_equal_days(self):
-        assert build_statistics([1, 7, 7]).max_record == _day(2, 7)
+    @pytest.mark.parametrize(
+        ("amounts", "active_days"),
+        [([0, 0], 0), ([0, 1], 1), ([4, 0, 4, 9], 3), ([1, 1], 2)],
+    )
+    def test_active_days_count_the_non_zero_days(self, amounts, active_days):
+        assert build_statistics(amounts).active_days == active_days
 
-    def test_min_record_skips_zero_days_and_takes_the_first_of_equal_days(self):
-        assert build_statistics([0, 4, 2, 2, 0]).min_record == _day(3, 2)
+    def test_best_day_is_the_first_of_equal_days(self):
+        assert build_statistics([1, 7, 7]).best_day == _day(2, 7)
+
+    def test_best_day_of_a_single_active_day(self):
+        assert build_statistics([0, 0, 1, 0]).best_day == _day(3, 1)
 
     @pytest.mark.parametrize(
-        ("amounts", "lost_pages"),
-        [([0, 1], 0), ([0, 3], 2), ([0, 0, 9], 6), ([1, 1], 0)],
-        ids=["half-rounds-to-even-0", "half-rounds-to-even-2", "two-zero-days", "no-zero-days"],
+        ("amounts", "typical_day"),
+        [
+            ([0, 0, 9], 9),
+            ([5, 0, 1, 0, 3], 3),
+            ([4, 0, 1, 0], 2.5),
+            ([0, 10, 0, 20, 0, 90, 0], 20),
+            ([1, 2, 2], 2),
+        ],
+        ids=["one-active", "odd", "even", "ignores-zero-days", "no-zero-days"],
     )
-    def test_lost_pages_is_zero_days_times_mean(self, amounts, lost_pages):
-        assert build_statistics(amounts).lost_pages == lost_pages
-
-    def test_dump(self):
-        assert build_statistics([1, 2, 3, 0]).dump() == {
-            "total": 6,
-            "median": 1.5,
-            "mean": Decimal("1.50"),
-            "lost_count": 2,
-            "zero_days": 1,
-            "would_be_total": 8,
-        }
+    def test_typical_day_is_the_median_of_the_active_days(self, amounts, typical_day):
+        assert build_statistics(amounts).typical_day == typical_day
 
     def test_model_dump_includes_computed_fields(self):
         dumped = build_statistics([4]).model_dump()
@@ -167,18 +163,25 @@ class TestSpanStatistics:
             "mean": Decimal(4),
             "median": 4,
             "total": 4,
-            "max_record": day,
-            "min_record": day,
-            "zero_days": 0,
-            "lost_pages": 0,
-            "would_be_total": 4,
+            "active_days": 1,
+            "best_day": day,
+            "typical_day": 4,
         }
+
+    def test_model_dump_of_an_all_zero_span_has_no_best_day(self):
+        dumped = build_statistics([0, 0]).model_dump()
+
+        assert dumped["best_day"] is None
+        assert dumped["active_days"] == 0
+        assert dumped["typical_day"] == 0.0
 
     def test_empty_span_counters_are_zero(self):
         stat = trends.SpanStatistics(data=[], span_size=0)
 
         assert stat.total == 0
-        assert stat.zero_days == 0
+        assert stat.active_days == 0
+        assert stat.best_day is None
+        assert stat.typical_day == 0.0
         assert stat.days == []
         assert stat.values == []
         assert str(stat) == ""
@@ -188,10 +191,6 @@ class TestSpanStatistics:
         [
             ("mean", decimal.InvalidOperation),
             ("median", statistics.StatisticsError),
-            ("max_record", ValueError),
-            ("min_record", IndexError),
-            ("lost_pages", decimal.InvalidOperation),
-            ("would_be_total", decimal.InvalidOperation),
         ],
     )
     def test_empty_span_aggregates_raise_current_behaviour(self, attribute, error):
@@ -203,8 +202,6 @@ class TestSpanStatistics:
     def test_empty_span_cannot_be_dumped_current_behaviour(self):
         stat = trends.SpanStatistics(data=[], span_size=0)
 
-        with pytest.raises(statistics.StatisticsError):
-            stat.dump()
         with pytest.raises(decimal.InvalidOperation):
             stat.model_dump()
 
@@ -347,7 +344,7 @@ class TestGetSpanStatistics:
         result = trends._get_span_statistics(stat=stat, span=self.SPAN, span_size=4)
 
         assert result == build_statistics([0, 5, 0, 7])
-        assert result.zero_days == 2
+        assert result.active_days == 2
 
     def test_empty_stat_gives_all_zero_days(self):
         result = trends._get_span_statistics(stat={}, span=self.SPAN, span_size=4)
@@ -368,44 +365,3 @@ class TestGetSpanStatistics:
 
         assert result == build_statistics([3])
         assert (result.start, result.stop) == (D(2024, 1, 1), D(2024, 1, 1))
-
-
-class TestGetColors:
-    DAYS = ["2024-01-01", "2024-01-02", "2024-01-03"]
-    LIGHT = figures.PALETTES[Theme.light]
-
-    @pytest.mark.parametrize("completion_dates", [None, {}])
-    def test_no_completion_dates_give_no_colors(self, completion_dates):
-        assert trends._get_colors(completion_dates, self.DAYS, self.LIGHT) is None
-
-    def test_completion_days_are_green(self):
-        completion_dates = {
-            "a": datetime.datetime(2024, 1, 2, 23, 59),  # noqa: DTZ001
-            "b": datetime.datetime(2024, 1, 2, 0, 0),  # noqa: DTZ001
-            "c": datetime.datetime(2025, 1, 1),  # noqa: DTZ001
-        }
-
-        colors = trends._get_colors(completion_dates, self.DAYS, self.LIGHT)
-
-        assert colors == ["steelblue", "green", "steelblue"]
-
-    def test_completion_outside_the_days_colors_nothing_green(self):
-        completion_dates = {"a": datetime.datetime(2023, 1, 1)}  # noqa: DTZ001
-
-        assert trends._get_colors(completion_dates, self.DAYS, self.LIGHT) == ["steelblue"] * 3
-
-    def test_no_days_give_empty_colors(self):
-        completion_dates = {"a": datetime.datetime(2024, 1, 1)}  # noqa: DTZ001
-
-        assert trends._get_colors(completion_dates, [], self.LIGHT) == []
-
-    def test_dark_palette_colors(self):
-        completion_dates = {"a": datetime.datetime(2024, 1, 2)}  # noqa: DTZ001
-
-        colors = trends._get_colors(
-            completion_dates,
-            self.DAYS,
-            figures.PALETTES[Theme.dark],
-        )
-
-        assert colors == ["#6cb6e6", "#6fcf7c", "#6cb6e6"]

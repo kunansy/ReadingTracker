@@ -1,21 +1,23 @@
-import base64
 import datetime
 import uuid
 
 import pytest
-from matplotlib.axes import Axes
 
 from tests.integration import factories, helpers
 from tracker.common import database
-from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
 from tracker.models import enums, models
+from tracker.notes import db as notes_db
 from tracker.system import (
     db as system_db,
     schemas,
 )
 
 
+D = datetime.date
+BOOK = enums.MaterialTypesEnum.book
+ARTICLE = enums.MaterialTypesEnum.article
+COURSE = enums.MaterialTypesEnum.course
 MISSING_ID = uuid.UUID("00000000-0000-4000-8000-000000000000")
 
 
@@ -32,14 +34,6 @@ async def _material_with_logs(*, pages: int = 100) -> uuid.UUID:
             date=helpers.day(-days_ago),
         )
     return material_id
-
-
-def _is_svg(image: str) -> bool:
-    return base64.b64decode(image).startswith(b"<?xml")
-
-
-def _svg(image: str) -> str:
-    return base64.b64decode(image, validate=True).decode("utf-8")
 
 
 async def test_get_graphic_data_accumulates_pages_over_every_day_up_to_today():
@@ -139,112 +133,34 @@ async def test_get_graphic_data_on_an_empty_database_is_empty():
     assert data == system_db.ReadingData(counts=[], dates=[])
 
 
-@pytest.mark.parametrize("last_days", [2, 6, 100], ids=["smaller", "equal", "larger"])
-async def test_create_reading_graphic_marks_the_remaining_pages(mocker, last_days):
+async def test_reading_progress_has_the_material_size_and_the_last_days():
     material_id = await _material_with_logs(pages=100)
-    vlines = mocker.spy(Axes, "vlines")
-    bar = mocker.spy(Axes, "bar")
 
-    image = await system_db.create_reading_graphic(
-        material_id=material_id,
-        last_days=last_days,
-        theme=Theme.light,
+    progress = await system_db.get_reading_progress(material_id=material_id, last_days=4)
+
+    assert progress == system_db.ReadingProgress(
+        pages=100,
+        days=[
+            system_db.ProgressDay(date=helpers.day(-3), total=30),
+            system_db.ProgressDay(date=helpers.day(-2), total=35),
+            system_db.ProgressDay(date=helpers.day(-1), total=35),
+            system_db.ProgressDay(date=helpers.day(0), total=35),
+        ],
     )
 
-    assert _is_svg(image)
-    assert vlines.call_count == 1
-    assert vlines.call_args.kwargs["label"] == "65 items remains"
-    assert vlines.call_args.kwargs["ymax"] == 100
-    expected_counts = [10, 30, 30, 35, 35, 35][-last_days:]
-    assert bar.call_args.args[2] == expected_counts
-    assert bar.call_args.args[1] == [
-        helpers.day(offset) for offset in range(1 - len(expected_counts), 1)
-    ]
 
-
-async def test_create_reading_graphic_of_a_fully_read_material_has_no_remains_line(
-    mocker,
-):
-    material_id = await _material_with_logs(pages=35)
-    vlines = mocker.spy(Axes, "vlines")
-
-    image = await system_db.create_reading_graphic(
-        material_id=material_id,
-        last_days=7,
-        theme=Theme.light,
-    )
-
-    assert _is_svg(image)
-    assert vlines.call_count == 0
-
-
-THEMES = [
-    pytest.param(Theme.light, "#ff0000", "#000000", "#ffffff", id="light"),
-    pytest.param(Theme.dark, "#ff6b6b", "#e6e6e6", "#121416", id="dark"),
-]
-
-
-@pytest.mark.parametrize(("theme", "limit_line", "marker_line", "background"), THEMES)
-async def test_create_reading_graphic_is_drawn_in_the_theme(
-    mocker,
-    theme,
-    limit_line,
-    marker_line,
-    background,
-):
-    material_id = await _material_with_logs()
-    axhline = mocker.spy(Axes, "axhline")
-    vlines = mocker.spy(Axes, "vlines")
-    bar = mocker.spy(Axes, "bar")
-
-    image = await system_db.create_reading_graphic(
-        material_id=material_id,
-        last_days=7,
-        theme=theme,
-    )
-
-    assert axhline.call_args.kwargs["color"] == limit_line
-    assert vlines.call_args.kwargs["color"] == marker_line
-    assert bar.call_args.kwargs["edgecolor"] == background
-    svg = _svg(image)
-    assert svg.count(f"fill: {background}") == 3
-    assert f"stroke: {limit_line}" in svg
-
-
-async def test_create_reading_graphic_in_the_dark_theme_has_no_light_colours():
-    material_id = await _material_with_logs()
-
-    image = await system_db.create_reading_graphic(
-        material_id=material_id,
-        last_days=7,
-        theme=Theme.dark,
-    )
-
-    svg = _svg(image)
-    assert "#ffffff" not in svg
-    assert "#000000" not in svg
-    assert "#ff0000" not in svg
-
-
-async def test_create_reading_graphic_raises_not_found_for_a_missing_material():
-    with pytest.raises(database.NotFoundException, match=str(MISSING_ID)):
-        await system_db.create_reading_graphic(
-            material_id=MISSING_ID,
-            last_days=7,
-            theme=Theme.light,
-        )
-
-
-async def test_create_reading_graphic_of_a_material_without_logs():
+async def test_reading_progress_of_a_material_without_logs_has_no_days():
+    await _material_with_logs()
     material_id = await factories.start_material(pages=50)
 
-    image = await system_db.create_reading_graphic(
-        material_id=material_id,
-        last_days=7,
-        theme=Theme.light,
-    )
+    progress = await system_db.get_reading_progress(material_id=material_id, last_days=7)
 
-    assert _is_svg(image)
+    assert progress == system_db.ReadingProgress(pages=50, days=[])
+
+
+async def test_reading_progress_raises_not_found_for_a_missing_material():
+    with pytest.raises(database.NotFoundException, match=str(MISSING_ID)):
+        await system_db.get_reading_progress(material_id=MISSING_ID, last_days=7)
 
 
 async def _complete(
@@ -285,99 +201,523 @@ async def test_calculate_outline_percentage_on_an_empty_database_is_empty():
     assert await system_db._calculate_outline_percentage() == {}
 
 
-async def test_create_outline_percentage_graphic_stacks_the_percents_of_every_type(
-    mocker,
-):
-    counts = {
-        enums.MaterialTypesEnum.article: (1, 3),
-        enums.MaterialTypesEnum.audiobook: (1, 1),
-        enums.MaterialTypesEnum.book: (3, 1),
-        enums.MaterialTypesEnum.course: (1, 2),
-        enums.MaterialTypesEnum.lecture: (2, 2),
+async def test_outline_share_lists_the_types_with_completed_materials_in_name_order():
+    await _complete(BOOK, outlined=2, not_outlined=1)
+    await _complete(ARTICLE, outlined=0, not_outlined=3)
+    await _complete(COURSE, outlined=1, not_outlined=0)
+    queued = await factories.insert_material(material_type=enums.MaterialTypesEnum.lecture)
+    reading = await factories.start_material(
+        material_type=enums.MaterialTypesEnum.audiobook,
+    )
+    await materials_db.outline_material(material_id=queued)
+    await materials_db.outline_material(material_id=reading)
+
+    share = await system_db.get_outline_share()
+
+    assert share == [
+        system_db.OutlineShare(material_type=ARTICLE, outlined=0, total=3),
+        system_db.OutlineShare(material_type=BOOK, outlined=2, total=3),
+        system_db.OutlineShare(material_type=COURSE, outlined=1, total=1),
+    ]
+
+
+async def test_outline_share_on_an_empty_database_is_empty():
+    assert await system_db.get_outline_share() == []
+
+
+async def _log(material_id: uuid.UUID, date: datetime.date, count: int) -> None:
+    await factories.insert_log(material_id=material_id, count=count, date=date)
+
+
+async def _note(
+    material_id: uuid.UUID,
+    added_at: datetime.datetime,
+    *,
+    link_id: uuid.UUID | None = None,
+    is_deleted: bool = False,
+) -> uuid.UUID:
+    note_id = await factories.insert_raw_note(
+        material_id=material_id,
+        added_at=added_at,
+        link_id=link_id,
+    )
+    if is_deleted:
+        await notes_db.delete_note(note_id=note_id)
+    return note_id
+
+
+async def _seed_pages() -> None:
+    first = await factories.start_material(started_days_ago=30)
+    second = await factories.start_material(started_days_ago=30)
+    await _log(first, helpers.day(-6), 100)
+    await _log(first, helpers.day(-5), 10)
+    await _log(second, helpers.day(-5), 5)
+    await _log(MISSING_ID, helpers.day(-5), 1)
+    # a zero record alone does not make the day
+    await _log(first, helpers.day(-4), 0)
+    await _log(first, helpers.day(-3), 0)
+    await _log(second, helpers.day(-3), 7)
+    await _log(first, helpers.day(0), 20)
+    await _log(first, helpers.day(1), 40)
+
+
+async def test_pages_by_day_sum_every_material_and_skip_the_days_of_zero_records():
+    await _seed_pages()
+
+    pages = await system_db.get_pages_by_day()
+
+    assert pages == {
+        helpers.day(-6): 100,
+        helpers.day(-5): 16,
+        helpers.day(-3): 7,
+        helpers.day(0): 20,
+        helpers.day(1): 40,
     }
-    for material_type, (outlined, not_outlined) in counts.items():
-        await _complete(material_type, outlined=outlined, not_outlined=not_outlined)
-    bar = mocker.spy(Axes, "bar")
 
-    image = await system_db.create_outline_percentage_graphic(theme=Theme.light)
 
-    assert _is_svg(image)
-    outlined_call, not_outlined_call = bar.call_args_list
-    species = ["article", "audiobook", "book", "course", "lecture"]
-    assert outlined_call.args[1] == species
-    assert outlined_call.args[2] == pytest.approx([25.0, 50.0, 75.0, 33.33, 50.0])
-    assert outlined_call.kwargs["label"] == "outlined"
-    assert not_outlined_call.args[1] == species
-    assert not_outlined_call.args[2] == pytest.approx([75.0, 50.0, 25.0, 66.67, 50.0])
-    assert not_outlined_call.kwargs["label"] == "not_outlined"
+async def test_pages_by_day_start_from_the_inclusive_date():
+    await _seed_pages()
+
+    pages = await system_db.get_pages_by_day(from_date=helpers.day(-5))
+
+    assert pages == {
+        helpers.day(-5): 16,
+        helpers.day(-3): 7,
+        helpers.day(0): 20,
+        helpers.day(1): 40,
+    }
+
+
+async def test_pages_by_day_after_the_last_log_are_empty():
+    await _seed_pages()
+
+    assert await system_db.get_pages_by_day(from_date=helpers.day(2)) == {}
+
+
+async def _seed_notes() -> None:
+    first = await factories.insert_material()
+    second = await factories.insert_material()
+    await _note(first, helpers.at(helpers.day(-6), 23, 59, 59))
+    await _note(first, helpers.at(helpers.day(-5), 0, 0, 0))
+    await _note(second, helpers.at(helpers.day(-5), 12))
+    await _note(MISSING_ID, helpers.at(helpers.day(-5), 23, 59, 59))
+    await _note(first, helpers.at(helpers.day(-5), 13), is_deleted=True)
+    # a deleted note alone does not make the day
+    await _note(first, helpers.at(helpers.day(-4), 13), is_deleted=True)
+    await _note(first, helpers.at(helpers.day(0), 8))
+    await _note(first, helpers.at(helpers.day(1), 0, 0, 0))
+
+
+async def test_notes_by_day_count_the_live_notes_of_every_material():
+    await _seed_notes()
+
+    notes = await system_db.get_notes_by_day()
+
+    assert notes == {
+        helpers.day(-6): 1,
+        helpers.day(-5): 3,
+        helpers.day(0): 1,
+        helpers.day(1): 1,
+    }
+
+
+async def test_notes_by_day_start_from_the_inclusive_date():
+    await _seed_notes()
+
+    notes = await system_db.get_notes_by_day(from_date=helpers.day(-5))
+
+    assert notes == {helpers.day(-5): 3, helpers.day(0): 1, helpers.day(1): 1}
 
 
 @pytest.mark.parametrize(
-    ("theme", "background", "outlined_fill", "not_outlined_fill"),
-    [
-        pytest.param(Theme.light, "#ffffff", "#1f77b4", "#ff7f0e", id="light"),
-        pytest.param(Theme.dark, "#121416", "#6cb6e6", "#f2a65a", id="dark"),
-    ],
+    "get_by_day",
+    [system_db.get_pages_by_day, system_db.get_notes_by_day],
+    ids=lambda fn: fn.__name__,
 )
-async def test_create_outline_percentage_graphic_is_drawn_in_the_theme(
-    theme,
-    background,
-    outlined_fill,
-    not_outlined_fill,
-):
-    for material_type in enums.MaterialTypesEnum:
-        await _complete(material_type, outlined=1, not_outlined=1)
-
-    image = await system_db.create_outline_percentage_graphic(theme=theme)
-
-    svg = _svg(image)
-    # figure, axes and legend; the dark theme also draws the bar labels in the background colour
-    assert svg.count(f"fill: {background}") == {Theme.light: 3, Theme.dark: 13}[theme]
-    # five bars of a series and its legend handle
-    assert svg.count(f"fill: {outlined_fill}") == 6
-    assert svg.count(f"fill: {not_outlined_fill}") == 6
+async def test_amounts_by_day_on_an_empty_database_are_empty(get_by_day):
+    assert await get_by_day() == {}
+    assert await get_by_day(from_date=helpers.day(-5)) == {}
 
 
-async def test_create_outline_percentage_graphic_on_an_empty_database():
-    assert _is_svg(await system_db.create_outline_percentage_graphic(theme=Theme.light))
+CALENDAR_START = D(2023, 3, 11)
 
 
-@pytest.mark.parametrize(
-    ("outlined", "not_outlined"),
-    [(2, 0), (0, 2)],
-    ids=["only-outlined", "only-not-outlined"],
-)
-async def test_create_outline_percentage_graphic_with_a_type_having_one_kind(
-    mocker,
-    outlined,
-    not_outlined,
-):
-    for material_type in enums.MaterialTypesEnum:
-        if material_type == enums.MaterialTypesEnum.book:
-            await _complete(material_type, outlined=outlined, not_outlined=not_outlined)
-        else:
-            await _complete(material_type, outlined=1, not_outlined=1)
-    bar = mocker.spy(Axes, "bar")
+async def test_activity_calendar_holds_the_active_days_of_the_53_weeks_up_to_today():
+    material_id = await factories.start_material(started=D(2023, 1, 1))
+    await _log(material_id, D(2023, 3, 10), 1000)
+    await _log(material_id, CALENDAR_START, 11)
+    await _log(material_id, helpers.day(-1), 0)
+    await _log(material_id, helpers.day(0), 15)
+    await _log(material_id, helpers.day(1), 2000)
+    await _note(material_id, helpers.at(D(2023, 3, 10), 23, 59, 59))
+    await _note(material_id, helpers.at(D(2023, 3, 12), 0, 0, 0))
+    await _note(material_id, helpers.at(helpers.day(-2), 9))
+    await _note(material_id, helpers.at(helpers.day(-2), 10))
+    await _note(material_id, helpers.at(helpers.day(-2), 11), is_deleted=True)
+    await _note(material_id, helpers.at(helpers.day(0), 23, 59, 59))
+    await _note(material_id, helpers.at(helpers.day(1), 0, 0, 0))
 
-    image = await system_db.create_outline_percentage_graphic(theme=Theme.light)
+    calendar = await system_db.get_activity_calendar()
 
-    assert _is_svg(image)
-    book_percent = 100.0 if outlined else 0.0
-    assert bar.call_args_list[0].args[2] == pytest.approx(
-        [50.0, 50.0, book_percent, 50.0, 50.0],
+    assert calendar == system_db.ActivityCalendar(
+        start=CALENDAR_START,
+        stop=helpers.TODAY,
+        days=[
+            system_db.ActivityDay(date=CALENDAR_START, pages=11, notes=0),
+            system_db.ActivityDay(date=D(2023, 3, 12), pages=0, notes=1),
+            system_db.ActivityDay(date=helpers.day(-2), pages=0, notes=2),
+            system_db.ActivityDay(date=helpers.day(0), pages=15, notes=1),
+        ],
+    )
+    assert (calendar.stop - calendar.start).days + 1 == 53 * 7
+
+
+async def test_activity_calendar_on_an_empty_database_has_no_days():
+    calendar = await system_db.get_activity_calendar()
+
+    assert calendar == system_db.ActivityCalendar(
+        start=CALENDAR_START,
+        stop=helpers.TODAY,
+        days=[],
     )
 
 
-async def test_create_outline_percentage_graphic_with_a_type_never_completed(mocker):
-    for material_type in enums.MaterialTypesEnum:
-        if material_type != enums.MaterialTypesEnum.article:
-            await _complete(material_type, outlined=1, not_outlined=1)
-    bar = mocker.spy(Axes, "bar")
+async def _completed(
+    *,
+    notes: int = 0,
+    deleted_notes: int = 0,
+    completed_at: datetime.datetime | None = None,
+    is_outlined: bool = False,
+    title: str | None = None,
+    material_type: enums.MaterialTypesEnum = BOOK,
+) -> uuid.UUID:
+    material_id = await factories.insert_material(title=title, material_type=material_type)
+    await factories.set_columns(
+        models.Materials,
+        material_id,
+        started_at=helpers.at(helpers.day(-60)),
+        completed_at=completed_at or helpers.at(helpers.day(-30)),
+        is_outlined=is_outlined,
+    )
+    for _ in range(notes):
+        await _note(material_id, helpers.at(helpers.day(-40)))
+    for _ in range(deleted_notes):
+        await _note(material_id, helpers.at(helpers.day(-40)), is_deleted=True)
+    return material_id
 
-    image = await system_db.create_outline_percentage_graphic(theme=Theme.light)
 
-    assert _is_svg(image)
-    assert bar.call_args_list[0].args[2] == pytest.approx([0.0, 50.0, 50.0, 50.0, 50.0])
+async def _with_notes(material_id: uuid.UUID, notes: int) -> uuid.UUID:
+    for _ in range(notes):
+        await _note(material_id, helpers.at(helpers.day(-40)))
+    return material_id
+
+
+async def test_outline_candidates_have_most_live_notes_first_then_the_latest_completed():
+    one_note_older = await _completed(notes=1, completed_at=helpers.at(helpers.day(-9)))
+    three_notes = await _completed(
+        notes=3,
+        completed_at=helpers.at(helpers.day(-20), 10, 20, 30),
+        title="Three notes",
+        material_type=ARTICLE,
+    )
+    without_notes_latest = await _completed(completed_at=helpers.at(helpers.day(0)))
+    one_note_newer = await _completed(notes=1, completed_at=helpers.at(helpers.day(-8)))
+    # the deleted notes leave it behind the material with three live ones
+    two_live_notes = await _completed(
+        notes=2,
+        deleted_notes=5,
+        completed_at=helpers.at(helpers.day(-1)),
+    )
+    only_deleted_notes = await _completed(
+        deleted_notes=4,
+        completed_at=helpers.at(helpers.day(-2)),
+    )
+
+    candidates = await system_db.list_outline_candidates()
+
+    assert [(c.material_id, c.notes_count) for c in candidates] == [
+        (three_notes, 3),
+        (two_live_notes, 2),
+        (one_note_newer, 1),
+        (one_note_older, 1),
+        (without_notes_latest, 0),
+        (only_deleted_notes, 0),
+    ]
+    assert candidates[0] == system_db.OutlineCandidate(
+        material_id=three_notes,
+        title="Three notes",
+        material_type=ARTICLE,
+        notes_count=3,
+        completed_at=helpers.at(helpers.day(-20), 10, 20, 30),
+    )
+
+
+async def test_outline_candidates_skip_outlined_and_not_completed_materials():
+    candidate = await _completed(notes=1)
+    await _completed(notes=9, is_outlined=True)
+    await _with_notes(await factories.start_material(), 9)
+    await _with_notes(await factories.insert_material(), 9)
+    outlined_while_reading = await _with_notes(await factories.start_material(), 9)
+    await materials_db.outline_material(material_id=outlined_while_reading)
+
+    candidates = await system_db.list_outline_candidates()
+
+    assert [c.material_id for c in candidates] == [candidate]
+    assert await system_db.count_outline_ready() == 1
+
+
+async def test_outline_candidates_of_equal_rank_follow_the_sort_key():
+    material_ids = [await _completed(notes=1) for _ in range(4)]
+    rows = await helpers.fetch_table(models.Materials, models.Materials.c.sort_key)
+
+    candidates = await system_db.list_outline_candidates()
+
+    assert [c.material_id for c in candidates] == [row["material_id"] for row in rows]
+    assert {c.material_id for c in candidates} == set(material_ids)
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["exactly-the-limit", "one-over-the-limit"])
+async def test_outline_candidates_are_limited_to_ten(extra):
+    material_ids = [
+        await _completed(notes=1, completed_at=helpers.at(helpers.day(-number)))
+        for number in range(10 + extra)
+    ]
+    await _completed(notes=5, is_outlined=True)
+
+    candidates = await system_db.list_outline_candidates()
+
+    assert [c.material_id for c in candidates] == material_ids[:10]
+    assert await system_db.count_outline_ready() == 10 + extra
+
+
+async def test_outline_candidates_with_more_notes_push_out_the_latest_completed():
+    latest = [
+        await _completed(completed_at=helpers.at(helpers.day(-number)))
+        for number in range(10)
+    ]
+    old_with_note = await _completed(notes=1, completed_at=helpers.at(helpers.day(-300)))
+
+    candidates = await system_db.list_outline_candidates()
+
+    assert [c.material_id for c in candidates] == [old_with_note, *latest[:9]]
+
+
+async def test_outline_candidates_on_an_empty_database_are_empty():
+    assert await system_db.list_outline_candidates() == []
+    assert await system_db.count_outline_ready() == 0
+
+
+async def test_outline_ready_counts_completed_not_outlined_materials_with_live_notes():
+    await _completed(notes=1)
+    await _completed(notes=3, deleted_notes=2)
+    await _completed()
+    await _completed(deleted_notes=2)
+    await _completed(notes=2, is_outlined=True)
+    await _with_notes(await factories.start_material(), 2)
+    await _with_notes(await factories.insert_material(), 2)
+    await _note(MISSING_ID, helpers.at(helpers.day(-1)))
+
+    assert await system_db.count_outline_ready() == 2
+
+
+async def _seed_density() -> None:
+    """Rows on both sides of the four months ending in the frozen March 2024."""
+    book = await factories.start_material(material_type=BOOK, started=D(2023, 1, 1))
+    article = await factories.start_material(material_type=ARTICLE, started=D(2023, 1, 1))
+    for material_id, date, count in [
+        (book, D(2023, 11, 30), 1000),
+        (book, D(2023, 12, 1), 10),
+        (book, D(2023, 12, 31), 20),
+        (article, D(2023, 12, 31), 5),
+        (book, D(2024, 1, 1), 40),
+        (article, D(2024, 2, 29), 50),
+        (MISSING_ID, D(2024, 2, 29), 7),
+        (book, D(2024, 3, 1), 0),
+        (book, D(2024, 3, 15), 60),
+        (book, D(2024, 3, 16), 2000),
+    ]:
+        await _log(material_id, date, count)
+    for material_id, added_at in [
+        (book, helpers.at(D(2023, 11, 30), 23, 59, 59)),
+        (book, helpers.at(D(2023, 12, 1), 0, 0, 0)),
+        (book, helpers.at(D(2023, 12, 31), 23, 59, 59)),
+        (article, helpers.at(D(2024, 1, 1), 0, 0, 0)),
+        (article, helpers.at(D(2024, 1, 31), 23, 59, 59)),
+        (MISSING_ID, helpers.at(D(2024, 1, 15), 12)),
+        (book, helpers.at(D(2024, 3, 15), 23, 59, 59)),
+        (book, helpers.at(D(2024, 3, 16), 0, 0, 0)),
+    ]:
+        await _note(material_id, added_at)
+    await _note(book, helpers.at(D(2024, 2, 10), 12), is_deleted=True)
+
+
+async def test_note_density_buckets_the_months_across_the_year_boundary():
+    await _seed_density()
+
+    density = await system_db.get_note_density(months=4)
+
+    assert [month.model_dump() for month in density.months] == [
+        {"month": D(2023, 12, 1), "notes": 2, "pages": 35, "notes_per_100_pages": 5.71},
+        {"month": D(2024, 1, 1), "notes": 3, "pages": 40, "notes_per_100_pages": 7.5},
+        {"month": D(2024, 2, 1), "notes": 0, "pages": 57, "notes_per_100_pages": 0.0},
+        {"month": D(2024, 3, 1), "notes": 1, "pages": 60, "notes_per_100_pages": 1.67},
+    ]
+
+
+async def test_note_density_by_type_leaves_out_the_rows_of_missing_materials():
+    await _seed_density()
+
+    density = await system_db.get_note_density(months=4)
+
+    assert [item.model_dump() for item in density.by_type] == [
+        {"material_type": ARTICLE, "notes": 2, "pages": 55, "notes_per_100_pages": 3.64},
+        {"material_type": BOOK, "notes": 3, "pages": 130, "notes_per_100_pages": 2.31},
+    ]
+
+
+async def test_note_density_of_one_month_is_the_current_month_up_to_today():
+    await _seed_density()
+
+    density = await system_db.get_note_density(months=1)
+
+    assert density == system_db.NoteDensity(
+        months=[system_db.MonthDensity(month=D(2024, 3, 1), notes=1, pages=60)],
+        by_type=[system_db.TypeDensity(material_type=BOOK, notes=1, pages=60)],
+    )
+
+
+async def test_note_density_reaches_the_month_before_the_span_when_asked():
+    await _seed_density()
+
+    density = await system_db.get_note_density(months=5)
+
+    assert density.months[0] == system_db.MonthDensity(
+        month=D(2023, 11, 1),
+        notes=1,
+        pages=1000,
+    )
+    assert len(density.months) == 5
+
+
+@pytest.mark.parametrize(
+    ("now", "months", "expected"),
+    [
+        (
+            datetime.datetime(2024, 1, 10, 9, 0),  # noqa: DTZ001
+            3,
+            # the notes of January 15 and 31 are still ahead
+            [(D(2023, 11, 1), 1, 1000), (D(2023, 12, 1), 2, 35), (D(2024, 1, 1), 1, 40)],
+        ),
+        (
+            datetime.datetime(2023, 12, 31, 23, 59, 59),  # noqa: DTZ001
+            2,
+            [(D(2023, 11, 1), 1, 1000), (D(2023, 12, 1), 2, 35)],
+        ),
+        (
+            datetime.datetime(2023, 12, 31, 23, 59, 59),  # noqa: DTZ001
+            13,
+            [(D(2022, 12, 1), 0, 0), *[(D(2023, month, 1), 0, 0) for month in range(1, 11)]]
+            + [(D(2023, 11, 1), 1, 1000), (D(2023, 12, 1), 2, 35)],
+        ),
+        (
+            datetime.datetime(2024, 1, 1, 0, 0, 0),  # noqa: DTZ001
+            12,
+            [(D(2023, month, 1), 0, 0) for month in range(2, 11)]
+            + [(D(2023, 11, 1), 1, 1000), (D(2023, 12, 1), 2, 35), (D(2024, 1, 1), 1, 40)],
+        ),
+    ],
+    ids=["january", "december", "december-13-months", "january-12-months"],
+)
+async def test_note_density_months_in_january_and_december(mocker, now, months, expected):
+    await _seed_density()
+    mocker.patch.object(database, "utcnow", return_value=now)
+
+    density = await system_db.get_note_density(months=months)
+
+    assert [(m.month, m.notes, m.pages) for m in density.months] == expected
+
+
+async def test_note_density_on_an_empty_database_lists_empty_months():
+    density = await system_db.get_note_density(months=2)
+
+    assert density == system_db.NoteDensity(
+        months=[
+            system_db.MonthDensity(month=D(2024, 2, 1), notes=0, pages=0),
+            system_db.MonthDensity(month=D(2024, 3, 1), notes=0, pages=0),
+        ],
+        by_type=[],
+    )
+
+
+async def _card(material_id: uuid.UUID, note_id: uuid.UUID, added_at: datetime.datetime):
+    card_id = await factories.insert_card(material_id=material_id, note_id=note_id)
+    await factories.set_columns(models.Cards, card_id, added_at=added_at)
+
+
+async def _seed_knowledge() -> None:
+    """Rows on both sides of the three days ending in the frozen today."""
+    material_id = await factories.insert_material()
+    target = await _note(material_id, helpers.at(helpers.day(-10)))
+    await _note(material_id, helpers.at(helpers.day(-10), 1), link_id=target)
+    await _note(material_id, helpers.at(helpers.day(-3), 23, 59, 59))
+    await _note(material_id, helpers.at(helpers.day(-9)), link_id=target, is_deleted=True)
+    await _note(material_id, helpers.at(helpers.day(-2), 0, 0, 0), link_id=target)
+    await _note(material_id, helpers.at(helpers.day(-1), 12), link_id=target, is_deleted=True)
+    await _note(MISSING_ID, helpers.at(helpers.day(0), 23, 59, 59))
+    await _note(material_id, helpers.at(helpers.day(1), 0, 0, 0), link_id=target)
+
+    await _card(material_id, target, helpers.at(helpers.day(-3), 23, 59, 59))
+    await _card(material_id, target, helpers.at(helpers.day(-1), 0, 0, 0))
+    await _card(material_id, target, helpers.at(helpers.day(-1), 23, 59, 59))
+    await _card(material_id, target, helpers.at(helpers.day(1), 0, 0, 0))
+
+
+async def test_knowledge_growth_accumulates_from_everything_added_before_the_span():
+    await _seed_knowledge()
+
+    growth = await system_db.get_knowledge_growth(last_days=3)
+
+    assert growth == system_db.KnowledgeGrowth(
+        dates=[helpers.day(-2), helpers.day(-1), helpers.day(0)],
+        notes=[4, 4, 5],
+        links=[2, 2, 2],
+        cards=[1, 3, 3],
+    )
+
+
+async def test_knowledge_growth_of_one_day_is_the_total_by_the_end_of_today():
+    await _seed_knowledge()
+
+    growth = await system_db.get_knowledge_growth(last_days=1)
+
+    assert growth == system_db.KnowledgeGrowth(
+        dates=[helpers.day(0)],
+        notes=[5],
+        links=[2],
+        cards=[3],
+    )
+
+
+async def test_knowledge_growth_before_the_first_row_is_zero():
+    await _seed_knowledge()
+
+    growth = await system_db.get_knowledge_growth(last_days=12)
+
+    assert growth.dates[0] == helpers.day(-11)
+    assert growth.notes == [0, 2, 2, 2, 2, 2, 2, 2, 3, 4, 4, 5]
+    assert growth.links == [0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2]
+    assert growth.cards == [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 3, 3]
+
+
+async def test_knowledge_growth_on_an_empty_database_is_all_zero():
+    growth = await system_db.get_knowledge_growth(last_days=2)
+
+    assert growth == system_db.KnowledgeGrowth(
+        dates=[helpers.day(-1), helpers.day(0)],
+        notes=[0, 0],
+        links=[0, 0],
+        cards=[0, 0],
+    )
 
 
 async def test_get_tables_analytics_on_an_empty_database_is_all_zero():

@@ -14,6 +14,8 @@ import "./styles/notes/add_note.css";
 import "./styles/cards/cards_list.css";
 import "./styles/cards/add_card.css";
 import "./styles/system/system.css";
+import "./styles/system/charts.css";
+import "./styles/system/analytics.css";
 
 const rootEl = document.getElementById("root");
 if (!rootEl) {

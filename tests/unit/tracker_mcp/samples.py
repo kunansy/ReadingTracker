@@ -129,8 +129,8 @@ SAMPLES: dict[str, Sample] = {
         (
             Reply(
                 "GET",
-                "/api/v1/system/graphics/reading-trend",
-                {"image": "base64", "summary": {"total": 1}},
+                "/api/v1/system/analytics/trend",
+                {"days": [], "summary": {"total": 1}},
             ),
         ),
     ),

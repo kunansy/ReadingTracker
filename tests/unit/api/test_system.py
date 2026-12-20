@@ -1,13 +1,12 @@
 import datetime
 import logging
-from decimal import Decimal
 
 import pytest
 
 from tests.unit.api import factories
+from tracker.api.v1 import system as system_api
 from tracker.backup import client as backup_client
 from tracker.common import database, workers
-from tracker.common.theme import Theme
 from tracker.models import enums
 from tracker.reading_log import (
     db as logs_db,
@@ -15,14 +14,12 @@ from tracker.reading_log import (
 )
 from tracker.system import (
     db as system_db,
-    schemas,
     trends,
 )
 
 
 BASE = "/api/v1/system"
 DAY = datetime.date(2026, 1, 3)
-IMAGE = "aW1hZ2U="
 TABLES_STAT = {
     "materials_count": 5,
     "reading_log_count": 40,
@@ -45,25 +42,17 @@ def _span(*amounts: int) -> trends.SpanStatistics:
     )
 
 
-def _summary_of(stat: trends.SpanStatistics) -> dict:
-    return schemas.SpanStatsResponse.model_validate(stat, from_attributes=True).model_dump(
-        mode="json"
-    )
-
-
 def _tracker_statistics() -> statistics.TrackerStatistics:
     return statistics.TrackerStatistics(
         started_at=DAY,
         finished_at=DAY,
         duration=1,
-        lost_time=0,
+        active_days=1,
         mean=1.5,
         median=1.0,
         pages_read={enums.MaterialTypesEnum.book: 2},
         materials_completed={},
         total_materials_completed=0,
-        would_be_total=3,
-        min_log_record=None,
         max_log_record=None,
     )
 
@@ -88,20 +77,15 @@ async def test_summary(client, summary):
             "started_at": "2026-01-03",
             "finished_at": "2026-01-03",
             "duration": 1,
-            "lost_time": 0,
+            "active_days": 1,
             "mean": 1.5,
             "median": 1.0,
             "pages_read": {"book": 2},
             "materials_completed": {},
             "total_materials_completed": 0,
-            "would_be_total": 3,
-            "min_log_record": None,
             "max_log_record": None,
             "duration_period": "1 days",
             "total_pages_read": 2,
-            "lost_time_period": "",
-            "lost_time_percent": 0.0,
-            "would_be_total_percent": 150.0,
         },
     }
     summary["get_tracker_statistics"].assert_awaited_once_with()
@@ -117,26 +101,81 @@ async def test_summary_of_an_empty_reading_log_has_no_tracker_statistics(client,
 
 
 LAST_DAYS_ENDPOINTS = [
-    "graphics/reading-trend",
-    "graphics/notes-trend",
-    "graphics/completed-materials-trend",
-    "graphics/repeated-materials-trend",
-    "graphics/outlined-materials-trend",
-    "graphics/total-read",
+    ("analytics/trend", {"kind": "reading"}),
+    ("analytics/total-read", {}),
+    ("analytics/knowledge-growth", {}),
+    ("analytics/reading-progress", {"material_id": str(factories.MATERIAL_ID)}),
 ]
 
 
-@pytest.mark.parametrize("path", LAST_DAYS_ENDPOINTS)
+TREND_KINDS = {
+    "reading": "get_span_reading_statistics",
+    "notes": "get_span_notes_statistics",
+    "completed_materials": "get_span_completed_materials_statistics",
+    "repeated_materials": "get_span_repeated_materials_statistics",
+    "outlined_materials": "get_span_outlined_materials_statistics",
+}
+
+
+def test_every_trend_kind_reads_its_own_statistics():
+    assert {
+        str(kind): get_statistics.__name__
+        for kind, get_statistics in system_api.TREND_STATISTICS.items()
+    } == TREND_KINDS
+
+
+@pytest.fixture
+def analytics_layer(mocker):
+    """Every db and trends function the analytics endpoints read from."""
+    mocks = {
+        f"trends.{get_statistics}": mocker.patch.dict(
+            system_api.TREND_STATISTICS, {kind: mocker.AsyncMock()}
+        )[kind]
+        for kind, get_statistics in TREND_KINDS.items()
+    }
+    mocks["trends.get_span_total_read_statistics"] = mocker.patch.object(
+        trends, "get_span_total_read_statistics", mocker.AsyncMock()
+    )
+    mocks |= {
+        f"db.{name}": mocker.patch.object(system_db, name, mocker.AsyncMock())
+        for name in (
+            "get_pages_by_day",
+            "get_notes_by_day",
+            "count_outline_ready",
+            "get_reading_progress",
+            "get_outline_share",
+            "get_activity_calendar",
+            "list_outline_candidates",
+            "get_note_density",
+            "get_knowledge_growth",
+        )
+    }
+    mocks["get_completion_dates"] = mocker.patch.object(
+        logs_db, "get_completion_dates", mocker.AsyncMock(return_value={})
+    )
+    return mocks
+
+
+def _awaited(mocks: dict) -> list[str]:
+    return [name for name, mock in mocks.items() if mock.await_count]
+
+
 @pytest.mark.parametrize(
-    "params",
+    ("path", "params"), LAST_DAYS_ENDPOINTS, ids=[path for path, _ in LAST_DAYS_ENDPOINTS]
+)
+@pytest.mark.parametrize(
+    "last_days",
     [{}, {"last_days": 0}, {"last_days": -1}, {"last_days": "week"}, {"last_days": 1.5}],
     ids=["missing", "zero", "negative", "not-int", "fractional"],
 )
-async def test_last_days_must_be_a_positive_integer(client, path, params):
-    response = await client.get(f"{BASE}/{path}", params=params)
+async def test_last_days_must_be_a_positive_integer(
+    client, analytics_layer, path, params, last_days
+):
+    response = await client.get(f"{BASE}/{path}", params=params | last_days)
 
     assert response.status_code == 422
     assert response.json()["detail"].startswith("query.last_days: ")
+    assert _awaited(analytics_layer) == []
 
 
 async def test_summary_reports_a_database_failure_as_json(lenient_client, summary):
@@ -150,20 +189,289 @@ async def test_summary_reports_a_database_failure_as_json(lenient_client, summar
     assert response.text == '{"detail":"Database error"}'
 
 
-async def test_reading_progress_graphic(client, mocker):
-    create = mocker.patch.object(
-        system_db, "create_reading_graphic", mocker.AsyncMock(return_value="aW1hZ2U=")
+@pytest.mark.parametrize(
+    "path",
+    [
+        "graphics/reading-trend",
+        "graphics/notes-trend",
+        "graphics/completed-materials-trend",
+        "graphics/repeated-materials-trend",
+        "graphics/outlined-materials-trend",
+        "graphics/total-read",
+        "graphics/reading-progress",
+        "graphics/outline-percentage",
+    ],
+)
+async def test_graphics_endpoints_are_gone(client, path):
+    response = await client.get(
+        f"{BASE}/{path}",
+        params={"last_days": 7, "material_id": str(factories.MATERIAL_ID)},
+    )
+
+    assert response.status_code == 404
+
+
+async def test_overview(client, analytics_layer, frozen_now):
+    analytics_layer["db.get_pages_by_day"].return_value = {
+        datetime.date(2024, 3, 8): 30,
+        datetime.date(2024, 3, 9): 10,
+        datetime.date(2024, 3, 10): 20,
+    }
+    analytics_layer["db.get_notes_by_day"].return_value = {
+        datetime.date(2024, 2, 1): 5,
+        datetime.date(2024, 3, 9): 2,
+    }
+    analytics_layer["db.count_outline_ready"].return_value = 4
+
+    response = await client.get(f"{BASE}/analytics/overview")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "today": "2024-03-10",
+        "pages_today": 20,
+        "notes_today": 0,
+        "reading_streak": {"current": 3, "longest": 3},
+        "notes_streak": {"current": 1, "longest": 1},
+        "pages_this_month": 60,
+        # median 20 on each of the 3 tracked days, 21 days of March left
+        "projected_pages": 420,
+        "notes_this_month": 2,
+        "best_notes_month": {"month": "2024-02-01", "amount": 5},
+        "outline_ready": 4,
+        "total_pages": 60,
+        "total_notes": 7,
+        "active_days": 3,
+    }
+    analytics_layer["db.get_pages_by_day"].assert_awaited_once_with()
+    analytics_layer["db.get_notes_by_day"].assert_awaited_once_with()
+    analytics_layer["db.count_outline_ready"].assert_awaited_once_with()
+
+
+@pytest.mark.usefixtures("frozen_now")
+async def test_overview_of_an_empty_tracker(client, analytics_layer):
+    analytics_layer["db.get_pages_by_day"].return_value = {}
+    analytics_layer["db.get_notes_by_day"].return_value = {}
+    analytics_layer["db.count_outline_ready"].return_value = 0
+
+    response = await client.get(f"{BASE}/analytics/overview")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["best_notes_month"] is None
+    assert body["reading_streak"] == body["notes_streak"] == {"current": 0, "longest": 0}
+    assert body["projected_pages"] == 0
+
+
+@pytest.mark.usefixtures("frozen_now")
+async def test_overview_reports_a_database_failure_as_json(lenient_client, analytics_layer):
+    analytics_layer["db.get_pages_by_day"].return_value = {}
+    analytics_layer["db.get_notes_by_day"].side_effect = database.DatabaseException(
+        "connection lost"
+    )
+    analytics_layer["db.count_outline_ready"].return_value = 0
+
+    response = await lenient_client.get(f"{BASE}/analytics/overview")
+
+    assert response.status_code == 500
+    assert response.text == '{"detail":"Database error"}'
+
+
+async def test_reading_trend_marks_the_days_a_material_was_completed_in(
+    client, analytics_layer
+):
+    analytics_layer["trends.get_span_reading_statistics"].return_value = _span(4, 0, 5)
+    analytics_layer["get_completion_dates"].return_value = {
+        factories.MATERIAL_ID: datetime.datetime(2026, 1, 2, 23, 59),
+        factories.OTHER_MATERIAL_ID: datetime.datetime(2025, 12, 31, 10, 0),
+    }
+
+    response = await client.get(
+        f"{BASE}/analytics/trend", params={"kind": "reading", "last_days": 3}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "days": [
+            {"date": "2026-01-01", "amount": 4, "has_completion": False},
+            {"date": "2026-01-02", "amount": 0, "has_completion": True},
+            {"date": "2026-01-03", "amount": 5, "has_completion": False},
+        ],
+        "summary": {
+            "total": 9,
+            "active_days": 2,
+            "mean": 3.0,
+            "median": 4.0,
+            "typical_day": 4.5,
+            "best_day": {"date": "2026-01-03", "amount": 5},
+        },
+    }
+    assert _awaited(analytics_layer) == [
+        "trends.get_span_reading_statistics",
+        "get_completion_dates",
+    ]
+    analytics_layer["trends.get_span_reading_statistics"].assert_awaited_once_with(
+        span_size=3
+    )
+    analytics_layer["get_completion_dates"].assert_awaited_once_with()
+
+
+async def test_reading_trend_reports_a_database_failure_as_json(
+    lenient_client, analytics_layer
+):
+    analytics_layer["trends.get_span_reading_statistics"].return_value = _span(4, 5)
+    analytics_layer["get_completion_dates"].side_effect = database.DatabaseException(
+        "connection lost"
+    )
+
+    response = await lenient_client.get(
+        f"{BASE}/analytics/trend", params={"kind": "reading", "last_days": 2}
+    )
+
+    assert response.status_code == 500
+    assert response.text == '{"detail":"Database error"}'
+
+
+@pytest.mark.parametrize(
+    ("kind", "get_statistics"),
+    [
+        ("notes", "get_span_notes_statistics"),
+        ("completed_materials", "get_span_completed_materials_statistics"),
+        ("repeated_materials", "get_span_repeated_materials_statistics"),
+        ("outlined_materials", "get_span_outlined_materials_statistics"),
+    ],
+)
+class TestOtherTrends:
+    async def test_days_are_never_marked_and_completions_are_not_read(
+        self, client, analytics_layer, kind, get_statistics
+    ):
+        analytics_layer[f"trends.{get_statistics}"].return_value = _span(1, 2, 3)
+        analytics_layer["get_completion_dates"].return_value = {
+            factories.MATERIAL_ID: datetime.datetime(2026, 1, 2, 10, 0),
+        }
+
+        response = await client.get(
+            f"{BASE}/analytics/trend", params={"kind": kind, "last_days": 3}
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "days": [
+                {"date": "2026-01-01", "amount": 1, "has_completion": False},
+                {"date": "2026-01-02", "amount": 2, "has_completion": False},
+                {"date": "2026-01-03", "amount": 3, "has_completion": False},
+            ],
+            "summary": {
+                "total": 6,
+                "active_days": 3,
+                "mean": 2.0,
+                "median": 2.0,
+                "typical_day": 2.0,
+                "best_day": {"date": "2026-01-03", "amount": 3},
+            },
+        }
+        assert _awaited(analytics_layer) == [f"trends.{get_statistics}"]
+        analytics_layer[f"trends.{get_statistics}"].assert_awaited_once_with(span_size=3)
+
+    async def test_summary_of_an_all_zero_span_has_no_best_day(
+        self, client, analytics_layer, kind, get_statistics
+    ):
+        analytics_layer[f"trends.{get_statistics}"].return_value = _span(0)
+
+        response = await client.get(
+            f"{BASE}/analytics/trend", params={"kind": kind, "last_days": 1}
+        )
+
+        assert response.json() == {
+            "days": [{"date": "2026-01-03", "amount": 0, "has_completion": False}],
+            "summary": {
+                "total": 0,
+                "active_days": 0,
+                "mean": 0.0,
+                "median": 0.0,
+                "typical_day": 0.0,
+                "best_day": None,
+            },
+        }
+
+    async def test_reports_a_trend_failure(
+        self, client, analytics_layer, kind, get_statistics
+    ):
+        analytics_layer[f"trends.{get_statistics}"].side_effect = trends.TrendException(
+            "Wrong span size"
+        )
+
+        response = await client.get(
+            f"{BASE}/analytics/trend", params={"kind": kind, "last_days": 3}
+        )
+
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Database error"}
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"last_days": 7},
+        {"kind": "cards", "last_days": 7},
+        {"kind": "Reading", "last_days": 7},
+        {"kind": "reading-trend", "last_days": 7},
+        {"kind": "", "last_days": 7},
+    ],
+    ids=["missing", "unknown", "case", "old-path", "empty"],
+)
+async def test_trend_rejects_an_unknown_kind(client, analytics_layer, params):
+    response = await client.get(f"{BASE}/analytics/trend", params=params)
+
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("query.kind: ")
+    assert _awaited(analytics_layer) == []
+
+
+async def test_total_read(client, analytics_layer):
+    analytics_layer["trends.get_span_total_read_statistics"].return_value = trends.TotalRead(
+        dates=[DAY - datetime.timedelta(days=1), DAY],
+        series={
+            enums.MaterialTypesEnum.article: [0, 3],
+            enums.MaterialTypesEnum.book: [100, 110],
+        },
+    )
+
+    response = await client.get(f"{BASE}/analytics/total-read", params={"last_days": 2})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "dates": ["2026-01-02", "2026-01-03"],
+        "series": {"article": [0, 3], "book": [100, 110]},
+    }
+    analytics_layer["trends.get_span_total_read_statistics"].assert_awaited_once_with(
+        span_size=2
+    )
+
+
+async def test_reading_progress(client, analytics_layer):
+    analytics_layer["db.get_reading_progress"].return_value = system_db.ReadingProgress(
+        pages=100,
+        days=[
+            system_db.ProgressDay(date=DAY - datetime.timedelta(days=1), total=10),
+            system_db.ProgressDay(date=DAY, total=30),
+        ],
     )
 
     response = await client.get(
-        f"{BASE}/graphics/reading-progress",
+        f"{BASE}/analytics/reading-progress",
         params={"material_id": str(factories.MATERIAL_ID), "last_days": 7},
     )
 
     assert response.status_code == 200
-    assert response.json() == {"image": "aW1hZ2U="}
-    create.assert_awaited_once_with(
-        material_id=factories.MATERIAL_ID, last_days=7, theme=Theme.light
+    assert response.json() == {
+        "pages": 100,
+        "days": [
+            {"date": "2026-01-02", "total": 10},
+            {"date": "2026-01-03", "total": 30},
+        ],
+    }
+    analytics_layer["db.get_reading_progress"].assert_awaited_once_with(
+        material_id=factories.MATERIAL_ID, last_days=7
     )
 
 
@@ -172,32 +480,29 @@ async def test_reading_progress_graphic(client, mocker):
     [
         ({"last_days": 7}, "query.material_id"),
         ({"material_id": "x", "last_days": 7}, "query.material_id"),
+        ({"material_id": "", "last_days": 7}, "query.material_id"),
         ({"material_id": str(factories.MATERIAL_ID)}, "query.last_days"),
         ({"material_id": str(factories.MATERIAL_ID), "last_days": 0}, "query.last_days"),
     ],
-    ids=["no-material", "bad-uuid", "no-last-days", "zero-last-days"],
+    ids=["no-material", "bad-uuid", "empty-uuid", "no-last-days", "zero-last-days"],
 )
-async def test_reading_progress_graphic_rejects_invalid_query(
-    client, mocker, params, location
+async def test_reading_progress_rejects_invalid_query(
+    client, analytics_layer, params, location
 ):
-    create = mocker.patch.object(system_db, "create_reading_graphic", mocker.AsyncMock())
-
-    response = await client.get(f"{BASE}/graphics/reading-progress", params=params)
+    response = await client.get(f"{BASE}/analytics/reading-progress", params=params)
 
     assert response.status_code == 422
     assert response.json()["detail"].startswith(f"{location}: ")
-    create.assert_not_awaited()
+    assert _awaited(analytics_layer) == []
 
 
-async def test_reading_progress_graphic_of_a_missing_material_is_404(client, mocker):
-    mocker.patch.object(
-        system_db,
-        "create_reading_graphic",
-        mocker.AsyncMock(side_effect=database.NotFoundException("Material not found")),
+async def test_reading_progress_of_a_missing_material_is_404(client, analytics_layer):
+    analytics_layer["db.get_reading_progress"].side_effect = database.NotFoundException(
+        "Material not found"
     )
 
     response = await client.get(
-        f"{BASE}/graphics/reading-progress",
+        f"{BASE}/analytics/reading-progress",
         params={"material_id": str(factories.MATERIAL_ID), "last_days": 7},
     )
 
@@ -205,272 +510,182 @@ async def test_reading_progress_graphic_of_a_missing_material_is_404(client, moc
     assert response.json() == {"detail": "NotFoundError: Material not found"}
 
 
-async def test_outline_percentage_graphic(client, mocker):
-    create = mocker.patch.object(
-        system_db,
-        "create_outline_percentage_graphic",
-        mocker.AsyncMock(return_value="aW1hZ2U="),
-    )
-
-    response = await client.get(f"{BASE}/graphics/outline-percentage")
-
-    assert response.status_code == 200
-    assert response.json() == {"image": "aW1hZ2U="}
-    create.assert_awaited_once_with(theme=Theme.light)
-
-
-@pytest.fixture
-def reading_trend(mocker):
-    stat = _span(4, 5)
-    completion_dates = {factories.MATERIAL_ID: datetime.datetime(2026, 1, 2, 10, 0)}
-    return {
-        "stat": stat,
-        "completion_dates": completion_dates,
-        "get_stat": mocker.patch.object(
-            trends, "get_span_reading_statistics", mocker.AsyncMock(return_value=stat)
+async def test_outline_share(client, analytics_layer):
+    analytics_layer["db.get_outline_share"].return_value = [
+        system_db.OutlineShare(
+            material_type=enums.MaterialTypesEnum.article, outlined=0, total=2
         ),
-        "get_dates": mocker.patch.object(
-            logs_db,
-            "get_completion_dates",
-            mocker.AsyncMock(return_value=completion_dates),
+        system_db.OutlineShare(
+            material_type=enums.MaterialTypesEnum.book, outlined=3, total=4
         ),
-        "create": mocker.patch.object(
-            trends, "create_reading_graphic", mocker.Mock(return_value="aW1hZ2U=")
-        ),
-    }
+    ]
 
-
-async def test_reading_trend_graphic(client, reading_trend):
-    response = await client.get(f"{BASE}/graphics/reading-trend", params={"last_days": 2})
+    response = await client.get(f"{BASE}/analytics/outline-share")
 
     assert response.status_code == 200
     assert response.json() == {
-        "image": IMAGE,
-        "summary": _summary_of(reading_trend["stat"]),
+        "items": [
+            {"material_type": "article", "outlined": 0, "total": 2},
+            {"material_type": "book", "outlined": 3, "total": 4},
+        ],
     }
-    reading_trend["get_stat"].assert_awaited_once_with(span_size=2)
-    reading_trend["get_dates"].assert_awaited_once_with()
-    reading_trend["create"].assert_called_once_with(
-        reading_trend["stat"],
-        theme=Theme.light,
-        completion_dates=reading_trend["completion_dates"],
+    analytics_layer["db.get_outline_share"].assert_awaited_once_with()
+
+
+async def test_activity_calendar(client, analytics_layer):
+    analytics_layer["db.get_activity_calendar"].return_value = system_db.ActivityCalendar(
+        start=datetime.date(2025, 1, 1),
+        stop=DAY,
+        days=[system_db.ActivityDay(date=DAY, pages=12, notes=0)],
     )
 
-
-async def test_reading_trend_graphic_reports_a_database_failure_as_json(
-    lenient_client, reading_trend
-):
-    reading_trend["get_dates"].side_effect = database.DatabaseException("connection lost")
-
-    response = await lenient_client.get(
-        f"{BASE}/graphics/reading-trend", params={"last_days": 2}
-    )
-
-    assert response.status_code == 500
-    assert response.text == '{"detail":"Database error"}'
-    reading_trend["create"].assert_not_called()
-
-
-async def test_total_read_graphic(client, mocker):
-    stat = {DAY: 10}
-    get_stat = mocker.patch.object(
-        trends, "get_span_total_read_statistics", mocker.AsyncMock(return_value=stat)
-    )
-    create = mocker.patch.object(
-        trends, "create_total_read_graphic", mocker.Mock(return_value=IMAGE)
-    )
-
-    response = await client.get(f"{BASE}/graphics/total-read", params={"last_days": 3})
+    response = await client.get(f"{BASE}/analytics/activity-calendar")
 
     assert response.status_code == 200
-    assert response.json() == {"image": IMAGE}
-    get_stat.assert_awaited_once_with(span_size=3)
-    create.assert_called_once_with(stat, theme=Theme.light)
+    assert response.json() == {
+        "start": "2025-01-01",
+        "stop": "2026-01-03",
+        "days": [{"date": "2026-01-03", "pages": 12, "notes": 0}],
+    }
+    analytics_layer["db.get_activity_calendar"].assert_awaited_once_with()
+
+
+async def test_outline_candidates(client, analytics_layer):
+    analytics_layer["db.list_outline_candidates"].return_value = [
+        system_db.OutlineCandidate(
+            material_id=factories.MATERIAL_ID,
+            title="Clean Code",
+            material_type=enums.MaterialTypesEnum.book,
+            notes_count=7,
+            completed_at=datetime.datetime(2026, 1, 2, 10, 20, 30),
+        ),
+    ]
+
+    response = await client.get(f"{BASE}/analytics/outline-candidates")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "material_id": str(factories.MATERIAL_ID),
+                "title": "Clean Code",
+                "material_type": "book",
+                "notes_count": 7,
+                "completed_at": "2026-01-02T10:20:30Z",
+            },
+        ],
+    }
+    analytics_layer["db.list_outline_candidates"].assert_awaited_once_with()
+
+
+async def test_no_outline_candidates(client, analytics_layer):
+    analytics_layer["db.list_outline_candidates"].return_value = []
+
+    response = await client.get(f"{BASE}/analytics/outline-candidates")
+
+    assert response.json() == {"items": []}
+
+
+def _note_density() -> system_db.NoteDensity:
+    return system_db.NoteDensity(
+        months=[
+            system_db.MonthDensity(month=datetime.date(2025, 12, 1), notes=0, pages=0),
+            system_db.MonthDensity(month=datetime.date(2026, 1, 1), notes=3, pages=40),
+        ],
+        by_type=[
+            system_db.TypeDensity(
+                material_type=enums.MaterialTypesEnum.book, notes=3, pages=40
+            ),
+        ],
+    )
+
+
+async def test_note_density(client, analytics_layer):
+    analytics_layer["db.get_note_density"].return_value = _note_density()
+
+    response = await client.get(f"{BASE}/analytics/note-density", params={"months": 2})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "months": [
+            {"month": "2025-12-01", "notes": 0, "pages": 0, "notes_per_100_pages": 0.0},
+            {"month": "2026-01-01", "notes": 3, "pages": 40, "notes_per_100_pages": 7.5},
+        ],
+        "by_type": [
+            {"material_type": "book", "notes": 3, "pages": 40, "notes_per_100_pages": 7.5},
+        ],
+    }
+    analytics_layer["db.get_note_density"].assert_awaited_once_with(months=2)
 
 
 @pytest.mark.parametrize(
-    ("path", "get_statistics", "create_graphic"),
+    ("params", "months"),
+    [({}, 12), ({"months": 1}, 1), ({"months": 60}, 60)],
+    ids=["default", "lowest", "highest"],
+)
+async def test_note_density_months_within_the_range(client, analytics_layer, params, months):
+    analytics_layer["db.get_note_density"].return_value = _note_density()
+
+    response = await client.get(f"{BASE}/analytics/note-density", params=params)
+
+    assert response.status_code == 200
+    analytics_layer["db.get_note_density"].assert_awaited_once_with(months=months)
+
+
+@pytest.mark.parametrize(
+    "months", [0, -1, 61, "year", 1.5], ids=["zero", "negative", "61", "not-int", "fraction"]
+)
+async def test_note_density_rejects_months_out_of_the_range(client, analytics_layer, months):
+    response = await client.get(
+        f"{BASE}/analytics/note-density", params={"months": months}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("query.months: ")
+    assert _awaited(analytics_layer) == []
+
+
+async def test_knowledge_growth(client, analytics_layer):
+    analytics_layer["db.get_knowledge_growth"].return_value = system_db.KnowledgeGrowth(
+        dates=[DAY - datetime.timedelta(days=1), DAY],
+        notes=[10, 12],
+        links=[4, 4],
+        cards=[0, 1],
+    )
+
+    response = await client.get(
+        f"{BASE}/analytics/knowledge-growth", params={"last_days": 2}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "dates": ["2026-01-02", "2026-01-03"],
+        "notes": [10, 12],
+        "links": [4, 4],
+        "cards": [0, 1],
+    }
+    analytics_layer["db.get_knowledge_growth"].assert_awaited_once_with(last_days=2)
+
+
+@pytest.mark.parametrize(
+    ("path", "params"),
     [
-        ("notes-trend", "get_span_notes_statistics", "create_notes_graphic"),
-        (
-            "completed-materials-trend",
-            "get_span_completed_materials_statistics",
-            "create_completed_materials_graphic",
-        ),
-        (
-            "repeated-materials-trend",
-            "get_span_repeated_materials_statistics",
-            "create_repeated_materials_graphic",
-        ),
-        (
-            "outlined-materials-trend",
-            "get_span_outlined_materials_statistics",
-            "create_outlined_materials_graphic",
-        ),
+        ("trend", {"kind": "reading", "last_days": 2}),
+        ("total-read", {"last_days": 2}),
+        ("reading-progress", {"material_id": str(factories.MATERIAL_ID), "last_days": 7}),
+        ("outline-share", {}),
+        ("activity-calendar", {}),
+        ("outline-candidates", {}),
+        ("note-density", {}),
+        ("knowledge-growth", {"last_days": 2}),
+        ("overview", {}),
     ],
 )
-class TestTrendGraphic:
-    async def test_draws_the_span_statistics(
-        self, client, mocker, path, get_statistics, create_graphic
-    ):
-        stat = _span(1, 2, 3)
-        get_stat = mocker.patch.object(
-            trends, get_statistics, mocker.AsyncMock(return_value=stat)
-        )
-        create = mocker.patch.object(
-            trends, create_graphic, mocker.Mock(return_value="aW1hZ2U=")
-        )
+async def test_analytics_require_a_session(anonymous_client, analytics_layer, path, params):
+    response = await anonymous_client.get(f"{BASE}/analytics/{path}", params=params)
 
-        response = await client.get(f"{BASE}/graphics/{path}", params={"last_days": 3})
-
-        assert response.status_code == 200
-        assert response.json() == {
-            "image": IMAGE,
-            "summary": {
-                "total": 6,
-                "would_be_total": 6,
-                "zero_days": 0,
-                "mean": 2.0,
-                "median": 2.0,
-                "max_record": {"date": "2026-01-03", "amount": 3},
-                "min_record": {"date": "2026-01-01", "amount": 1},
-            },
-        }
-        get_stat.assert_awaited_once_with(span_size=3)
-        create.assert_called_once_with(stat, theme=Theme.light)
-
-    async def test_summary_of_an_all_zero_span(
-        self, client, mocker, path, get_statistics, create_graphic
-    ):
-        mocker.patch.object(
-            trends, get_statistics, mocker.AsyncMock(return_value=_span(0))
-        )
-        mocker.patch.object(trends, create_graphic, mocker.Mock(return_value=IMAGE))
-
-        response = await client.get(f"{BASE}/graphics/{path}", params={"last_days": 1})
-
-        assert response.json()["summary"] == {
-            "total": 0,
-            "would_be_total": 0,
-            "zero_days": 1,
-            "mean": 0.0,
-            "median": 0.0,
-            "max_record": {"date": "2026-01-03", "amount": 0},
-            "min_record": {"date": "2026-01-03", "amount": 0},
-        }
-
-    async def test_reports_a_trend_failure(
-        self, client, mocker, path, get_statistics, create_graphic
-    ):
-        mocker.patch.object(
-            trends,
-            get_statistics,
-            mocker.AsyncMock(side_effect=trends.TrendException("Wrong span size")),
-        )
-        create = mocker.patch.object(trends, create_graphic, mocker.Mock())
-
-        response = await client.get(f"{BASE}/graphics/{path}", params={"last_days": 3})
-
-        assert response.status_code == 500
-        assert response.json() == {"detail": "Database error"}
-        create.assert_not_called()
-
-
-PROGRESS_PARAMS = {"material_id": str(factories.MATERIAL_ID), "last_days": 7}
-THEMED_GRAPHICS = [
-    ("reading-progress", PROGRESS_PARAMS, "db.create_reading_graphic"),
-    ("outline-percentage", {}, "db.create_outline_percentage_graphic"),
-    ("reading-trend", {"last_days": 2}, "trends.create_reading_graphic"),
-    ("notes-trend", {"last_days": 2}, "trends.create_notes_graphic"),
-    (
-        "completed-materials-trend",
-        {"last_days": 2},
-        "trends.create_completed_materials_graphic",
-    ),
-    (
-        "repeated-materials-trend",
-        {"last_days": 2},
-        "trends.create_repeated_materials_graphic",
-    ),
-    (
-        "outlined-materials-trend",
-        {"last_days": 2},
-        "trends.create_outlined_materials_graphic",
-    ),
-    ("total-read", {"last_days": 2}, "trends.create_total_read_graphic"),
-]
-
-
-@pytest.fixture
-def graphics(mocker):
-    """Every graphic renderer, keyed like `THEMED_GRAPHICS`, with its statistics stubbed."""
-    for get_statistics in (
-        "get_span_reading_statistics",
-        "get_span_notes_statistics",
-        "get_span_completed_materials_statistics",
-        "get_span_repeated_materials_statistics",
-        "get_span_outlined_materials_statistics",
-    ):
-        mocker.patch.object(
-            trends, get_statistics, mocker.AsyncMock(return_value=_span(4, 5))
-        )
-    mocker.patch.object(
-        trends, "get_span_total_read_statistics", mocker.AsyncMock(return_value={DAY: 10})
-    )
-    mocker.patch.object(logs_db, "get_completion_dates", mocker.AsyncMock(return_value={}))
-
-    renderers = {}
-    for name in ("create_reading_graphic", "create_outline_percentage_graphic"):
-        renderers[f"db.{name}"] = mocker.patch.object(
-            system_db, name, mocker.AsyncMock(return_value=IMAGE)
-        )
-    for name in (
-        "create_reading_graphic",
-        "create_notes_graphic",
-        "create_completed_materials_graphic",
-        "create_repeated_materials_graphic",
-        "create_outlined_materials_graphic",
-        "create_total_read_graphic",
-    ):
-        renderers[f"trends.{name}"] = mocker.patch.object(
-            trends, name, mocker.Mock(return_value=IMAGE)
-        )
-    return renderers
-
-
-@pytest.mark.parametrize(
-    ("path", "params", "renderer"),
-    THEMED_GRAPHICS,
-    ids=[path for path, _, _ in THEMED_GRAPHICS],
-)
-class TestGraphicTheme:
-    @pytest.mark.parametrize(
-        ("query", "theme"),
-        [({}, Theme.light), ({"theme": "light"}, Theme.light), ({"theme": "dark"}, Theme.dark)],
-        ids=["omitted", "light", "dark"],
-    )
-    async def test_theme_is_passed_to_the_renderer(
-        self, client, graphics, path, params, renderer, query, theme
-    ):
-        response = await client.get(f"{BASE}/graphics/{path}", params=params | query)
-
-        assert response.status_code == 200
-        assert response.json()["image"] == IMAGE
-        [call] = graphics[renderer].call_args_list
-        assert call.kwargs["theme"] is theme
-        assert sum(len(mock.call_args_list) for mock in graphics.values()) == 1
-
-    @pytest.mark.parametrize("theme", ["sepia", "Dark", ""], ids=["unknown", "case", "empty"])
-    async def test_unknown_theme_is_rejected(
-        self, client, graphics, path, params, renderer, theme
-    ):
-        response = await client.get(
-            f"{BASE}/graphics/{path}", params=params | {"theme": theme}
-        )
-
-        assert response.status_code == 422
-        assert response.json()["detail"].startswith("query.theme: ")
-        assert [mock.call_count for mock in graphics.values()] == [0] * 8
+    assert response.status_code == 401
+    assert _awaited(analytics_layer) == []
 
 
 @pytest.fixture
@@ -581,15 +796,3 @@ async def test_negative_counter_is_a_server_error(lenient_client, service, endpo
     response = await lenient_client.post(f"{BASE}/{endpoint}")
 
     assert response.status_code == 500
-
-
-
-
-
-
-
-
-
-
-
-

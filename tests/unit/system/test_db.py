@@ -1,19 +1,16 @@
 import datetime
+import types
 from contextlib import asynccontextmanager
 from uuid import UUID
 
-import matplotlib.pyplot as plt
 import pytest
-from matplotlib.colors import to_hex
+from pydantic import ValidationError
 
-from tests.unit.system.conftest import decode_svg
 from tracker.common import database
-from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
 from tracker.models import enums
 from tracker.reading_log import db as logs_db
 from tracker.system import db
-from tracker.system import figures
 
 
 D = datetime.date
@@ -40,9 +37,13 @@ def reading_log(mocker):
 
 
 @pytest.fixture
-def axes(mocker):
-    create = mocker.spy(figures, "create_figure")
-    return lambda: create.spy_return[1]
+def today(mocker) -> datetime.date:
+    mocker.patch.object(
+        database,
+        "utcnow",
+        return_value=datetime.datetime(2024, 3, 15, 23, 59, 59),  # noqa: DTZ001
+    )
+    return D(2024, 3, 15)
 
 
 class TestGetGraphicData:
@@ -116,7 +117,7 @@ class TestGetGraphicData:
         assert result.counts == [10, 10, 10]
 
 
-class TestCreateReadingGraphic:
+class TestGetReadingProgress:
     @pytest.fixture
     def material(self, mocker):
         def install(pages: int):
@@ -128,183 +129,64 @@ class TestCreateReadingGraphic:
 
         return install
 
-    async def test_returns_base64_svg(self, material, reading_log):
+    async def test_running_totals_come_with_the_material_size(self, material, reading_log):
         get_material = material(100)
         reading_log([_record(1, 10), _record(2, 20)])
 
-        image = await db.create_reading_graphic(
-            material_id=MATERIAL_ID,
-            last_days=7,
-            theme=Theme.light,
-        )
+        progress = await db.get_reading_progress(material_id=MATERIAL_ID, last_days=7)
 
-        svg = decode_svg(image)
-        assert svg.startswith("<?xml")
-        assert "<svg" in svg
+        assert progress == db.ReadingProgress(
+            pages=100,
+            days=[
+                db.ProgressDay(date=D(2024, 1, 1), total=10),
+                db.ProgressDay(date=D(2024, 1, 2), total=30),
+            ],
+        )
         get_material.assert_awaited_once_with(material_id=MATERIAL_ID)
 
-    async def test_unfinished_material_shows_remaining_pages(
-        self,
-        material,
-        reading_log,
-        axes,
-    ):
-        material(100)
-        reading_log([_record(1, 10), _record(2, 20)])
-
-        await db.create_reading_graphic(
-            material_id=MATERIAL_ID,
-            last_days=7,
-            theme=Theme.light,
-        )
-
-        ax = axes()
-        assert [bar.get_height() for bar in ax.patches] == [10, 30]
-        assert [text.get_text() for text in ax.get_legend().get_texts()] == [
-            "Overall 100 items",
-            "70 items remains",
-        ]
-        assert ax.get_ylim() == (0, pytest.approx(110))
-        assert ax.get_title() == "Total items completed"
-        assert ax.get_xlabel() == "Date"
-        assert ax.get_ylabel() == "Items count"
-
-    @pytest.mark.parametrize("pages", [30, 25], ids=["exactly-read", "over-read"])
-    async def test_finished_material_has_no_remaining_line(
-        self,
-        material,
-        reading_log,
-        axes,
-        pages,
-    ):
-        material(pages)
-        reading_log([_record(1, 10), _record(2, 20)])
-
-        await db.create_reading_graphic(
-            material_id=MATERIAL_ID,
-            last_days=7,
-            theme=Theme.light,
-        )
-
-        legend = axes().get_legend()
-        assert [text.get_text() for text in legend.get_texts()] == [f"Overall {pages} items"]
-
-    async def test_last_days_limit_the_bars_but_not_the_total(
-        self,
-        material,
-        reading_log,
-        axes,
-    ):
+    async def test_last_days_limit_the_days_but_not_the_totals(self, material, reading_log):
         material(100)
         reading_log([_record(1, 10), _record(2, 20), _record(3, 30)])
 
-        await db.create_reading_graphic(
-            material_id=MATERIAL_ID,
-            last_days=1,
-            theme=Theme.light,
-        )
+        progress = await db.get_reading_progress(material_id=MATERIAL_ID, last_days=1)
 
-        ax = axes()
-        assert [bar.get_height() for bar in ax.patches] == [60]
-        assert ax.get_legend().get_texts()[1].get_text() == "40 items remains"
+        assert progress.days == [db.ProgressDay(date=D(2024, 1, 3), total=60)]
 
-    @pytest.mark.parametrize(
-        ("theme", "limit_line", "marker_line", "background"),
-        [
-            (Theme.light, "#ff0000", "#000000", "#ffffff"),
-            (Theme.dark, "#ff6b6b", "#e6e6e6", "#121416"),
-        ],
-    )
-    async def test_lines_and_bars_follow_the_theme(
+    async def test_total_may_exceed_the_material_size(self, material, reading_log):
+        material(25)
+        reading_log([_record(1, 10), _record(2, 20)])
+
+        progress = await db.get_reading_progress(material_id=MATERIAL_ID, last_days=7)
+
+        assert progress.pages == 25
+        assert [day.total for day in progress.days] == [10, 30]
+
+    async def test_material_without_logs_has_no_days(self, material, reading_log):
+        material(100)
+        reading_log([_record(1, 10, OTHER_MATERIAL_ID)])
+
+        progress = await db.get_reading_progress(material_id=MATERIAL_ID, last_days=7)
+
+        assert progress == db.ReadingProgress(pages=100, days=[])
+
+    async def test_missing_material_error_is_propagated_before_reading_the_log(
         self,
-        material,
-        reading_log,
-        axes,
-        theme,
-        limit_line,
-        marker_line,
-        background,
+        mocker,
     ):
-        material(100)
-        reading_log([_record(1, 10), _record(2, 20)])
-
-        image = await db.create_reading_graphic(
-            material_id=MATERIAL_ID,
-            last_days=7,
-            theme=theme,
-        )
-
-        ax = axes()
-        [limit] = ax.lines
-        [marker] = ax.collections
-        assert to_hex(limit.get_color()) == limit_line
-        assert [to_hex(color) for color in marker.get_colors()] == [marker_line]
-        assert {to_hex(bar.get_edgecolor()) for bar in ax.patches} == {background}
-        svg = decode_svg(image)
-        assert f"stroke: {limit_line}" in svg
-        assert f"stroke: {marker_line}" in svg
-        assert svg.count(f"fill: {background}") == 3
-
-    async def test_dark_graphic_has_no_light_theme_colors(self, material, reading_log):
-        material(100)
-        reading_log([_record(1, 10), _record(2, 20)])
-
-        image = await db.create_reading_graphic(
-            material_id=MATERIAL_ID,
-            last_days=7,
-            theme=Theme.dark,
-        )
-
-        svg = decode_svg(image)
-        assert "#ff0000" not in svg
-        assert "#000000" not in svg
-        assert "#ffffff" not in svg
-
-    async def test_material_without_logs_is_rendered(self, material, reading_log):
-        material(100)
-        reading_log([])
-
-        image = await db.create_reading_graphic(
-            material_id=MATERIAL_ID,
-            last_days=7,
-            theme=Theme.light,
-        )
-
-        assert "<svg" in decode_svg(image)
-
-    async def test_missing_material_error_is_propagated(self, mocker, reading_log):
         mocker.patch.object(
             materials_db,
             "get_material",
-            mocker.AsyncMock(side_effect=ValueError("not found")),
+            mocker.AsyncMock(side_effect=database.NotFoundException("not found")),
         )
-        reading_log([])
+        data = mocker.patch.object(logs_db, "data")
 
-        with pytest.raises(ValueError, match="not found"):
-            await db.create_reading_graphic(
-                material_id=MATERIAL_ID,
-                last_days=7,
-                theme=Theme.light,
-            )
+        with pytest.raises(database.NotFoundException, match="not found"):
+            await db.get_reading_progress(material_id=MATERIAL_ID, last_days=7)
 
-    async def test_figure_is_not_registered_in_pyplot(self, material, reading_log):
-        material(100)
-        reading_log([_record(1, 10)])
-
-        await db.create_reading_graphic(
-            material_id=MATERIAL_ID,
-            last_days=7,
-            theme=Theme.light,
-        )
-
-        assert plt.get_fignums() == []
+        data.assert_not_called()
 
 
-def _every_type(counts: dict[bool, int]) -> dict[Types, dict[bool, int]]:
-    return {material_type: dict(counts) for material_type in Types}
-
-
-class TestCreateOutlinePercentageGraphic:
+class TestGetOutlineShare:
     @pytest.fixture
     def outline(self, mocker):
         def install(stat: dict[Types, dict[bool, int]]):
@@ -316,23 +198,7 @@ class TestCreateOutlinePercentageGraphic:
 
         return install
 
-    @staticmethod
-    def _bars(ax) -> dict[str, list[float]]:
-        return {
-            container.get_label(): [bar.get_height() for bar in container]
-            for container in ax.containers
-        }
-
-    async def test_returns_base64_svg(self, outline):
-        outline(_every_type({True: 1, False: 3}))
-
-        image = await db.create_outline_percentage_graphic(theme=Theme.light)
-
-        svg = decode_svg(image)
-        assert svg.startswith("<?xml")
-        assert "<svg" in svg
-
-    async def test_bars_are_percentages_per_material_type_in_name_order(self, outline, axes):
+    async def test_types_come_in_name_order_with_outlined_and_total(self, outline):
         outline(
             {
                 Types.book: {True: 1, False: 3},
@@ -343,98 +209,282 @@ class TestCreateOutlinePercentageGraphic:
             },
         )
 
-        await db.create_outline_percentage_graphic(theme=Theme.light)
+        share = await db.get_outline_share()
 
-        ax = axes()
-        assert [label.get_text() for label in ax.get_xticklabels()] == [
-            "article",
-            "audiobook",
-            "book",
-            "course",
-            "lecture",
+        assert [item.model_dump() for item in share] == [
+            {"material_type": Types.article, "outlined": 1, "total": 2},
+            {"material_type": Types.audiobook, "outlined": 1, "total": 10},
+            {"material_type": Types.book, "outlined": 1, "total": 4},
+            {"material_type": Types.course, "outlined": 2, "total": 3},
+            {"material_type": Types.lecture, "outlined": 9, "total": 10},
         ]
-        bars = self._bars(ax)
-        assert bars["outlined"] == pytest.approx([50, 10, 25, 66.67, 90])
-        assert bars["not_outlined"] == pytest.approx([50, 90, 75, 33.33, 10])
-        assert ax.get_title() == "Outline percentage"
 
-    async def test_type_with_only_outlined_materials_is_100_percent(self, outline, axes):
-        outline(_every_type({True: 1, False: 1}) | {Types.book: {True: 5}})
+    async def test_type_with_only_outlined_materials(self, outline):
+        outline({Types.book: {True: 5}})
 
-        await db.create_outline_percentage_graphic(theme=Theme.light)
+        assert await db.get_outline_share() == [
+            db.OutlineShare(material_type=Types.book, outlined=5, total=5),
+        ]
 
-        bars = self._bars(axes())
-        assert bars["outlined"] == pytest.approx([50, 50, 100, 50, 50])
-        assert bars["not_outlined"] == pytest.approx([50, 50, 0, 50, 50])
+    async def test_type_with_only_not_outlined_materials(self, outline):
+        outline({Types.book: {False: 5}})
 
-    async def test_type_with_only_not_outlined_materials_is_0_percent(self, outline, axes):
-        outline(_every_type({True: 1, False: 1}) | {Types.book: {False: 5}})
+        assert await db.get_outline_share() == [
+            db.OutlineShare(material_type=Types.book, outlined=0, total=5),
+        ]
 
-        await db.create_outline_percentage_graphic(theme=Theme.light)
+    async def test_types_without_completed_materials_are_omitted(self, outline):
+        outline({Types.course: {True: 1, False: 3}, Types.article: {False: 2}})
 
-        bars = self._bars(axes())
-        assert bars["outlined"] == pytest.approx([50, 50, 0, 50, 50])
-        assert bars["not_outlined"] == pytest.approx([50, 50, 100, 50, 50])
+        share = await db.get_outline_share()
 
-    async def test_type_without_completed_materials_has_empty_bars(self, outline, axes):
-        outline({Types.book: {True: 1, False: 3}})
+        assert [item.material_type for item in share] == [Types.article, Types.course]
 
-        await db.create_outline_percentage_graphic(theme=Theme.light)
-
-        bars = self._bars(axes())
-        assert bars["outlined"] == pytest.approx([0, 0, 25, 0, 0])
-        assert bars["not_outlined"] == pytest.approx([0, 0, 75, 0, 0])
-
-    async def test_only_first_type_completed_does_not_fill_other_types(self, outline, axes):
-        outline({Types.article: {True: 1, False: 3}})
-
-        await db.create_outline_percentage_graphic(theme=Theme.light)
-
-        assert self._bars(axes())["outlined"] == pytest.approx([25, 0, 0, 0, 0])
-
-    @pytest.mark.parametrize(
-        ("theme", "outlined", "not_outlined", "background", "label"),
-        [
-            (Theme.light, "#1f77b4", "#ff7f0e", "#ffffff", "#000000"),
-            (Theme.dark, "#6cb6e6", "#f2a65a", "#121416", "#121416"),
-        ],
-    )
-    async def test_series_and_background_follow_the_theme(
-        self,
-        outline,
-        axes,
-        theme,
-        outlined,
-        not_outlined,
-        background,
-        label,
-    ):
-        outline(_every_type({True: 1, False: 3}))
-
-        image = await db.create_outline_percentage_graphic(theme=theme)
-
-        colors = {
-            container.get_label(): {to_hex(bar.get_facecolor()) for bar in container}
-            for container in axes().containers
-        }
-        assert colors == {"outlined": {outlined}, "not_outlined": {not_outlined}}
-        assert to_hex(axes().get_facecolor()) == background
-        assert {to_hex(text.get_color()) for text in axes().texts} == {label}
-        assert f"fill: {background}" in decode_svg(image)
-
-    async def test_no_completed_materials_are_rendered(self, outline):
+    async def test_no_completed_materials_give_no_items(self, outline):
         outline({})
 
-        image = await db.create_outline_percentage_graphic(theme=Theme.light)
+        assert await db.get_outline_share() == []
 
-        assert "<svg" in decode_svg(image)
 
-    async def test_figure_is_not_registered_in_pyplot(self, outline):
-        outline(_every_type({True: 1, False: 3}))
+class TestGetActivityCalendar:
+    @pytest.fixture
+    def activity(self, mocker):
+        def install(pages: dict[datetime.date, int], notes: dict[datetime.date, int]):
+            return (
+                mocker.patch.object(
+                    db,
+                    "get_pages_by_day",
+                    mocker.AsyncMock(return_value=pages),
+                ),
+                mocker.patch.object(
+                    db,
+                    "get_notes_by_day",
+                    mocker.AsyncMock(return_value=notes),
+                ),
+            )
 
-        await db.create_outline_percentage_graphic(theme=Theme.light)
+        return install
 
-        assert plt.get_fignums() == []
+    async def test_calendar_covers_53_weeks_ending_today(self, activity, today):
+        get_pages, get_notes = activity({}, {})
+
+        calendar = await db.get_activity_calendar()
+
+        assert calendar == db.ActivityCalendar(start=D(2023, 3, 11), stop=today, days=[])
+        assert (calendar.stop - calendar.start).days == 370
+        get_pages.assert_awaited_once_with(from_date=D(2023, 3, 11))
+        get_notes.assert_awaited_once_with(from_date=D(2023, 3, 11))
+
+    @pytest.mark.usefixtures("today")
+    async def test_days_merge_pages_and_notes_in_date_order(self, activity):
+        activity(
+            {D(2024, 3, 14): 30, D(2024, 3, 10): 5},
+            {D(2024, 3, 15): 2, D(2024, 3, 14): 1},
+        )
+
+        calendar = await db.get_activity_calendar()
+
+        assert calendar.days == [
+            db.ActivityDay(date=D(2024, 3, 10), pages=5, notes=0),
+            db.ActivityDay(date=D(2024, 3, 14), pages=30, notes=1),
+            db.ActivityDay(date=D(2024, 3, 15), pages=0, notes=2),
+        ]
+
+    @pytest.mark.usefixtures("today")
+    async def test_days_after_today_are_dropped(self, activity):
+        activity(
+            {D(2024, 3, 15): 1, D(2024, 3, 16): 100},
+            {D(2024, 3, 16): 7, D(2024, 4, 1): 7},
+        )
+
+        calendar = await db.get_activity_calendar()
+
+        assert calendar.days == [db.ActivityDay(date=D(2024, 3, 15), pages=1, notes=0)]
+
+
+class TestFirstMonth:
+    @pytest.mark.parametrize(
+        ("today", "months", "expected"),
+        [
+            (D(2024, 3, 15), 1, D(2024, 3, 1)),
+            (D(2024, 3, 15), 3, D(2024, 1, 1)),
+            (D(2024, 3, 15), 4, D(2023, 12, 1)),
+            (D(2024, 3, 15), 12, D(2023, 4, 1)),
+            (D(2024, 3, 15), 60, D(2019, 4, 1)),
+            (D(2024, 1, 31), 1, D(2024, 1, 1)),
+            (D(2024, 1, 31), 2, D(2023, 12, 1)),
+            (D(2024, 1, 1), 13, D(2023, 1, 1)),
+            (D(2024, 1, 1), 14, D(2022, 12, 1)),
+            (D(2023, 12, 31), 1, D(2023, 12, 1)),
+            (D(2023, 12, 1), 12, D(2023, 1, 1)),
+            (D(2023, 12, 1), 13, D(2022, 12, 1)),
+            (D(2023, 12, 1), 24, D(2022, 1, 1)),
+        ],
+    )
+    def test_first_day_of_the_month_months_minus_one_back(self, today, months, expected):
+        assert db._first_month(today, months) == expected
+
+
+class TestDensity:
+    @pytest.mark.parametrize(
+        ("notes", "pages", "expected"),
+        [(5, 100, 5.0), (1, 3, 33.33), (2, 3, 66.67), (7, 50, 14.0), (0, 10, 0.0)],
+    )
+    def test_notes_per_100_pages_is_rounded_to_two_places(self, notes, pages, expected):
+        density = db.MonthDensity(month=D(2024, 1, 1), notes=notes, pages=pages)
+
+        assert density.notes_per_100_pages == expected
+
+    def test_notes_without_pages_have_zero_density(self):
+        density = db.TypeDensity(material_type=Types.book, notes=4, pages=0)
+
+        assert density.notes_per_100_pages == 0.0
+
+    def test_density_is_dumped(self):
+        density = db.TypeDensity(material_type=Types.book, notes=1, pages=4)
+
+        assert density.model_dump() == {
+            "material_type": Types.book,
+            "notes": 1,
+            "pages": 4,
+            "notes_per_100_pages": 25.0,
+        }
+
+    @pytest.mark.parametrize("field", ["notes", "pages"])
+    def test_negative_amount_is_rejected(self, field):
+        with pytest.raises(ValidationError, match=field):
+            db.MonthDensity(**({"month": D(2024, 1, 1), "notes": 0, "pages": 0} | {field: -1}))
+
+
+def _row(date: datetime.date, material_type: str | None, cnt: int) -> types.SimpleNamespace:
+    return types.SimpleNamespace(date=date, material_type=material_type, cnt=cnt)
+
+
+class TestGetNoteDensity:
+    @pytest.fixture
+    def amounts(self, mocker):
+        def install(pages: list, notes: list):
+            return mocker.patch.object(
+                db,
+                "_amounts_by_day_and_type",
+                mocker.AsyncMock(side_effect=[pages, notes]),
+            )
+
+        return install
+
+    @pytest.mark.usefixtures("today")
+    async def test_every_month_is_listed_oldest_first_even_when_empty(self, amounts):
+        amounts([], [])
+
+        density = await db.get_note_density(months=4)
+
+        assert density == db.NoteDensity(
+            months=[
+                db.MonthDensity(month=D(2023, 12, 1), notes=0, pages=0),
+                db.MonthDensity(month=D(2024, 1, 1), notes=0, pages=0),
+                db.MonthDensity(month=D(2024, 2, 1), notes=0, pages=0),
+                db.MonthDensity(month=D(2024, 3, 1), notes=0, pages=0),
+            ],
+            by_type=[],
+        )
+
+    @pytest.mark.usefixtures("today")
+    async def test_days_are_summed_per_month_and_per_type(self, amounts):
+        amounts(
+            [
+                _row(D(2024, 2, 1), "book", 40),
+                _row(D(2024, 2, 29), "book", 60),
+                _row(D(2024, 2, 29), "article", 10),
+                _row(D(2024, 3, 1), "article", 30),
+            ],
+            [
+                _row(D(2024, 2, 10), "book", 3),
+                _row(D(2024, 3, 15), "book", 2),
+                _row(D(2024, 3, 15), "course", 1),
+            ],
+        )
+
+        density = await db.get_note_density(months=2)
+
+        assert [month.model_dump() for month in density.months] == [
+            {"month": D(2024, 2, 1), "notes": 3, "pages": 110, "notes_per_100_pages": 2.73},
+            {"month": D(2024, 3, 1), "notes": 3, "pages": 30, "notes_per_100_pages": 10.0},
+        ]
+        assert [item.model_dump() for item in density.by_type] == [
+            {
+                "material_type": Types.article,
+                "notes": 0,
+                "pages": 40,
+                "notes_per_100_pages": 0.0,
+            },
+            {
+                "material_type": Types.book,
+                "notes": 5,
+                "pages": 100,
+                "notes_per_100_pages": 5.0,
+            },
+            {
+                "material_type": Types.course,
+                "notes": 1,
+                "pages": 0,
+                "notes_per_100_pages": 0.0,
+            },
+        ]
+
+    @pytest.mark.usefixtures("today")
+    async def test_rows_without_a_material_count_for_the_month_only(self, amounts):
+        amounts([_row(D(2024, 3, 2), None, 50)], [_row(D(2024, 3, 3), None, 4)])
+
+        density = await db.get_note_density(months=1)
+
+        assert density.months == [db.MonthDensity(month=D(2024, 3, 1), notes=4, pages=50)]
+        assert density.by_type == []
+
+    async def test_rows_are_queried_from_the_first_month_to_today(self, amounts, today):
+        query = amounts([], [])
+
+        await db.get_note_density(months=3)
+
+        pages_call, notes_call = query.await_args_list
+        assert [str(clause.right.value) for clause in pages_call.args[3:]] == [
+            "2024-01-01",
+            str(today),
+        ]
+        assert [str(clause.right.value) for clause in notes_call.args[4:]] == [
+            "2024-01-01",
+            str(today),
+        ]
+
+
+class TestGetKnowledgeGrowth:
+    async def test_series_cover_the_last_days_ending_today(self, mocker, today):
+        running_count = mocker.patch.object(
+            db,
+            "_running_count",
+            mocker.AsyncMock(side_effect=[[5, 6, 8], [1, 1, 2], [0, 0, 3]]),
+        )
+
+        growth = await db.get_knowledge_growth(last_days=3)
+
+        dates = [D(2024, 3, 13), D(2024, 3, 14), today]
+        assert growth == db.KnowledgeGrowth(
+            dates=dates,
+            notes=[5, 6, 8],
+            links=[1, 1, 2],
+            cards=[0, 0, 3],
+        )
+        notes_call, links_call, cards_call = running_count.await_args_list
+        assert [call.args[1] for call in running_count.await_args_list] == [dates] * 3
+        assert [len(call.args) for call in (notes_call, links_call, cards_call)] == [3, 4, 2]
+        assert notes_call.args[0].table.name == links_call.args[0].table.name == "notes"
+        assert cards_call.args[0].table.name == "cards"
+
+    async def test_one_day_is_today(self, mocker, today):
+        mocker.patch.object(db, "_running_count", mocker.AsyncMock(return_value=[4]))
+
+        growth = await db.get_knowledge_growth(last_days=1)
+
+        assert growth.dates == [today]
 
 
 MODEL_TABLES = (

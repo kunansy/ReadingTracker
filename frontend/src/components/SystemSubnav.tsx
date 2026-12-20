@@ -1,7 +1,7 @@
 import { NavLink } from "react-router-dom";
 
 const links: { name: string; to: string; className: string }[] = [
-  { name: "Graphics", to: ".", className: "system-nav" },
+  { name: "Analytics", to: ".", className: "system-nav" },
   { name: "Backup", to: "backup", className: "backup-nav" },
   { name: "Restore", to: "restore", className: "restore-nav" },
   { name: "Settings", to: "settings", className: "settings-nav" },

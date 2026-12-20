@@ -186,6 +186,8 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         assert statistics["total_materials_completed"] == 1
         trend = await tools("get_trend", kind="reading", last_days=7)
         assert trend["summary"]["total"] == 20
+        assert trend["summary"]["active_days"] == 2
+        assert trend["summary"]["best_day"] == {"date": started_at, "amount": 12}
         assert set(trend) == {"kind", "last_days", "summary"}
         notes_trend = await tools("get_trend", kind="notes", last_days=7)
         assert notes_trend["summary"]["total"] == 2

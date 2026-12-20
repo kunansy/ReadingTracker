@@ -113,13 +113,23 @@ test.describe("theme", () => {
     await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
   });
 
-  test("asks the server for graphics in the theme on screen", async ({ page }) => {
+  test("charts change colours with the theme without asking the server again", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await mockApi(page);
-    const request = page.waitForRequest((r) => r.url().includes("/system/graphics/total-read"));
-
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/system/analytics/")) requests.push(request.url());
+    });
     await page.goto("/system");
+    const bar = page.locator("path.chart-bar").first();
+    await expect(bar).toBeVisible();
+    const fill = () => bar.evaluate((element) => getComputedStyle(element).fill);
+    const darkFill = await fill();
+    const asked = requests.length;
 
-    expect(new URL((await request).url()).searchParams.get("theme")).toBe("dark");
+    await page.emulateMedia({ colorScheme: "light" });
+
+    await expect.poll(fill).not.toBe(darkFill);
+    expect(requests).toHaveLength(asked);
   });
 });

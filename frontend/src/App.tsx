@@ -74,8 +74,8 @@ const ListCardsPage = lazy(() =>
 const AddCardPage = lazy(() =>
   import("./pages/cards/AddCardPage").then((m) => ({ default: m.AddCardPage })),
 );
-const SystemGraphicsPage = lazy(() =>
-  import("./pages/system/SystemGraphicsPage").then((m) => ({ default: m.SystemGraphicsPage })),
+const AnalyticsPage = lazy(() =>
+  import("./pages/system/analytics/AnalyticsPage").then((m) => ({ default: m.AnalyticsPage })),
 );
 const SystemBackupPage = lazy(() =>
   import("./pages/system/SystemBackupPage").then((m) => ({ default: m.SystemBackupPage })),
@@ -129,7 +129,7 @@ export function App({ queryClient = defaultQueryClient }: AppProps) {
               <Route path="add" element={<AddCardPage />} />
             </Route>
             <Route path="/system" element={<SystemLayout />}>
-              <Route index element={<SystemGraphicsPage />} />
+              <Route index element={<AnalyticsPage />} />
               <Route path="backup" element={<SystemBackupPage />} />
               <Route path="restore" element={<SystemRestorePage />} />
               <Route path="settings" element={<SystemSettingsPage />} />

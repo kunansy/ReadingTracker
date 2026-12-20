@@ -11,7 +11,7 @@ export default defineConfig({
       include: ["src/**/*.{ts,tsx}"],
       exclude: ["src/api/schema.ts", "src/test/**", "src/**/*.test.{ts,tsx}", "src/main.tsx"],
       // The measured level; raise it as pages get tests, never lower it.
-      thresholds: { statements: 79, branches: 72, functions: 74, lines: 80 },
+      thresholds: { statements: 84, branches: 77, functions: 81, lines: 85 },
     },
   },
   server: {

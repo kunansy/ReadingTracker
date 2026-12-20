@@ -34,14 +34,12 @@ class TrackerStatistics(CustomBaseModel):
     started_at: dt.date
     finished_at: dt.date
     duration: int
-    lost_time: int
+    active_days: int
     mean: float
     median: float
     pages_read: dict[enums.MaterialTypesEnum, int]
     materials_completed: dict[enums.MaterialTypesEnum, int]
     total_materials_completed: int
-    would_be_total: int
-    min_log_record: database.MinMax | None
     max_log_record: database.MinMax | None
 
     @computed_field
@@ -51,19 +49,6 @@ class TrackerStatistics(CustomBaseModel):
     @computed_field
     def total_pages_read(self) -> int:
         return sum(self.pages_read.values())
-
-    @computed_field
-    def lost_time_period(self) -> str:
-        return _convert_duration_to_period(self.lost_time)
-
-    @computed_field
-    def lost_time_percent(self) -> float:
-        return round(self.lost_time / self.duration * 100, 2)
-
-    @computed_field
-    def would_be_total_percent(self) -> float:
-        """How much would be total more than the current total pages count in percent."""
-        return round(self.would_be_total / self.total_pages_read, 2) * 100  # type: ignore[operator]
 
 
 async def calculate_materials_stat(material_ids: set[UUID]) -> dict[UUID, LogStatistics]:
@@ -144,9 +129,8 @@ async def _get_read_pages() -> dict[enums.MaterialTypesEnum, int]:
         return dict((await ses.execute(stmt)).all())  # type: ignore[arg-type]
 
 
-def _calc_lost_days(duration: int, logs: list[db.LogRecord]) -> int:
-    uniq_records = {r.date for r in logs}
-    return duration - len(uniq_records)
+def _calc_active_days(logs: list[db.LogRecord]) -> int:
+    return len({r.date for r in logs if r.count})
 
 
 async def get_means() -> enums.MEANS:
@@ -191,26 +175,6 @@ async def contains(*, material_id: UUID) -> bool:
         return await ses.scalar(stmt) or False
 
 
-async def _get_min_record(*, material_id: UUID | None = None) -> database.MinMax | None:
-    stmt = (
-        sa.select(models.ReadingLog, models.Materials.c.title.label("material_title"))
-        .join(
-            models.Materials,
-            models.ReadingLog.c.material_id == models.Materials.c.material_id,
-        )
-        .order_by(models.ReadingLog.c.count)
-        .limit(1)
-    )
-
-    if material_id:
-        stmt = stmt.where(models.ReadingLog.c.material_id == material_id)
-
-    async with database.session() as ses:
-        if minmax := (await ses.execute(stmt)).first():
-            return database.MinMax.model_validate(minmax, from_attributes=True)
-    return None
-
-
 async def _get_max_record(*, material_id: UUID | None = None) -> database.MinMax | None:
     stmt = (
         sa.select(models.ReadingLog, models.Materials.c.title.label("material_title"))
@@ -229,12 +193,6 @@ async def _get_max_record(*, material_id: UUID | None = None) -> database.MinMax
         if minmax := (await ses.execute(stmt)).first():
             return database.MinMax.model_validate(minmax, from_attributes=True)
     return None
-
-
-def _would_be_total(*, means: enums.MEANS, total_read_pages: int, lost_time: int) -> int:
-    overall_mean = round(sum(means.values()) / len(means))
-
-    return total_read_pages + overall_mean * lost_time
 
 
 async def _get_total_materials_completed() -> int:
@@ -283,7 +241,6 @@ async def get_tracker_statistics() -> TrackerStatistics | None:
     async with asyncio.TaskGroup() as tg:
         mean_task = tg.create_task(get_means())
         read_pages_task = tg.create_task(_get_read_pages())
-        min_log_record_task = tg.create_task(_get_min_record())
         max_log_record_task = tg.create_task(_get_max_record())
         materials_completed_task = tg.create_task(_get_materials_completed())
 
@@ -291,29 +248,20 @@ async def get_tracker_statistics() -> TrackerStatistics | None:
     finished_at = _calc_finished_at(log_records)
     duration = _calc_log_duration(started_at, finished_at)
     median = _calc_median_pages_read_per_day(log_records)
-    lost_time = _calc_lost_days(duration, log_records)
 
     total_materials_completed = sum(materials_completed_task.result().values())
 
-    read_pages = read_pages_task.result()
     means: enums.MEANS = mean_task.result()
-    would_be_total = _would_be_total(
-        means=means,
-        total_read_pages=sum(read_pages.values()),
-        lost_time=lost_time,
-    )
 
     return TrackerStatistics(
         started_at=started_at,
         finished_at=finished_at,
         duration=duration,
-        lost_time=lost_time,
+        active_days=_calc_active_days(log_records),
         mean=_tracker_mean(means),
         median=median,
-        pages_read=read_pages,
+        pages_read=read_pages_task.result(),
         total_materials_completed=total_materials_completed,
         materials_completed=materials_completed_task.result(),
-        would_be_total=would_be_total,
-        min_log_record=min_log_record_task.result(),
         max_log_record=max_log_record_task.result(),
     )
