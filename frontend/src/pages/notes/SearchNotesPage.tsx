@@ -27,6 +27,8 @@ const SEARCH_MODE_LABELS: Record<SearchMode, string> = {
   semantic: "By meaning",
   hybrid: "By words and meaning",
 };
+const AUTOCOMPLETE_LIMIT = 5;
+const AUTOCOMPLETE_DEBOUNCE_MS = 250;
 
 function parseSearchMode(value: string | null): SearchMode {
   if (value !== null && Object.hasOwn(SEARCH_MODE_LABELS, value)) {
@@ -34,8 +36,6 @@ function parseSearchMode(value: string | null): SearchMode {
   }
   return FULLTEXT_MODE;
 }
-const AUTOCOMPLETE_LIMIT = 5;
-const AUTOCOMPLETE_DEBOUNCE_MS = 250;
 
 function groupNotesByMaterialAndChapter(notes: SearchNotesItem[]) {
   const order: string[] = [];
@@ -368,6 +368,14 @@ export function SearchNotesPage() {
   if (!data) {
     return null;
   }
+  // A ranking has no next page to go to.
+  const pageNav = isRanked ? null : (
+    <PageNav
+      pagination={pagination}
+      nextToken={data.next_token}
+      isBusy={searchQ.isPlaceholderData}
+    />
+  );
 
   const chaptersMenu = data.chapters;
   const materialTypes = metaQ.data?.material_types ?? {};
@@ -552,13 +560,7 @@ export function SearchNotesPage() {
           The {data.notes.length} best notes, the best first.
         </p>
       ) : null}
-      {isRanked ? null : (
-        <PageNav
-          pagination={pagination}
-          nextToken={data.next_token}
-          isBusy={searchQ.isPlaceholderData}
-        />
-      )}
+      {pageNav}
       {data.notes.length === 0 ? (
         <div className="not-found">
           <p className="message"> No notes found </p>
@@ -626,13 +628,7 @@ export function SearchNotesPage() {
           })}
         </div>
       )}
-      {isRanked ? null : (
-        <PageNav
-          pagination={pagination}
-          nextToken={data.next_token}
-          isBusy={searchQ.isPlaceholderData}
-        />
-      )}
+      {pageNav}
       <ScrollArrows />
     </>
   );

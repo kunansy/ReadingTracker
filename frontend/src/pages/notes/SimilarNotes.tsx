@@ -1,10 +1,8 @@
 import { Link } from "react-router-dom";
 
-import { ApiError, errorMessage } from "../../api/client";
+import { errorMessage, isNotImplemented } from "../../api/client";
 import { useNotesMeta, useSimilarNotes } from "../../notes/queries";
 import { parseMarkdown } from "../../utils/parseMarkdown";
-
-const SEARCH_BY_MEANING_IS_OFF = 501;
 
 /** The notes about the same thing as the note; nothing when the search by meaning is off. */
 export function SimilarNotes({ noteId }: { noteId: string }) {
@@ -12,7 +10,7 @@ export function SimilarNotes({ noteId }: { noteId: string }) {
   const metaQ = useNotesMeta();
 
   if (similarQ.error) {
-    if (similarQ.error instanceof ApiError && similarQ.error.status === SEARCH_BY_MEANING_IS_OFF) {
+    if (isNotImplemented(similarQ.error)) {
       return null;
     }
     return (

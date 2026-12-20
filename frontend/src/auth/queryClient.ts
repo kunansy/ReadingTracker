@@ -1,19 +1,18 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
-import { ApiError } from "../api/client";
+import { ApiError, isNotImplemented } from "../api/client";
 import { authKeys, isUnauthorized } from "./queries";
 
 const MAX_RETRIES = 3;
 const STALE_TIME_MS = 30_000;
 const SERVER_ERROR = 500;
-const NOT_IMPLEMENTED = 501;
 
 /** A refused request (4xx, 501) gets the same answer again; only a failed one is worth repeating. */
 function isTransient(error: unknown): boolean {
   if (!(error instanceof ApiError)) {
     return true;
   }
-  return error.status >= SERVER_ERROR && error.status !== NOT_IMPLEMENTED;
+  return error.status >= SERVER_ERROR && !isNotImplemented(error);
 }
 
 /** A client that drops the session on any 401, which sends the user to the login page. */
