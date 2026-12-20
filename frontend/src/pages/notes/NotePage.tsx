@@ -3,20 +3,61 @@ import { useMemo, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap } from "../../api/client";
-import type { GetMaterialResponse, GetNoteLinksResponse, GetNoteResponse } from "../../api/schema";
-import { ArrowLeftIcon } from "../../components/ArrowLeftIcon";
+import type { GetMaterialResponse, GetNoteResponse } from "../../api/schema";
+import { ArrowLeftIcon, ArrowRightIcon } from "../../components/ArrowIcons";
 import { NetworkIframe } from "../../components/NetworkIframe";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { QueryStateFromResult } from "../../components/QueryState";
 import { parseMarkdown } from "../../utils/parseMarkdown";
 import { isUuid } from "../../utils/isUuid";
-import { PageNav } from "../../components/PageNav";
-import { PageLoadError } from "../../components/PageLoadError";
-import { useCursorPagination } from "../../hooks/useCursorPagination";
+import { useCursorPagination, type CursorPagination } from "../../hooks/useCursorPagination";
 import { useMaterial } from "../../materials/queries";
 import { isLinksKeyOf, noteKeys, useNote } from "../../notes/queries";
 import { formatDateTime } from "../../utils/formatDate";
 import { SimilarNotes } from "./SimilarNotes";
+import { TagNotes } from "./TagNotes";
+
+interface LinksPagerProps {
+  pagination: CursorPagination;
+  nextToken: string | null | undefined;
+  isBusy: boolean;
+}
+
+/** Pages the notes linking here; nothing when they fit one page. */
+function LinksPager({ pagination, nextToken, isBusy }: LinksPagerProps) {
+  const { hasPrev, next, prev } = pagination;
+  if (!hasPrev && !nextToken) {
+    return null;
+  }
+  return (
+    <div className="links-pager">
+      <button
+        type="button"
+        className="hint-button"
+        aria-label="Previous linking notes"
+        disabled={!hasPrev}
+        aria-disabled={isBusy}
+        onClick={() => {
+          if (!isBusy) prev();
+        }}
+      >
+        ‹
+      </button>
+      <button
+        type="button"
+        className="hint-button"
+        aria-label="Next linking notes"
+        disabled={!nextToken}
+        aria-disabled={isBusy}
+        onClick={() => {
+          if (!isBusy && nextToken) next(nextToken);
+        }}
+      >
+        ›
+      </button>
+    </div>
+  );
+}
 
 export function NotePage() {
   const { noteId: noteIdParam } = useParams();
@@ -81,23 +122,24 @@ export function NotePage() {
   }
 
   return (
-    <>
-      <div className="note-root-page">
-        <QueryStateFromResult
-          query={q}
-          loading={<p>Loading note…</p>}
-          errorRenderer={(err) => <p className="error">Note error: {errorMessage(err)}</p>}
-        >
-          {(noteResponse: GetNoteResponse | undefined) => {
-            const note = noteResponse?.note;
-            if (!note) {
-              return <p>Note not found</p>;
-            }
-            const linkTo = noteLinksQ.data?.link_to;
+    <div className="note-root-page">
+      <QueryStateFromResult
+        query={q}
+        loading={<p>Loading note…</p>}
+        errorRenderer={(err) => <p className="error">Note error: {errorMessage(err)}</p>}
+      >
+        {(noteResponse: GetNoteResponse | undefined) => {
+          const note = noteResponse?.note;
+          if (!note) {
+            return <p>Note not found</p>;
+          }
+          const linkTo = noteLinksQ.data?.link_to;
+          const linksFrom = noteLinksQ.data?.links_from ?? [];
 
-            return (
-              <>
-                <div className="to-link">
+          return (
+            <>
+              <div className="note-frame">
+                <div className="note-frame__side note-frame__side--to">
                   {linkTo ? (
                     <Link
                       className="note-link"
@@ -159,60 +201,52 @@ export function NotePage() {
                   {note.is_deleted ? <p className="error">Deleted</p> : null}
                 </div>
 
-                <QueryStateFromResult
-                  query={noteLinksQ}
-                  loading={<p>Loading note links…</p>}
-                  errorRenderer={(err) => (
-                    <PageLoadError pagination={linksPagination} error={err} />
-                  )}
-                >
-                  {(linksFromResponse: GetNoteLinksResponse | undefined) => {
-                    const links_from = linksFromResponse?.links_from;
-                    if (!links_from) {
-                      return <p>Note links not found</p>;
-                    }
-                    return (
-                      <>
-                        <PageNav
-                          pagination={linksPagination}
-                          nextToken={linksFromResponse.next_token}
-                          isBusy={noteLinksQ.isPlaceholderData}
-                        />
-                        {links_from.length ? (
-                          <div className="from-links">
-                            {links_from.map((link) => (
-                              <Link
-                                className="note-link"
-                                key={link.note_id}
-                                to={`/notes/${link.note_id}`}
-                                title={link.info}
-                                aria-label={`Note linking here: ${link.info}`}
-                              >
-                                <ArrowLeftIcon />
-                              </Link>
-                            ))}
-                          </div>
-                        ) : null}
-                        <PageNav
-                          pagination={linksPagination}
-                          nextToken={linksFromResponse.next_token}
-                          isBusy={noteLinksQ.isPlaceholderData}
-                        />
-                      </>
-                    );
-                  }}
-                </QueryStateFromResult>
-              </>
-            );
-          }}
-        </QueryStateFromResult>
-      </div>
+                <div className="note-frame__side note-frame__side--from">
+                  {linksFrom.map((link) => (
+                    <Link
+                      className="note-link"
+                      key={link.note_id}
+                      to={`/notes/${link.note_id}`}
+                      title={link.info}
+                      aria-label={`Note linking here: ${link.info}`}
+                    >
+                      <ArrowRightIcon />
+                    </Link>
+                  ))}
+                  <LinksPager
+                    pagination={linksPagination}
+                    nextToken={noteLinksQ.data?.next_token}
+                    isBusy={noteLinksQ.isPlaceholderData}
+                  />
+                </div>
+              </div>
 
-      <SimilarNotes key={`similar-${noteId}`} noteId={noteId} />
+              {noteLinksQ.error ? (
+                <p className="error" role="alert">
+                  Note links error: {errorMessage(noteLinksQ.error)}
+                </p>
+              ) : null}
 
-      {Boolean(noteId) && isUuid(noteId) ? (
-        <NetworkIframe key={noteId} noteId={noteId} title="Note links network" />
-      ) : null}
-    </>
+              <SimilarNotes key={`similar-${noteId}`} noteId={noteId} />
+              <TagNotes key={`tags-${noteId}`} noteId={noteId} noteTags={note.tags} />
+
+              {note.link_id || note.links_count > 0 ? (
+                <section className="note-network-section" aria-labelledby="links-graph-heading">
+                  <h3 className="note-strip__heading" id="links-graph-heading">
+                    Links graph
+                  </h3>
+                  <NetworkIframe
+                    key={noteId}
+                    noteId={noteId}
+                    className="note-network"
+                    title="Note links network"
+                  />
+                </section>
+              ) : null}
+            </>
+          );
+        }}
+      </QueryStateFromResult>
+    </div>
   );
 }

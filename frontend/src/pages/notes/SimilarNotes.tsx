@@ -1,11 +1,9 @@
-import { Link } from "react-router-dom";
-
 import { errorMessage, isNotImplemented } from "../../api/client";
+import { NoteStrip, type NotePick } from "../../components/NoteStrip";
 import { useNotesMeta, useSimilarNotes } from "../../notes/queries";
-import { parseMarkdown } from "../../utils/parseMarkdown";
 
 /** The notes about the same thing as the note; nothing when the search by meaning is off. */
-export function SimilarNotes({ noteId }: { noteId: string }) {
+export function SimilarNotes({ noteId, pick }: { noteId: string; pick?: NotePick }) {
   const similarQ = useSimilarNotes(noteId);
   const metaQ = useNotesMeta();
 
@@ -27,24 +25,16 @@ export function SimilarNotes({ noteId }: { noteId: string }) {
   const titles = metaQ.data?.titles ?? {};
 
   return (
-    <section className="similar-notes" aria-labelledby="similar-notes-heading">
-      <h3 className="similar-notes__heading" id="similar-notes-heading">
-        Similar notes
-      </h3>
-      <ol className="similar-notes__list">
-        {similar.map((note) => (
-          <li key={note.note_id} className="similar-notes__item">
-            <Link className="similar-notes__link" to={`/notes/${note.note_id}`}>
-              {note.title ? `«${note.title}»` : `«${titles[note.material_id] ?? "Note"}»`}
-              {note.chapter ? `, chapter ${note.chapter}` : ""}
-            </Link>
-            <div
-              className="note-content"
-              dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
-            />
-          </li>
-        ))}
-      </ol>
-    </section>
+    <NoteStrip
+      pick={pick}
+      heading="Similar notes"
+      items={similar.map((note) => ({
+        noteId: note.note_id,
+        label:
+          (note.title ? `«${note.title}»` : `«${titles[note.material_id] ?? "Note"}»`) +
+          (note.chapter ? `, chapter ${note.chapter}` : ""),
+        content: note.content,
+      }))}
+    />
   );
 }

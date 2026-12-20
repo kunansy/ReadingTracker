@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -49,6 +49,8 @@ function stubNote(tags: readonly string[]) {
     "/api/v1/notes/tags": { tags: [] },
     "/api/v1/notes/possible-links": { items: [] },
     "/api/v1/materials/titles": { items: { [MATERIAL_ID]: "Title" } },
+    "/api/v1/notes/similar": { items: [] },
+    "/api/v1/notes/meta": { titles: {}, tags: [], material_types: {}, material_notes: {} },
   });
 }
 
@@ -78,22 +80,79 @@ describe("UpdateNotePage tags", () => {
   });
 });
 
-describe("UpdateNotePage possible links", () => {
-  it("offers each possible link as a button that fills the link id", async () => {
-    const LINK_ID = "33333333-3333-3333-3333-333333333333";
+describe("UpdateNotePage note strips", () => {
+  const LINK_ID = "33333333-3333-3333-3333-333333333333";
+  const SIMILAR_ID = "44444444-4444-4444-4444-444444444444";
+
+  function stubStrips() {
     stubGetRoutes({
-      [`/api/v1/notes/${NOTE_ID}`]: { note: NOTE },
+      [`/api/v1/notes/${NOTE_ID}`]: { note: { ...NOTE, tags: ["a"] } },
       "/api/v1/notes/tags": { tags: [] },
       "/api/v1/notes/possible-links": {
-        items: [{ note_id: LINK_ID, title: "Linked", content: "Linked content" }],
+        items: [
+          {
+            note_id: LINK_ID,
+            material_id: MATERIAL_ID,
+            title: "Linked",
+            content: "Linked content",
+            tags: ["a"],
+          },
+        ],
       },
+      "/api/v1/notes/similar": {
+        items: [
+          {
+            note_id: SIMILAR_ID,
+            material_id: MATERIAL_ID,
+            title: "Similar",
+            content: "Similar content",
+            tags: [],
+            chapter: "",
+            page: 1,
+          },
+        ],
+      },
+      "/api/v1/notes/meta": { titles: {}, tags: [], material_types: {}, material_notes: {} },
       "/api/v1/materials/titles": { items: { [MATERIAL_ID]: "Title" } },
     });
+  }
+
+  it("fills the link id from a note sharing tags", async () => {
+    stubStrips();
     await renderNotePage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Linked content" }));
+    const strip = await screen.findByRole("region", { name: "Notes sharing tags" });
+    const pick = within(strip).getByRole("button", { name: "Link to «Linked»" });
+    fireEvent.click(pick);
 
     expect(screen.getByDisplayValue(LINK_ID)).toBeTruthy();
+    expect(pick.getAttribute("aria-pressed")).toBe("true");
+    expect(pick.textContent).toBe("Linked");
+  });
+
+  it("fills the link id from a similar note", async () => {
+    stubStrips();
+    await renderNotePage();
+
+    const strip = await screen.findByRole("region", { name: "Similar notes" });
+    const pick = within(strip).getByRole("button", { name: "Link to «Similar»" });
+
+    expect(pick.getAttribute("aria-pressed")).toBe("false");
+    expect(pick.textContent).toBe("Link to this");
+    fireEvent.click(pick);
+    expect(screen.getByDisplayValue(SIMILAR_ID)).toBeTruthy();
+  });
+
+  it("opens a note of a strip in a new tab to keep the form", async () => {
+    stubStrips();
+    await renderNotePage();
+
+    const strip = await screen.findByRole("region", { name: "Notes sharing tags" });
+    const link = within(strip).getByRole("link", { name: "«Linked»" });
+
+    expect(link.getAttribute("href")).toBe(`/notes/${LINK_ID}`);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   });
 });
 
@@ -115,6 +174,8 @@ describe("UpdateNotePage form", () => {
       "/api/v1/notes/tags": { tags: [] },
       "/api/v1/notes/possible-links": { items: [] },
       "/api/v1/materials/titles": { items: { [MATERIAL_ID]: "Title" } },
+      "/api/v1/notes/similar": { items: [] },
+      "/api/v1/notes/meta": { titles: {}, tags: [], material_types: {}, material_notes: {} },
     });
 
     await act(async () => {

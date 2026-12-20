@@ -528,7 +528,17 @@ describe("SearchNotesPage search by meaning", () => {
 
     const shown = [...document.querySelectorAll("div.note")].map((el) => el.id);
     expect(shown).toEqual([OTHER_NOTE_ID, ACTIVE_NOTE_ID]);
-    expect(screen.getByRole("status").textContent).toBe("The 2 best notes, the best first.");
+    expect(screen.getByRole("status").textContent).toBe("Ranked by relevance · 2");
+    expect(screen.queryByText(/best first/)).toBeNull();
+    const ranks = [...document.querySelectorAll("div.note .rank-badge")].map((el) => [
+      el.textContent,
+      el.getAttribute("aria-label"),
+    ]);
+    expect(ranks).toEqual([
+      ["#1", "Rank 1 of 2"],
+      ["#2", "Rank 2 of 2"],
+    ]);
+    expect(screen.queryByText("1 / 2")).toBeNull();
     expect(screen.getAllByRole("link", { name: "«Material»" })).toHaveLength(2);
   });
 
