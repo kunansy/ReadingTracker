@@ -65,7 +65,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         Use the mode semantic when the words of the note are not known, only what it
         is about, and hybrid when the query may hold an exact term too. Both need a
         query and return the page_size best notes, the best first: there is no next
-        page, total_count is the number of the returned notes, a typo is not fixed.
+        page, order is not applied, total_count is the number of the returned notes,
+        a typo is not fixed.
         """
         return await api.get(
             "/notes/search",

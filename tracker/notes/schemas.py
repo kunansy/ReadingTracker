@@ -170,7 +170,7 @@ class SearchParams(TagsSearchParams):
                 "fulltext: the notes with the words of the query, in the listing order, "
                 "paged and counted. semantic: the page_size notes closest to the query "
                 "by meaning. hybrid: the page_size best notes by words and by meaning. "
-                "semantic and hybrid need a query and have no next page."
+                "semantic and hybrid need a query, have no next page and ignore order."
             ),
         ),
     ] = SearchMode.FULLTEXT

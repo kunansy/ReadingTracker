@@ -851,8 +851,29 @@ async def test_hybrid_page_fuses_the_words_and_the_meaning(mocker, embedding_mod
     hits = await manticoresearch.hybrid_page(filters, limit=2)
 
     assert [hit.note.note_id for hit in hits] == [OTHER_ID, NOTE_ID]
-    matched.assert_awaited_once_with(filters, limit=2)
-    closest.assert_awaited_once_with(filters, limit=2)
+    matched.assert_awaited_once_with(filters, limit=6)
+    closest.assert_awaited_once_with(filters, limit=6)
+
+
+async def test_hybrid_page_finds_the_note_below_the_page_of_both_rankings(
+    mocker,
+    embedding_model,
+):
+    mocker.patch.object(
+        manticoresearch,
+        "_most_relevant",
+        mocker.AsyncMock(side_effect=lambda _, *, limit: [_hit(NOTE_ID), _hit(THIRD_ID)][:limit]),
+    )
+    mocker.patch.object(
+        manticoresearch,
+        "semantic_page",
+        mocker.AsyncMock(side_effect=lambda _, *, limit: [_hit(OTHER_ID), _hit(THIRD_ID)][:limit]),
+    )
+
+    hits = await manticoresearch.hybrid_page(NotesFilter(query="q"), limit=1)
+
+    # the second place of both rankings outweighs the first place of one of them
+    assert [hit.note.note_id for hit in hits] == [THIRD_ID]
 
 
 async def test_hybrid_page_searches_an_invalid_query_by_its_meaning(

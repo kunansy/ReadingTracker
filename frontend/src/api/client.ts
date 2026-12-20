@@ -17,6 +17,13 @@ export class ApiError extends Error {
   }
 }
 
+const NOT_IMPLEMENTED = 501;
+
+/** The server has this feature turned off: the same request gets the same answer. */
+export function isNotImplemented(error: unknown): boolean {
+  return error instanceof ApiError && error.status === NOT_IMPLEMENTED;
+}
+
 type FetchResult<T> =
   | { data: T; error?: never; response: Response }
   | { data?: never; error: unknown; response: Response };

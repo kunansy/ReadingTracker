@@ -152,6 +152,8 @@ _EMBEDDING_TYPE: Final[str] = "float_vector"
 _VECTOR_PATTERN: Final = re.compile(r"-?[0-9][0-9.eE+-]*(?:,-?[0-9][0-9.eE+-]*)*")
 # The constant of Reciprocal Rank Fusion: how little the first places differ.
 _RRF_K: Final[int] = 60
+# A note below the page of both rankings outweighs the first note of one of them.
+_FUSION_DEPTH_FACTOR: Final[int] = 3
 
 # Manticore returns 20 rows unless told otherwise, and never more than max_matches.
 MAX_CHAPTERS: Final[int] = 10_000
@@ -351,6 +353,13 @@ def _attribute_conditions(filters: NotesFilter) -> tuple[list[str], list[Any]]:
     return conditions, args
 
 
+def _hit_columns(filters: NotesFilter) -> str:
+    """Get the columns of a hit: the note, and its content highlighted by a query."""
+    if not filters.query:
+        return _COLUMNS_SQL
+    return f"{_COLUMNS_SQL}, {_HIGHLIGHTED_CONTENT}"
+
+
 def _where(conditions: Sequence[str]) -> str:
     return f" WHERE {' AND '.join(conditions)}" if conditions else ""
 
@@ -370,12 +379,8 @@ async def search_page(
         conditions.append(f"sort_key {'<=' if is_desc else '>='} %s")
         args.append(cursor)
 
-    columns = _COLUMNS_SQL
-    if filters.query:
-        columns = f"{columns}, {_HIGHLIGHTED_CONTENT}"
-
     query = (
-        f"SELECT {columns} FROM notes{_where(conditions)} "  # noqa: S608
+        f"SELECT {_hit_columns(filters)} FROM notes{_where(conditions)} "  # noqa: S608
         f"ORDER BY sort_key {'DESC' if is_desc else 'ASC'} LIMIT %s"
     )
 
@@ -433,8 +438,8 @@ async def _most_relevant(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
     """Get the notes that match the query, the best match first, matches highlighted."""
     conditions, args = _conditions(filters)
     query = (
-        f"SELECT {_COLUMNS_SQL}, {_HIGHLIGHTED_CONTENT} FROM notes"  # noqa: S608
-        f"{_where(conditions)} ORDER BY WEIGHT() DESC, sort_key ASC LIMIT %s"
+        f"SELECT {_hit_columns(filters)} FROM notes{_where(conditions)} "  # noqa: S608
+        "ORDER BY WEIGHT() DESC, sort_key ASC LIMIT %s"
     )
 
     async with _cursor() as cur:
@@ -483,9 +488,10 @@ async def hybrid_page(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
     """
     _require_semantic()
 
+    depth = limit * _FUSION_DEPTH_FACTOR
     async with asyncio.TaskGroup() as tg:
-        matched_task = tg.create_task(_most_relevant_of_valid(filters, limit=limit))
-        closest_task = tg.create_task(semantic_page(filters, limit=limit))
+        matched_task = tg.create_task(_most_relevant_of_valid(filters, limit=depth))
+        closest_task = tg.create_task(semantic_page(filters, limit=depth))
 
     return _fused(matched_task.result(), closest_task.result())[:limit]
 

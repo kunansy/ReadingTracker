@@ -104,6 +104,26 @@ async def test_a_search_by_meaning_applies_the_material(material_id, notes):
     assert _ids(result) == [elsewhere]
 
 
+async def test_a_search_by_meaning_finds_the_notes_of_a_material_among_closer_ones(
+    notes,
+):
+    other_material = await factories.insert_material()
+    elsewhere = {
+        await _insert(other_material, "A channel passes values between goroutines."),
+        await _insert(other_material, "Dreams happen in the phase of rapid eye movement."),
+    }
+
+    # the notes about money of the first material are closer than the whole page
+    result = await _search(
+        schemas.SearchMode.SEMANTIC,
+        PRICES,
+        material_id=other_material,
+        page_size=2,
+    )
+
+    assert set(_ids(result)) == elsewhere
+
+
 async def test_a_search_by_meaning_applies_every_tag(material_id, notes):
     tagged = await _insert(
         material_id,
@@ -163,6 +183,12 @@ async def test_similar_notes_are_the_closest_ones_without_the_note_itself(notes)
     assert found[0] == notes["sleep"]
     assert notes["repetition"] not in found
     assert len(found) == 2
+
+
+async def test_the_most_similar_note_is_not_the_note_itself(notes):
+    similar = await manticoresearch.similar(notes["repetition"], limit=1)
+
+    assert [note.note_id for note in similar] == [notes["sleep"]]
 
 
 async def test_similar_notes_leave_out_a_deleted_note(notes):
