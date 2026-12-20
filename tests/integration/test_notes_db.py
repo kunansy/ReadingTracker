@@ -734,45 +734,75 @@ async def test_get_possible_links_orders_by_shared_tags(material_id):
     deleted = await factories.insert_note(material_id=material_id, tags=["a", "b", "c"])
     await notes_db.delete_note(note_id=deleted)
 
-    links = await notes_db.get_possible_links(note_id, {"a", "b", "c"})
+    links = await notes_db.get_possible_links(note_id, {"a", "b", "c"}, limit=20)
 
     assert [link.note_id for link in links] == [three_shared, two_shared, one_shared]
     assert [link.links_count for link in links] == [0, 0, 0]
 
 
-async def test_get_possible_links_uses_the_stored_tags_not_the_passed_ones(material_id):
+async def test_get_possible_links_matches_the_passed_tags(material_id):
     note_id = await factories.insert_note(material_id=material_id, tags=["stored"])
-    match = await factories.insert_note(material_id=material_id, tags=["stored"])
-    await factories.insert_note(material_id=material_id, tags=["passed"])
+    await factories.insert_note(material_id=material_id, tags=["stored"])
+    match = await factories.insert_note(material_id=material_id, tags=["passed"])
 
-    links = await notes_db.get_possible_links(note_id, {"passed"})
+    links = await notes_db.get_possible_links(note_id, {"passed"}, limit=20)
 
     assert [link.note_id for link in links] == [match]
 
 
-async def test_get_possible_links_of_a_note_without_tags_is_empty(material_id):
+async def test_get_possible_links_without_tags_is_empty(material_id):
     note_id = await factories.insert_raw_note(material_id=material_id, tags=[])
     await factories.insert_note(material_id=material_id, tags=["a"])
 
-    assert await notes_db.get_possible_links(note_id, set()) == []
+    assert await notes_db.get_possible_links(note_id, set(), limit=20) == []
 
 
-async def test_get_possible_links_of_a_missing_note_is_empty(material_id):
+async def test_get_possible_links_excludes_the_note_itself(material_id):
+    note_id = await factories.insert_note(material_id=material_id, tags=["a"])
+    other = await factories.insert_note(material_id=material_id, tags=["a"])
+
+    links = await notes_db.get_possible_links(note_id, {"a"}, limit=20)
+
+    assert [link.note_id for link in links] == [other]
+
+
+async def test_get_possible_links_keeps_the_most_shared_up_to_the_limit(material_id):
+    note_id = await factories.insert_note(material_id=material_id, tags=["a", "b", "c"])
     await factories.insert_note(material_id=material_id, tags=["a"])
+    three_shared = await factories.insert_note(material_id=material_id, tags=["a", "b", "c"])
+    two_shared = await factories.insert_note(material_id=material_id, tags=["b", "c"])
 
-    assert await notes_db.get_possible_links(MISSING_ID, {"a"}) == []
+    links = await notes_db.get_possible_links(note_id, {"a", "b", "c"}, limit=2)
+
+    assert [link.note_id for link in links] == [three_shared, two_shared]
+
+
+async def test_get_possible_links_breaks_ties_by_the_note_number(material_id):
+    note_id = await factories.insert_note(material_id=material_id, tags=["a"])
+    first = await factories.insert_note(material_id=material_id, tags=["a"])
+    second = await factories.insert_note(material_id=material_id, tags=["a"])
+    third = await factories.insert_note(material_id=material_id, tags=["a"])
+
+    links = await notes_db.get_possible_links(note_id, {"a"}, limit=20)
+
+    assert [link.note_id for link in links] == [first, second, third]
+
+
+async def test_get_possible_links_lists_a_note_once(material_id):
+    note_id = await factories.insert_note(material_id=material_id, tags=["a", "b"])
+    other = await factories.insert_note(material_id=material_id, tags=["a", "b"])
+
+    links = await notes_db.get_possible_links(note_id, {"a", "b"}, limit=20)
+
+    assert [link.note_id for link in links] == [other]
 
 
 async def test_get_possible_links_cannot_be_injected_through_the_note_id(material_id):
     await factories.insert_note(material_id=material_id, tags=["a"])
     await factories.insert_note(material_id=material_id, tags=["b"])
 
-    # the id is also a bound UUID parameter, so a forged string never reaches the server
-    with pytest.raises(
-        database.DatabaseException,
-        match="invalid input syntax for type uuid",
-    ):
-        await notes_db.get_possible_links("x' OR '1'='1", {"a"})  # type: ignore[arg-type]
+    with pytest.raises(database.DatabaseException, match="invalid UUID"):
+        await notes_db.get_possible_links("x' OR '1'='1", {"a"}, limit=20)  # type: ignore[arg-type]
 
 
 @pytest.fixture

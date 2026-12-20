@@ -601,13 +601,21 @@ async def test_get_note_reads_the_note(tracker, api):
     assert result.structured_content == {"note": NOTE}
 
 
-async def test_list_possible_note_links_asks_for_the_note(tracker, api):
+@pytest.mark.parametrize(
+    ("arguments", "query"),
+    [
+        ({"note_id": NOTE_ID}, {"note_id": NOTE_ID, "limit": "20"}),
+        ({"note_id": NOTE_ID, "limit": 3}, {"note_id": NOTE_ID, "limit": "3"}),
+    ],
+    ids=["default-limit", "limit"],
+)
+async def test_list_possible_note_links_asks_for_the_note(tracker, api, arguments, query):
     tracker.respond("GET", "/api/v1/notes/possible-links", json={"items": []})
 
-    result = await call_tool(api, "list_possible_note_links", {"note_id": NOTE_ID})
+    result = await call_tool(api, "list_possible_note_links", arguments)
 
     assert result.structured_content == {"items": []}
-    assert _query(tracker.calls[0]) == {"note_id": NOTE_ID}
+    assert _query(tracker.calls[0]) == query
 
 
 @pytest.mark.parametrize(
@@ -636,6 +644,8 @@ async def test_list_similar_notes_asks_for_the_closest_notes(
         ("search_notes", {"mode": "fuzzy"}),
         ("list_similar_notes", {"note_id": NOTE_ID, "limit": 0}),
         ("list_similar_notes", {"note_id": NOTE_ID, "limit": 51}),
+        ("list_possible_note_links", {"note_id": NOTE_ID, "limit": 0}),
+        ("list_possible_note_links", {"note_id": NOTE_ID, "limit": 51}),
     ],
 )
 async def test_search_by_meaning_refuses_invalid_arguments(tracker, api, name, arguments):
@@ -949,3 +959,10 @@ def test_similar_notes_limit_of_the_tool_is_the_limit_of_the_api():
 
     assert annotated_types.Ge(1) in field.metadata
     assert annotated_types.Le(notes_api.MAX_SIMILAR_NOTES) in field.metadata
+
+
+def test_possible_links_limit_of_the_tool_is_the_limit_of_the_api():
+    _, field = get_args(notes_tools.PossibleLinksLimit.__value__)
+
+    assert annotated_types.Ge(1) in field.metadata
+    assert annotated_types.Le(notes_api.MAX_POSSIBLE_LINKS) in field.metadata

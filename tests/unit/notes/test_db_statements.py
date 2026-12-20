@@ -100,65 +100,44 @@ class TestGetNoteStmt:
 
 
 class TestGetPossibleLinks:
-    async def test_links_are_ordered_by_tag_overlap_keeping_ties_in_row_order(
-        self,
-        fake_session,
-    ):
-        rows = [
-            build_note(1, tags={"a"}),
-            build_note(2, tags={"a", "b", "c", "x"}),
-            build_note(3, tags={"a", "b"}),
-            build_note(4, tags={"b"}),
-            build_note(5, tags={"z"}),
-        ]
-        fake_session(rows)
+    async def test_links_keep_the_database_order(self, fake_session):
+        fake_session([build_note(3, tags={"a"}), build_note(1, tags={"a", "b"})])
 
-        links = await db.get_possible_links(note_id(99), {"a", "b", "c"})
+        links = await db.get_possible_links(note_id(99), {"a", "b"}, limit=20)
 
-        assert [link.note_number for link in links] == [2, 3, 1, 4, 5]
+        assert [link.note_number for link in links] == [3, 1]
 
     async def test_no_rows_give_no_links(self, fake_session):
         fake_session([])
 
-        assert await db.get_possible_links(note_id(99), {"a"}) == []
+        assert await db.get_possible_links(note_id(99), {"a"}, limit=20) == []
 
-    async def test_empty_note_tags_keep_row_order(self, fake_session):
-        fake_session([build_note(1, tags={"a"}), build_note(2, tags={"a", "b"})])
+    async def test_empty_note_tags_give_no_links_without_a_query(self, fake_session):
+        session = fake_session([build_note(1, tags={"a"})])
 
-        links = await db.get_possible_links(note_id(99), set())
+        assert await db.get_possible_links(note_id(99), set(), limit=20) == []
+        assert session.statements == []
 
-        assert [link.note_number for link in links] == [1, 2]
-
-    async def test_statement_excludes_deleted_notes_and_the_note_itself(
-        self,
-        fake_session,
-    ):
+    async def test_statement_ranks_by_shared_tags_in_the_database(self, fake_session):
         session = fake_session([])
 
-        await db.get_possible_links(note_id(99), {"a"})
+        await db.get_possible_links(note_id(99), {"b", "a"}, limit=7)
 
-        [stmt] = session.statements
-        compiled = _compile(stmt)
+        compiled = _compile(session.statements[0])
+        sql = " ".join(str(compiled).split())
         assert (
-            "WHERE NOT notes.is_deleted AND notes.note_id != %(note_id_1)s::UUID"
-            in str(
-                compiled,
-            )
-        )
-        assert compiled.params == {"note_id_1": note_id(99)}
-
-    async def test_note_id_is_interpolated_into_sql_text_current_behaviour(
-        self,
-        fake_session,
-    ):
-        session = fake_session([])
-
-        await db.get_possible_links(note_id(99), {"a"})
-
+            "FROM notes JOIN LATERAL jsonb_array_elements_text(notes.tags) AS tag ON true"
+        ) in sql
         assert (
-            "tags ?| array(SELECT jsonb_array_elements_text(tags) FROM notes "
-            f"WHERE note_id = '{note_id(99)}')"
-        ) in str(_compile(session.statements[0]))
+            "WHERE NOT notes.is_deleted AND notes.note_id != %(note_id_1)s::UUID "
+            "AND tag.value = ANY (%(tags)s::TEXT[])"
+        ) in sql
+        assert (
+            "GROUP BY notes.note_id ORDER BY count(*) DESC, notes.note_number "
+            "LIMIT %(param_1)s::INTEGER"
+        ) in sql
+        assert compiled.params == {"note_id_1": note_id(99), "tags": ["a", "b"], "param_1": 7}
+        assert str(note_id(99)) not in sql
 
 
 @pytest.fixture

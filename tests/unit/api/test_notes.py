@@ -948,6 +948,7 @@ async def test_possible_links_uses_the_tags_of_the_note(client, mocker, get_note
         "items": [
             {
                 "note_id": str(factories.OTHER_NOTE_ID),
+                "material_id": str(factories.MATERIAL_ID),
                 "title": "T",
                 "content": "candidate",
                 "tags": ["a"],
@@ -955,7 +956,33 @@ async def test_possible_links_uses_the_tags_of_the_note(client, mocker, get_note
         ],
     }
     get_note.assert_awaited_once_with(note_id=factories.NOTE_ID)
-    get_links.assert_awaited_once_with(note_id=factories.NOTE_ID, note_tags={"a", "b"})
+    get_links.assert_awaited_once_with(
+        note_id=factories.NOTE_ID, note_tags={"a", "b"}, limit=20
+    )
+
+
+async def test_possible_links_pass_the_limit(client, mocker, get_note):
+    get_links = _patch(mocker, "get_possible_links", return_value=[])
+
+    response = await client.get(
+        f"{BASE}/possible-links", params={"note_id": str(factories.NOTE_ID), "limit": 5}
+    )
+
+    assert response.status_code == 200
+    assert get_links.await_args.kwargs["limit"] == 5
+
+
+@pytest.mark.parametrize("limit", [0, 51])
+async def test_possible_links_refuse_a_limit_out_of_range(client, mocker, get_note, limit):
+    get_links = _patch(mocker, "get_possible_links", return_value=[])
+
+    response = await client.get(
+        f"{BASE}/possible-links",
+        params={"note_id": str(factories.NOTE_ID), "limit": limit},
+    )
+
+    assert response.status_code == 422
+    get_links.assert_not_awaited()
 
 
 async def test_possible_links_of_a_note_without_candidates(client, mocker, get_note):

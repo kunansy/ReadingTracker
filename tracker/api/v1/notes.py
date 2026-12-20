@@ -22,6 +22,7 @@ router = APIRouter(prefix="/notes", tags=["notes-api"])
 
 MAX_AUTOCOMPLETION_LIMIT = 50
 MAX_SIMILAR_NOTES = 50
+MAX_POSSIBLE_LINKS = 50
 
 
 @router.get(
@@ -171,12 +172,16 @@ async def get_note_tags(material_id: UUID | None = None):
 
 
 @router.get("/possible-links", response_model=schemas.ListPossibleNoteLinksResponse)
-async def list_possible_note_links(note_id: UUID):
+async def list_possible_note_links(
+    note_id: UUID,
+    limit: Annotated[int, Query(ge=1, le=MAX_POSSIBLE_LINKS)] = 20,
+):
     note = await db.get_note(note_id=note_id)
 
     possible_links = await db.get_possible_links(
         note_id=note_id,
         note_tags=set(note.tags),
+        limit=limit,
     )
 
     return {"items": possible_links}
