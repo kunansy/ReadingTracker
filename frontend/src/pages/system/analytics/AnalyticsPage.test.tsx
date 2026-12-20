@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { renderAt, requestsTo, stubApi } from "../../../test/api";
 import { AnalyticsPage } from "./AnalyticsPage";
-import { ANALYTICS, OVERVIEW, span, trend } from "./fixtures";
+import { ANALYTICS, OVERVIEW, span, TODAY, trend } from "../../../test/analytics";
 
 vi.mock("../../../api/client", async (importOriginal) => {
   const { withAbsoluteApi } = await import("../../../test/apiClient");
@@ -26,8 +26,13 @@ function openPage(url = "/system") {
       const dates = span(lastDays(request));
       return { body: { dates, series: { book: dates.map((_, index) => 100 + index) } } };
     },
+    [`${ANALYTICS}/activity-calendar`]: { body: { start: TODAY, stop: TODAY, days: [] } },
+    [`${ANALYTICS}/knowledge-growth`]: { body: { dates: [], notes: [], links: [], cards: [] } },
     [`${ANALYTICS}/note-density`]: { body: { months: [], by_type: [] } },
     [`${ANALYTICS}/outline-candidates`]: { body: { items: [] } },
+    [`${ANALYTICS}/outline-share`]: { body: { items: [] } },
+    "/api/v1/reading_logs/material-reading-now": { body: { material_id: null } },
+    "/api/v1/materials/read-titles": { body: { items: {} } },
   });
   renderAt(<AnalyticsPage />, url);
   return fetchMock;
@@ -36,7 +41,7 @@ function openPage(url = "/system") {
 function chartRequests(fetchMock: ReturnType<typeof stubApi>): string[] {
   return fetchMock.mock.calls
     .map(([request]) => new URL(request.url).pathname)
-    .filter((path) => path !== `${ANALYTICS}/overview`)
+    .filter((path) => path.startsWith(`${ANALYTICS}/`) && path !== `${ANALYTICS}/overview`)
     .map((path) => path.replace(`${ANALYTICS}/`, ""));
 }
 
@@ -55,12 +60,13 @@ describe("AnalyticsPage", () => {
     vi.unstubAllGlobals();
   });
 
-  test("asks for the overview and for one chart at the start", async () => {
+  test("asks for the overview, the chart on screen and the ones next to it", async () => {
     const fetchMock = openPage();
 
     await screen.findByText("150 pages in the last 30 days, on 15 days of them.");
 
-    expect(chartRequests(fetchMock)).toEqual(["trend"]);
+    expect(chartRequests(fetchMock)).toEqual(["trend", "total-read", "activity-calendar"]);
+    expect(requestsTo(fetchMock, TOTAL_READ)[0]?.searchParams.get("last_days")).toBe("30");
     expect(requestsTo(fetchMock, `${ANALYTICS}/overview`)).toHaveLength(1);
     const [request] = requestsTo(fetchMock, TREND);
     expect(request?.searchParams.get("kind")).toBe("reading");
@@ -70,15 +76,15 @@ describe("AnalyticsPage", () => {
     expect(pressed("Period")).toBe("Month");
   });
 
-  test("asks for the next chart only when it is flipped to", async () => {
+  test("the next chart is already there when it is flipped to", async () => {
     const fetchMock = openPage();
     await screen.findByText(/150 pages in the last 30 days/);
-    expect(requestsTo(fetchMock, TOTAL_READ)).toHaveLength(0);
+    await waitFor(() => expect(requestsTo(fetchMock, TOTAL_READ)).toHaveLength(1));
 
     fireEvent.click(screen.getByRole("button", { name: "Next chart" }));
 
     await screen.findByText("Books grew the most: +29 pages in 30 days.");
-    expect(chartRequests(fetchMock)).toEqual(["trend", "total-read"]);
+    expect(requestsTo(fetchMock, TOTAL_READ)).toHaveLength(1);
     expect(title()).toBe("Total read by type");
   });
 
@@ -91,7 +97,15 @@ describe("AnalyticsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Previous chart" }));
     await screen.findByText(/150 pages in the last 30 days/);
 
-    expect(chartRequests(fetchMock)).toEqual(["trend", "total-read"]);
+    expect(chartRequests(fetchMock)).toEqual(["trend", "total-read", "activity-calendar"]);
+  });
+
+  test("a chart whose request waits for a material is not asked for ahead", async () => {
+    const fetchMock = openPage("/system?chart=total-read");
+
+    await screen.findByText(/Books grew the most/);
+
+    expect(chartRequests(fetchMock)).toEqual(["total-read", "trend"]);
   });
 
   test("opens the chart named in the address, with its group", async () => {
@@ -99,7 +113,11 @@ describe("AnalyticsPage", () => {
 
     await screen.findByText(/the first bar appears/);
 
-    expect(chartRequests(fetchMock)).toEqual(["note-density"]);
+    expect(chartRequests(fetchMock)).toEqual([
+      "note-density",
+      "outline-candidates",
+      "knowledge-growth",
+    ]);
     expect(pressed("Charts about")).toBe("Notes");
     expect(title()).toBe("Notes per 100 pages");
   });
@@ -116,7 +134,8 @@ describe("AnalyticsPage", () => {
 
     await screen.findByText(/150 pages in the last 30 days/);
 
-    expect(chartRequests(fetchMock)).toEqual(["trend"]);
+    expect(chartRequests(fetchMock)[0]).toBe("trend");
+    expect(title()).toBe("Pages per day");
   });
 
   test("the period switch asks for the chart with the new span", async () => {
@@ -127,7 +146,9 @@ describe("AnalyticsPage", () => {
 
     // The chart of the month stays on screen until the week arrives.
     expect(screen.getByText(/150 pages in the last 30 days/)).toBeTruthy();
+    expect(document.querySelector(".slide__body")?.getAttribute("aria-busy")).toBe("true");
     await screen.findByText("30 pages in the last 7 days, on 3 days of them.");
+    expect(document.querySelector(".slide__body")?.getAttribute("aria-busy")).toBe("false");
     expect(pressed("Period")).toBe("Week");
     expect(requestsTo(fetchMock, TREND).map((url) => url.searchParams.get("last_days"))).toEqual([
       "30",
@@ -144,7 +165,7 @@ describe("AnalyticsPage", () => {
     expect(requestsTo(fetchMock, TREND)[0]?.searchParams.get("last_days")).toBe("365");
   });
 
-  test.each(["0", "-7", "abc", "4000", "1.5"])(
+  test.each(["0", "-7", "abc", "4000", "1.5", "1e1", "0x1F", "%207"])(
     "falls back to a month for the period %s",
     async (raw) => {
       const fetchMock = openPage(`/system?last_days=${raw}`);
@@ -161,7 +182,7 @@ describe("AnalyticsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Materials" }));
 
-    await waitFor(() => expect(requestsTo(fetchMock, TREND)).toHaveLength(2));
+    await waitFor(() => expect(requestsTo(fetchMock, TREND).length).toBeGreaterThan(1));
     const request = requestsTo(fetchMock, TREND)[1];
     expect(request?.searchParams.get("kind")).toBe("completed_materials");
     expect(request?.searchParams.get("last_days")).toBe("7");

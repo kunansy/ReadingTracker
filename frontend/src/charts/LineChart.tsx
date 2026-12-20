@@ -1,17 +1,16 @@
 import { useState } from "react";
 
-import { ChartTooltip } from "./ChartTooltip";
-import { formatNumber, formatTick } from "./format";
+import { AXIS_LABEL_OFFSET, AxisGrid } from "./AxisGrid";
+import { ChartFrame, useChartFrame } from "./ChartFrame";
+import { chartHeight } from "./chartHeight";
+import { formatNumber } from "./format";
 import { labelStep, linearScale, logScale } from "./scale";
-import { leaveUnlessTouch, useActiveIndex } from "./useActiveIndex";
-import { useElementWidth } from "./useElementWidth";
 
 const MARGIN = { top: 16, right: 16, bottom: 28, left: 48 } as const;
 const LABEL_WIDTH = 64;
-const ASPECT = 0.5;
-const MIN_HEIGHT = 220;
-const MAX_HEIGHT = 460;
 const DOT_RADIUS = 4;
+/** The sample of a line in the legend: long enough to show a whole dash pattern. */
+const SAMPLE = { width: 32, height: 12, inset: 2 } as const;
 
 export interface Series {
   key: string;
@@ -41,12 +40,12 @@ export function LineChart({
   ariaLabel,
   scale: scaleKind = "linear",
 }: LineChartProps) {
-  const [ref, width] = useElementWidth<HTMLDivElement>();
+  const frame = useChartFrame(points.length);
+  const { width, active, setActive } = frame;
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const { active, setActive, onKeyDown, onFocus, onBlur, cursor } = useActiveIndex(points.length);
 
   const visible = series.filter((line) => !hidden.has(line.key));
-  const height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, width * ASPECT));
+  const height = chartHeight(width);
   const plotWidth = width - MARGIN.left - MARGIN.right;
   const plotHeight = height - MARGIN.top - MARGIN.bottom;
   const baseline = MARGIN.top + plotHeight;
@@ -73,11 +72,9 @@ export function LineChart({
     });
   };
 
-  const indexAt = (clientX: number, left: number) =>
-    Math.min(
-      points.length - 1,
-      Math.max(0, Math.round((clientX - left - MARGIN.left) / (gap || 1))),
-    );
+  const indexAt = (offset: number) => Math.round((offset - MARGIN.left) / (gap || 1));
+
+  const activePoint = active === null ? undefined : points[active];
 
   const describe = (index: number): string =>
     [
@@ -96,108 +93,91 @@ export function LineChart({
               aria-pressed={!hidden.has(line.key)}
               onClick={() => toggle(line.key)}
             >
-              <span className={`chart-swatch chart-series-${line.slot}`} aria-hidden="true" />
+              <svg
+                className={`chart-sample chart-series-${line.slot}`}
+                width={SAMPLE.width}
+                height={SAMPLE.height}
+                aria-hidden="true"
+              >
+                <line
+                  className="chart-line"
+                  x1={SAMPLE.inset}
+                  x2={SAMPLE.width - SAMPLE.inset}
+                  y1={SAMPLE.height / 2}
+                  y2={SAMPLE.height / 2}
+                />
+              </svg>
               {line.name}
             </button>
           </li>
         ))}
       </ul>
 
-      <div
-        ref={ref}
-        className="chart"
-        role="slider"
-        tabIndex={0}
-        aria-label={ariaLabel}
-        aria-orientation="horizontal"
-        aria-valuemin={0}
-        aria-valuemax={Math.max(points.length - 1, 0)}
-        aria-valuenow={cursor}
-        aria-valuetext={describe(cursor)}
-        onKeyDown={onKeyDown}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        onPointerLeave={(event) => leaveUnlessTouch(event, setActive)}
-        onPointerMove={(event) =>
-          setActive(indexAt(event.clientX, event.currentTarget.getBoundingClientRect().left))
+      <ChartFrame
+        frame={frame}
+        height={height}
+        ariaLabel={ariaLabel}
+        describe={describe}
+        onPointerAt={(offset) => setActive(indexAt(offset))}
+        readout={
+          activePoint && active !== null
+            ? {
+                x: x(active),
+                title: activePoint.title,
+                body: visible.map((line) => (
+                  <p key={line.key} className="chart-tooltip__row">
+                    <span className={`chart-swatch chart-series-${line.slot}`} aria-hidden="true" />
+                    {line.name}
+                    <span className="chart-tooltip__value">
+                      {formatNumber(line.values[active] ?? 0)}
+                    </span>
+                  </p>
+                )),
+              }
+            : undefined
         }
       >
-        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-          {scale.ticks.map((tick) => (
-            <g key={tick}>
-              <line
-                className="chart-grid"
-                x1={MARGIN.left}
-                x2={width - MARGIN.right}
-                y1={y(tick)}
-                y2={y(tick)}
-              />
-              <text
-                className="chart-tick"
-                x={MARGIN.left - 8}
-                y={y(tick)}
-                dy="0.32em"
-                textAnchor="end"
-              >
-                {formatTick(tick)}
-              </text>
-            </g>
-          ))}
+        <AxisGrid ticks={scale.ticks} y={y} left={MARGIN.left} right={width - MARGIN.right} />
 
-          {points.map((point, index) =>
-            isLabelled(index) ? (
-              <text
-                key={point.title}
-                className="chart-tick"
-                x={x(index)}
-                y={baseline + 18}
-                textAnchor={index === points.length - 1 ? "end" : "middle"}
-              >
-                {point.label}
-              </text>
-            ) : null,
-          )}
+        {points.map((point, index) =>
+          isLabelled(index) ? (
+            <text
+              key={point.title}
+              className="chart-tick"
+              x={x(index)}
+              y={baseline + AXIS_LABEL_OFFSET}
+              textAnchor={index === points.length - 1 ? "end" : "middle"}
+            >
+              {point.label}
+            </text>
+          ) : null,
+        )}
 
-          {active !== null ? (
-            <line
-              className="chart-crosshair"
-              x1={x(active)}
-              x2={x(active)}
-              y1={MARGIN.top}
-              y2={baseline}
-            />
-          ) : null}
-
-          {visible.map((line) => (
-            <g key={line.key} className={`chart-series-${line.slot}`}>
-              <polyline
-                className="chart-line"
-                points={line.values.map((value, index) => `${x(index)},${y(value)}`).join(" ")}
-              />
-              <circle
-                className="chart-dot"
-                cx={x(active ?? line.values.length - 1)}
-                cy={y(line.values[active ?? line.values.length - 1] ?? 0)}
-                r={DOT_RADIUS}
-              />
-            </g>
-          ))}
-        </svg>
-
-        {active !== null && points[active] ? (
-          <ChartTooltip x={x(active)} chartWidth={width} title={points[active].title}>
-            {visible.map((line) => (
-              <p key={line.key} className="chart-tooltip__row">
-                <span className={`chart-swatch chart-series-${line.slot}`} aria-hidden="true" />
-                {line.name}
-                <span className="chart-tooltip__value">
-                  {formatNumber(line.values[active] ?? 0)}
-                </span>
-              </p>
-            ))}
-          </ChartTooltip>
+        {active !== null ? (
+          <line
+            className="chart-crosshair"
+            x1={x(active)}
+            x2={x(active)}
+            y1={MARGIN.top}
+            y2={baseline}
+          />
         ) : null}
-      </div>
+
+        {visible.map((line) => (
+          <g key={line.key} className={`chart-series-${line.slot}`}>
+            <polyline
+              className="chart-line"
+              points={line.values.map((value, index) => `${x(index)},${y(value)}`).join(" ")}
+            />
+            <circle
+              className="chart-dot"
+              cx={x(active ?? line.values.length - 1)}
+              cy={y(line.values[active ?? line.values.length - 1] ?? 0)}
+              r={DOT_RADIUS}
+            />
+          </g>
+        ))}
+      </ChartFrame>
     </div>
   );
 }

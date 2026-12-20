@@ -1,9 +1,10 @@
-import { useCallback } from "react";
+import { noop, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { Carousel } from "./Carousel";
 import { Overview } from "./Overview";
-import { findSlide, GROUPS } from "./slides";
+import { findSlide, GROUPS, neighbours } from "./slides";
 
 const PERIODS = [
   { days: 7, label: "Week" },
@@ -15,15 +16,29 @@ const DEFAULT_PERIOD = 30;
 const MAX_PERIOD = 3650;
 const CHARTS_ID = "analytics-charts";
 
+const WHOLE_NUMBER = /^\d+$/;
+
 function parsePeriod(raw: string | null): number {
+  // `Number` alone also reads "1e1" and "0x1F".
+  if (raw === null || !WHOLE_NUMBER.test(raw)) {
+    return DEFAULT_PERIOD;
+  }
   const days = Number(raw);
-  return Number.isInteger(days) && days >= 1 && days <= MAX_PERIOD ? days : DEFAULT_PERIOD;
+  return days >= 1 && days <= MAX_PERIOD ? days : DEFAULT_PERIOD;
 }
 
 export function AnalyticsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { group, slide } = findSlide(searchParams.get("chart"));
   const lastDays = parsePeriod(searchParams.get("last_days"));
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    for (const neighbour of neighbours(group, slide)) {
+      // A slide that fails to load says so itself, once it is opened.
+      neighbour.prefetch?.(queryClient, lastDays).catch(noop);
+    }
+  }, [queryClient, group, slide, lastDays]);
 
   const setParam = useCallback(
     (name: string, value: string) => {

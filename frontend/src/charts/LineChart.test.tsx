@@ -101,6 +101,26 @@ describe("LineChart", () => {
     expect(tooltip()).toBeNull();
   });
 
+  test("up and down move the crosshair like right and left", () => {
+    const { chart } = renderChart();
+
+    fireEvent.focus(chart);
+    fireEvent.keyDown(chart, { key: "ArrowDown" });
+    expect(chart.getAttribute("aria-valuenow")).toBe("1");
+
+    fireEvent.keyDown(chart, { key: "ArrowUp" });
+    expect(chart.getAttribute("aria-valuenow")).toBe("2");
+  });
+
+  test("a touch the browser takes over for a scroll leaves no tooltip", () => {
+    const { chart, tooltip } = renderChart();
+
+    fireEvent.pointerMove(chart, { clientX: 0 });
+    fireEvent.pointerCancel(chart, { pointerType: "touch" });
+
+    expect(tooltip()).toBeNull();
+  });
+
   test("a single point is drawn in the middle", () => {
     const { container } = renderChart({
       points: [POINTS[0] ?? { label: "", title: "" }],
@@ -111,10 +131,23 @@ describe("LineChart", () => {
     expect(Number(dot?.getAttribute("cx"))).toBeCloseTo(48 + (640 - 64) / 2);
   });
 
-  test("no series leave an empty frame", () => {
-    const { container, chart } = renderChart({ points: [], series: [] });
+  test("no series leave an empty picture the pointer cannot wake", () => {
+    const { container } = render(<LineChart points={[]} series={[]} ariaLabel="Total read" />);
+    const chart = screen.getByRole("img", { name: "Total read" });
 
+    fireEvent.pointerMove(chart, { clientX: 100 });
+
+    expect(screen.queryByRole("slider")).toBeNull();
     expect(container.querySelectorAll("polyline")).toHaveLength(0);
-    expect(chart.getAttribute("aria-valuetext")).toBe("");
+    expect(container.querySelector(".chart-crosshair")).toBeNull();
+    expect(container.querySelector(".chart-tooltip")).toBeNull();
+  });
+
+  test("the legend shows the stroke of every line", () => {
+    const { container } = renderChart();
+
+    expect(
+      container.querySelectorAll(".chart-legend svg.chart-series-2 line.chart-line"),
+    ).toHaveLength(1);
   });
 });

@@ -236,6 +236,15 @@
     gap: var(--space-sm);
     padding: var(--space-2xs);
 }
+.slide__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    transition: opacity var(--duration-fast);
+}
+.slide__body[aria-busy="true"] {
+    opacity: 0.55;
+}
 .slide__placeholder,
 .slide__loading {
     display: grid;
@@ -408,6 +417,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .slide__body,
     .segmented__option,
     .carousel__arrow,
     .carousel__tab,

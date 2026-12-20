@@ -1,14 +1,12 @@
 import type { OutlineShare } from "../../../../api/schema";
 import { DataTable } from "../../../../charts/DataTable";
-import { formatNumber, plural } from "../../../../charts/format";
+import { formatNumber, plural, wholePercent } from "../../../../charts/format";
 import { useOutlineShare } from "../../../../system/queries";
 import { TYPE_PLURAL } from "../materialTypes";
 import { SlideQuery, Takeaway } from "./SlideParts";
 
-const PERCENT = 100;
-
 function percent(share: OutlineShare): number {
-  return share.total ? Math.round((share.outlined / share.total) * PERCENT) : 0;
+  return wholePercent(share.outlined, share.total);
 }
 
 function Shares({ items }: { items: readonly OutlineShare[] }) {

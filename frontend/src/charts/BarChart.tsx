@@ -1,8 +1,8 @@
-import { ChartTooltip } from "./ChartTooltip";
+import { AXIS_LABEL_OFFSET, AxisGrid } from "./AxisGrid";
+import { ChartFrame, useChartFrame } from "./ChartFrame";
+import { chartHeight } from "./chartHeight";
 import { formatNumber, formatTick } from "./format";
 import { labelStep, linearScale } from "./scale";
-import { leaveUnlessTouch, useActiveIndex } from "./useActiveIndex";
-import { useElementWidth } from "./useElementWidth";
 
 const MARGIN = { top: 24, right: 12, bottom: 28, left: 44 } as const;
 const MAX_BAR_WIDTH = 24;
@@ -10,9 +10,9 @@ const BAR_GAP = 2;
 const BAR_RADIUS = 4;
 const LABEL_WIDTH = 60;
 const VALUE_LABELS_UP_TO = 16;
-const ASPECT = 0.5;
-const MIN_HEIGHT = 220;
-const MAX_HEIGHT = 460;
+/** From the top of a bar, or from the reference line, up to the label over it. */
+const LABEL_LIFT = 6;
+const REFERENCE_LABEL_INSET = 4;
 
 export interface Bar {
   key: string;
@@ -52,10 +52,10 @@ function barPath(x: number, y: number, width: number, height: number): string {
 }
 
 export function BarChart({ bars, ariaLabel, unit, referenceLine, highlightLabel }: BarChartProps) {
-  const [ref, width] = useElementWidth<HTMLDivElement>();
-  const { active, setActive, onKeyDown, onFocus, onBlur, cursor } = useActiveIndex(bars.length);
+  const frame = useChartFrame(bars.length);
+  const { width, active, setActive } = frame;
 
-  const height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, width * ASPECT));
+  const height = chartHeight(width);
   const plotWidth = width - MARGIN.left - MARGIN.right;
   const plotHeight = height - MARGIN.top - MARGIN.bottom;
   const baseline = MARGIN.top + plotHeight;
@@ -81,120 +81,105 @@ export function BarChart({ bars, ariaLabel, unit, referenceLine, highlightLabel 
   };
 
   return (
-    <div
-      ref={ref}
-      className="chart"
-      role="slider"
-      tabIndex={0}
-      aria-label={ariaLabel}
-      aria-orientation="horizontal"
-      aria-valuemin={0}
-      aria-valuemax={Math.max(bars.length - 1, 0)}
-      aria-valuenow={cursor}
-      aria-valuetext={describe(cursor)}
-      onKeyDown={onKeyDown}
-      onFocus={onFocus}
-      onBlur={onBlur}
-      onPointerLeave={(event) => leaveUnlessTouch(event, setActive)}
+    <ChartFrame
+      frame={frame}
+      height={height}
+      ariaLabel={ariaLabel}
+      describe={describe}
+      readout={
+        activeBar && active !== null
+          ? {
+              x: center(active),
+              title: activeBar.title,
+              body: (
+                <>
+                  <p className="chart-tooltip__row">
+                    <span className="chart-tooltip__value">{formatNumber(activeBar.value)}</span>{" "}
+                    {unit}
+                  </p>
+                  {activeBar.isHighlighted && highlightLabel ? (
+                    <p className="chart-tooltip__note">{highlightLabel}</p>
+                  ) : null}
+                </>
+              ),
+            }
+          : undefined
+      }
     >
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-        {scale.ticks.map((tick) => {
-          const y = baseline - scale.toPosition(tick);
-          return (
-            <g key={tick}>
-              <line
-                className="chart-grid"
-                x1={MARGIN.left}
-                x2={width - MARGIN.right}
-                y1={y}
-                y2={y}
+      <AxisGrid
+        ticks={scale.ticks}
+        y={(tick) => baseline - scale.toPosition(tick)}
+        left={MARGIN.left}
+        right={width - MARGIN.right}
+      />
+
+      {bars.map((bar, index) => {
+        const barHeight = scale.toPosition(bar.value);
+        const x = center(index) - barWidth / 2;
+        const classes = [
+          "chart-bar",
+          bar.isHighlighted ? "chart-bar--highlight" : "",
+          index === active ? "is-active" : "",
+        ];
+        return (
+          <g key={bar.key}>
+            {bar.value > 0 ? (
+              <path
+                className={classes.join(" ").trim()}
+                d={barPath(x, baseline - barHeight, barWidth, barHeight)}
               />
-              <text className="chart-tick" x={MARGIN.left - 8} y={y} dy="0.32em" textAnchor="end">
-                {formatTick(tick)}
+            ) : null}
+            {hasValueLabel(index, bar.value) ? (
+              <text
+                className="chart-value"
+                x={center(index)}
+                y={baseline - barHeight - LABEL_LIFT}
+                textAnchor="middle"
+              >
+                {formatTick(bar.value)}
               </text>
-            </g>
-          );
-        })}
-
-        {bars.map((bar, index) => {
-          const barHeight = scale.toPosition(bar.value);
-          const x = center(index) - barWidth / 2;
-          const classes = [
-            "chart-bar",
-            bar.isHighlighted ? "chart-bar--highlight" : "",
-            index === active ? "is-active" : "",
-          ];
-          return (
-            <g key={bar.key}>
-              {bar.value > 0 ? (
-                <path
-                  className={classes.join(" ").trim()}
-                  d={barPath(x, baseline - barHeight, barWidth, barHeight)}
-                />
-              ) : null}
-              {hasValueLabel(index, bar.value) ? (
-                <text
-                  className="chart-value"
-                  x={center(index)}
-                  y={baseline - barHeight - 6}
-                  textAnchor="middle"
-                >
-                  {formatTick(bar.value)}
-                </text>
-              ) : null}
-              {isLabelled(index) ? (
-                <text
-                  className="chart-tick"
-                  x={center(index)}
-                  y={baseline + 18}
-                  textAnchor="middle"
-                >
-                  {bar.label}
-                </text>
-              ) : null}
-              <rect
-                className="chart-hit"
-                x={MARGIN.left + band * index}
-                y={MARGIN.top}
-                width={band}
-                height={plotHeight + MARGIN.bottom}
-                onPointerEnter={() => setActive(index)}
-                onPointerDown={() => setActive(index)}
-              />
-            </g>
-          );
-        })}
-
-        {referenceLine && referenceLine.value > 0 ? (
-          <g>
-            <line
-              className="chart-reference"
-              x1={MARGIN.left}
-              x2={width - MARGIN.right}
-              y1={baseline - scale.toPosition(referenceLine.value)}
-              y2={baseline - scale.toPosition(referenceLine.value)}
+            ) : null}
+            {isLabelled(index) ? (
+              <text
+                className="chart-tick"
+                x={center(index)}
+                y={baseline + AXIS_LABEL_OFFSET}
+                textAnchor="middle"
+              >
+                {bar.label}
+              </text>
+            ) : null}
+            <rect
+              className="chart-hit"
+              x={MARGIN.left + band * index}
+              y={MARGIN.top}
+              width={band}
+              height={plotHeight + MARGIN.bottom}
+              onPointerEnter={() => setActive(index)}
+              onPointerDown={() => setActive(index)}
             />
-            <text
-              className="chart-reference-label"
-              x={MARGIN.left + 4}
-              y={baseline - scale.toPosition(referenceLine.value) - 6}
-            >
-              {referenceLine.label}
-            </text>
           </g>
-        ) : null}
-      </svg>
+        );
+      })}
 
-      {activeBar && active !== null ? (
-        <ChartTooltip x={center(active)} chartWidth={width} title={activeBar.title}>
-          <p className="chart-tooltip__row">
-            <span className="chart-tooltip__value">{formatNumber(activeBar.value)}</span> {unit}
-          </p>
-          {activeBar.isHighlighted && highlightLabel ? (
-            <p className="chart-tooltip__note">{highlightLabel}</p>
-          ) : null}
-        </ChartTooltip>
+      {referenceLine && referenceLine.value > 0 ? (
+        <g>
+          <line
+            className="chart-reference"
+            x1={MARGIN.left}
+            x2={width - MARGIN.right}
+            y1={baseline - scale.toPosition(referenceLine.value)}
+            y2={baseline - scale.toPosition(referenceLine.value)}
+          />
+          <text
+            className="chart-reference-label"
+            x={MARGIN.left + REFERENCE_LABEL_INSET}
+            y={baseline - scale.toPosition(referenceLine.value) - LABEL_LIFT}
+          >
+            {referenceLine.label}
+          </text>
+        </g>
       ) : null}
-    </div>
+    </ChartFrame>
   );
 }

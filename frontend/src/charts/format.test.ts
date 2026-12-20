@@ -11,6 +11,7 @@ import {
   parseDay,
   plural,
   toIsoDay,
+  wholePercent,
 } from "./format";
 
 describe("dates", () => {
@@ -49,5 +50,31 @@ describe("numbers", () => {
     expect(plural(1, "day")).toBe("1 day");
     expect(plural(0, "day")).toBe("0 days");
     expect(plural(2, "person", "people")).toBe("2 people");
+  });
+});
+
+describe("a date that is not one", () => {
+  test("is shown as it came instead of failing the chart", () => {
+    expect(formatDay("soon")).toBe("soon");
+    expect(formatFullDay("")).toBe("");
+    expect(formatMonth("2026-13-45")).toBe("2026-13-45");
+    expect(formatShortMonth("soon")).toBe("soon");
+    expect(addDays("soon", 3)).toBe("soon");
+  });
+});
+
+describe("wholePercent", () => {
+  test.each([
+    [0, 640, 0],
+    [320, 640, 50],
+    [47, 111, 42],
+    [639, 640, 99],
+    [1997, 2000, 99],
+    [1, 2000, 1],
+    [640, 640, 100],
+    [700, 640, 100],
+    [5, 0, 0],
+  ])("%d of %d is %d%%", (part, total, percent) => {
+    expect(wholePercent(part, total)).toBe(percent);
   });
 });

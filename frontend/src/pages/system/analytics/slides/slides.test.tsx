@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
+import { Link } from "react-router-dom";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { GetTrendResponse } from "../../../../api/schema";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../../../test/api";
-import { ANALYTICS, span, trend } from "../fixtures";
+import { ANALYTICS, span, trend } from "../../../../test/analytics";
 import { ActivityCalendarSlide } from "./ActivityCalendarSlide";
 import { KnowledgeGrowthSlide } from "./KnowledgeGrowthSlide";
 import { NoteDensitySlide } from "./NoteDensitySlide";
@@ -23,9 +24,26 @@ vi.mock("../../../../api/client", async (importOriginal) => {
 const MATERIAL_ID = "018f0000-0000-7000-8000-000000000001";
 const OTHER_ID = "018f0000-0000-7000-8000-000000000002";
 
-function show(slide: ReactElement, routes: Record<string, Reply>, url = "/system") {
+function show(slide: ReactElement, routes: Parameters<typeof stubApi>[0], url = "/system") {
   const fetchMock = stubApi(routes);
   renderAt(slide, url);
+  return fetchMock;
+}
+
+/** Like `show`, with the list of the materials held back until `titles` resolves. */
+function stubApiWith(titles: Promise<Reply>, routes: Record<string, Reply>) {
+  const fetchMock = stubApi(routes);
+  const stubbed = fetchMock.getMockImplementation();
+  fetchMock.mockImplementation(async (request: Request) => {
+    if (new URL(request.url).pathname !== "/api/v1/materials/read-titles") {
+      return (stubbed as NonNullable<typeof stubbed>)(request);
+    }
+    const { status = 200, body } = await titles;
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
   return fetchMock;
 }
 
@@ -179,7 +197,9 @@ describe("TotalReadSlide", () => {
       [route]: { body: { dates: span(2), series: { book: [500, 500] } } },
     });
 
-    expect(await findTakeaway()).toBe("Every line here only goes up. The next session moves one.");
+    expect(await findTakeaway()).toBe(
+      "The lines stayed level for these 2 days. The next session moves one up.",
+    );
   });
 
   test("an empty log invites to the first session", async () => {
@@ -230,6 +250,104 @@ describe("ReadingProgressSlide", () => {
 
     expect(await findTakeaway()).toBe("Finished: all 320 done.");
     expect(requestsTo(fetchMock, route)[0]?.searchParams.get("material_id")).toBe(OTHER_ID);
+  });
+
+  test("a material the address names and the tracker does not know is ignored", async () => {
+    const fetchMock = show(
+      <ReadingProgressSlide lastDays={30} />,
+      { ...base, [route]: { body: { pages: 640, days } } },
+      "/system?chart=reading-progress&material_id=nope",
+    );
+
+    expect(await findTakeaway()).toBe("50% done. 320 to the finish.");
+    expect(
+      requestsTo(fetchMock, route).map((request) => request.searchParams.get("material_id")),
+    ).toEqual([MATERIAL_ID]);
+  });
+
+  test("the material of the address waits for the list it is checked against", async () => {
+    let release: (reply: Reply) => void = () => undefined;
+    const titles = new Promise<Reply>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = stubApiWith(titles, {
+      "/api/v1/reading_logs/material-reading-now":
+        base["/api/v1/reading_logs/material-reading-now"],
+      [route]: { body: { pages: 320, days } },
+    });
+    renderAt(
+      <ReadingProgressSlide lastDays={7} />,
+      `/system?chart=reading-progress&material_id=${OTHER_ID}`,
+    );
+
+    await waitFor(() =>
+      expect(requestsTo(fetchMock, "/api/v1/reading_logs/material-reading-now")).toHaveLength(1),
+    );
+    expect(screen.getByRole("status").textContent).toBe("Loading the material…");
+    expect(requestsTo(fetchMock, route)).toHaveLength(0);
+
+    release(base["/api/v1/materials/read-titles"]);
+
+    expect(await findTakeaway()).toBe("Finished: all 320 done.");
+    expect(requestsTo(fetchMock, route)[0]?.searchParams.get("material_id")).toBe(OTHER_ID);
+  });
+
+  test("an unfinished material is never shown as wholly done", async () => {
+    show(<ReadingProgressSlide lastDays={30} />, {
+      ...base,
+      [route]: { body: { pages: 2000, days: [{ date: span(1)[0], total: 1997 }] } },
+    });
+
+    expect(await findTakeaway()).toBe("99% done. 3 to the finish.");
+    expect(stats()).toEqual(["Done: 1,997", "Progress: 99%", "To the finish: 3"]);
+  });
+
+  function Switches() {
+    const [lastDays, setLastDays] = useState(30);
+    return (
+      <>
+        <button type="button" onClick={() => setLastDays(7)}>
+          Week
+        </button>
+        <Link to={`?material_id=${OTHER_ID}`}>Other material</Link>
+        <ReadingProgressSlide lastDays={lastDays} />
+      </>
+    );
+  }
+
+  function showSwitches() {
+    return show(<Switches />, {
+      ...base,
+      [route]: (request) => {
+        const query = new URL(request.url).searchParams;
+        const pages = query.get("material_id") === OTHER_ID ? 320 : 640;
+        return { body: { pages: query.get("last_days") === "7" ? pages * 2 : pages, days } };
+      },
+    });
+  }
+
+  test("another period keeps the chart of the material on screen, marked as busy", async () => {
+    showSwitches();
+    expect(await findTakeaway()).toBe("50% done. 320 to the finish.");
+    expect(document.querySelector(".slide__body")?.getAttribute("aria-busy")).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+
+    expect(takeaway()).toBe("50% done. 320 to the finish.");
+    expect(document.querySelector(".slide__body")?.getAttribute("aria-busy")).toBe("true");
+    await waitFor(() => expect(takeaway()).toBe("25% done. 960 to the finish."));
+    expect(document.querySelector(".slide__body")?.getAttribute("aria-busy")).toBe("false");
+  });
+
+  test("another material does not pass the chart of the first one for its own", async () => {
+    showSwitches();
+    await findTakeaway();
+
+    fireEvent.click(screen.getByRole("link", { name: "Other material" }));
+
+    expect(takeaway()).toBeUndefined();
+    expect(screen.getByRole("status").textContent).toBe("Loading the chart…");
+    expect(await findTakeaway()).toBe("Finished: all 320 done.");
   });
 
   test("a material without sessions invites to the first one", async () => {
@@ -485,6 +603,24 @@ describe("OutlineShareSlide", () => {
       ["Books", "47", "111", "42"],
       ["Audiobooks", "0", "3", "0"],
     ]);
+  });
+
+  test("a share is rounded down, and up only from nothing", async () => {
+    show(<OutlineShareSlide />, {
+      [route]: {
+        body: {
+          items: [
+            { material_type: "book", outlined: 199, total: 200 },
+            { material_type: "lecture", outlined: 1, total: 400 },
+          ],
+        },
+      },
+    });
+
+    await findTakeaway();
+    expect(
+      [...document.querySelectorAll(".share__percent")].map((value) => value.textContent),
+    ).toEqual(["99%", "1%"]);
   });
 
   test("no outlines yet point at the first one", async () => {

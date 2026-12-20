@@ -1,4 +1,4 @@
-import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 
 import { api, unwrap } from "../api/client";
 import type { TrendKind } from "../api/schema";
@@ -10,6 +10,8 @@ export const systemKeys = {
   summary: ["system-analytics", "summary"],
   overview: ["system-analytics", "overview"],
   chart: (name: string, params: object = {}) => ["system-analytics", name, params] as const,
+  readingProgress: (materialId: string, lastDays: number) =>
+    ["system-analytics", "reading-progress", { materialId, lastDays }] as const,
 } as const;
 
 export function useOverview() {
@@ -29,8 +31,12 @@ export function useSystemSummary({ enabled }: { enabled: boolean }) {
   });
 }
 
-export function useTrend(kind: TrendKind, lastDays: number) {
-  return useQuery({
+/*
+ * The options of a chart, shared by its hook and by the prefetch of the slide next to the one
+ * on screen: the same key and stale time, or the prefetched answer would be asked for again.
+ */
+export function trendOptions(kind: TrendKind, lastDays: number) {
+  return queryOptions({
     queryKey: systemKeys.chart("trend", { kind, lastDays }),
     queryFn: () =>
       unwrap(
@@ -39,13 +45,11 @@ export function useTrend(kind: TrendKind, lastDays: number) {
         }),
       ),
     staleTime: STALE_TIME_MS,
-    // The chart stays on screen while another period loads, with its legend and mode.
-    placeholderData: keepPreviousData,
   });
 }
 
-export function useTotalRead(lastDays: number) {
-  return useQuery({
+export function totalReadOptions(lastDays: number) {
+  return queryOptions({
     queryKey: systemKeys.chart("total-read", { lastDays }),
     queryFn: () =>
       unwrap(
@@ -54,6 +58,65 @@ export function useTotalRead(lastDays: number) {
         }),
       ),
     staleTime: STALE_TIME_MS,
+  });
+}
+
+export function activityCalendarOptions() {
+  return queryOptions({
+    queryKey: systemKeys.chart("activity-calendar"),
+    queryFn: () => unwrap(api.GET("/api/v1/system/analytics/activity-calendar")),
+    staleTime: STALE_TIME_MS,
+  });
+}
+
+export function knowledgeGrowthOptions(lastDays: number) {
+  return queryOptions({
+    queryKey: systemKeys.chart("knowledge-growth", { lastDays }),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/system/analytics/knowledge-growth", {
+          params: { query: { last_days: lastDays } },
+        }),
+      ),
+    staleTime: STALE_TIME_MS,
+  });
+}
+
+export function noteDensityOptions() {
+  return queryOptions({
+    queryKey: systemKeys.chart("note-density"),
+    queryFn: () => unwrap(api.GET("/api/v1/system/analytics/note-density")),
+    staleTime: STALE_TIME_MS,
+  });
+}
+
+export function outlineCandidatesOptions() {
+  return queryOptions({
+    queryKey: systemKeys.chart("outline-candidates"),
+    queryFn: () => unwrap(api.GET("/api/v1/system/analytics/outline-candidates")),
+    staleTime: STALE_TIME_MS,
+  });
+}
+
+export function outlineShareOptions() {
+  return queryOptions({
+    queryKey: systemKeys.chart("outline-share"),
+    queryFn: () => unwrap(api.GET("/api/v1/system/analytics/outline-share")),
+    staleTime: STALE_TIME_MS,
+  });
+}
+
+export function useTrend(kind: TrendKind, lastDays: number) {
+  return useQuery({
+    ...trendOptions(kind, lastDays),
+    // The chart stays on screen while another period loads, with its legend and mode.
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useTotalRead(lastDays: number) {
+  return useQuery({
+    ...totalReadOptions(lastDays),
     // The chart stays on screen while another period loads, with its legend and mode.
     placeholderData: keepPreviousData,
   });
@@ -61,7 +124,7 @@ export function useTotalRead(lastDays: number) {
 
 export function useReadingProgress(materialId: string, lastDays: number) {
   return useQuery({
-    queryKey: systemKeys.chart("reading-progress", { materialId, lastDays }),
+    queryKey: systemKeys.readingProgress(materialId, lastDays),
     queryFn: materialId
       ? () =>
           unwrap(
@@ -71,52 +134,32 @@ export function useReadingProgress(materialId: string, lastDays: number) {
           )
       : skipToken,
     staleTime: STALE_TIME_MS,
+    // Another period of the same material keeps its chart; another material is not this one.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2].materialId === materialId ? previous : undefined,
   });
 }
 
 export function useActivityCalendar() {
-  return useQuery({
-    queryKey: systemKeys.chart("activity-calendar"),
-    queryFn: () => unwrap(api.GET("/api/v1/system/analytics/activity-calendar")),
-    staleTime: STALE_TIME_MS,
-  });
+  return useQuery(activityCalendarOptions());
 }
 
 export function useKnowledgeGrowth(lastDays: number) {
   return useQuery({
-    queryKey: systemKeys.chart("knowledge-growth", { lastDays }),
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/system/analytics/knowledge-growth", {
-          params: { query: { last_days: lastDays } },
-        }),
-      ),
-    staleTime: STALE_TIME_MS,
+    ...knowledgeGrowthOptions(lastDays),
     // The chart stays on screen while another period loads, with its legend and mode.
     placeholderData: keepPreviousData,
   });
 }
 
 export function useNoteDensity() {
-  return useQuery({
-    queryKey: systemKeys.chart("note-density"),
-    queryFn: () => unwrap(api.GET("/api/v1/system/analytics/note-density")),
-    staleTime: STALE_TIME_MS,
-  });
+  return useQuery(noteDensityOptions());
 }
 
 export function useOutlineCandidates() {
-  return useQuery({
-    queryKey: systemKeys.chart("outline-candidates"),
-    queryFn: () => unwrap(api.GET("/api/v1/system/analytics/outline-candidates")),
-    staleTime: STALE_TIME_MS,
-  });
+  return useQuery(outlineCandidatesOptions());
 }
 
 export function useOutlineShare() {
-  return useQuery({
-    queryKey: systemKeys.chart("outline-share"),
-    queryFn: () => unwrap(api.GET("/api/v1/system/analytics/outline-share")),
-    staleTime: STALE_TIME_MS,
-  });
+  return useQuery(outlineShareOptions());
 }

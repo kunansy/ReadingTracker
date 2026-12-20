@@ -1,7 +1,9 @@
-import { ChartTooltip } from "./ChartTooltip";
+import { useMemo } from "react";
+
+import { MIDDLE_DY } from "./AxisGrid";
+import { ChartFrame, useChartFrame } from "./ChartFrame";
 import { addDays, formatFullDay, formatShortMonth, parseDay, plural } from "./format";
-import { leaveUnlessTouch, useActiveIndex } from "./useActiveIndex";
-import { useElementWidth } from "./useElementWidth";
+import type { ArrowSteps } from "./useActiveIndex";
 
 const DAYS_IN_WEEK = 7;
 const LEFT = 32;
@@ -10,8 +12,20 @@ const GAP = 3;
 const ROW_GAP = 12;
 const MIN_CELL = 11;
 const MAX_CELL = 20;
+const CELL_RADIUS = 3;
+/** The dot of a day with a note, as a share of the cell. */
+const NOTE_RADIUS_SHARE = 0.2;
+const MONTH_LABEL_LIFT = 8;
 const LEVELS = 4;
 const WEEKDAY_LABELS: Readonly<Record<number, string>> = { 0: "Mon", 2: "Wed", 4: "Fri" };
+const MS_IN_DAY = 86_400_000;
+/** A column is a week and a row a weekday: the arrows walk the grid as it is drawn. */
+const GRID_STEPS: ArrowSteps = {
+  ArrowLeft: -DAYS_IN_WEEK,
+  ArrowRight: DAYS_IN_WEEK,
+  ArrowUp: -1,
+  ArrowDown: 1,
+};
 
 export interface HeatmapDay {
   date: string;
@@ -34,7 +48,31 @@ function weekday(isoDate: string): number {
 }
 
 function daysBetween(start: string, stop: string): number {
-  return Math.round((parseDay(stop).getTime() - parseDay(start).getTime()) / 86_400_000);
+  return Math.round((parseDay(stop).getTime() - parseDay(start).getTime()) / MS_IN_DAY);
+}
+
+interface Grid {
+  weeks: number;
+  /** Every day from the Monday of the first week to `stop`. */
+  cells: readonly HeatmapDay[];
+}
+
+const NO_GRID: Grid = { weeks: 0, cells: [] };
+
+function buildGrid(start: string, stop: string, days: readonly HeatmapDay[]): Grid {
+  const length = daysBetween(start, stop) + 1;
+  if (!Number.isFinite(length) || length < 1) {
+    return NO_GRID;
+  }
+  const weeks = Math.ceil((length + weekday(start)) / DAYS_IN_WEEK);
+  const lastMonday = addDays(stop, -weekday(stop));
+  const first = addDays(lastMonday, -(weeks - 1) * DAYS_IN_WEEK);
+  const byDate = new Map(days.map((day) => [day.date, day]));
+  const cells = Array.from({ length: daysBetween(first, stop) + 1 }, (_, index) => {
+    const date = addDays(first, index);
+    return byDate.get(date) ?? { date, pages: 0, notes: 0 };
+  });
+  return { weeks, cells };
 }
 
 /** Upper borders of the levels: quartiles of the days with pages. */
@@ -59,36 +97,27 @@ export function levelOf(pages: number, borders: readonly number[]): number {
 }
 
 export function Heatmap({ start, stop, days, ariaLabel }: HeatmapProps) {
-  const [ref, width] = useElementWidth<HTMLDivElement>();
+  const { weeks, cells: grid } = useMemo(() => buildGrid(start, stop, days), [start, stop, days]);
+  const borders = useMemo(() => levelBorders(days.map((day) => day.pages)), [days]);
 
-  const weeks = Math.ceil((daysBetween(start, stop) + 1 + weekday(start)) / DAYS_IN_WEEK);
+  const frame = useChartFrame(grid.length, GRID_STEPS);
+  const { width, active } = frame;
+
   const fitting = Math.max(1, Math.floor((width - LEFT) / (MIN_CELL + GAP)));
   // A narrow screen folds the year into rows of weeks instead of cutting it.
   const rows = Math.ceil(weeks / fitting);
-  const weeksInRow = Math.ceil(weeks / rows);
+  const weeksInRow = Math.ceil(weeks / Math.max(rows, 1));
   const cell = Math.min(MAX_CELL, (width - LEFT) / weeksInRow - GAP);
   const pitch = cell + GAP;
   const rowHeight = TOP + DAYS_IN_WEEK * pitch;
 
-  // The grid ends on the week of `stop` and starts on a Monday.
-  const lastMonday = addDays(stop, -weekday(stop));
-  const first = addDays(lastMonday, -(weeks - 1) * DAYS_IN_WEEK);
-  const count = daysBetween(first, stop) + 1;
-  const byDate = new Map(days.map((day) => [day.date, day]));
-  const grid = Array.from({ length: count }, (_, index) => {
-    const date = addDays(first, index);
-    return byDate.get(date) ?? { date, pages: 0, notes: 0 };
-  });
-  const borders = levelBorders(days.map((day) => day.pages));
-
-  const { active, setActive, onKeyDown, onFocus, onBlur, cursor } = useActiveIndex(grid.length);
   const week = (index: number) => Math.floor(index / DAYS_IN_WEEK);
   const column = (index: number) => week(index) % weeksInRow;
   const rowTop = (row: number) => row * (rowHeight + ROW_GAP);
   const x = (index: number) => LEFT + column(index) * pitch;
   const y = (index: number) =>
     rowTop(Math.floor(week(index) / weeksInRow)) + TOP + (index % DAYS_IN_WEEK) * pitch;
-  const height = rowTop(rows - 1) + rowHeight;
+  const height = rows > 0 ? rowTop(rows - 1) + rowHeight : 0;
   const activeDay = active === null ? undefined : grid[active];
 
   const describe = (index: number): string => {
@@ -100,85 +129,75 @@ export function Heatmap({ start, stop, days, ariaLabel }: HeatmapProps) {
 
   return (
     <div className="chart-with-legend">
-      <div
-        ref={ref}
-        className="chart"
-        role="slider"
-        tabIndex={0}
-        aria-label={ariaLabel}
-        aria-orientation="horizontal"
-        aria-valuemin={0}
-        aria-valuemax={Math.max(grid.length - 1, 0)}
-        aria-valuenow={cursor}
-        aria-valuetext={describe(cursor)}
-        onKeyDown={onKeyDown}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        onPointerLeave={(event) => leaveUnlessTouch(event, setActive)}
+      <ChartFrame
+        frame={frame}
+        height={height}
+        ariaLabel={ariaLabel}
+        describe={describe}
+        readout={
+          activeDay && active !== null
+            ? {
+                x: x(active) + cell / 2,
+                title: formatFullDay(activeDay.date),
+                body: (
+                  <>
+                    <p className="chart-tooltip__row">{plural(activeDay.pages, "page")}</p>
+                    {activeDay.notes > 0 ? (
+                      <p className="chart-tooltip__row">{plural(activeDay.notes, "note")}</p>
+                    ) : null}
+                  </>
+                ),
+              }
+            : undefined
+        }
       >
-        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-          {Array.from({ length: rows }, (_, row) =>
-            Object.entries(WEEKDAY_LABELS).map(([day, label]) => (
-              <text
-                key={`${row}-${label}`}
-                className="chart-tick"
-                x={0}
-                y={rowTop(row) + TOP + Number(day) * pitch + cell / 2}
-                dy="0.32em"
-              >
-                {label}
-              </text>
-            )),
-          )}
+        {Array.from({ length: rows }, (_, row) =>
+          Object.entries(WEEKDAY_LABELS).map(([day, label]) => (
+            <text
+              key={`${row}-${label}`}
+              className="chart-tick"
+              x={0}
+              y={rowTop(row) + TOP + Number(day) * pitch + cell / 2}
+              dy={MIDDLE_DY}
+            >
+              {label}
+            </text>
+          )),
+        )}
 
-          {grid.map((day, index) => {
-            const isMonthStart =
-              index % DAYS_IN_WEEK === 0 && Number(day.date.slice(8)) <= DAYS_IN_WEEK;
-            return (
-              <g key={day.date}>
-                {isMonthStart && column(index) < weeksInRow - 1 ? (
-                  <text className="chart-tick" x={x(index)} y={y(index) - 8}>
-                    {formatShortMonth(day.date)}
-                  </text>
-                ) : null}
-                <rect
-                  className={`heatmap-cell heatmap-level-${levelOf(day.pages, borders)}${
-                    index === active ? " is-active" : ""
-                  }`}
-                  x={x(index)}
-                  y={y(index)}
-                  width={cell}
-                  height={cell}
-                  rx={3}
-                  onPointerEnter={() => setActive(index)}
-                  onPointerDown={() => setActive(index)}
+        {grid.map((day, index) => {
+          const isMonthStart =
+            index % DAYS_IN_WEEK === 0 && Number(day.date.slice(8)) <= DAYS_IN_WEEK;
+          return (
+            <g key={day.date}>
+              {isMonthStart && column(index) < weeksInRow - 1 ? (
+                <text className="chart-tick" x={x(index)} y={y(index) - MONTH_LABEL_LIFT}>
+                  {formatShortMonth(day.date)}
+                </text>
+              ) : null}
+              <rect
+                className={`heatmap-cell heatmap-level-${levelOf(day.pages, borders)}${
+                  index === active ? " is-active" : ""
+                }`}
+                x={x(index)}
+                y={y(index)}
+                width={cell}
+                height={cell}
+                rx={CELL_RADIUS}
+                data-index={index}
+              />
+              {day.notes > 0 ? (
+                <circle
+                  className="heatmap-note"
+                  cx={x(index) + cell / 2}
+                  cy={y(index) + cell / 2}
+                  r={cell * NOTE_RADIUS_SHARE}
                 />
-                {day.notes > 0 ? (
-                  <circle
-                    className="heatmap-note"
-                    cx={x(index) + cell / 2}
-                    cy={y(index) + cell / 2}
-                    r={cell / 5}
-                  />
-                ) : null}
-              </g>
-            );
-          })}
-        </svg>
-
-        {activeDay && active !== null ? (
-          <ChartTooltip
-            x={x(active) + cell / 2}
-            chartWidth={width}
-            title={formatFullDay(activeDay.date)}
-          >
-            <p className="chart-tooltip__row">{plural(activeDay.pages, "page")}</p>
-            {activeDay.notes > 0 ? (
-              <p className="chart-tooltip__row">{plural(activeDay.notes, "note")}</p>
-            ) : null}
-          </ChartTooltip>
-        ) : null}
-      </div>
+              ) : null}
+            </g>
+          );
+        })}
+      </ChartFrame>
 
       <p className="heatmap-legend">
         Fewer pages

@@ -43,22 +43,30 @@ function barAndLabelMiddles(page: Page): Promise<Middles> {
 }
 
 test.describe("analytics", () => {
-  test("asks for one chart at a time, the next one when it is flipped to", async ({ page }) => {
+  test("asks for the chart on screen and the ones next to it, each of them once", async ({
+    page,
+  }) => {
     await mockApi(page);
     const asked = watchCharts(page);
+    const atStart = ["trend", "total-read", "activity-calendar"];
 
     await page.goto("/system");
     await expect(page.locator("path.chart-bar").first()).toBeVisible();
-    expect(asked).toEqual(["trend"]);
+    await expect.poll(() => asked).toEqual(atStart);
 
     await page.getByRole("button", { name: "Next chart" }).click();
     await expect(page.locator("polyline.chart-line").first()).toBeVisible();
-    expect(asked).toEqual(["trend", "total-read"]);
     await expect(page).toHaveURL(/chart=total-read/);
+    await expect.poll(() => asked).toEqual(atStart);
+
+    // The progress of a material waits for the material: it is asked for when it is opened.
+    await page.getByRole("button", { name: "Next chart" }).click();
+    await expect(page).toHaveURL(/chart=reading-progress/);
+    await expect.poll(() => asked).toEqual([...atStart, "reading-progress"]);
 
     await page.getByRole("button", { name: "Previous chart" }).click();
-    await expect(page.locator("path.chart-bar").first()).toBeVisible();
-    expect(asked).toEqual(["trend", "total-read"]);
+    await expect(page.locator("polyline.chart-line").first()).toBeVisible();
+    await expect.poll(() => asked).toEqual([...atStart, "reading-progress"]);
   });
 
   for (const lastDays of [7, 30, 90, 365]) {
@@ -91,7 +99,7 @@ test.describe("analytics", () => {
     await link.scrollIntoViewIfNeeded();
     // The track holds every panel side by side: the one of the address is the one on screen.
     await expect(link).toBeInViewport({ ratio: 1 });
-    expect(asked).toEqual(["outline-candidates"]);
+    await expect.poll(() => asked).toEqual(["outline-candidates", "trend", "note-density"]);
     await expect(page.getByRole("group", { name: "Period" })).toBeHidden();
   });
 
