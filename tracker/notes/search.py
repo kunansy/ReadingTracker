@@ -1,6 +1,7 @@
 """Keeps the notes of the search index equal to the notes of the database."""
 
-from collections.abc import Collection
+import time
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from itertools import batched
 from typing import Final
@@ -55,31 +56,39 @@ async def sync_notes(*note_ids: UUID | None) -> None:
         )
 
 
-async def reconcile() -> ReconcileReport:
+async def reconcile(*, clock: Callable[[], float] = time.monotonic) -> ReconcileReport:
     """Bring the index to the database, without emptying it.
 
     The notes that differ are copied as a write copies them: read again under
     their locks, so a write made meanwhile is not replaced by an older note.
     """
     logger.info("Reconciling the search")
+    started = clock()
 
     notes = await db.get_notes()
     differing = await manticoresearch.find_differing(
         [_to_document(note) for note in notes],
     )
-    copied = [
-        await _copy_notes(batch)
-        for batch in batched(sorted(differing), _RECONCILE_BATCH_SIZE, strict=False)
-    ]
-
-    report = ReconcileReport(
-        upserted=sum(batch.upserted for batch in copied),
-        deleted=sum(batch.deleted for batch in copied),
-    )
+    batches = list(batched(sorted(differing), _RECONCILE_BATCH_SIZE, strict=False))
     logger.info(
-        "The search is reconciled: %s notes upserted, %s deleted",
+        "%s notes differ from the database, copying them in %s batches",
+        len(differing),
+        len(batches),
+    )
+
+    copied: list[ReconcileReport] = []
+    for number, batch in enumerate(batches, start=1):
+        copied.append(await _copy_notes(batch))
+        logger.info("Copied batch %s of %s", number, len(batches))
+
+    upserted = sum(batch.upserted for batch in copied)
+    deleted = sum(batch.deleted for batch in copied)
+    report = ReconcileReport(upserted=upserted, deleted=deleted)
+    logger.info(
+        "The search is reconciled: %s notes upserted, %s deleted in %.1f s",
         report.upserted,
         report.deleted,
+        clock() - started,
     )
     return report
 

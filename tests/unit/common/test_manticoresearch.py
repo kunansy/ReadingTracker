@@ -668,19 +668,19 @@ def test_note_chapter_int(chapter, expected):
 @pytest.mark.parametrize(
     ("described", "expected"),
     [
-        (dict(manticoresearch._TABLE_SCHEMA), True),
-        ({"id": "bigint", "note_id": "string", "content": "text"}, False),
+        (dict(manticoresearch._TABLE_SCHEMA), None),
+        ({"id": "bigint", "note_id": "string", "content": "text"}, "its columns differ"),
         (
             {
                 **{k: v for k, v in manticoresearch._TABLE_SCHEMA.items() if k != "links_count"},
                 "note_number": "uint",
             },
-            False,
+            "its columns differ",
         ),
-        ({**manticoresearch._TABLE_SCHEMA, "is_deleted": "bool"}, False),
-        ({**manticoresearch._TABLE_SCHEMA, "title": "text"}, False),
-        ({**manticoresearch._TABLE_SCHEMA, "extra": "string"}, False),
-        ({**manticoresearch._TABLE_SCHEMA, "id": "bigint", "note_id": "string"}, False),
+        ({**manticoresearch._TABLE_SCHEMA, "is_deleted": "bool"}, "its columns differ"),
+        ({**manticoresearch._TABLE_SCHEMA, "title": "text"}, "its columns differ"),
+        ({**manticoresearch._TABLE_SCHEMA, "extra": "string"}, "its columns differ"),
+        ({**manticoresearch._TABLE_SCHEMA, "id": "bigint", "note_id": "string"}, "its columns differ"),
     ],
     ids=[
         "same",
@@ -692,13 +692,13 @@ def test_note_chapter_int(chapter, expected):
         "numbered-ids",
     ],
 )
-async def test_has_expected_schema_compares_the_described_table(conn, described, expected):
+async def test_schema_difference_compares_the_described_table(conn, described, expected):
     conn.cur.fetchall.return_value = [
         (field, type_, "indexed stored" if type_ == "text" else "")
         for field, type_ in described.items()
     ]
 
-    assert await manticoresearch._has_expected_schema() is expected
+    assert await manticoresearch._schema_difference() == expected
     assert _executed(conn) == [("DESC notes",)]
 
 
@@ -708,10 +708,13 @@ def _described(schema: dict[str, str]) -> list[tuple[str, str, str]]:
 
 @pytest.mark.parametrize(
     ("model", "expected"),
-    [(EMBEDDING_MODEL, True), ("BAAI/bge-m3", False)],
+    [
+        (EMBEDDING_MODEL, None),
+        ("BAAI/bge-m3", f"its vectors are not of the model {EMBEDDING_MODEL}"),
+    ],
     ids=["same-model", "another-model"],
 )
-async def test_has_expected_schema_compares_the_model_of_the_vectors(
+async def test_schema_difference_compares_the_model_of_the_vectors(
     conn,
     embedding_model,
     model,
@@ -725,23 +728,23 @@ async def test_has_expected_schema_compares_the_model_of_the_vectors(
         f"CREATE TABLE notes (\nembedding float_vector model_name='{model}' from='content')",
     )
 
-    assert await manticoresearch._has_expected_schema() is expected
+    assert await manticoresearch._schema_difference() == expected
     assert _executed(conn) == [("DESC notes",), ("SHOW CREATE TABLE notes",)]
 
 
-async def test_has_expected_schema_misses_the_embedding_column(conn, embedding_model):
+async def test_schema_difference_misses_the_embedding_column(conn, embedding_model):
     conn.cur.fetchall.return_value = _described(dict(manticoresearch._TABLE_SCHEMA))
 
-    assert await manticoresearch._has_expected_schema() is False
+    assert await manticoresearch._schema_difference() == "its columns differ"
     assert _executed(conn) == [("DESC notes",)]
 
 
-async def test_has_expected_schema_refuses_vectors_when_no_model_is_set(conn):
+async def test_schema_difference_refuses_vectors_when_no_model_is_set(conn):
     conn.cur.fetchall.return_value = _described(
         {**manticoresearch._TABLE_SCHEMA, "embedding": "float_vector"},
     )
 
-    assert await manticoresearch._has_expected_schema() is False
+    assert await manticoresearch._schema_difference() == "its columns differ"
 
 
 def test_semantic_is_enabled_by_a_model(embedding_model):
@@ -917,6 +920,27 @@ async def test_hybrid_page_fails_when_the_search_by_words_fails(
     assert raised.group_contains(manticoresearch.ManticoreException)
 
 
+async def test_hybrid_page_fails_when_the_search_by_meaning_fails(
+    mocker,
+    embedding_model,
+):
+    mocker.patch.object(
+        manticoresearch,
+        "_most_relevant",
+        mocker.AsyncMock(return_value=[]),
+    )
+    mocker.patch.object(
+        manticoresearch,
+        "semantic_page",
+        mocker.AsyncMock(side_effect=manticoresearch.ManticoreException("down")),
+    )
+
+    with pytest.raises(ExceptionGroup) as raised:
+        await manticoresearch.hybrid_page(NotesFilter(query="q"), limit=2)
+
+    assert raised.group_contains(manticoresearch.ManticoreException)
+
+
 async def test_most_relevant_orders_the_matches_by_weight(conn):
     conn.cur.fetchall.return_value = [(*_stored_row(), "**content**")]
 
@@ -952,12 +976,27 @@ async def test_similar_searches_by_the_stored_vector_of_the_note(conn, embedding
     ]
 
 
-@pytest.mark.parametrize("stored", [None, ("",)], ids=["no-document", "no-vector"])
-async def test_similar_of_a_note_the_index_does_not_hold(conn, embedding_model, stored):
+@pytest.mark.parametrize(
+    ("stored", "logged"),
+    [
+        (None, f"Note={NOTE_ID} is not in the search index"),
+        (("",), f"Note={NOTE_ID} has no vector in the search index"),
+    ],
+    ids=["no-document", "no-vector"],
+)
+async def test_similar_of_a_note_the_index_does_not_hold(
+    conn,
+    embedding_model,
+    tracker_log,
+    stored,
+    logged,
+):
     conn.cur.fetchone.return_value = stored
 
     assert await manticoresearch.similar(NOTE_ID, limit=3) == []
     assert len(_executed(conn)) == 1
+    [record] = tracker_log(logging.WARNING)
+    assert record.getMessage() == logged
 
 
 @pytest.mark.parametrize(
@@ -1007,7 +1046,7 @@ def reconciled(mocker, conn):
         calls = mocker.Mock()
         for name, value in {
             "_create_table": None,
-            "_has_expected_schema": True,
+            "_schema_difference": None,
             "_drop_table": None,
             "_get_stored": stored,
         }.items():
@@ -1031,7 +1070,7 @@ async def test_find_differing_finds_nothing_when_the_index_matches(reconciled, c
     conn.connect.assert_not_awaited()
     assert [call[0] for call in calls.mock_calls] == [
         "_create_table",
-        "_has_expected_schema",
+        "_schema_difference",
         "_get_stored",
     ]
 
@@ -1073,15 +1112,17 @@ async def test_find_differing_does_not_change_the_documents(reconciled, conn):
     conn.connect.assert_not_awaited()
 
 
-async def test_find_differing_recreates_a_table_of_another_schema(reconciled):
+async def test_find_differing_recreates_a_table_of_another_schema(reconciled, tracker_log):
     calls = reconciled(notes=[], stored={})
-    calls._has_expected_schema.return_value = False
+    calls._schema_difference.return_value = "its columns differ"
 
     await manticoresearch.find_differing(calls.notes)
 
+    messages = [record.getMessage() for record in tracker_log(logging.INFO)]
+    assert "The notes table is recreated: its columns differ" in messages
     assert [call[0] for call in calls.mock_calls] == [
         "_create_table",
-        "_has_expected_schema",
+        "_schema_difference",
         "_drop_table",
         "_create_table",
         "_get_stored",

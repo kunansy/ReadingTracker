@@ -207,6 +207,23 @@ async def test_reconcile_copies_the_differing_notes_in_batches(stores, mocker):
     ]
 
 
+async def test_reconcile_logs_its_progress_and_duration(stores, mocker, tracker_log):
+    mocker.patch.object(search, "_RECONCILE_BATCH_SIZE", 2)
+    stores.find_differing.return_value = frozenset({NOTE_ID, LINK_ID, MISSING_ID})
+    stores.notes = [_record(), _record(note_id=LINK_ID, note_number=8)]
+    clock = mocker.Mock(side_effect=[100.0, 112.5])
+
+    await search.reconcile(clock=clock)
+
+    assert [record.getMessage() for record in tracker_log(logging.INFO)] == [
+        "Reconciling the search",
+        "3 notes differ from the database, copying them in 2 batches",
+        "Copied batch 1 of 2",
+        "Copied batch 2 of 2",
+        "The search is reconciled: 2 notes upserted, 1 deleted in 12.5 s",
+    ]
+
+
 async def test_reconcile_on_start_runs_under_the_lock(mocker, reconcile_lock):
     async def _reconcile():
         reconcile_lock["events"].append("reconciled")

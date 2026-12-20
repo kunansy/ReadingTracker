@@ -674,7 +674,7 @@ async def test_find_differing_recreates_a_table_of_another_schema(
 
     assert differing == {note.note_id}
     assert await _stored() == {}
-    assert await manticoresearch._has_expected_schema() is True
+    assert await manticoresearch._schema_difference() is None
 
 
 async def test_find_differing_reads_the_index_in_batches(manticore, mocker):
