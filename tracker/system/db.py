@@ -234,12 +234,13 @@ async def get_notes_by_day(
     return await _get_amounts_by_day(stmt)
 
 
-async def get_completed_materials_by_day(
+async def _count_by_day(
+    column: sa.ColumnElement[dt.datetime],
     *,
     from_date: dt.date,
     to_date: dt.date,
 ) -> dict[dt.date, int]:
-    day = sa.func.date(models.Materials.c.completed_at)
+    day = sa.func.date(column)
     stmt = (
         sa.select(day.label("date"), sa.func.count(1).label("cnt"))
         .where(*_in_days(day, from_date=from_date, to_date=to_date))
@@ -247,6 +248,18 @@ async def get_completed_materials_by_day(
     )
 
     return await _get_amounts_by_day(stmt)
+
+
+async def get_completed_materials_by_day(
+    *,
+    from_date: dt.date,
+    to_date: dt.date,
+) -> dict[dt.date, int]:
+    return await _count_by_day(
+        models.Materials.c.completed_at,
+        from_date=from_date,
+        to_date=to_date,
+    )
 
 
 async def get_repeated_materials_by_day(
@@ -254,14 +267,11 @@ async def get_repeated_materials_by_day(
     from_date: dt.date,
     to_date: dt.date,
 ) -> dict[dt.date, int]:
-    day = sa.func.date(models.Repeats.c.repeated_at)
-    stmt = (
-        sa.select(day.label("date"), sa.func.count(1).label("cnt"))
-        .where(*_in_days(day, from_date=from_date, to_date=to_date))
-        .group_by(day)
+    return await _count_by_day(
+        models.Repeats.c.repeated_at,
+        from_date=from_date,
+        to_date=to_date,
     )
-
-    return await _get_amounts_by_day(stmt)
 
 
 async def get_outlined_materials_by_day(
