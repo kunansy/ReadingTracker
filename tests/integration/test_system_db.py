@@ -556,16 +556,16 @@ async def test_overview_folds_the_days_of_reading_and_of_notes():
         notes_today=1,
         reading_streak=analytics.Streak(current=1, longest=2),
         notes_streak=analytics.Streak(current=1, longest=2),
-        # the day after today counts into the totals, not into today or the month
+        # the day after today counts nowhere: a session dated ahead is not done yet
         pages_this_month=143,
         # 7 tracked days hold 100, 16, 7 and 20: median 18, 4 of 7 days, 16 days left
         projected_pages=165,
         notes_this_month=5,
-        best_notes_month=analytics.MonthAmount(month=D(2024, 3, 1), amount=6),
+        best_notes_month=analytics.MonthAmount(month=D(2024, 3, 1), amount=5),
         outline_ready=0,
-        total_pages=183,
-        total_notes=6,
-        active_days=5,
+        total_pages=143,
+        total_notes=5,
+        active_days=4,
     )
 
 
@@ -577,9 +577,9 @@ async def test_overview_folds_the_days_of_reading_and_of_notes():
         ([-2, -3], 0, 2),
         ([0, -2, -3, -4], 1, 3),
         ([-1, -3, -4, -5, -6], 1, 4),
-        ([1, 0, -1], 2, 3),
-        ([1], 0, 1),
-        ([2, 1, -1], 1, 2),
+        ([1, 0, -1], 2, 2),
+        ([1], 0, 0),
+        ([2, 1, -1], 1, 1),
         (list(range(-16, 1)), 17, 17),
         (list(range(-80, -74)), 0, 6),
     ],
@@ -589,8 +589,8 @@ async def test_overview_folds_the_days_of_reading_and_of_notes():
         "broken-two-days-ago",
         "gap-before-today",
         "longest-in-the-past",
-        "a-day-after-today-is-not-in-the-current-run",
-        "only-after-today",
+        "a-day-after-today-is-not-counted",
+        "only-after-today-is-no-run",
         "after-today-and-yesterday",
         "over-a-month-border",
         "over-a-year-border",
