@@ -155,6 +155,20 @@ describe("Carousel", () => {
     expect(selectedTab()).toBe("First");
   });
 
+  test.each([
+    { key: "ArrowLeft", altKey: true },
+    { key: "ArrowRight", metaKey: true },
+    { key: "End", ctrlKey: true },
+  ])("$key with a modifier is left to the browser", (init) => {
+    stubBrowser();
+    renderCarousel();
+
+    const isNotPrevented = fireEvent.keyDown(screen.getByRole("tab", { selected: true }), init);
+
+    expect(isNotPrevented).toBe(true);
+    expect(selectedTab()).toBe("First");
+  });
+
   test("only the selected tab is in the tab order", () => {
     stubBrowser();
     renderCarousel("b");

@@ -115,6 +115,10 @@ export function Carousel({ label, slides, activeId, onChange, children }: Carous
   };
 
   const onTabKeyDown = (event: KeyboardEvent) => {
+    // Alt+Left is the Back of the browser.
+    if (event.metaKey || event.altKey || event.ctrlKey) {
+      return;
+    }
     const moves: Record<string, number> = {
       ArrowLeft: activeIndex - 1,
       ArrowRight: activeIndex + 1,
