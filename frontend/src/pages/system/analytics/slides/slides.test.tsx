@@ -371,6 +371,19 @@ describe("ReadingProgressSlide", () => {
     expect(requestsTo(fetchMock, route)).toHaveLength(0);
   });
 
+  test("reports that the material being read did not load", async () => {
+    const fetchMock = show(<ReadingProgressSlide lastDays={30} />, {
+      ...base,
+      "/api/v1/reading_logs/material-reading-now": { status: 500, body: { detail: "boom" } },
+    });
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not load the material being read",
+    );
+    expect(screen.queryByText("Choose a material to see its progress.")).toBeNull();
+    expect(requestsTo(fetchMock, route)).toHaveLength(0);
+  });
+
   test("reports that the materials did not load", async () => {
     show(<ReadingProgressSlide lastDays={30} />, {
       ...base,

@@ -296,13 +296,20 @@ class TestGetOverview:
     async def test_a_session_dated_after_today_is_not_in_the_numbers_of_today(
         self, tracker
     ):
-        tracker(pages={TODAY + datetime.timedelta(days=1): 30})
+        tomorrow = TODAY + datetime.timedelta(days=1)
+        tracker(pages={tomorrow: 30}, notes={tomorrow: 2})
 
         overview = await analytics.get_overview(today=TODAY)
 
         assert overview.projected_pages == 0
         assert overview.pages_this_month == 0
-        assert overview.reading_streak == analytics.Streak(current=0, longest=1)
+        assert overview.reading_streak == analytics.Streak(current=0, longest=0)
+        assert overview.total_pages == 0
+        assert overview.active_days == 0
+        assert overview.notes_this_month == 0
+        assert overview.notes_streak == analytics.Streak(current=0, longest=0)
+        assert overview.total_notes == 0
+        assert overview.best_notes_month is None
 
     async def test_overview_of_pages_and_notes(self, tracker):
         pages = {

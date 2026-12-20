@@ -386,7 +386,7 @@ async def test_get_span_statistics_cover_the_days_up_to_today(name):
 
     assert stat.span_size == SPAN_SIZE
     assert stat.data == _days(expected)
-    assert (stat.start, stat.stop) == (FIRST_DAY, LAST_DAY)
+    assert (stat.data[0].date, stat.data[-1].date) == (FIRST_DAY, LAST_DAY)
     assert stat.total == sum(expected.values())
     assert stat.active_days == len(expected)
 
@@ -449,15 +449,13 @@ async def test_get_span_total_read_statistics_rejects_an_empty_span():
         await analytics.get_span_total_read_statistics(span_size=0, today=helpers.TODAY)
 
 
-async def test_span_statistics_render_as_text():
+async def test_span_statistics_values_follow_the_days():
     await _seed_reading_log()
 
     stat = await analytics.get_span_statistics(system_db.get_pages_by_day, span_size=2, today=helpers.TODAY)
 
-    assert str(stat) == f"{helpers.day(-1)}: 0\n{LAST_DAY}: 7"
-    assert stat.days == [str(helpers.day(-1)), str(LAST_DAY)]
+    assert [day.date for day in stat.data] == [helpers.day(-1), LAST_DAY]
     assert stat.values == [0, 7]
-    assert stat.data[1].format() == str(LAST_DAY)
 
 
 def test_span_statistics_reject_a_size_that_differs_from_the_data():
@@ -473,9 +471,7 @@ def test_empty_span_statistics_are_rejected():
         analytics.SpanStatistics(data=[], span_size=0)
 
 
-def test_time_span_renders_and_iterates_its_inclusive_days():
-    assert SPAN.format() == f"{FIRST_DAY}_{LAST_DAY}"
-    assert str(SPAN) == f"[{FIRST_DAY}; {LAST_DAY}]"
+def test_time_span_iterates_its_inclusive_days():
     assert list(SPAN.iter()) == [helpers.day(offset) for offset in range(-6, 1)]
 
 

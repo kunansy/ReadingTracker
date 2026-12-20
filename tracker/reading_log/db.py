@@ -364,21 +364,6 @@ def _amounts_by_day_and_type() -> sa.expression.CTE:
     ).cte("by_date")
 
 
-async def get_means() -> enums.MEANS:
-    """Mean read pages, articles, seen lectures, listen audiobooks ect."""
-    by_date = _amounts_by_day_and_type()
-    stmt = sa.select(
-        by_date.c.material_type,
-        sa.func.avg(by_date.c.sum).label("cnt"),
-    ).group_by(by_date.c.material_type)
-
-    async with database.session() as ses:
-        return {
-            row.material_type: round(row.cnt, 2)
-            for row in (await ses.execute(stmt)).all()
-        }
-
-
 async def contains(*, material_id: UUID) -> bool:
     stmt = (
         sa.select(sa.func.count(1) >= 1)  # type: ignore[arg-type]

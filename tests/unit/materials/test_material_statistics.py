@@ -328,16 +328,21 @@ async def test_materials_statistics_of_no_materials(statistics_sources):
     statistics_sources.materials_stat.assert_awaited_once_with(set())
 
 
-async def test_get_means_delegates_to_the_reading_log(mocker):
-    means = {enums.MaterialTypesEnum.lecture: Decimal("12.5")}
-    get_means = mocker.patch.object(
+async def test_get_means_are_the_daily_means_of_the_reading_log(mocker):
+    get_type_totals = mocker.patch.object(
         logs_db,
-        "get_means",
-        mocker.AsyncMock(return_value=means),
+        "get_type_totals",
+        mocker.AsyncMock(
+            return_value={
+                enums.MaterialTypesEnum.lecture: logs_db.TypeTotals(
+                    pages=25, mean_per_day=Decimal("12.5")
+                ),
+            },
+        ),
     )
 
-    assert await db.get_means() == means
-    get_means.assert_awaited_once_with()
+    assert await db.get_means() == {enums.MaterialTypesEnum.lecture: Decimal("12.5")}
+    get_type_totals.assert_awaited_once_with()
 
 
 async def test_reading_statistics_are_calculated_for_reading_materials(mocker):

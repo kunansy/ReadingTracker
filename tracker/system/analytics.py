@@ -10,7 +10,7 @@ from typing import Any, Protocol
 
 from pydantic import NonNegativeInt, computed_field, model_validator
 
-from tracker.common import database, settings
+from tracker.common import database
 from tracker.common.schemas import CustomBaseModel
 from tracker.reading_log import db as logs_db
 from tracker.system import db
@@ -37,12 +37,6 @@ class DayStatistics(CustomBaseModel):
     date: dt.date
     amount: int
 
-    def format(self) -> str:
-        return self.date.strftime(settings.DATE_FORMAT)
-
-    def __str__(self) -> str:
-        return f"{self.date.strftime(settings.DATE_FORMAT)}: {self.amount}"
-
 
 class SpanStatistics(CustomBaseModel):
     data: list[DayStatistics]
@@ -58,18 +52,6 @@ class SpanStatistics(CustomBaseModel):
                 f"Wrong span size: expected={span_size}, found={len(data['data'])}",
             )
         return data
-
-    @property
-    def start(self) -> dt.date:
-        return self.data[0].date
-
-    @property
-    def stop(self) -> dt.date:
-        return self.data[-1].date
-
-    @property
-    def days(self) -> list[str]:
-        return [day.format() for day in self.data]
 
     @property
     def values(self) -> list[int]:
@@ -113,9 +95,6 @@ class SpanStatistics(CustomBaseModel):
             return 0.0
         return round(statistics.median(active), 2)
 
-    def __str__(self) -> str:
-        return "\n".join(str(day) for day in self.data)
-
 
 class TimeSpan(CustomBaseModel):
     start: dt.date
@@ -140,21 +119,9 @@ class TimeSpan(CustomBaseModel):
             raise TrendException(f"Start is better than stop: {start} > {stop}")
         return data
 
-    def format(self) -> str:
-        return (
-            f"{self.start.strftime(settings.DATE_FORMAT)}_"
-            f"{self.stop.strftime(settings.DATE_FORMAT)}"
-        )
-
     def iter(self) -> Iterator[dt.date]:
         for days in range(self.span_size):
             yield self.start + dt.timedelta(days=days)
-
-    def __str__(self) -> str:
-        return (
-            f"[{self.start.strftime(settings.DATE_FORMAT)}; "
-            f"{self.stop.strftime(settings.DATE_FORMAT)}]"
-        )
 
 
 def _get_span(size: int, *, today: dt.date) -> TimeSpan:
@@ -315,6 +282,11 @@ def _pace_window(by_day: Mapping[dt.date, int], *, last_day: dt.date) -> list[in
     return [by_day.get(last_day - ONE_DAY * shift, 0) for shift in range(window_days)]
 
 
+def _until(by_day: Mapping[dt.date, int], *, today: dt.date) -> dict[dt.date, int]:
+    """Drop the days after `today`: a session dated ahead is not done yet."""
+    return {day: amount for day, amount in by_day.items() if day <= today}
+
+
 def _sum_this_month(by_day: Mapping[dt.date, int], *, today: dt.date) -> int:
     start = today.replace(day=1)
     return sum(amount for day, amount in by_day.items() if start <= day <= today)
@@ -351,7 +323,8 @@ async def get_overview(*, today: dt.date) -> Overview:
         pages_task = tg.create_task(db.get_pages_by_day())
         notes_task = tg.create_task(db.get_notes_by_day())
         outline_ready_task = tg.create_task(db.count_outline_ready())
-    pages, notes = pages_task.result(), notes_task.result()
+    pages = _until(pages_task.result(), today=today)
+    notes = _until(notes_task.result(), today=today)
 
     pages_today = pages.get(today, 0)
     notes_today = notes.get(today, 0)
