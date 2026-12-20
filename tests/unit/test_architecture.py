@@ -81,7 +81,9 @@ def _uses_table_models(tree: ast.AST) -> bool:
         and any(alias.name == "models" for alias in node.names)
         for node in ast.walk(tree)
     )
-    names = imported | (attributes if is_module_imported else set())
+    names = imported
+    if is_module_imported:
+        names = imported | attributes
     return any(not _is_constant(name) for name in names)
 
 
@@ -93,6 +95,14 @@ def _modules() -> dict[str, ast.AST]:
     return {
         path.relative_to(ROOT).as_posix(): ast.parse(path.read_text())
         for path in sorted(PACKAGE.rglob("*.py"))
+    }
+
+
+def _controllers() -> dict[str, ast.AST]:
+    return {
+        name: tree
+        for name, tree in _modules().items()
+        if name == "tracker/main.py" or name.startswith("tracker/api/")
     }
 
 
@@ -164,11 +174,7 @@ def test_the_search_client_talks_only_to_manticore(package):
 
 
 def test_controllers_hold_no_sql():
-    controllers = {
-        name: tree
-        for name, tree in _modules().items()
-        if name == "tracker/main.py" or name.startswith("tracker/api/")
-    }
+    controllers = _controllers()
 
     assert len(controllers) > 5
     assert [
@@ -219,11 +225,7 @@ def test_is_schema_accepts_only_the_schemas_module(source, expected):
 
 
 def test_controllers_respond_only_with_schemas():
-    models = {
-        name: _response_models(tree)
-        for name, tree in _modules().items()
-        if name == "tracker/main.py" or name.startswith("tracker/api/")
-    }
+    models = {name: _response_models(tree) for name, tree in _controllers().items()}
 
     assert sum(map(len, models.values())) > 20
     assert {
@@ -232,6 +234,132 @@ def test_controllers_respond_only_with_schemas():
         for model in found
         if not _is_schema(model)
     } == {}
+
+
+HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
+# Routes that answer with no JSON body: 204, a file, a probe.
+BODILESS_ROUTES = {
+    "tracker/main.py": ["liveness", "readiness"],
+    "tracker/api/v1/auth.py": ["logout"],
+    "tracker/api/v1/materials.py": [
+        "complete_material",
+        "outline_material",
+        "repeat_material",
+        "start_material",
+        "update_material",
+    ],
+    "tracker/api/v1/notes.py": [
+        "delete_note",
+        "get_note_links_network",
+        "restore_note",
+        "update_note",
+    ],
+}
+
+
+def _routes_without_response_model(tree: ast.AST) -> list[str]:
+    routes = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        for decorator in node.decorator_list:
+            if not (
+                isinstance(decorator, ast.Call)
+                and isinstance(decorator.func, ast.Attribute)
+                and decorator.func.attr in HTTP_METHODS
+            ):
+                continue
+            if all(keyword.arg != "response_model" for keyword in decorator.keywords):
+                routes.append(node.name)
+    return sorted(routes)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ('@router.get("/", response_model=schemas.X)\nasync def f(): ...', []),
+        ('@router.get("/")\nasync def f(): ...', ["f"]),
+        ('@app.post("/", status_code=204)\ndef f(): ...', ["f"]),
+        ('@router.delete("/")\nasync def b(): ...\n@router.put("/")\nasync def a(): ...', ["a", "b"]),
+        ('@pytest.fixture()\ndef f(): ...', []),
+        ("async def f(): ...", []),
+    ],
+)
+def test_routes_without_response_model_are_found(source, expected):
+    assert _routes_without_response_model(ast.parse(source)) == expected
+
+
+def test_every_route_with_a_body_declares_its_schema():
+    found = {
+        name: _routes_without_response_model(tree) for name, tree in _controllers().items()
+    }
+
+    # Both ways: a new route without a schema fails, and so does a fixed entry.
+    assert {name: routes for name, routes in found.items() if routes} == BODILESS_ROUTES
+
+
+def _false_schema_aliases(tree: ast.AST) -> list[str]:
+    """Imports bound to `schemas` or `*_schemas` that are not a `schemas` module."""
+    aliases = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Import | ast.ImportFrom):
+            continue
+        for alias in node.names:
+            bound = alias.asname or alias.name
+            if not (bound == "schemas" or bound.endswith("_schemas")):
+                continue
+            if alias.name.split(".")[-1] != "schemas":
+                aliases.append(f"{alias.name} as {bound}")
+    return aliases
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("from tracker.system import schemas", []),
+        ("from tracker.notes import schemas as notes_schemas", []),
+        ("import tracker.notes.schemas as notes_schemas", []),
+        ("from tracker.system import db as schemas", ["db as schemas"]),
+        ("from tracker.notes import db as notes_schemas", ["db as notes_schemas"]),
+        ("import tracker.notes.db as notes_schemas", ["tracker.notes.db as notes_schemas"]),
+        ("from tracker.system import db", []),
+    ],
+)
+def test_false_schema_aliases_are_found(source, expected):
+    assert _false_schema_aliases(ast.parse(source)) == expected
+
+
+def test_controllers_name_only_schemas_modules_schemas():
+    assert {
+        name: aliases
+        for name, tree in _controllers().items()
+        if (aliases := _false_schema_aliases(tree))
+    } == {}
+
+
+def _relative_imports(tree: ast.AST) -> int:
+    return sum(
+        isinstance(node, ast.ImportFrom) and node.level > 0 for node in ast.walk(tree)
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("from . import db", 1),
+        ("from .db import Note", 1),
+        ("from .. import common", 1),
+        ("from tracker.system import db", 0),
+        ("import tracker.system.db", 0),
+    ],
+)
+def test_relative_imports_are_counted(source, expected):
+    assert _relative_imports(ast.parse(source)) == expected
+
+
+def test_the_package_has_no_relative_imports():
+    """The import rules above read absolute names only."""
+    assert [name for name, tree in _modules().items() if _relative_imports(tree)] == []
 
 
 # What a `schemas.py` may import of the tracker: no `db.py` and no service module.
@@ -328,7 +456,6 @@ KNOWN_TERNARIES = {
     "tests/unit/notes/conftest.py": 1,
     "tests/unit/notes/test_db_statements.py": 3,
     "tests/unit/reading_log/test_log_db.py": 1,
-    "tests/unit/test_architecture.py": 1,
     "tests/unit/tracker_mcp/conftest.py": 1,
     "tests/unit/tracker_mcp/test_client.py": 1,
     "tests/unit/tracker_mcp/test_tools.py": 1,

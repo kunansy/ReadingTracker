@@ -89,43 +89,29 @@ class TestCalculateStreak:
 
 class TestProjectMonthRest:
     def test_nothing_read_projects_nothing(self):
-        assert analytics.project_month_rest([0, 0, 0], today=TODAY) == 0
+        assert analytics.project_month_rest([0, 0, 0], days_left=16) == 0
 
     def test_no_amounts_project_nothing(self):
-        assert analytics.project_month_rest([], today=TODAY) == 0
+        assert analytics.project_month_rest([], days_left=16) == 0
 
     def test_every_day_active_projects_the_median_for_every_day_left(self):
-        # 16 days are left in March after the 15th
-        assert analytics.project_month_rest([10, 20, 60], today=TODAY) == 320
+        assert analytics.project_month_rest([10, 20, 60], days_left=16) == 320
 
     def test_median_is_scaled_by_the_share_of_active_days(self):
         # median 20, half of the days active: 10 a day
-        assert analytics.project_month_rest([20, 0, 20, 0], today=TODAY) == 160
+        assert analytics.project_month_rest([20, 0, 20, 0], days_left=16) == 160
 
     def test_one_active_day_of_thirty(self):
         amounts = [30] + [0] * 29
 
-        assert analytics.project_month_rest(amounts, today=TODAY) == 16
+        assert analytics.project_month_rest(amounts, days_left=16) == 16
 
-    def test_last_day_of_the_month_has_nothing_left(self):
-        assert analytics.project_month_rest([10, 20], today=D(2024, 3, 31)) == 0
-
-    @pytest.mark.parametrize(
-        ("today", "projected"),
-        [
-            (D(2024, 2, 1), 280),
-            (D(2023, 2, 1), 270),
-            (D(2024, 12, 1), 300),
-            (D(2024, 4, 29), 10),
-        ],
-        ids=["leap-february", "february", "december", "one-day-left"],
-    )
-    def test_days_left_follow_the_month_length(self, today, projected):
-        assert analytics.project_month_rest([10], today=today) == projected
+    def test_no_days_left_project_nothing(self):
+        assert analytics.project_month_rest([10, 20], days_left=0) == 0
 
     def test_projection_is_rounded(self):
         # 7 * 1 / 3 * 16 = 37.33
-        assert analytics.project_month_rest([7, 0, 0], today=TODAY) == 37
+        assert analytics.project_month_rest([7, 0, 0], days_left=16) == 37
 
 
 class TestSumThisMonth:
@@ -144,81 +130,113 @@ class TestSumThisMonth:
         assert analytics._sum_this_month({}, today=TODAY) == 0
 
 
-class TestRecentStart:
-    @pytest.mark.parametrize(
-        ("today", "start"),
-        [
-            (D(2024, 3, 15), D(2024, 2, 15)),
-            (D(2024, 3, 30), D(2024, 3, 1)),
-            (D(2024, 3, 31), D(2024, 3, 1)),
-            (D(2024, 3, 1), D(2024, 2, 1)),
-            (D(2024, 1, 10), D(2023, 12, 12)),
-        ],
-        ids=["window", "day-30", "day-31", "first-day", "year-border"],
-    )
-    def test_range_covers_the_month_and_the_pace_window(self, today, start):
-        assert analytics._recent_start(today) == start
-
-
 class TestPaceWindow:
     def test_nothing_read_gives_no_window(self):
-        assert analytics._pace_window({}, first_day=None, today=TODAY) == []
+        assert analytics._pace_window({}, last_day=TODAY) == []
 
     def test_window_starts_at_the_first_session(self):
         by_day = {D(2024, 3, 13): 30, D(2024, 3, 15): 10}
 
-        window = analytics._pace_window(by_day, first_day=D(2024, 3, 13), today=TODAY)
-
-        assert window == [10, 0, 30]
+        assert analytics._pace_window(by_day, last_day=TODAY) == [10, 0, 30]
 
     def test_window_is_not_longer_than_30_days(self):
-        window = analytics._pace_window({}, first_day=D(2023, 1, 1), today=TODAY)
+        by_day = {D(2023, 1, 1): 5, D(2024, 2, 15): 7, D(2024, 2, 14): 9}
 
-        assert window == [0] * 30
+        window = analytics._pace_window(by_day, last_day=TODAY)
 
-    def test_a_first_session_after_today_keeps_the_day_of_today(self):
-        window = analytics._pace_window({}, first_day=D(2024, 3, 16), today=TODAY)
+        assert window == [0] * 29 + [7]
+
+    def test_a_first_session_after_the_last_day_keeps_one_day(self):
+        window = analytics._pace_window({D(2024, 3, 16): 30}, last_day=TODAY)
 
         assert window == [0]
 
 
-def _in_range(by_day, from_date, to_date):
-    return {day: amount for day, amount in by_day.items() if from_date <= day <= to_date}
+class TestBestMonth:
+    def test_no_days_have_no_best_month(self):
+        assert analytics.best_month({}) is None
+
+    def test_days_are_summed_by_month(self):
+        by_day = {D(2024, 1, 5): 4, D(2024, 1, 31): 3, D(2024, 2, 1): 6}
+
+        best = analytics.best_month(by_day)
+
+        assert best == analytics.MonthAmount(month=D(2024, 1, 1), amount=7)
+
+    def test_the_earliest_of_equal_months_wins(self):
+        by_day = {D(2024, 3, 2): 5, D(2023, 12, 31): 5, D(2024, 1, 1): 5}
+
+        best = analytics.best_month(by_day)
+
+        assert best == analytics.MonthAmount(month=D(2023, 12, 1), amount=5)
+
+    def test_same_month_of_different_years_is_not_merged(self):
+        by_day = {D(2023, 3, 1): 4, D(2024, 3, 1): 3, D(2024, 3, 2): 2}
+
+        best = analytics.best_month(by_day)
+
+        assert best == analytics.MonthAmount(month=D(2024, 3, 1), amount=5)
 
 
-def _totals(by_day) -> db.ActivityTotals:
-    return db.ActivityTotals(
-        total=sum(by_day.values()),
-        active_days=len(by_day),
-        first_day=min(by_day, default=None),
+class TestProjectPages:
+    def test_today_with_pages_is_the_last_day_of_the_pace(self):
+        pages = {D(2024, 3, 14): 30, D(2024, 3, 15): 10}
+
+        # median 20 on both tracked days, 16 days after the 15th
+        assert analytics._project_pages(pages, today=TODAY) == 320
+
+    def test_empty_today_is_ahead_and_not_a_day_off(self):
+        pages = {D(2024, 3, 13): 30, D(2024, 3, 14): 30}
+
+        # 30 a day for today and the 16 days after it
+        assert analytics._project_pages(pages, today=TODAY) == 510
+
+    @pytest.mark.parametrize(
+        ("today", "projected"),
+        [
+            (D(2024, 3, 1), 310),
+            (D(2024, 2, 29), 10),
+            (D(2023, 12, 31), 10),
+            (D(2024, 1, 1), 310),
+        ],
+        ids=["first-day", "leap-day", "last-day-of-the-year", "first-day-of-the-year"],
     )
+    def test_empty_today_counts_into_the_days_left(self, today, projected):
+        pages = {today - datetime.timedelta(days=1): 10}
+
+        assert analytics._project_pages(pages, today=today) == projected
+
+    @pytest.mark.parametrize(
+        ("today", "projected"),
+        [
+            (D(2024, 3, 1), 300),
+            (D(2024, 2, 29), 0),
+            (D(2023, 12, 31), 0),
+            (D(2024, 2, 1), 280),
+            (D(2023, 2, 1), 270),
+        ],
+        ids=["first-day", "leap-day", "last-day-of-the-year", "leap-february", "february"],
+    )
+    def test_today_with_pages_is_not_in_the_days_left(self, today, projected):
+        assert analytics._project_pages({today: 10}, today=today) == projected
+
+    def test_nothing_read_projects_nothing(self):
+        assert analytics._project_pages({}, today=TODAY) == 0
 
 
 @pytest.fixture
 def tracker(mocker):
-    """Replace the reads of the overview with reads of the given days."""
+    """Replace the reads of the overview with the given days."""
 
-    def fill(*, pages=None, notes=None, best_notes_month=None, outline_ready=0):
-        pages, notes = pages or {}, notes or {}
-
-        async def get_pages_by_day(*, from_date, to_date):
-            return _in_range(pages, from_date, to_date)
-
-        async def get_notes_by_day(*, from_date, to_date):
-            return _in_range(notes, from_date, to_date)
-
+    def fill(*, pages=None, notes=None, outline_ready=0):
         results = {
-            "get_pages_totals": mocker.AsyncMock(return_value=_totals(pages)),
-            "get_notes_totals": mocker.AsyncMock(return_value=_totals(notes)),
-            "get_pages_by_day": mocker.AsyncMock(side_effect=get_pages_by_day),
-            "get_notes_by_day": mocker.AsyncMock(side_effect=get_notes_by_day),
-            "list_reading_days": mocker.AsyncMock(return_value=list(pages)),
-            "list_note_days": mocker.AsyncMock(return_value=list(notes)),
-            "get_best_notes_month": mocker.AsyncMock(return_value=best_notes_month),
-            "count_outline_ready": mocker.AsyncMock(return_value=outline_ready),
+            "get_pages_by_day": pages or {},
+            "get_notes_by_day": notes or {},
+            "count_outline_ready": outline_ready,
         }
         return {
-            name: mocker.patch.object(db, name, mock) for name, mock in results.items()
+            name: mocker.patch.object(db, name, mocker.AsyncMock(return_value=result))
+            for name, result in results.items()
         }
 
     return fill
@@ -246,15 +264,18 @@ class TestGetOverview:
             "active_days": 0,
         }
 
-    async def test_recent_days_are_read_from_the_window_start_to_today(self, tracker):
+    async def test_every_day_is_read_once(self, tracker):
         mocks = tracker()
 
         await analytics.get_overview(today=TODAY)
 
-        for name in ("get_pages_by_day", "get_notes_by_day"):
-            mocks[name].assert_awaited_once_with(from_date=D(2024, 2, 15), to_date=TODAY)
-        for name in mocks.keys() - {"get_pages_by_day", "get_notes_by_day"}:
-            mocks[name].assert_awaited_once_with()
+        assert sorted(mocks) == [
+            "count_outline_ready",
+            "get_notes_by_day",
+            "get_pages_by_day",
+        ]
+        for mock in mocks.values():
+            mock.assert_awaited_once_with()
 
     async def test_days_before_the_first_session_do_not_dilute_the_pace(self, tracker):
         tracker(pages={D(2024, 3, 13): 30, D(2024, 3, 14): 30, D(2024, 3, 15): 30})
@@ -263,6 +284,14 @@ class TestGetOverview:
 
         # 3 tracked days, all active: 30 a day for the 16 days left
         assert overview.projected_pages == 480
+
+    async def test_a_morning_without_pages_does_not_lower_the_projection(self, tracker):
+        tracker(pages={D(2024, 3, 13): 30, D(2024, 3, 14): 30})
+
+        overview = await analytics.get_overview(today=TODAY)
+
+        assert overview.pages_today == 0
+        assert overview.projected_pages == 510
 
     async def test_a_session_dated_after_today_is_not_in_the_numbers_of_today(
         self, tracker
@@ -290,8 +319,7 @@ class TestGetOverview:
             D(2024, 3, 12): 2,
             D(2024, 3, 14): 1,
         }
-        best_month = db.MonthAmount(month=D(2024, 1, 1), amount=7)
-        tracker(pages=pages, notes=notes, best_notes_month=best_month, outline_ready=3)
+        tracker(pages=pages, notes=notes, outline_ready=3)
 
         overview = await analytics.get_overview(today=TODAY)
 
@@ -314,11 +342,11 @@ class TestGetOverview:
 
     @pytest.mark.parametrize(
         ("day", "projected"),
-        [(D(2024, 2, 15), 16), (D(2024, 2, 14), 0)],
+        [(D(2024, 2, 15), 32), (D(2024, 2, 14), 16)],
         ids=["first-day-of-the-window", "day-before-the-window"],
     )
     async def test_pace_window_is_the_30_days_ending_today(self, tracker, day, projected):
-        tracker(pages={day: 30})
+        tracker(pages={day: 30, TODAY: 30})
 
         overview = await analytics.get_overview(today=TODAY)
 
@@ -340,13 +368,9 @@ class TestGetOverview:
 
     async def test_a_failed_read_fails_the_overview(self, tracker):
         mocks = tracker()
-        mocks["list_note_days"].side_effect = database.DatabaseException("lost")
+        mocks["get_notes_by_day"].side_effect = database.DatabaseException("lost")
 
         with pytest.raises(ExceptionGroup) as error:
             await analytics.get_overview(today=TODAY)
 
         assert error.group_contains(database.DatabaseException, match="lost")
-
-
-def test_pace_window_is_30_days():
-    assert analytics.PACE_WINDOW_DAYS == 30

@@ -37,117 +37,87 @@ async def _material_with_logs(*, pages: int = 100) -> uuid.UUID:
     return material_id
 
 
-async def test_get_graphic_data_accumulates_pages_over_every_day_up_to_today():
+async def test_material_pages_by_day_hold_every_record_of_the_material():
     material_id = await _material_with_logs()
 
-    data = await system_db._get_graphic_data(material_id=material_id, last_days=100)
+    by_day = await system_db.get_material_pages_by_day(material_id=material_id)
 
-    assert data == system_db.ReadingData(
-        counts=[10, 30, 30, 35, 35, 35],
-        dates=[helpers.day(offset) for offset in range(-5, 1)],
+    assert by_day == {helpers.day(-5): 10, helpers.day(-4): 20, helpers.day(-2): 5}
+
+
+async def test_material_pages_by_day_skip_the_records_of_other_materials():
+    first = await factories.start_material(started_days_ago=6)
+    second = await factories.start_material(started_days_ago=6)
+    await factories.insert_log(material_id=first, count=10, date=helpers.day(-5))
+    await factories.insert_log(material_id=second, count=7, date=helpers.day(-5))
+    await factories.insert_log(material_id=second, count=6, date=helpers.day(0))
+
+    assert await system_db.get_material_pages_by_day(material_id=first) == {
+        helpers.day(-5): 10,
+    }
+    assert await system_db.get_material_pages_by_day(material_id=second) == {
+        helpers.day(-5): 7,
+        helpers.day(0): 6,
+    }
+
+
+async def test_material_pages_by_day_of_a_material_without_logs_are_empty():
+    await _material_with_logs()
+    without_logs = await factories.start_material()
+
+    assert await system_db.get_material_pages_by_day(material_id=without_logs) == {}
+    assert await system_db.get_material_pages_by_day(material_id=MISSING_ID) == {}
+
+
+def _progress_days(*totals: tuple[int, int]) -> list[system_db.ProgressDay]:
+    return [
+        system_db.ProgressDay(date=helpers.day(offset), total=total)
+        for offset, total in totals
+    ]
+
+
+async def test_reading_progress_covers_the_days_from_the_first_to_the_last_record():
+    material_id = await _material_with_logs(pages=100)
+
+    progress = await system_db.get_reading_progress(material_id=material_id, last_days=100)
+
+    assert progress == system_db.ReadingProgress(
+        pages=100,
+        days=_progress_days((-5, 10), (-4, 30), (-3, 30), (-2, 35)),
     )
 
 
 @pytest.mark.parametrize(
-    ("last_days", "expected_counts"),
+    ("last_days", "expected"),
     [
-        (1, [35]),
-        (2, [35, 35]),
-        (5, [30, 30, 35, 35, 35]),
-        (6, [10, 30, 30, 35, 35, 35]),
-        (7, [10, 30, 30, 35, 35, 35]),
+        (1, [(-2, 35)]),
+        (3, [(-4, 30), (-3, 30), (-2, 35)]),
+        (4, [(-5, 10), (-4, 30), (-3, 30), (-2, 35)]),
+        (5, [(-5, 10), (-4, 30), (-3, 30), (-2, 35)]),
     ],
-    ids=["one", "two", "one-less-than-the-log", "exactly-the-log", "more-than-the-log"],
+    ids=["one", "one-less-than-the-log", "exactly-the-log", "more-than-the-log"],
 )
-async def test_get_graphic_data_keeps_the_last_days(last_days, expected_counts):
+async def test_reading_progress_keeps_the_last_days(last_days, expected):
     material_id = await _material_with_logs()
 
-    data = await system_db._get_graphic_data(material_id=material_id, last_days=last_days)
+    progress = await system_db.get_reading_progress(
+        material_id=material_id,
+        last_days=last_days,
+    )
 
-    assert data.counts == expected_counts
-    assert data.dates == [
-        helpers.day(offset) for offset in range(1 - len(expected_counts), 1)
-    ]
-
-
-async def test_get_graphic_data_with_zero_last_days_returns_everything_current_behaviour():
-    material_id = await _material_with_logs()
-
-    data = await system_db._get_graphic_data(material_id=material_id, last_days=0)
-
-    # counts[-0:] is the whole list
-    assert data.counts == [10, 30, 30, 35, 35, 35]
+    assert progress.days == _progress_days(*expected)
 
 
-async def test_get_graphic_data_skips_days_of_other_materials():
+async def test_reading_progress_keeps_the_days_another_material_was_read_in():
     first = await factories.start_material(started_days_ago=6)
     second = await factories.start_material(started_days_ago=6)
     await factories.insert_log(material_id=first, count=10, date=helpers.day(-5))
-    await factories.insert_log(material_id=first, count=20, date=helpers.day(-4))
     await factories.insert_log(material_id=second, count=7, date=helpers.day(-3))
     await factories.insert_log(material_id=first, count=5, date=helpers.day(-2))
 
-    first_data = await system_db._get_graphic_data(material_id=first, last_days=100)
-    second_data = await system_db._get_graphic_data(material_id=second, last_days=100)
+    progress = await system_db.get_reading_progress(material_id=first, last_days=100)
 
-    assert first_data == system_db.ReadingData(
-        counts=[10, 30, 35, 35, 35],
-        dates=[
-            helpers.day(-5),
-            helpers.day(-4),
-            helpers.day(-2),
-            helpers.day(-1),
-            helpers.day(0),
-        ],
-    )
-    assert second_data == system_db.ReadingData(counts=[7], dates=[helpers.day(-3)])
-
-
-async def test_get_graphic_data_sums_two_materials_read_on_the_same_day():
-    first = await factories.start_material(started_days_ago=3)
-    second = await factories.start_material(started_days_ago=3)
-    await factories.insert_log(material_id=first, count=4, date=helpers.day(0))
-    await factories.insert_log(material_id=second, count=6, date=helpers.day(0))
-
-    assert await system_db._get_graphic_data(material_id=first, last_days=5) == (
-        [4],
-        [helpers.day(0)],
-    )
-    assert await system_db._get_graphic_data(material_id=second, last_days=5) == (
-        [6],
-        [helpers.day(0)],
-    )
-
-
-async def test_get_graphic_data_of_a_material_without_logs_is_empty():
-    await _material_with_logs()
-    without_logs = await factories.start_material()
-
-    data = await system_db._get_graphic_data(material_id=without_logs, last_days=7)
-
-    assert data == system_db.ReadingData(counts=[], dates=[])
-
-
-async def test_get_graphic_data_on_an_empty_database_is_empty():
-    data = await system_db._get_graphic_data(material_id=MISSING_ID, last_days=7)
-
-    assert data == system_db.ReadingData(counts=[], dates=[])
-
-
-async def test_reading_progress_has_the_material_size_and_the_last_days():
-    material_id = await _material_with_logs(pages=100)
-
-    progress = await system_db.get_reading_progress(material_id=material_id, last_days=4)
-
-    assert progress == system_db.ReadingProgress(
-        pages=100,
-        days=[
-            system_db.ProgressDay(date=helpers.day(-3), total=30),
-            system_db.ProgressDay(date=helpers.day(-2), total=35),
-            system_db.ProgressDay(date=helpers.day(-1), total=35),
-            system_db.ProgressDay(date=helpers.day(0), total=35),
-        ],
-    )
+    assert progress.days == _progress_days((-5, 10), (-4, 10), (-3, 10), (-2, 15))
 
 
 async def test_reading_progress_of_a_material_without_logs_has_no_days():
@@ -160,8 +130,10 @@ async def test_reading_progress_of_a_material_without_logs_has_no_days():
 
 
 async def test_reading_progress_raises_not_found_for_a_missing_material():
-    with pytest.raises(database.NotFoundException, match=str(MISSING_ID)):
+    with pytest.raises(ExceptionGroup) as error:
         await system_db.get_reading_progress(material_id=MISSING_ID, last_days=7)
+
+    assert error.group_contains(database.NotFoundException, match=str(MISSING_ID))
 
 
 async def _complete(
@@ -386,7 +358,7 @@ async def test_activity_calendar_holds_the_active_days_of_the_53_weeks_up_to_tod
     await _note(material_id, helpers.at(helpers.day(0), 23, 59, 59))
     await _note(material_id, helpers.at(helpers.day(1), 0, 0, 0))
 
-    calendar = await system_db.get_activity_calendar()
+    calendar = await system_db.get_activity_calendar(today=helpers.TODAY)
 
     assert calendar == system_db.ActivityCalendar(
         start=CALENDAR_START,
@@ -402,7 +374,7 @@ async def test_activity_calendar_holds_the_active_days_of_the_53_weeks_up_to_tod
 
 
 async def test_activity_calendar_on_an_empty_database_has_no_days():
-    calendar = await system_db.get_activity_calendar()
+    calendar = await system_db.get_activity_calendar(today=helpers.TODAY)
 
     assert calendar == system_db.ActivityCalendar(
         start=CALENDAR_START,
@@ -552,18 +524,6 @@ async def test_outline_ready_counts_completed_not_outlined_materials_with_live_n
     assert await system_db.count_outline_ready() == 2
 
 
-EMPTY_TOTALS = system_db.ActivityTotals(total=0, active_days=0, first_day=None)
-
-
-async def test_overview_reads_on_an_empty_database_are_empty():
-    assert await system_db.get_pages_totals() == EMPTY_TOTALS
-    assert await system_db.get_notes_totals() == EMPTY_TOTALS
-    assert await system_db.list_reading_days() == []
-    assert await system_db.list_note_days() == []
-    assert await system_db.get_best_notes_month() is None
-    assert await system_db.count_outline_ready() == 0
-
-
 async def test_overview_on_an_empty_database_is_empty():
     overview = await analytics.get_overview(today=helpers.TODAY)
 
@@ -584,41 +544,6 @@ async def test_overview_on_an_empty_database_is_empty():
     )
 
 
-async def test_totals_count_everything_the_days_after_today_included():
-    await _seed_pages()
-    await _seed_notes()
-
-    assert await system_db.get_pages_totals() == system_db.ActivityTotals(
-        total=183,
-        active_days=5,
-        first_day=helpers.day(-6),
-    )
-    assert await system_db.get_notes_totals() == system_db.ActivityTotals(
-        total=6,
-        active_days=4,
-        first_day=helpers.day(-6),
-    )
-
-
-async def test_active_days_are_listed_once_each():
-    await _seed_pages()
-    await _seed_notes()
-
-    assert sorted(await system_db.list_reading_days()) == [
-        helpers.day(-6),
-        helpers.day(-5),
-        helpers.day(-3),
-        helpers.day(0),
-        helpers.day(1),
-    ]
-    assert sorted(await system_db.list_note_days()) == [
-        helpers.day(-6),
-        helpers.day(-5),
-        helpers.day(0),
-        helpers.day(1),
-    ]
-
-
 async def test_overview_folds_the_days_of_reading_and_of_notes():
     await _seed_pages()
     await _seed_notes()
@@ -636,7 +561,7 @@ async def test_overview_folds_the_days_of_reading_and_of_notes():
         # 7 tracked days hold 100, 16, 7 and 20: median 18, 4 of 7 days, 16 days left
         projected_pages=165,
         notes_this_month=5,
-        best_notes_month=system_db.MonthAmount(month=D(2024, 3, 1), amount=6),
+        best_notes_month=analytics.MonthAmount(month=D(2024, 3, 1), amount=6),
         outline_ready=0,
         total_pages=183,
         total_notes=6,
@@ -725,9 +650,9 @@ async def test_best_notes_month_is_the_earliest_of_the_equal_ones():
         await _note(material_id, added_at)
     await _note(material_id, helpers.at(D(2024, 2, 1), 12), is_deleted=True)
 
-    best_month = await system_db.get_best_notes_month()
+    overview = await analytics.get_overview(today=helpers.TODAY)
 
-    assert best_month == system_db.MonthAmount(month=D(2023, 5, 1), amount=2)
+    assert overview.best_notes_month == analytics.MonthAmount(month=D(2023, 5, 1), amount=2)
 
 
 async def _seed_density() -> None:
@@ -764,7 +689,7 @@ async def _seed_density() -> None:
 async def test_note_density_buckets_the_months_across_the_year_boundary():
     await _seed_density()
 
-    density = await system_db.get_note_density(months=4)
+    density = await system_db.get_note_density(months=4, today=helpers.TODAY)
 
     assert [month.model_dump() for month in density.months] == [
         {"month": D(2023, 12, 1), "notes": 2, "pages": 35, "notes_per_100_pages": 5.71},
@@ -777,7 +702,7 @@ async def test_note_density_buckets_the_months_across_the_year_boundary():
 async def test_note_density_by_type_leaves_out_the_rows_of_missing_materials():
     await _seed_density()
 
-    density = await system_db.get_note_density(months=4)
+    density = await system_db.get_note_density(months=4, today=helpers.TODAY)
 
     assert [item.model_dump() for item in density.by_type] == [
         {"material_type": ARTICLE, "notes": 2, "pages": 55, "notes_per_100_pages": 3.64},
@@ -788,7 +713,7 @@ async def test_note_density_by_type_leaves_out_the_rows_of_missing_materials():
 async def test_note_density_of_one_month_is_the_current_month_up_to_today():
     await _seed_density()
 
-    density = await system_db.get_note_density(months=1)
+    density = await system_db.get_note_density(months=1, today=helpers.TODAY)
 
     assert density == system_db.NoteDensity(
         months=[system_db.MonthDensity(month=D(2024, 3, 1), notes=1, pages=60)],
@@ -799,7 +724,7 @@ async def test_note_density_of_one_month_is_the_current_month_up_to_today():
 async def test_note_density_reaches_the_month_before_the_span_when_asked():
     await _seed_density()
 
-    density = await system_db.get_note_density(months=5)
+    density = await system_db.get_note_density(months=5, today=helpers.TODAY)
 
     assert density.months[0] == system_db.MonthDensity(
         month=D(2023, 11, 1),
@@ -838,17 +763,16 @@ async def test_note_density_reaches_the_month_before_the_span_when_asked():
     ],
     ids=["january", "december", "december-13-months", "january-12-months"],
 )
-async def test_note_density_months_in_january_and_december(mocker, now, months, expected):
+async def test_note_density_months_in_january_and_december(now, months, expected):
     await _seed_density()
-    mocker.patch.object(database, "utcnow", return_value=now)
 
-    density = await system_db.get_note_density(months=months)
+    density = await system_db.get_note_density(months=months, today=now.date())
 
     assert [(m.month, m.notes, m.pages) for m in density.months] == expected
 
 
 async def test_note_density_on_an_empty_database_lists_empty_months():
-    density = await system_db.get_note_density(months=2)
+    density = await system_db.get_note_density(months=2, today=helpers.TODAY)
 
     assert density == system_db.NoteDensity(
         months=[
@@ -885,7 +809,7 @@ async def _seed_knowledge() -> None:
 async def test_knowledge_growth_accumulates_from_everything_added_before_the_span():
     await _seed_knowledge()
 
-    growth = await system_db.get_knowledge_growth(last_days=3)
+    growth = await system_db.get_knowledge_growth(last_days=3, today=helpers.TODAY)
 
     assert growth == system_db.KnowledgeGrowth(
         dates=[helpers.day(-2), helpers.day(-1), helpers.day(0)],
@@ -898,7 +822,7 @@ async def test_knowledge_growth_accumulates_from_everything_added_before_the_spa
 async def test_knowledge_growth_of_one_day_is_the_total_by_the_end_of_today():
     await _seed_knowledge()
 
-    growth = await system_db.get_knowledge_growth(last_days=1)
+    growth = await system_db.get_knowledge_growth(last_days=1, today=helpers.TODAY)
 
     assert growth == system_db.KnowledgeGrowth(
         dates=[helpers.day(0)],
@@ -911,7 +835,7 @@ async def test_knowledge_growth_of_one_day_is_the_total_by_the_end_of_today():
 async def test_knowledge_growth_before_the_first_row_is_zero():
     await _seed_knowledge()
 
-    growth = await system_db.get_knowledge_growth(last_days=12)
+    growth = await system_db.get_knowledge_growth(last_days=12, today=helpers.TODAY)
 
     assert growth.dates[0] == helpers.day(-11)
     assert growth.notes == [0, 2, 2, 2, 2, 2, 2, 2, 3, 4, 4, 5]
@@ -920,7 +844,7 @@ async def test_knowledge_growth_before_the_first_row_is_zero():
 
 
 async def test_knowledge_growth_on_an_empty_database_is_all_zero():
-    growth = await system_db.get_knowledge_growth(last_days=2)
+    growth = await system_db.get_knowledge_growth(last_days=2, today=helpers.TODAY)
 
     assert growth == system_db.KnowledgeGrowth(
         dates=[helpers.day(-1), helpers.day(0)],

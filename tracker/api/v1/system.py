@@ -1,5 +1,3 @@
-import asyncio
-import datetime as dt
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks
@@ -8,10 +6,7 @@ from fastapi.params import Depends
 from tracker.backup import client as backup_client
 from tracker.common import database, workers
 from tracker.common.logger import logger
-from tracker.reading_log import (
-    db as logs_db,
-    statistics,
-)
+from tracker.reading_log import statistics
 from tracker.system import analytics, db, schemas
 
 
@@ -32,15 +27,6 @@ async def get_system_summary():
     return {"tracker_statistics": await statistics.get_tracker_statistics()}
 
 
-async def _completion_days(kind: schemas.TrendKind) -> set[dt.date]:
-    if kind is not schemas.TrendKind.reading:
-        return set()
-    return {
-        completed_at.date()
-        for completed_at in (await logs_db.get_completion_dates()).values()
-    }
-
-
 @router.get("/analytics/overview", response_model=schemas.GetOverviewResponse)
 async def get_analytics_overview():
     return await analytics.get_overview(today=database.utc_today())
@@ -48,31 +34,22 @@ async def get_analytics_overview():
 
 @router.get("/analytics/trend", response_model=schemas.GetTrendResponse)
 async def get_analytics_trend(r: Annotated[schemas.GetTrendRequest, Depends()]):
-    async with asyncio.TaskGroup() as tg:
-        stat_task = tg.create_task(
-            analytics.get_span_statistics(TREND_READERS[r.kind], span_size=r.last_days),
-        )
-        completion_days_task = tg.create_task(_completion_days(r.kind))
-    stat, completion_days = stat_task.result(), completion_days_task.result()
-
-    return {
-        "days": [
-            {
-                "date": day.date,
-                "amount": day.amount,
-                "has_completion": day.date in completion_days,
-            }
-            for day in stat.data
-        ],
-        "summary": stat,
-    }
+    return await analytics.get_trend(
+        TREND_READERS[r.kind],
+        span_size=r.last_days,
+        today=database.utc_today(),
+        marks_completions=r.kind is schemas.TrendKind.reading,
+    )
 
 
 @router.get("/analytics/total-read", response_model=schemas.GetTotalReadResponse)
 async def get_analytics_total_read(
     r: Annotated[schemas.GetTotalReadRequest, Depends()],
 ):
-    return await analytics.get_span_total_read_statistics(span_size=r.last_days)
+    return await analytics.get_span_total_read_statistics(
+        span_size=r.last_days,
+        today=database.utc_today(),
+    )
 
 
 @router.get(
@@ -98,7 +75,7 @@ async def get_analytics_outline_share():
     response_model=schemas.GetActivityCalendarResponse,
 )
 async def get_analytics_activity_calendar():
-    return await db.get_activity_calendar()
+    return await db.get_activity_calendar(today=database.utc_today())
 
 
 @router.get(
@@ -113,7 +90,7 @@ async def get_analytics_outline_candidates():
 async def get_analytics_note_density(
     r: Annotated[schemas.GetNoteDensityRequest, Depends()],
 ):
-    return await db.get_note_density(months=r.months)
+    return await db.get_note_density(months=r.months, today=database.utc_today())
 
 
 @router.get(
@@ -123,7 +100,10 @@ async def get_analytics_note_density(
 async def get_analytics_knowledge_growth(
     r: Annotated[schemas.GetKnowledgeGrowthRequest, Depends()],
 ):
-    return await db.get_knowledge_growth(last_days=r.last_days)
+    return await db.get_knowledge_growth(
+        last_days=r.last_days,
+        today=database.utc_today(),
+    )
 
 
 @router.post("/backup", response_model=schemas.BackupResponse)
