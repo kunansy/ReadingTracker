@@ -27,6 +27,12 @@ const SEARCH_MODE_LABELS: Record<SearchMode, string> = {
   semantic: "By meaning",
   hybrid: "By words and meaning",
 };
+const SEARCH_MODE_HINTS: Record<SearchMode, string> = {
+  fulltext: "The notes with the words of the query",
+  semantic: "The notes about the same thing, whatever their words are",
+  hybrid: "Both rankings fused: the notes with the words and the notes about the same thing",
+};
+const SEARCH_MODES = Object.keys(SEARCH_MODE_LABELS) as SearchMode[];
 const AUTOCOMPLETE_LIMIT = 5;
 const AUTOCOMPLETE_DEBOUNCE_MS = 250;
 
@@ -458,19 +464,21 @@ export function SearchNotesPage() {
               Autocomplete unavailable: {hintError}
             </p>
           ) : null}
-          <select
-            aria-label="Search mode"
-            className="input"
-            name="mode"
-            defaultValue={mode}
-            title="By words: the notes with the words of the query. By meaning: the notes about the same thing, whatever their words are."
-          >
-            {Object.entries(SEARCH_MODE_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
+          <fieldset className="segmented">
+            <legend className="visually-hidden">Search mode</legend>
+            {SEARCH_MODES.map((value) => (
+              <label key={value} className="segmented__option" title={SEARCH_MODE_HINTS[value]}>
+                <input
+                  type="radio"
+                  className="visually-hidden"
+                  name="mode"
+                  value={value}
+                  defaultChecked={value === mode}
+                />
+                {SEARCH_MODE_LABELS[value]}
+              </label>
             ))}
-          </select>
+          </fieldset>
           <input
             aria-label="Tags"
             className="input"
