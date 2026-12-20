@@ -775,6 +775,7 @@ div.note-root-page {
     box-shadow: var(--shadow-ring);
 }
 .segmented__option {
+    margin: 0;
     min-width: var(--tap-min);
     min-height: var(--tap-min);
     padding: 0 var(--space-sm);
