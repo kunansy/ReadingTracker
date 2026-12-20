@@ -103,25 +103,25 @@ class TestGetPossibleLinks:
     async def test_links_keep_the_database_order(self, fake_session):
         fake_session([build_note(3, tags={"a"}), build_note(1, tags={"a", "b"})])
 
-        links = await db.get_possible_links(note_id(99), {"a", "b"}, limit=20)
+        links = await db.get_possible_links({"a", "b"}, exclude_ids=[note_id(99)], limit=20)
 
         assert [link.note_number for link in links] == [3, 1]
 
     async def test_no_rows_give_no_links(self, fake_session):
         fake_session([])
 
-        assert await db.get_possible_links(note_id(99), {"a"}, limit=20) == []
+        assert await db.get_possible_links({"a"}, exclude_ids=[note_id(99)], limit=20) == []
 
     async def test_empty_note_tags_give_no_links_without_a_query(self, fake_session):
         session = fake_session([build_note(1, tags={"a"})])
 
-        assert await db.get_possible_links(note_id(99), set(), limit=20) == []
+        assert await db.get_possible_links(set(), exclude_ids=[note_id(99)], limit=20) == []
         assert session.statements == []
 
     async def test_statement_ranks_by_shared_tags_in_the_database(self, fake_session):
         session = fake_session([])
 
-        await db.get_possible_links(note_id(99), {"b", "a"}, limit=7)
+        await db.get_possible_links({"b", "a"}, exclude_ids=[note_id(99)], limit=7)
 
         compiled = _compile(session.statements[0])
         sql = " ".join(str(compiled).split())
@@ -129,14 +129,18 @@ class TestGetPossibleLinks:
             "FROM notes JOIN LATERAL jsonb_array_elements_text(notes.tags) AS tag ON true"
         ) in sql
         assert (
-            "WHERE NOT notes.is_deleted AND notes.note_id != %(note_id_1)s::UUID "
-            "AND tag.value = ANY (%(tags)s::TEXT[])"
+            "WHERE NOT notes.is_deleted AND (notes.note_id NOT IN "
+            "(__[POSTCOMPILE_note_id_1])) AND tag.value = ANY (%(tags)s::TEXT[])"
         ) in sql
         assert (
             "GROUP BY notes.note_id ORDER BY count(*) DESC, notes.note_number "
             "LIMIT %(param_1)s::INTEGER"
         ) in sql
-        assert compiled.params == {"note_id_1": note_id(99), "tags": ["a", "b"], "param_1": 7}
+        assert compiled.params == {
+            "note_id_1": [note_id(99)],
+            "tags": ["a", "b"],
+            "param_1": 7,
+        }
         assert str(note_id(99)) not in sql
 
 

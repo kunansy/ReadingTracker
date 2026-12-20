@@ -108,7 +108,10 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         note_id: UUID,
         limit: PossibleLinksLimit = 20,
     ) -> dict[str, Any]:
-        """List the notes sharing tags with a note, the most shared tags first."""
+        """List the notes sharing tags with a note, the most shared tags first.
+
+        The note it already links to is left out.
+        """
         return await api.get(
             "/notes/possible-links",
             params={"note_id": str(note_id), "limit": limit},
@@ -123,7 +126,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         """List the notes closest to a note by meaning, the closest first.
 
         They may share no tag and no word with the note: use it to find the notes
-        about the same thing, for example the ones worth linking.
+        about the same thing, for example the ones worth linking. The note it
+        already links to is left out.
         """
         return await api.get(
             "/notes/similar",

@@ -448,13 +448,13 @@ async def _get_material_tags(material_id: str | UUID) -> list[str]:
 
 
 async def get_possible_links(
-    note_id: UUID,
     note_tags: set[str],
     *,
+    exclude_ids: Collection[UUID],
     limit: int,
 ) -> list[Note]:
-    """Get the notes sharing tags with the given one, the most shared tags first."""
-    logger.debug("Getting possible links for note=%s, tags=%s", note_id, note_tags)
+    """Get the notes sharing the tags, the most shared tags first."""
+    logger.debug("Getting possible links for tags=%s, without=%s", note_tags, exclude_ids)
     if not note_tags:
         return []
 
@@ -467,7 +467,7 @@ async def get_possible_links(
         sa.select(models.Notes)
         .select_from(models.Notes.join(tag, sa.true()))
         .where(~models.Notes.c.is_deleted)
-        .where(models.Notes.c.note_id != note_id)
+        .where(models.Notes.c.note_id.not_in(exclude_ids))
         .where(
             tag.c.value
             == sa.any_(sa.bindparam("tags", sorted(note_tags), type_=ARRAY(Text))),

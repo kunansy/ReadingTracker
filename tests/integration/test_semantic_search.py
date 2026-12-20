@@ -191,6 +191,17 @@ async def test_the_most_similar_note_is_not_the_note_itself(notes):
     assert [note.note_id for note in similar] == [notes["sleep"]]
 
 
+async def test_similar_notes_leave_out_a_skipped_note_and_keep_the_limit(notes):
+    similar = await manticoresearch.similar(
+        notes["repetition"], limit=2, skip_ids=[notes["sleep"]]
+    )
+
+    found = [note.note_id for note in similar]
+    assert notes["sleep"] not in found
+    assert notes["repetition"] not in found
+    assert len(found) == 2
+
+
 async def test_similar_notes_leave_out_a_deleted_note(notes):
     await notes_db.delete_note(note_id=notes["sleep"])
     await search.sync_notes(notes["sleep"])
