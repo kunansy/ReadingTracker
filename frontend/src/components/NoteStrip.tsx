@@ -3,6 +3,19 @@ import { Link } from "react-router-dom";
 
 import { parseMarkdown } from "../utils/parseMarkdown";
 
+interface LabelledNote {
+  title: string | null;
+  materialId: string;
+  chapter?: string;
+}
+
+/** «title», else «material title», else «Note»; with the chapter when there is one. */
+export function noteLabel(note: LabelledNote, titles: Record<string, string>): string {
+  const name = note.title || (titles[note.materialId] ?? "Note");
+  const chapter = note.chapter ? `, chapter ${note.chapter}` : "";
+  return `«${name}»${chapter}`;
+}
+
 export interface NoteStripItem {
   noteId: string;
   label: string;
