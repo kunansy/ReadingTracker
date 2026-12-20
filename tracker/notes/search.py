@@ -76,13 +76,13 @@ async def reconcile(*, clock: Callable[[], float] = time.monotonic) -> Reconcile
         len(batches),
     )
 
-    copied: list[ReconcileReport] = []
+    upserted = deleted = 0
     for number, batch in enumerate(batches, start=1):
-        copied.append(await _copy_notes(batch))
+        copied = await _copy_notes(batch)
+        upserted += copied.upserted
+        deleted += copied.deleted
         logger.info("Copied batch %s of %s", number, len(batches))
 
-    upserted = sum(batch.upserted for batch in copied)
-    deleted = sum(batch.deleted for batch in copied)
     report = ReconcileReport(upserted=upserted, deleted=deleted)
     logger.info(
         "The search is reconciled: %s notes upserted, %s deleted in %.1f s",
