@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import type { GetReadingProgressResponse } from "../../../../api/schema";
 import { BarChart } from "../../../../charts/BarChart";
 import { DataTable } from "../../../../charts/DataTable";
-import { formatDay, formatFullDay, formatNumber } from "../../../../charts/format";
+import { formatDay, formatFullDay, formatNumber, wholePercent } from "../../../../charts/format";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../../../components/Combobox";
 import {
   NO_TITLES,
@@ -15,12 +15,10 @@ import { useReadingProgress } from "../../../../system/queries";
 import type { SlideProps } from "../slides";
 import { SlideQuery, Stats, Takeaway } from "./SlideParts";
 
-const PERCENT = 100;
-
 function ProgressChart({ progress }: { progress: GetReadingProgressResponse }) {
   const done = progress.days[progress.days.length - 1]?.total ?? 0;
   const left = Math.max(0, progress.pages - done);
-  const percent = progress.pages ? Math.round((done / progress.pages) * PERCENT) : 0;
+  const percent = wholePercent(done, progress.pages);
 
   if (progress.days.length === 0) {
     return (
@@ -73,11 +71,15 @@ export function ReadingProgressSlide({ lastDays }: SlideProps) {
   const readingNow = useMaterialReadingNow();
   const titlesQuery = useReadMaterialTitles();
 
+  const titles = titlesQuery.data?.items ?? NO_TITLES;
+
   const chosen = (searchParams.get("material_id") ?? "").trim();
-  const materialId = chosen || readingNow.data?.material_id || "";
+  // The address is anyone's to type: its material counts only once the tracker is seen to know it.
+  const isChecking = chosen !== "" && titlesQuery.isPending;
+  const known = Object.hasOwn(titles, chosen) ? chosen : "";
+  const materialId = isChecking ? "" : known || readingNow.data?.material_id || "";
   const query = useReadingProgress(materialId, lastDays);
 
-  const titles = titlesQuery.data?.items ?? NO_TITLES;
   const options = useMemo(
     () => Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? "")),
     [titles],
@@ -114,7 +116,7 @@ export function ReadingProgressSlide({ lastDays }: SlideProps) {
 
       {materialId ? (
         <SlideQuery query={query}>{(progress) => <ProgressChart progress={progress} />}</SlideQuery>
-      ) : readingNow.isPending ? (
+      ) : isChecking || readingNow.isPending ? (
         <p className="slide__loading" role="status">
           Loading the material…
         </p>

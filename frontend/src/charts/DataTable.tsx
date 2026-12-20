@@ -22,8 +22,9 @@ export function DataTable({ caption, columns, rows }: DataTableProps) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row[0]}>
+            {rows.map((row, rowIndex) => (
+              // Rows are never reordered, and two of them may start with the same cell.
+              <tr key={rowIndex}>
                 {row.map((cell, index) =>
                   index === 0 ? (
                     <th key={columns[index]} scope="row">

@@ -45,7 +45,9 @@ function monthly(days: readonly TrendDay[]): Bar[] {
   const months = new Map<string, TrendDay[]>();
   for (const day of days) {
     const month = day.date.slice(0, 7);
-    months.set(month, [...(months.get(month) ?? []), day]);
+    const chunk = months.get(month);
+    if (chunk) chunk.push(day);
+    else months.set(month, [day]);
   }
   return [...months.entries()].map(([month, chunk]) => ({
     key: month,

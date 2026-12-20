@@ -121,13 +121,56 @@ describe("Heatmap", () => {
     fireEvent.focus(chart);
     expect(tooltip()).toBe("Dec 19, 202640 pages2 notes");
 
-    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    fireEvent.keyDown(chart, { key: "ArrowUp" });
     expect(tooltip()).toBe("Dec 18, 202610 pages");
 
-    fireEvent.pointerEnter(container.querySelectorAll("rect.heatmap-cell")[0] as Element);
+    fireEvent.pointerOver(container.querySelectorAll("rect.heatmap-cell")[0] as Element);
     expect(tooltip()).toBe("Nov 23, 20260 pages1 note");
+
+    fireEvent.pointerDown(container.querySelectorAll("rect.heatmap-cell")[26] as Element);
+    expect(tooltip()).toBe("Dec 19, 202640 pages2 notes");
+
+    fireEvent.pointerOver(container.querySelector("text.chart-tick") as Element);
+    expect(tooltip()).toBe("Dec 19, 202640 pages2 notes");
 
     fireEvent.pointerLeave(chart);
     expect(tooltip()).toBeUndefined();
+  });
+
+  test("left and right walk by a week, up and down by a day", () => {
+    const { chart } = renderHeatmap();
+    const day = () => chart.getAttribute("aria-valuetext")?.split(":")[0];
+
+    fireEvent.focus(chart);
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(day()).toBe("Dec 12, 2026");
+
+    fireEvent.keyDown(chart, { key: "ArrowUp" });
+    expect(day()).toBe("Dec 11, 2026");
+
+    fireEvent.keyDown(chart, { key: "ArrowDown" });
+    fireEvent.keyDown(chart, { key: "ArrowRight" });
+    expect(day()).toBe("Dec 19, 2026");
+
+    fireEvent.keyDown(chart, { key: "ArrowLeft", altKey: true });
+    expect(day()).toBe("Dec 19, 2026");
+  });
+
+  test("a touch the browser takes over for a scroll leaves no tooltip", () => {
+    const { container, chart } = renderHeatmap();
+
+    fireEvent.pointerDown(container.querySelectorAll("rect.heatmap-cell")[0] as Element);
+    fireEvent.pointerCancel(chart, { pointerType: "touch" });
+
+    expect(container.querySelector(".chart-tooltip")).toBeNull();
+  });
+
+  test("a year without a readable border draws no cells", () => {
+    const { container } = render(
+      <Heatmap start="soon" stop="2026-12-19" days={DAYS} ariaLabel="Activity" />,
+    );
+
+    expect(container.querySelectorAll("rect.heatmap-cell")).toHaveLength(0);
+    expect(screen.getByRole("img", { name: "Activity" })).toBeTruthy();
   });
 });

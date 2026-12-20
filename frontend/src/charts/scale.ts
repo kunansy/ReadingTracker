@@ -9,7 +9,7 @@ export interface Scale {
 
 /** Round ticks from 0 up to the first one that is not below `max`. */
 export function niceTicks(max: number, count: number = DEFAULT_TICK_COUNT): number[] {
-  if (max <= 0) {
+  if (!Number.isFinite(max) || max <= 0) {
     return [0, 1];
   }
   const rawStep = max / count;

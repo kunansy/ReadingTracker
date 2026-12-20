@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import type { GetOverviewResponse } from "../../../api/schema";
@@ -105,11 +105,25 @@ interface OverviewProps {
   chartsId: string;
 }
 
-function OverviewBody({ overview, chartsId }: OverviewProps & { overview: GetOverviewResponse }) {
+/** The only part of the overview that follows the address: it keeps the rest of it in its link. */
+function CandidatesLink({ chartsId }: OverviewProps) {
   const [searchParams] = useSearchParams();
-  const monthNote = notesMonth(overview);
   const candidates = new URLSearchParams(searchParams);
   candidates.set("chart", "almost-outlined");
+
+  return (
+    <Link
+      to={`?${candidates.toString()}`}
+      replace
+      onClick={() => document.getElementById(chartsId)?.scrollIntoView({ block: "start" })}
+    >
+      See them
+    </Link>
+  );
+}
+
+function OverviewBody({ overview, chartsId }: OverviewProps & { overview: GetOverviewResponse }) {
+  const monthNote = notesMonth(overview);
 
   return (
     <>
@@ -142,13 +156,7 @@ function OverviewBody({ overview, chartsId }: OverviewProps & { overview: GetOve
           <li>
             {plural(overview.outline_ready, "finished material")} already{" "}
             {overview.outline_ready === 1 ? "has" : "have"} notes: an outline is one step away.{" "}
-            <Link
-              to={`?${candidates.toString()}`}
-              replace
-              onClick={() => document.getElementById(chartsId)?.scrollIntoView({ block: "start" })}
-            >
-              See them
-            </Link>
+            <CandidatesLink chartsId={chartsId} />
           </li>
         ) : null}
         {monthNote ? <li>{monthNote}</li> : null}
@@ -168,7 +176,8 @@ function OverviewBody({ overview, chartsId }: OverviewProps & { overview: GetOve
   );
 }
 
-export function Overview({ chartsId }: OverviewProps) {
+// Memoized: the page renders again on every change of the address, the overview does not depend on.
+export const Overview = memo(function Overview({ chartsId }: OverviewProps) {
   const query = useOverview();
 
   return (
@@ -186,4 +195,4 @@ export function Overview({ chartsId }: OverviewProps) {
       <AllTimeTotals />
     </section>
   );
-}
+});

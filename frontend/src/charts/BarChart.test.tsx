@@ -172,14 +172,25 @@ describe("BarChart", () => {
     expect(tooltip()).toBeNull();
   });
 
-  test("an empty chart has nothing to walk", () => {
-    const { chart, tooltip } = renderChart([]);
+  test("an empty chart is a picture with nothing to walk", () => {
+    const { container } = render(<BarChart bars={[]} unit="pages" ariaLabel="Pages per day" />);
+    const chart = screen.getByRole("img", { name: "Pages per day" });
 
     fireEvent.focus(chart);
     fireEvent.keyDown(chart, { key: "ArrowLeft" });
 
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(container.querySelector(".chart-tooltip")).toBeNull();
+    expect(chart.hasAttribute("tabindex")).toBe(false);
+    expect(chart.hasAttribute("aria-valuenow")).toBe(false);
+  });
+
+  test("a touch the browser takes over for a scroll leaves no tooltip", () => {
+    const { container, chart, tooltip } = renderChart(bars([10, 20]));
+
+    fireEvent.pointerDown(container.querySelectorAll("rect.chart-hit")[0] as Element);
+    fireEvent.pointerCancel(chart, { pointerType: "touch" });
+
     expect(tooltip()).toBeNull();
-    expect(chart.getAttribute("aria-valuetext")).toBe("");
-    expect(chart.getAttribute("aria-valuemax")).toBe("0");
   });
 });

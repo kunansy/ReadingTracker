@@ -49,6 +49,11 @@
     fill: transparent;
 }
 
+/* The line and its label lie over the bars: a pointer on them still reaches the bar below. */
+.chart-reference,
+.chart-reference-label {
+    pointer-events: none;
+}
 .chart-reference {
     stroke: var(--color-muted-text);
     stroke-width: 1.5;
@@ -65,6 +70,22 @@
     stroke-width: 2;
     stroke-linejoin: round;
     stroke-linecap: round;
+}
+/* Colour is not the only thing that tells the lines apart. */
+.chart-series-2 .chart-line {
+    stroke-dasharray: 7 5;
+}
+.chart-series-3 .chart-line {
+    stroke-dasharray: 1 5;
+}
+.chart-series-4 .chart-line {
+    stroke-dasharray: 10 4 1 4;
+}
+.chart-series-5 .chart-line {
+    stroke-dasharray: 10 4 1 4 1 4;
+}
+.chart-sample {
+    flex: none;
 }
 .chart-dot {
     fill: currentColor;

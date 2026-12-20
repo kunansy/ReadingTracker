@@ -61,7 +61,7 @@ function TotalReadChart({ data }: { data: GetTotalReadResponse }) {
       <Takeaway>
         {leader
           ? `${TYPE_PLURAL[leader.materialType]} grew the most: +${formatNumber(leader.growth)} ${itemsLabelLower(leader.materialType)} in ${data.dates.length} days.`
-          : "Every line here only goes up. The next session moves one."}
+          : `The lines stayed level for these ${data.dates.length} days. The next session moves one up.`}
       </Takeaway>
 
       <div className="segmented" role="group" aria-label="What the lines show">

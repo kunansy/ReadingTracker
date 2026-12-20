@@ -16,6 +16,10 @@ describe("niceTicks", () => {
     expect(niceTicks(max)).toEqual(ticks);
   });
 
+  test.each([Infinity, -Infinity, NaN])("%d has no ticks of its own", (max) => {
+    expect(niceTicks(max)).toEqual([0, 1]);
+  });
+
   test("never ends below the maximum", () => {
     for (const max of [1, 9, 11, 49, 51, 99, 101, 12_345]) {
       expect(niceTicks(max).at(-1)).toBeGreaterThanOrEqual(max);

@@ -6,10 +6,14 @@ interface SlideQueryProps<T> {
   children: (data: T) => ReactNode;
 }
 
-/** The loading and error states every slide shares. */
+/** The loading and error states every slide shares; data of another period is marked as busy. */
 export function SlideQuery<T>({ query, children }: SlideQueryProps<T>) {
   if (query.data !== undefined) {
-    return <>{children(query.data)}</>;
+    return (
+      <div className="slide__body" aria-busy={query.isPlaceholderData}>
+        {children(query.data)}
+      </div>
+    );
   }
   if (query.error) {
     return (

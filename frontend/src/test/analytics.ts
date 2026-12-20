@@ -3,8 +3,8 @@ import type {
   GetTrendResponse,
   SpanStatsResponse,
   TrendDay,
-} from "../../../api/schema";
-import { addDays } from "../../../charts/format";
+} from "../api/schema";
+import { addDays } from "../charts/format";
 
 export const TODAY = "2026-12-19";
 export const ANALYTICS = "/api/v1/system/analytics";
