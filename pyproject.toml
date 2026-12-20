@@ -144,7 +144,6 @@ environs = "~15.3.0"
 asyncpg = "~0.32.0"
 fastapi = "~0.168.0"
 uvloop = "~0.24.0"
-matplotlib = "~3.11.2"
 orjson = "~3.13.0"
 gunicorn = { version = "~27.0.1", extras = ["fast"] }
 aiomysql = "~0.3.2"

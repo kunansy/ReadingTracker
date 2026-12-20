@@ -1,16 +1,12 @@
 import datetime
-from contextlib import asynccontextmanager
-from uuid import UUID
 
 import pytest
-import sqlalchemy.exc
-from sqlalchemy.dialects import postgresql
+from pydantic import ValidationError
 
 from tests.unit.system.conftest import build_statistics
 from tracker.common import database
 from tracker.models import enums
-from tracker.reading_log import db as logs_db
-from tracker.system import schemas, trends
+from tracker.system import trends
 
 
 D = datetime.date
@@ -99,7 +95,7 @@ class TestGetSpanStatisticsWrappers:
 
 @pytest.mark.usefixtures("frozen_clock")
 async def test_get_span_total_read_statistics_passes_the_span(mocker):
-    total_read = {TODAY: 10}
+    total_read = trends.TotalRead(dates=[TODAY], series={enums.MaterialTypesEnum.book: [10]})
     calculate = mocker.patch.object(
         trends,
         "_calculate_span_total_read",
@@ -112,86 +108,29 @@ async def test_get_span_total_read_statistics_passes_the_span(mocker):
     calculate.assert_awaited_once_with(span=WEEK)
 
 
-class TestCalculateSpanTotalRead:
-    SPAN = trends.TimeSpan(start=D(2024, 1, 2), stop=D(2024, 1, 5), span_size=4)
+@pytest.mark.usefixtures("frozen_clock")
+async def test_get_span_total_read_statistics_rejects_a_zero_span_before_any_query(mocker):
+    calculate = mocker.patch.object(trends, "_calculate_span_total_read", mocker.AsyncMock())
 
-    @pytest.fixture
-    def logs(self, mocker):
-        def install(records: list[tuple[datetime.date, int]], *, sum_before: int):
-            list_records = mocker.patch.object(
-                logs_db,
-                "list_log_records",
-                mocker.AsyncMock(
-                    return_value=[
-                        logs_db.LogRecord(date=date, count=count, material_id=UUID(int=1))
-                        for date, count in records
-                    ],
-                ),
-            )
-            records_sum = mocker.patch.object(
-                logs_db,
-                "records_sum",
-                mocker.AsyncMock(return_value=sum_before),
-            )
-            return list_records, records_sum
+    with pytest.raises(trends.TrendException):
+        await trends.get_span_total_read_statistics(span_size=0)
 
-        return install
+    calculate.assert_not_awaited()
 
-    async def test_running_sum_starts_from_pages_read_before_the_span(self, logs):
-        list_records, records_sum = logs(
-            [(D(2024, 1, 2), 10), (D(2024, 1, 4), 5)],
-            sum_before=100,
-        )
 
-        result = await trends._calculate_span_total_read(span=self.SPAN)
+class TestTotalRead:
+    def test_series_are_keyed_by_the_material_type(self):
+        total_read = trends.TotalRead(dates=[TODAY], series={"book": [10], "article": [3]})
 
-        assert result == {
-            D(2024, 1, 2): 110,
-            D(2024, 1, 3): 110,
-            D(2024, 1, 4): 115,
-            D(2024, 1, 5): 115,
+        assert total_read.series == {
+            enums.MaterialTypesEnum.book: [10],
+            enums.MaterialTypesEnum.article: [3],
         }
-        list_records.assert_awaited_once_with(from_date=D(2024, 1, 2), to_date=D(2024, 1, 5))
-        records_sum.assert_awaited_once_with(to_date=D(2024, 1, 1))
+        assert total_read.model_dump(mode="json") == {
+            "dates": ["2024-01-07"],
+            "series": {"book": [10], "article": [3]},
+        }
 
-    async def test_records_of_one_day_are_summed(self, logs):
-        logs([(D(2024, 1, 3), 1), (D(2024, 1, 3), 2), (D(2024, 1, 3), 3)], sum_before=0)
-
-        result = await trends._calculate_span_total_read(span=self.SPAN)
-
-        assert list(result.values()) == [0, 6, 6, 6]
-
-    async def test_no_records_keep_the_sum_before(self, logs):
-        logs([], sum_before=42)
-
-        result = await trends._calculate_span_total_read(span=self.SPAN)
-
-        assert result == dict.fromkeys(self.SPAN.iter(), 42)
-
-    async def test_nothing_read_at_all_gives_zeros(self, logs):
-        logs([], sum_before=0)
-
-        result = await trends._calculate_span_total_read(span=self.SPAN)
-
-        assert list(result.values()) == [0, 0, 0, 0]
-
-    async def test_records_outside_the_span_are_ignored(self, logs):
-        logs([(D(2024, 1, 1), 50), (D(2024, 1, 6), 50), (D(2024, 1, 5), 1)], sum_before=0)
-
-        result = await trends._calculate_span_total_read(span=self.SPAN)
-
-        assert list(result.values()) == [0, 0, 0, 1]
-
-    async def test_one_day_span(self, logs):
-        logs([(D(2024, 1, 2), 3)], sum_before=7)
-        span = trends.TimeSpan(start=D(2024, 1, 2), stop=D(2024, 1, 2), span_size=1)
-
-        assert await trends._calculate_span_total_read(span=span) == {D(2024, 1, 2): 10}
-
-
-
-
-
-
-
-
+    def test_unknown_material_type_is_rejected(self):
+        with pytest.raises(ValidationError, match="series"):
+            trends.TotalRead(dates=[TODAY], series={"podcast": [1]})

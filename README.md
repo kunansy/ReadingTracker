@@ -21,10 +21,7 @@
     - [Show the note](#show-the-note)
     - [Edit the note](#edit-the-note)
   - [System](#system)
-    - [Material reading graphic](#material-reading-graphic)
-    - [Tracker statistics](#tracker-statistics)
-    - [Read pages statistics](#read-pages-statistics)
-    - [Inserted notes statistics](#inserted-notes-statistics)
+    - [Analytics](#analytics)
 
 ## What is this?
 ReadingTracker helps you manage your reading workflow:
@@ -374,26 +371,36 @@ Tag and link lists can be scrolled left/right.
 ![Edit note](docs/edit_note.png)
 
 ## System
-This page includes charts and system tools (including backup/restore via the fastbackup service).
+This page includes the analytics and system tools (including backup/restore via the fastbackup service).
 
-All charts show statistics for the selected time span (a week by default).
+### Analytics
+The analytics show what was done and the next step, never what was missed: there are no empty days,
+minimums or lost pages on the page.
+
+The overview on top is always loaded: the reading and the notes streaks, today, the current month and
+the next steps — a note that starts or extends a streak, the finished materials that already have notes,
+the best month for notes, and the pages the rest of the month brings at the usual pace
+(the median of an active day × the share of active days in the last 30 days × the days left).
+The all-time totals are loaded when they are opened.
+
+The charts are grouped, and a group is a carousel: flip it with a swipe, the arrows, the tabs or the
+arrow keys. Only the chart on screen is requested; the next one is requested when it is flipped to.
+The chart and the period (a week, a month, a quarter, a year) are kept in the address, so a chart can
+be linked to.
+
 ![System](docs/system.png)
 
-### Material reading graphic
-How the material was read over time:
-![Reading material graphic](docs/reading_material.png)
+| Group | Chart | What it shows |
+|---|---|---|
+| Reading | Pages per day | Bars by day (by week or month on a long span), the typical day, the days a material was completed on |
+| Reading | Total read by type | A line for every material type: the growth in the period, or the all-time total on a logarithmic scale |
+| Reading | Reading progress | The total completed of one material by day against its size |
+| Reading | Activity calendar | The last year by weeks: the more pages, the darker the day; a dot marks a day with a note |
+| Notes | Notes per day | Bars by day |
+| Notes | Knowledge base growth | Notes, linked notes and cards added in the period |
+| Notes | Notes per 100 pages | By month, the best month marked, and by material type |
+| Notes | Almost outlined | Finished materials without an outline, the ones with notes first, with a link to add a note |
+| Materials | Completed, Repeated, Outlined | Bars by day |
+| Materials | Outline share | The outlined share of the completed materials, by type |
 
-### Tracker statistics
-![Tracker statistics](docs/tracker_statistics.png)
-
-### Read pages statistics
-Read pages statistics for the selected time span.
-
-* `Would be total` — how many pages would be read if there were no empty days;
-* A day when a material was completed is marked in green.
-![Read pages](docs/read_pages.png)
-
-### Inserted notes statistics
-Inserted notes statistics for the selected time span.
-
-![Inserted notes](docs/inserted_notes.png)
+Every chart can be read with the keyboard and opened as a table.

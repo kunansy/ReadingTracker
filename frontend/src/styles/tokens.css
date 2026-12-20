@@ -53,6 +53,21 @@
     --color-warning-border: light-dark(#ffeaa7, #6b5a1e);
     --color-mark-surface: light-dark(#fcf8e3, #57481a);
 
+    /* Chart series: a fixed order checked for colour-blind separation on both surfaces. */
+    --chart-series-1: light-dark(#257de0, #338ced);
+    --chart-series-2: light-dark(#f47230, #e76624);
+    --chart-series-3: light-dark(#00b894, #00a888);
+    --chart-series-4: light-dark(#f2a600, #d28e05);
+    --chart-series-5: light-dark(#ee7fac, #e24d8b);
+    --chart-highlight: light-dark(#008a17, #0aac23);
+    --chart-grid: light-dark(#e6e6e6, #2a2e32);
+    /* One hue from "nothing" to "a lot": the heatmap levels. */
+    --chart-level-0: light-dark(#eef0f2, #1c1f22);
+    --chart-level-1: light-dark(#b6d5f8, #0e3d7e);
+    --chart-level-2: light-dark(#6aabf1, #1757ac);
+    --chart-level-3: light-dark(#257de0, #2370cd);
+    --chart-level-4: light-dark(#0f4a96, #6aabf1);
+
     --font-body: Roboto, "Open Sans", sans-serif;
     --font-mono:
         ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;

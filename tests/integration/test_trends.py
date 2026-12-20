@@ -1,17 +1,14 @@
-import base64
 import datetime
 import uuid
 from decimal import Decimal
 
 import pytest
-from matplotlib.axes import Axes
 
 from tests.integration import factories, helpers
-from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
 from tracker.models import enums, models
 from tracker.notes import db as notes_db
-from tracker.system import schemas, trends
+from tracker.system import trends
 
 
 SPAN_SIZE = 7
@@ -177,12 +174,15 @@ async def test_repeated_materials_statistics_count_repeats_per_day_inside_the_sp
 async def _outlined_material(
     *note_dates: datetime.datetime,
     is_outlined: bool = True,
+    deleted: list[datetime.datetime] | None = None,
 ) -> None:
     material_id = await factories.insert_material()
     if is_outlined:
         await materials_db.outline_material(material_id=material_id)
     for added_at in note_dates:
         await _note(material_id, added_at)
+    for added_at in deleted or []:
+        await notes_db.delete_note(note_id=await _note(material_id, added_at))
 
 
 async def _seed_outlined_materials() -> None:
@@ -194,9 +194,15 @@ async def _seed_outlined_materials() -> None:
     await _outlined_material(helpers.at(DAY_BEFORE, 23, 59, 59))
     await _outlined_material(helpers.at(helpers.day(-3)), is_outlined=False)
     await _outlined_material()
+    # a deleted note neither counts the material nor moves its day
+    await _outlined_material(deleted=[helpers.at(helpers.day(-4))])
+    await _outlined_material(
+        helpers.at(helpers.day(-5), 3),
+        deleted=[helpers.at(helpers.day(-1))],
+    )
 
 
-OUTLINED_IN_SPAN = {FIRST_DAY: 1, helpers.day(-5): 2, LAST_DAY: 1}
+OUTLINED_IN_SPAN = {FIRST_DAY: 1, helpers.day(-5): 3, LAST_DAY: 1}
 
 
 async def test_outlined_materials_statistics_use_the_last_note_inside_the_span():
@@ -249,26 +255,98 @@ async def test_span_statistics_ignore_rows_outside_the_span(calculate):
 
 
 
-async def test_span_total_read_accumulates_from_everything_read_before_the_span():
+SPAN_DATES = [helpers.day(offset) for offset in range(-6, 1)]
+BOOK = enums.MaterialTypesEnum.book
+ARTICLE = enums.MaterialTypesEnum.article
+COURSE = enums.MaterialTypesEnum.course
+
+
+async def test_span_total_read_accumulates_per_type_from_everything_read_before_the_span():
     await _seed_reading_log()
 
     total = await trends._calculate_span_total_read(span=SPAN)
 
-    assert total == {
-        helpers.day(-6): 1010,
-        helpers.day(-5): 1010,
-        helpers.day(-4): 1010,
-        helpers.day(-3): 1035,
-        helpers.day(-2): 1035,
-        helpers.day(-1): 1035,
-        helpers.day(0): 1042,
-    }
+    assert total == trends.TotalRead(
+        dates=SPAN_DATES,
+        series={
+            ARTICLE: [0, 0, 0, 5, 5, 5, 12],
+            BOOK: [1010, 1010, 1010, 1030, 1030, 1030, 1030],
+        },
+    )
+    assert list(total.series) == [ARTICLE, BOOK]
 
 
-async def test_span_total_read_on_an_empty_database_is_zero_for_every_day():
+async def test_span_total_read_sums_materials_of_one_type_and_records_of_one_day():
+    first = await factories.start_material(material_type=BOOK)
+    second = await factories.start_material(material_type=BOOK)
+    for material_id, date, count in [
+        (first, helpers.day(-20), 100),
+        (second, DAY_BEFORE, 200),
+        (first, FIRST_DAY, 1),
+        (second, FIRST_DAY, 2),
+        (second, helpers.day(-1), 4),
+        (first, LAST_DAY, 8),
+    ]:
+        await _log(material_id, date, count)
+
     total = await trends._calculate_span_total_read(span=SPAN)
 
-    assert total == {helpers.day(offset): 0 for offset in range(-6, 1)}
+    assert total.series == {BOOK: [303, 303, 303, 303, 303, 307, 315]}
+
+
+async def test_span_total_read_keeps_a_type_read_only_before_the_span():
+    course = await factories.start_material(material_type=COURSE)
+    await _log(course, DAY_BEFORE, 40)
+
+    total = await trends._calculate_span_total_read(span=SPAN)
+
+    assert total.series == {COURSE: [40] * 7}
+
+
+async def test_span_total_read_omits_types_read_only_after_the_span_or_never():
+    book = await factories.start_material(material_type=BOOK)
+    await factories.start_material(material_type=ARTICLE)
+    await _log(book, DAY_AFTER, 40)
+
+    total = await trends._calculate_span_total_read(span=SPAN)
+
+    assert total == trends.TotalRead(dates=SPAN_DATES, series={})
+
+
+async def test_span_total_read_omits_a_type_with_only_zero_counts():
+    book = await factories.start_material(material_type=BOOK)
+    await _log(book, FIRST_DAY, 0)
+
+    total = await trends._calculate_span_total_read(span=SPAN)
+
+    assert total.series == {}
+
+
+async def test_span_total_read_skips_logs_of_a_missing_material():
+    book = await factories.start_material(material_type=BOOK)
+    await _log(book, LAST_DAY, 3)
+    await _log(uuid.uuid4(), LAST_DAY, 500)
+
+    total = await trends._calculate_span_total_read(span=ONE_DAY_SPAN)
+
+    assert total == trends.TotalRead(dates=[LAST_DAY], series={BOOK: [3]})
+
+
+async def test_span_total_read_of_a_one_day_span():
+    await _seed_reading_log()
+
+    total = await trends._calculate_span_total_read(span=ONE_DAY_SPAN)
+
+    assert total == trends.TotalRead(
+        dates=[LAST_DAY],
+        series={ARTICLE: [12], BOOK: [1030]},
+    )
+
+
+async def test_span_total_read_on_an_empty_database_has_no_series():
+    total = await trends._calculate_span_total_read(span=SPAN)
+
+    assert total == trends.TotalRead(dates=SPAN_DATES, series={})
 
 
 WRAPPERS = {
@@ -303,7 +381,7 @@ async def test_get_span_statistics_cover_the_days_up_to_today(name):
     assert stat.data == _days(expected)
     assert (stat.start, stat.stop) == (FIRST_DAY, LAST_DAY)
     assert stat.total == sum(expected.values())
-    assert stat.zero_days == SPAN_SIZE - len(expected)
+    assert stat.active_days == len(expected)
 
 
 @pytest.mark.parametrize("name", WRAPPERS)
@@ -325,12 +403,9 @@ async def test_get_span_statistics_on_an_empty_database_are_all_zero(name):
     assert stat.data == _days({}, size=3)
     assert stat.total == 0
     assert stat.mean == Decimal("0.00")
-    assert stat.zero_days == 3
-    assert (
-        stat.max_record
-        == stat.min_record
-        == trends.DayStatistics(date=helpers.day(-2), amount=0)
-    )
+    assert stat.active_days == 0
+    assert stat.best_day is None
+    assert stat.typical_day == 0.0
 
 
 @pytest.mark.parametrize("name", WRAPPERS)
@@ -346,16 +421,9 @@ async def test_get_span_reading_statistics_derives_the_aggregates():
 
     stat = await trends.get_span_reading_statistics(span_size=SPAN_SIZE)
 
-    assert stat.dump() == {
-        "total": 42,
-        "median": 0,
-        "mean": Decimal("6.00"),
-        "lost_count": 24,
-        "zero_days": 4,
-        "would_be_total": 66,
-    }
-    assert stat.max_record == trends.DayStatistics(date=helpers.day(-3), amount=25)
-    assert stat.min_record == trends.DayStatistics(date=LAST_DAY, amount=7)
+    assert (stat.total, stat.active_days) == (42, 3)
+    assert (stat.mean, stat.median, stat.typical_day) == (Decimal("6.00"), 0, 10)
+    assert stat.best_day == trends.DayStatistics(date=helpers.day(-3), amount=25)
 
 
 async def test_get_span_total_read_statistics_covers_the_days_up_to_today():
@@ -363,156 +431,15 @@ async def test_get_span_total_read_statistics_covers_the_days_up_to_today():
 
     total = await trends.get_span_total_read_statistics(span_size=3)
 
-    assert total == {helpers.day(-2): 1035, helpers.day(-1): 1035, helpers.day(0): 1042}
-
-
-
-
-
-
-
-
-
-
-def _is_svg(image: str) -> bool:
-    return base64.b64decode(image).startswith(b"<?xml")
-
-
-async def test_reading_graphic_marks_completion_days_green(mocker):
-    await _seed_reading_log()
-    stat = await trends.get_span_reading_statistics(span_size=3)
-    barh = mocker.spy(Axes, "barh")
-
-    image = trends.create_reading_graphic(
-        stat,
-        theme=Theme.light,
-        completion_dates={
-            uuid.uuid4(): helpers.at(helpers.day(-1), 18),
-            None: helpers.at(DAY_BEFORE),
-        },
-    )
-
-    assert _is_svg(image)
-    assert barh.call_args.args[1:] == (
-        [helpers.day(offset).strftime("%Y-%m-%d") for offset in (-2, -1, 0)],
-        [0, 0, 7],
-    )
-    assert barh.call_args.kwargs["color"] == ["steelblue", "green", "steelblue"]
-
-
-@pytest.mark.parametrize(
-    ("theme", "completion_colour", "other_colour", "mean_line", "background"),
-    [
-        pytest.param(Theme.light, "green", "steelblue", "#000000", "#ffffff", id="light"),
-        pytest.param(Theme.dark, "#6fcf7c", "#6cb6e6", "#e6e6e6", "#121416", id="dark"),
-    ],
-)
-async def test_reading_graphic_is_drawn_in_the_theme(
-    mocker,
-    theme,
-    completion_colour,
-    other_colour,
-    mean_line,
-    background,
-):
-    await _seed_reading_log()
-    stat = await trends.get_span_reading_statistics(span_size=3)
-    barh = mocker.spy(Axes, "barh")
-    axvline = mocker.spy(Axes, "axvline")
-
-    image = trends.create_reading_graphic(
-        stat,
-        theme=theme,
-        completion_dates={uuid.uuid4(): helpers.at(helpers.day(-1), 18)},
-    )
-
-    assert barh.call_args.kwargs["color"] == [other_colour, completion_colour, other_colour]
-    assert barh.call_args.kwargs["edgecolor"] == background
-    assert axvline.call_args.kwargs["color"] == mean_line
-    svg = base64.b64decode(image, validate=True).decode("utf-8")
-    assert svg.count(f"fill: {background}") == 3
-
-
-@pytest.mark.parametrize("name", ["notes", "completed", "repeated", "outlined", "total-read"])
-async def test_dark_graphics_have_no_light_theme_colours(name):
-    await _seed_reading_log()
-    if name == "total-read":
-        stat = await trends.get_span_total_read_statistics(span_size=3)
-        image = trends.create_total_read_graphic(stat, theme=Theme.dark)
-    else:
-        get_statistics, _, _ = WRAPPERS[name]
-        create_graphic, _ = GRAPHICS[name]
-        image = create_graphic(await get_statistics(span_size=SPAN_SIZE), theme=Theme.dark)
-
-    svg = base64.b64decode(image, validate=True).decode("utf-8")
-    assert "fill: #121416" in svg
-    assert "#ffffff" not in svg
-    assert "#000000" not in svg
-
-
-@pytest.mark.parametrize("completion_dates", [None, {}], ids=["none", "empty"])
-async def test_reading_graphic_without_completion_dates_uses_the_default_colour(
-    mocker,
-    completion_dates,
-):
-    await _seed_reading_log()
-    stat = await trends.get_span_reading_statistics(span_size=SPAN_SIZE)
-    barh = mocker.spy(Axes, "barh")
-    axvline = mocker.spy(Axes, "axvline")
-
-    image = trends.create_reading_graphic(
-        stat,
-        theme=Theme.light,
-        completion_dates=completion_dates,
-    )
-
-    assert _is_svg(image)
-    assert barh.call_args.kwargs["color"] is None
-    assert axvline.call_args.kwargs["x"] == 6.0
-
-
-GRAPHICS = {
-    "notes": (trends.create_notes_graphic, "Total notes inserted"),
-    "completed": (trends.create_completed_materials_graphic, "Total materials completed"),
-    "repeated": (trends.create_repeated_materials_graphic, "Total materials repeated"),
-    "outlined": (trends.create_outlined_materials_graphic, "Total materials outlined"),
-}
-
-
-@pytest.mark.parametrize("name", GRAPHICS)
-@pytest.mark.parametrize("is_seeded", [True, False], ids=["with-rows", "empty-database"])
-async def test_span_graphics_are_drawn_from_the_statistics(mocker, name, is_seeded):
-    get_statistics, seed, expected = WRAPPERS[name]
-    create_graphic, title = GRAPHICS[name]
-    if is_seeded:
-        await seed()
-    stat = await get_statistics(span_size=SPAN_SIZE)
-    set_title = mocker.spy(Axes, "set_title")
-    set_xlim = mocker.spy(Axes, "set_xlim")
-
-    image = create_graphic(stat, theme=Theme.light)
-
-    assert _is_svg(image)
-    assert set_title.call_args.args[1] == title
-    highest = max(expected.values()) if is_seeded else 0
-    # an all-zero span falls back to a fixed axis width
-    assert set_xlim.call_args.args[1] == pytest.approx(
-        (-highest / 100, highest * 1.15 or 100),
+    assert total == trends.TotalRead(
+        dates=[helpers.day(-2), helpers.day(-1), helpers.day(0)],
+        series={ARTICLE: [5, 5, 12], BOOK: [1030, 1030, 1030]},
     )
 
 
-async def test_total_read_graphic_is_drawn_from_the_statistics(mocker):
-    await _seed_reading_log()
-    stat = await trends.get_span_total_read_statistics(span_size=3)
-    plot = mocker.spy(Axes, "plot")
-
-    image = trends.create_total_read_graphic(stat, theme=Theme.light)
-
-    assert _is_svg(image)
-    assert plot.call_args.args[1:] == (
-        [helpers.day(offset).strftime("%Y-%m-%d") for offset in (-2, -1, 0)],
-        [1035, 1035, 1042],
-    )
+async def test_get_span_total_read_statistics_rejects_an_empty_span():
+    with pytest.raises(trends.TrendException, match="Start is better than stop"):
+        await trends.get_span_total_read_statistics(span_size=0)
 
 
 async def test_span_statistics_render_as_text():
@@ -552,18 +479,3 @@ def test_time_span_renders_and_iterates_its_inclusive_days():
 def test_time_span_rejects_a_size_that_differs_from_the_dates():
     with pytest.raises(trends.TrendException, match="Wrong span got"):
         trends.TimeSpan(start=FIRST_DAY, stop=LAST_DAY, span_size=SPAN_SIZE + 1)
-
-
-
-
-async def test_graphic_without_the_mean_line_has_no_legend(mocker):
-    await _seed_reading_log()
-    stat = await trends.get_span_reading_statistics(span_size=SPAN_SIZE)
-    axvline = mocker.spy(Axes, "axvline")
-    legend = mocker.spy(Axes, "legend")
-
-    image = trends._create_graphic(stat=stat, theme=Theme.light, show_mean_line=False)
-
-    assert _is_svg(image)
-    assert axvline.call_count == 0
-    assert legend.call_count == 0

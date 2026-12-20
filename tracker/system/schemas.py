@@ -1,20 +1,25 @@
 import datetime as dt
+from enum import StrEnum, auto
 from uuid import UUID
 
-from pydantic import NonNegativeFloat, NonNegativeInt, PositiveInt
+from pydantic import Field, NonNegativeFloat, NonNegativeInt
 
 from tracker.common.schemas import CustomBaseModel
-from tracker.common.theme import DEFAULT_THEME, Theme
 from tracker.reading_log.statistics import TrackerStatistics
+from tracker.system import db, trends
 
 
-class _SpanStats(CustomBaseModel):
-    total: int
-    median: float
-    mean: float
-    lost_count: int
-    zero_days: int
-    would_be_total: int
+MAX_SPAN_DAYS = 3650
+MAX_DENSITY_MONTHS = 60
+DEFAULT_DENSITY_MONTHS = 12
+
+
+class TrendKind(StrEnum):
+    reading = auto()
+    notes = auto()
+    completed_materials = auto()
+    repeated_materials = auto()
+    outlined_materials = auto()
 
 
 class TablesCountResponse(CustomBaseModel):
@@ -35,61 +40,81 @@ class RestoreResponse(TablesCountResponse):
     pass
 
 
-class GetImageResponse(CustomBaseModel):
-    image: str
-
-
-class _MinMaxRecord(CustomBaseModel):
+class _DayRecord(CustomBaseModel):
     date: dt.date
     amount: NonNegativeInt
 
 
 class SpanStatsResponse(CustomBaseModel):
     total: NonNegativeInt
-    would_be_total: NonNegativeInt
-    zero_days: NonNegativeInt
+    active_days: NonNegativeInt
     mean: NonNegativeFloat
     median: NonNegativeFloat
-    max_record: _MinMaxRecord
-    min_record: _MinMaxRecord
+    typical_day: NonNegativeFloat
+    best_day: _DayRecord | None
 
 
 class GetSystemSummaryResponse(CustomBaseModel):
     tracker_statistics: TrackerStatistics | None
 
 
-class GetTrendGraphicResponse(GetImageResponse):
+class TrendDay(_DayRecord):
+    # A material was completed that day; only the reading trend marks it.
+    has_completion: bool
+
+
+class GetTrendResponse(CustomBaseModel):
+    days: list[TrendDay]
     summary: SpanStatsResponse
 
 
-class _GraphicRequest(CustomBaseModel):
-    last_days: PositiveInt
-    theme: Theme = DEFAULT_THEME
+class GetTotalReadResponse(trends.TotalRead):
+    pass
 
 
-class GetReadingProgressGraphicRequest(_GraphicRequest):
+class GetReadingProgressResponse(db.ReadingProgress):
+    pass
+
+
+class GetOutlineShareResponse(CustomBaseModel):
+    items: list[db.OutlineShare]
+
+
+class GetActivityCalendarResponse(db.ActivityCalendar):
+    pass
+
+
+class GetOutlineCandidatesResponse(CustomBaseModel):
+    items: list[db.OutlineCandidate]
+
+
+class GetNoteDensityResponse(db.NoteDensity):
+    pass
+
+
+class GetKnowledgeGrowthResponse(db.KnowledgeGrowth):
+    pass
+
+
+class _SpanRequest(CustomBaseModel):
+    last_days: int = Field(ge=1, le=MAX_SPAN_DAYS)
+
+
+class GetTrendRequest(_SpanRequest):
+    kind: TrendKind
+
+
+class GetTotalReadRequest(_SpanRequest):
+    pass
+
+
+class GetKnowledgeGrowthRequest(_SpanRequest):
+    pass
+
+
+class GetReadingProgressRequest(_SpanRequest):
     material_id: UUID
 
 
-class GetReadingTrendGraphicRequest(_GraphicRequest):
-    pass
-
-
-class GetNotesTrendGraphicRequest(_GraphicRequest):
-    pass
-
-
-class GetCompletedMaterialsTrendGraphicRequest(_GraphicRequest):
-    pass
-
-
-class GetRepeatedMaterialsTrendGraphicRequest(_GraphicRequest):
-    pass
-
-
-class GetOutlinedMaterialsTrendGraphicRequest(_GraphicRequest):
-    pass
-
-
-class GetTotalReadGraphicRequest(_GraphicRequest):
-    pass
+class GetNoteDensityRequest(CustomBaseModel):
+    months: int = Field(DEFAULT_DENSITY_MONTHS, ge=1, le=MAX_DENSITY_MONTHS)

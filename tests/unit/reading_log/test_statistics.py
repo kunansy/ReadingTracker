@@ -35,14 +35,12 @@ def _tracker_statistics(**overrides) -> st.TrackerStatistics:
         "started_at": day(-9),
         "finished_at": day(0),
         "duration": 10,
-        "lost_time": 4,
+        "active_days": 6,
         "mean": 12.5,
         "median": 10.0,
         "pages_read": {BOOK: 60, ARTICLE: 11},
         "materials_completed": {BOOK: 1},
         "total_materials_completed": 1,
-        "would_be_total": 142,
-        "min_log_record": None,
         "max_log_record": None,
     }
     return st.TrackerStatistics(**(fields | overrides))
@@ -78,72 +76,32 @@ def test_log_statistics_mean(total, duration, expected):
     assert stat.model_dump()["mean"] == expected
 
 
-def test_tracker_statistics_periods_and_total():
-    stat = _tracker_statistics(duration=706, lost_time=31)
+def test_tracker_statistics_period_and_total():
+    stat = _tracker_statistics(duration=706)
 
     assert stat.duration_period == "1 years, 11 months, 11 days"
-    assert stat.lost_time_period == "1 months, 1 days"
     assert stat.total_pages_read == 71
 
 
-def test_tracker_statistics_without_lost_time_has_empty_period():
-    stat = _tracker_statistics(lost_time=0)
-
-    assert stat.lost_time_period == ""
-    assert stat.lost_time_percent == 0.0
-
-
-@pytest.mark.parametrize(
-    ("lost_time", "duration", "expected"),
-    [(23, 100, 23.0), (1, 3, 33.33), (2, 3, 66.67), (10, 10, 100.0)],
-    ids=["exact", "rounds-down", "rounds-up", "everything-lost"],
-)
-def test_lost_time_percent(lost_time, duration, expected):
-    stat = _tracker_statistics(lost_time=lost_time, duration=duration)
-
-    assert stat.lost_time_percent == expected
+def test_tracker_statistics_dump_has_no_lost_time_fields():
+    assert _tracker_statistics().model_dump().keys() == {
+        "started_at",
+        "finished_at",
+        "duration",
+        "active_days",
+        "mean",
+        "median",
+        "pages_read",
+        "materials_completed",
+        "total_materials_completed",
+        "max_log_record",
+        "duration_period",
+        "total_pages_read",
+    }
 
 
 def test_total_pages_read_of_nothing_is_zero():
     assert _tracker_statistics(pages_read={}).total_pages_read == 0
-
-
-@pytest.mark.parametrize(
-    ("would_be_total", "pages_read", "expected"),
-    [(142, 71, 200.0), (71, 71, 100.0), (100, 80, 125.0)],
-    ids=["twice", "nothing-lost", "quarter-more"],
-)
-def test_would_be_total_percent_is_the_ratio_to_pages_read(would_be_total, pages_read, expected):
-    stat = _tracker_statistics(would_be_total=would_be_total, pages_read={BOOK: pages_read})
-
-    assert stat.would_be_total_percent == expected
-
-
-def test_would_be_total_percent_is_scaled_after_rounding_current_behaviour():
-    """round(1.15, 2) * 100 is a binary float artefact, not 115.0."""
-    stat = _tracker_statistics(would_be_total=115, pages_read={BOOK: 100})
-
-    assert stat.would_be_total_percent == 114.99999999999999
-    assert stat.would_be_total_percent != 115.0
-
-
-@pytest.mark.parametrize("pages_read", [{}, {BOOK: 0}], ids=["no-types", "zero-pages"])
-def test_would_be_total_percent_without_pages_read_divides_by_zero_current_behaviour(
-    pages_read,
-):
-    stat = _tracker_statistics(would_be_total=0, pages_read=pages_read)
-
-    with pytest.raises(ZeroDivisionError):
-        _ = stat.would_be_total_percent
-    with pytest.raises(ZeroDivisionError):
-        stat.model_dump()
-
-
-def test_lost_time_percent_of_zero_duration_divides_by_zero_current_behaviour():
-    stat = _tracker_statistics(duration=0, lost_time=0)
-
-    with pytest.raises(ZeroDivisionError):
-        _ = stat.lost_time_percent
 
 
 def test_started_and_finished_dates_are_the_extreme_log_dates():
@@ -185,18 +143,28 @@ def test_log_duration_includes_both_ends(started_at, finished_at, expected):
 
 
 @pytest.mark.parametrize(
-    ("duration", "logs", "expected"),
+    ("logs", "expected"),
     [
-        (1, [_log(A, 0)], 0),
-        (5, [_log(A, -4), _log(A, 0)], 3),
-        (3, [_log(A, -2), _log(B, -2), _log(A, 0)], 1),
-        (3, [_log(A, -2), _log(A, -1), _log(A, 0)], 0),
-        (4, [], 4),
+        ([_log(A, 0)], 1),
+        ([_log(A, -4), _log(A, 0)], 2),
+        ([_log(A, -2), _log(B, -2), _log(A, 0)], 2),
+        ([_log(A, -2), _filler(A, -1), _log(A, 0)], 2),
+        ([_log(A, -2, 0), _log(B, -2, 3)], 1),
+        ([_filler(A, -1), _filler(A, 0)], 0),
+        ([], 0),
     ],
-    ids=["single-day", "gap", "two-materials-on-one-day-count-once", "no-gaps", "no-logs"],
+    ids=[
+        "single-day",
+        "gap",
+        "two-materials-on-one-day-count-once",
+        "zero-count-day-is-not-active",
+        "zero-and-non-zero-on-one-day",
+        "only-zero-counts",
+        "no-logs",
+    ],
 )
-def test_lost_days_are_days_without_any_log(duration, logs, expected):
-    assert st._calc_lost_days(duration, logs) == expected
+def test_active_days_are_the_days_with_something_read(logs, expected):
+    assert st._calc_active_days(logs) == expected
 
 
 @pytest.mark.parametrize(
@@ -222,45 +190,6 @@ def test_median_of_empty_log_raises():
 
     with pytest.raises(statistics.StatisticsError):
         st._calc_median_pages_read_per_day([])
-
-
-@pytest.mark.parametrize(
-    ("means", "total_read_pages", "lost_time", "expected"),
-    [
-        ({BOOK: Decimal(20)}, 100, 3, 160),
-        ({BOOK: Decimal(20), ARTICLE: Decimal(5)}, 100, 2, 124),
-        ({BOOK: Decimal("0.4")}, 100, 5, 100),
-        ({BOOK: Decimal(20)}, 100, 0, 100),
-        ({BOOK: Decimal(20)}, 0, 2, 40),
-        ({BOOK: Decimal(30), COURSE: Decimal(2)}, 10, 1, 26),
-    ],
-    ids=[
-        "single-type",
-        "average-of-types-half-to-even",
-        "mean-rounds-to-zero",
-        "nothing-lost",
-        "nothing-read",
-        "course-is-included",
-    ],
-)
-def test_would_be_total_adds_mean_pages_for_every_lost_day(
-    means,
-    total_read_pages,
-    lost_time,
-    expected,
-):
-    result = st._would_be_total(
-        means=means,
-        total_read_pages=total_read_pages,
-        lost_time=lost_time,
-    )
-
-    assert result == expected
-
-
-def test_would_be_total_without_means_divides_by_zero_current_behaviour():
-    with pytest.raises(ZeroDivisionError):
-        st._would_be_total(means={}, total_read_pages=10, lost_time=1)
 
 
 @pytest.mark.parametrize(
@@ -423,10 +352,8 @@ async def test_filler_days_of_the_real_log_never_reach_min_max_records(mocker, f
 
 @pytest.fixture
 def tracker_sources(mocker):
-    min_record = database.MinMax(log_id=uid(1), material_id=A, material_title="a", count=1, date=day(-9))
     max_record = database.MinMax(log_id=uid(2), material_id=B, material_title="b", count=50, date=day(0))
     return SimpleNamespace(
-        min_record=min_record,
         max_record=max_record,
         list_log_records=mocker.patch.object(
             db,
@@ -450,11 +377,6 @@ def tracker_sources(mocker):
             "_get_read_pages",
             mocker.AsyncMock(return_value={BOOK: 61, ARTICLE: 20}),
         ),
-        get_min_record=mocker.patch.object(
-            st,
-            "_get_min_record",
-            mocker.AsyncMock(return_value=min_record),
-        ),
         get_max_record=mocker.patch.object(
             st,
             "_get_max_record",
@@ -475,22 +397,17 @@ async def test_tracker_statistics_are_assembled_from_the_log(tracker_sources):
         started_at=day(-9),
         finished_at=day(0),
         duration=10,
-        lost_time=7,
+        active_days=3,
         mean=10.25,
         median=15.0,
         pages_read={BOOK: 61, ARTICLE: 20},
         materials_completed={BOOK: 2, ARTICLE: 3},
         total_materials_completed=5,
-        # round((15.5 + 5) / 2) == 10 pages for each of the 7 lost days
-        would_be_total=81 + 10 * 7,
-        min_log_record=tracker_sources.min_record,
         max_log_record=tracker_sources.max_record,
     )
     assert stat.total_pages_read == 81
-    assert stat.lost_time_percent == 70.0
     assert stat.duration_period == "10 days"
     tracker_sources.list_log_records.assert_awaited_once_with()
-    tracker_sources.get_min_record.assert_awaited_once_with()
     tracker_sources.get_max_record.assert_awaited_once_with()
 
 
@@ -498,18 +415,15 @@ async def test_tracker_statistics_of_a_single_log_day(tracker_sources):
     tracker_sources.list_log_records.return_value = [_log(A, 0, 8)]
     tracker_sources.get_read_pages.return_value = {BOOK: 8}
     tracker_sources.get_materials_completed.return_value = {}
-    tracker_sources.get_min_record.return_value = None
     tracker_sources.get_max_record.return_value = None
 
     stat = await st.get_tracker_statistics()
 
     assert (stat.started_at, stat.finished_at, stat.duration) == (day(0), day(0), 1)
-    assert (stat.lost_time, stat.median, stat.would_be_total) == (0, 8, 8)
+    assert (stat.active_days, stat.median) == (1, 8)
     assert stat.total_materials_completed == 0
     assert stat.materials_completed == {}
-    assert stat.min_log_record is None
     assert stat.max_log_record is None
-    assert stat.would_be_total_percent == 100.0
 
 
 async def test_tracker_statistics_of_empty_log_are_none(tracker_sources):
@@ -520,11 +434,23 @@ async def test_tracker_statistics_of_empty_log_are_none(tracker_sources):
     tracker_sources.get_read_pages.assert_not_awaited()
 
 
-async def test_tracker_statistics_without_means_divide_by_zero_current_behaviour(
-    tracker_sources,
-):
+async def test_tracker_statistics_without_means_have_a_zero_mean(tracker_sources):
     """Reachable only when every log record points to a material that no longer exists."""
     tracker_sources.get_means.return_value = {}
 
-    with pytest.raises(ZeroDivisionError):
-        await st.get_tracker_statistics()
+    stat = await st.get_tracker_statistics()
+
+    assert stat.mean == 0.0
+    assert stat.active_days == 3
+
+
+async def test_tracker_statistics_do_not_count_zero_records_as_active_days(tracker_sources):
+    tracker_sources.list_log_records.return_value = [
+        _log(A, -3, 5),
+        _log(A, -2, 0),
+        _log(A, 0, 7),
+    ]
+
+    stat = await st.get_tracker_statistics()
+
+    assert (stat.duration, stat.active_days) == (4, 2)

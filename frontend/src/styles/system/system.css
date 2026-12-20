@@ -1,26 +1,3 @@
-.graphic-image {
-    display: flex;
-    margin: auto auto var(--space-xs);
-    flex-direction: column;
-    padding: 0;
-    width: min(100%, var(--content-width-wide));
-}
-.graphic-image figure {
-    margin-inline: 0;
-}
-.graphicImage {
-    display: block;
-    width: 100%;
-    max-width: 100%;
-    height: auto;
-}
-
-.statistics {
-    display: flex;
-    margin: auto;
-    flex-direction: column;
-}
-
 div.status {
     display: flex;
     flex-wrap: wrap;

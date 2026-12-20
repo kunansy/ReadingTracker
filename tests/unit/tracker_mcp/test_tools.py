@@ -792,21 +792,16 @@ async def test_get_tracker_statistics_reads_the_summary(tracker, api):
     assert result.structured_content == reply
 
 
+TREND_ROUTE = "/api/v1/system/analytics/trend"
+
+
 @pytest.mark.parametrize(
-    ("kind", "path"),
-    [
-        ("reading", "reading-trend"),
-        ("notes", "notes-trend"),
-        ("completed_materials", "completed-materials-trend"),
-        ("repeated_materials", "repeated-materials-trend"),
-        ("outlined_materials", "outlined-materials-trend"),
-    ],
+    "kind",
+    ["reading", "notes", "completed_materials", "repeated_materials", "outlined_materials"],
 )
-async def test_get_trend_returns_the_summary_without_the_image(tracker, api, kind, path):
-    route = f"/api/v1/system/graphics/{path}"
-    tracker.respond(
-        "GET", route, json={"image": "base64" * 1000, "summary": {"total": 7}}
-    )
+async def test_get_trend_returns_the_summary_without_the_days(tracker, api, kind):
+    days = [{"date": "2026-12-01", "amount": 7, "has_completion": False}] * 30
+    tracker.respond("GET", TREND_ROUTE, json={"days": days, "summary": {"total": 7}})
 
     result = await call_tool(api, "get_trend", {"kind": kind, "last_days": 30})
 
@@ -815,21 +810,24 @@ async def test_get_trend_returns_the_summary_without_the_image(tracker, api, kin
         "last_days": 30,
         "summary": {"total": 7},
     }
-    assert "base64" not in result.content[0].text
-    assert tracker.calls[0].url.path == route
-    assert _query(tracker.calls[0]) == {"last_days": "30"}
+    assert "has_completion" not in result.content[0].text
+    assert tracker.calls[0].url.path == TREND_ROUTE
+    assert _query(tracker.calls[0]) == {"kind": kind, "last_days": "30"}
+
+
+async def test_get_trend_refuses_an_unknown_kind(tracker, api):
+    result = await call_tool(api, "get_trend", {"kind": "cards", "last_days": 7})
+
+    assert result.is_error
+    assert tracker.requests == []
 
 
 async def test_get_trend_spans_a_week_by_default(tracker, api):
-    tracker.respond(
-        "GET",
-        "/api/v1/system/graphics/notes-trend",
-        json={"image": "", "summary": {}},
-    )
+    tracker.respond("GET", TREND_ROUTE, json={"days": [], "summary": {}})
 
     await call_tool(api, "get_trend", {"kind": "notes"})
 
-    assert _query(tracker.calls[0]) == {"last_days": "7"}
+    assert _query(tracker.calls[0]) == {"kind": "notes", "last_days": "7"}
 
 
 @pytest.mark.parametrize(
@@ -875,11 +873,7 @@ async def test_get_trend_refuses_a_span_out_of_range(tracker, api, last_days):
 
 
 async def test_get_trend_accepts_ten_years(tracker, api):
-    tracker.respond(
-        "GET",
-        "/api/v1/system/graphics/notes-trend",
-        json={"image": "", "summary": {}},
-    )
+    tracker.respond("GET", TREND_ROUTE, json={"days": [], "summary": {}})
 
     result = await call_tool(api, "get_trend", {"kind": "notes", "last_days": 3650})
 

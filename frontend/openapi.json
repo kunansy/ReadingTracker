@@ -1,6 +1,33 @@
 {
   "components": {
     "schemas": {
+      "ActivityDay": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "notes": {
+            "minimum": 0.0,
+            "title": "Notes",
+            "type": "integer"
+          },
+          "pages": {
+            "minimum": 0.0,
+            "title": "Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "pages",
+          "notes"
+        ],
+        "title": "ActivityDay",
+        "type": "object"
+      },
       "AddNoteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -337,6 +364,35 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "GetActivityCalendarResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "stop": {
+            "format": "date",
+            "title": "Stop",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "stop",
+          "days"
+        ],
+        "title": "GetActivityCalendarResponse",
+        "type": "object"
+      },
       "GetAuthorsResponse": {
         "additionalProperties": false,
         "properties": {
@@ -367,18 +423,49 @@
         "title": "GetCompletedMaterialResponse",
         "type": "object"
       },
-      "GetImageResponse": {
+      "GetKnowledgeGrowthResponse": {
         "additionalProperties": false,
         "properties": {
-          "image": {
-            "title": "Image",
-            "type": "string"
+          "cards": {
+            "items": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "title": "Notes",
+            "type": "array"
           }
         },
         "required": [
-          "image"
+          "dates",
+          "notes",
+          "links",
+          "cards"
         ],
-        "title": "GetImageResponse",
+        "title": "GetKnowledgeGrowthResponse",
         "type": "object"
       },
       "GetMaterialCompletionInfoResponse": {
@@ -530,6 +617,31 @@
           "tags"
         ],
         "title": "GetMaterialTagsResponse",
+        "type": "object"
+      },
+      "GetNoteDensityResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "by_type": {
+            "items": {
+              "$ref": "#/components/schemas/TypeDensity"
+            },
+            "title": "By Type",
+            "type": "array"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/MonthDensity"
+            },
+            "title": "Months",
+            "type": "array"
+          }
+        },
+        "required": [
+          "months",
+          "by_type"
+        ],
+        "title": "GetNoteDensityResponse",
         "type": "object"
       },
       "GetNoteLinksItem": {
@@ -705,6 +817,63 @@
         "title": "GetNotesMetaResponse",
         "type": "object"
       },
+      "GetOutlineCandidatesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OutlineCandidate"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GetOutlineCandidatesResponse",
+        "type": "object"
+      },
+      "GetOutlineShareResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OutlineShare"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GetOutlineShareResponse",
+        "type": "object"
+      },
+      "GetReadingProgressResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "pages": {
+            "minimum": 0.0,
+            "title": "Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pages",
+          "days"
+        ],
+        "title": "GetReadingProgressResponse",
+        "type": "object"
+      },
       "GetSystemSummaryResponse": {
         "additionalProperties": false,
         "properties": {
@@ -725,22 +894,57 @@
         "title": "GetSystemSummaryResponse",
         "type": "object"
       },
-      "GetTrendGraphicResponse": {
+      "GetTotalReadResponse": {
         "additionalProperties": false,
         "properties": {
-          "image": {
-            "title": "Image",
-            "type": "string"
+          "dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "series": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/MaterialTypesEnum"
+            },
+            "title": "Series",
+            "type": "object"
+          }
+        },
+        "required": [
+          "dates",
+          "series"
+        ],
+        "title": "GetTotalReadResponse",
+        "type": "object"
+      },
+      "GetTrendResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/TrendDay"
+            },
+            "title": "Days",
+            "type": "array"
           },
           "summary": {
             "$ref": "#/components/schemas/SpanStatsResponse"
           }
         },
         "required": [
-          "image",
+          "days",
           "summary"
         ],
-        "title": "GetTrendGraphicResponse",
+        "title": "GetTrendResponse",
         "type": "object"
       },
       "ListCardsResponse": {
@@ -1252,6 +1456,60 @@
         "title": "MaterialTypesEnum",
         "type": "string"
       },
+      "MonthDensity": {
+        "additionalProperties": false,
+        "properties": {
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "notes": {
+            "minimum": 0.0,
+            "title": "Notes",
+            "type": "integer"
+          },
+          "notes_per_100_pages": {
+            "readOnly": true,
+            "title": "Notes Per 100 Pages",
+            "type": "number"
+          },
+          "pages": {
+            "minimum": 0.0,
+            "title": "Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "notes",
+          "pages",
+          "month",
+          "notes_per_100_pages"
+        ],
+        "title": "MonthDensity",
+        "type": "object"
+      },
+      "MonthRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "minimum": 0.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "amount"
+        ],
+        "title": "MonthRecord",
+        "type": "object"
+      },
       "NoteContent": {
         "maxLength": 65536,
         "type": "string"
@@ -1375,6 +1633,155 @@
         "title": "Order",
         "type": "string"
       },
+      "OutlineCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "material_type": {
+            "$ref": "#/components/schemas/MaterialTypesEnum"
+          },
+          "notes_count": {
+            "minimum": 0.0,
+            "title": "Notes Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_id",
+          "title",
+          "material_type",
+          "notes_count",
+          "completed_at"
+        ],
+        "title": "OutlineCandidate",
+        "type": "object"
+      },
+      "OutlineShare": {
+        "additionalProperties": false,
+        "properties": {
+          "material_type": {
+            "$ref": "#/components/schemas/MaterialTypesEnum"
+          },
+          "outlined": {
+            "minimum": 0.0,
+            "title": "Outlined",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "material_type",
+          "outlined",
+          "total"
+        ],
+        "title": "OutlineShare",
+        "type": "object"
+      },
+      "Overview": {
+        "additionalProperties": false,
+        "properties": {
+          "active_days": {
+            "minimum": 0.0,
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "best_notes_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonthRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes_streak": {
+            "$ref": "#/components/schemas/Streak"
+          },
+          "notes_this_month": {
+            "minimum": 0.0,
+            "title": "Notes This Month",
+            "type": "integer"
+          },
+          "notes_today": {
+            "minimum": 0.0,
+            "title": "Notes Today",
+            "type": "integer"
+          },
+          "outline_ready": {
+            "minimum": 0.0,
+            "title": "Outline Ready",
+            "type": "integer"
+          },
+          "pages_this_month": {
+            "minimum": 0.0,
+            "title": "Pages This Month",
+            "type": "integer"
+          },
+          "pages_today": {
+            "minimum": 0.0,
+            "title": "Pages Today",
+            "type": "integer"
+          },
+          "projected_pages": {
+            "minimum": 0.0,
+            "title": "Projected Pages",
+            "type": "integer"
+          },
+          "reading_streak": {
+            "$ref": "#/components/schemas/Streak"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "total_notes": {
+            "minimum": 0.0,
+            "title": "Total Notes",
+            "type": "integer"
+          },
+          "total_pages": {
+            "minimum": 0.0,
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "today",
+          "pages_today",
+          "notes_today",
+          "reading_streak",
+          "notes_streak",
+          "pages_this_month",
+          "projected_pages",
+          "notes_this_month",
+          "best_notes_month",
+          "outline_ready",
+          "total_pages",
+          "total_notes",
+          "active_days"
+        ],
+        "title": "Overview",
+        "type": "object"
+      },
       "ParseLinkRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1435,6 +1842,27 @@
         "maxLength": 1024,
         "minLength": 1,
         "type": "string"
+      },
+      "ProgressDay": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "total"
+        ],
+        "title": "ProgressDay",
+        "type": "object"
       },
       "RepeatingQueueItem": {
         "additionalProperties": false,
@@ -1732,8 +2160,20 @@
       "SpanStatsResponse": {
         "additionalProperties": false,
         "properties": {
-          "max_record": {
-            "$ref": "#/components/schemas/_MinMaxRecord"
+          "active_days": {
+            "minimum": 0.0,
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "best_day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_DayRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mean": {
             "minimum": 0.0,
@@ -1745,33 +2185,24 @@
             "title": "Median",
             "type": "number"
           },
-          "min_record": {
-            "$ref": "#/components/schemas/_MinMaxRecord"
-          },
           "total": {
             "minimum": 0.0,
             "title": "Total",
             "type": "integer"
           },
-          "would_be_total": {
+          "typical_day": {
             "minimum": 0.0,
-            "title": "Would Be Total",
-            "type": "integer"
-          },
-          "zero_days": {
-            "minimum": 0.0,
-            "title": "Zero Days",
-            "type": "integer"
+            "title": "Typical Day",
+            "type": "number"
           }
         },
         "required": [
           "total",
-          "would_be_total",
-          "zero_days",
+          "active_days",
           "mean",
           "median",
-          "max_record",
-          "min_record"
+          "typical_day",
+          "best_day"
         ],
         "title": "SpanStatsResponse",
         "type": "object"
@@ -1793,6 +2224,27 @@
           }
         },
         "title": "StartMaterialRequest",
+        "type": "object"
+      },
+      "Streak": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "minimum": 0.0,
+            "title": "Current",
+            "type": "integer"
+          },
+          "longest": {
+            "minimum": 0.0,
+            "title": "Longest",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "current",
+          "longest"
+        ],
+        "title": "Streak",
         "type": "object"
       },
       "Tag": {
@@ -1819,6 +2271,10 @@
       "TrackerStatistics": {
         "additionalProperties": false,
         "properties": {
+          "active_days": {
+            "title": "Active Days",
+            "type": "integer"
+          },
           "duration": {
             "title": "Duration",
             "type": "integer"
@@ -1831,20 +2287,6 @@
           "finished_at": {
             "format": "date",
             "title": "Finished At",
-            "type": "string"
-          },
-          "lost_time": {
-            "title": "Lost Time",
-            "type": "integer"
-          },
-          "lost_time_percent": {
-            "readOnly": true,
-            "title": "Lost Time Percent",
-            "type": "number"
-          },
-          "lost_time_period": {
-            "readOnly": true,
-            "title": "Lost Time Period",
             "type": "string"
           },
           "materials_completed": {
@@ -1875,16 +2317,6 @@
             "title": "Median",
             "type": "number"
           },
-          "min_log_record": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/tracker__common__database__MinMax"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "pages_read": {
             "additionalProperties": {
               "type": "integer"
@@ -1908,38 +2340,91 @@
             "readOnly": true,
             "title": "Total Pages Read",
             "type": "integer"
-          },
-          "would_be_total": {
-            "title": "Would Be Total",
-            "type": "integer"
-          },
-          "would_be_total_percent": {
-            "description": "How much would be total more than the current total pages count in percent.",
-            "readOnly": true,
-            "title": "Would Be Total Percent",
-            "type": "number"
           }
         },
         "required": [
           "started_at",
           "finished_at",
           "duration",
-          "lost_time",
+          "active_days",
           "mean",
           "median",
           "pages_read",
           "materials_completed",
           "total_materials_completed",
-          "would_be_total",
-          "min_log_record",
           "max_log_record",
           "duration_period",
-          "total_pages_read",
-          "lost_time_period",
-          "lost_time_percent",
-          "would_be_total_percent"
+          "total_pages_read"
         ],
         "title": "TrackerStatistics",
+        "type": "object"
+      },
+      "TrendDay": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "minimum": 0.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "has_completion": {
+            "title": "Has Completion",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "date",
+          "amount",
+          "has_completion"
+        ],
+        "title": "TrendDay",
+        "type": "object"
+      },
+      "TrendKind": {
+        "enum": [
+          "reading",
+          "notes",
+          "completed_materials",
+          "repeated_materials",
+          "outlined_materials"
+        ],
+        "title": "TrendKind",
+        "type": "string"
+      },
+      "TypeDensity": {
+        "additionalProperties": false,
+        "properties": {
+          "material_type": {
+            "$ref": "#/components/schemas/MaterialTypesEnum"
+          },
+          "notes": {
+            "minimum": 0.0,
+            "title": "Notes",
+            "type": "integer"
+          },
+          "notes_per_100_pages": {
+            "readOnly": true,
+            "title": "Notes Per 100 Pages",
+            "type": "number"
+          },
+          "pages": {
+            "minimum": 0.0,
+            "title": "Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "notes",
+          "pages",
+          "material_type",
+          "notes_per_100_pages"
+        ],
+        "title": "TypeDensity",
         "type": "object"
       },
       "UpdateMaterialRequest": {
@@ -2055,6 +2540,27 @@
         "minLength": 1,
         "pattern": "^[a-z0-9_.-]+$",
         "type": "string"
+      },
+      "_DayRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "minimum": 0.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "amount"
+        ],
+        "title": "_DayRecord",
+        "type": "object"
       },
       "_ListCardsItem": {
         "additionalProperties": false,
@@ -2178,27 +2684,6 @@
           "date"
         ],
         "title": "_ListLogRecordItem",
-        "type": "object"
-      },
-      "_MinMaxRecord": {
-        "additionalProperties": false,
-        "properties": {
-          "amount": {
-            "minimum": 0.0,
-            "title": "Amount",
-            "type": "integer"
-          },
-          "date": {
-            "format": "date",
-            "title": "Date",
-            "type": "string"
-          }
-        },
-        "required": [
-          "date",
-          "amount"
-        ],
-        "title": "_MinMaxRecord",
         "type": "object"
       },
       "tracker__common__database__MinMax": {
@@ -8013,6 +8498,1089 @@
         ]
       }
     },
+    "/api/v1/system/analytics/activity-calendar": {
+      "get": {
+        "operationId": "get_analytics_activity_calendar_api_v1_system_analytics_activity_calendar_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetActivityCalendarResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Analytics Activity Calendar",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/analytics/knowledge-growth": {
+      "get": {
+        "operationId": "get_analytics_knowledge_growth_api_v1_system_analytics_knowledge_growth_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "last_days",
+            "required": true,
+            "schema": {
+              "maximum": 3650,
+              "minimum": 1,
+              "title": "Last Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetKnowledgeGrowthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Analytics Knowledge Growth",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/analytics/note-density": {
+      "get": {
+        "operationId": "get_analytics_note_density_api_v1_system_analytics_note_density_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "months",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "maximum": 60,
+              "minimum": 1,
+              "title": "Months",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetNoteDensityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Analytics Note Density",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/analytics/outline-candidates": {
+      "get": {
+        "operationId": "get_analytics_outline_candidates_api_v1_system_analytics_outline_candidates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetOutlineCandidatesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Analytics Outline Candidates",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/analytics/outline-share": {
+      "get": {
+        "operationId": "get_analytics_outline_share_api_v1_system_analytics_outline_share_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetOutlineShareResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Analytics Outline Share",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/analytics/overview": {
+      "get": {
+        "operationId": "get_analytics_overview_api_v1_system_analytics_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Analytics Overview",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/analytics/reading-progress": {
+      "get": {
+        "operationId": "get_analytics_reading_progress_api_v1_system_analytics_reading_progress_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "last_days",
+            "required": true,
+            "schema": {
+              "maximum": 3650,
+              "minimum": 1,
+              "title": "Last Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetReadingProgressResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Analytics Reading Progress",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/analytics/total-read": {
+      "get": {
+        "operationId": "get_analytics_total_read_api_v1_system_analytics_total_read_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "last_days",
+            "required": true,
+            "schema": {
+              "maximum": 3650,
+              "minimum": 1,
+              "title": "Last Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetTotalReadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Analytics Total Read",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/analytics/trend": {
+      "get": {
+        "operationId": "get_analytics_trend_api_v1_system_analytics_trend_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "last_days",
+            "required": true,
+            "schema": {
+              "maximum": 3650,
+              "minimum": 1,
+              "title": "Last Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TrendKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetTrendResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Analytics Trend",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
     "/api/v1/system/backup": {
       "post": {
         "operationId": "backup_api_api_v1_system_backup_post",
@@ -8119,1062 +9687,6 @@
           }
         },
         "summary": "Backup Api",
-        "tags": [
-          "system-api"
-        ]
-      }
-    },
-    "/api/v1/system/graphics/completed-materials-trend": {
-      "get": {
-        "operationId": "graphic_completed_materials_trend_api_v1_system_graphics_completed_materials_trend_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "last_days",
-            "required": true,
-            "schema": {
-              "exclusiveMinimum": 0,
-              "title": "Last Days",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Graphic Completed Materials Trend",
-        "tags": [
-          "system-api"
-        ]
-      }
-    },
-    "/api/v1/system/graphics/notes-trend": {
-      "get": {
-        "operationId": "graphic_notes_trend_api_v1_system_graphics_notes_trend_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "last_days",
-            "required": true,
-            "schema": {
-              "exclusiveMinimum": 0,
-              "title": "Last Days",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Graphic Notes Trend",
-        "tags": [
-          "system-api"
-        ]
-      }
-    },
-    "/api/v1/system/graphics/outline-percentage": {
-      "get": {
-        "operationId": "graphic_outline_percentage_api_v1_system_graphics_outline_percentage_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetImageResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Graphic Outline Percentage",
-        "tags": [
-          "system-api"
-        ]
-      }
-    },
-    "/api/v1/system/graphics/outlined-materials-trend": {
-      "get": {
-        "operationId": "graphic_outlined_materials_trend_api_v1_system_graphics_outlined_materials_trend_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "last_days",
-            "required": true,
-            "schema": {
-              "exclusiveMinimum": 0,
-              "title": "Last Days",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Graphic Outlined Materials Trend",
-        "tags": [
-          "system-api"
-        ]
-      }
-    },
-    "/api/v1/system/graphics/reading-progress": {
-      "get": {
-        "operationId": "graphic_reading_progress_api_v1_system_graphics_reading_progress_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "last_days",
-            "required": true,
-            "schema": {
-              "exclusiveMinimum": 0,
-              "title": "Last Days",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
-          },
-          {
-            "in": "query",
-            "name": "material_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Material Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetImageResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Graphic Reading Progress",
-        "tags": [
-          "system-api"
-        ]
-      }
-    },
-    "/api/v1/system/graphics/reading-trend": {
-      "get": {
-        "operationId": "graphic_reading_trend_api_v1_system_graphics_reading_trend_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "last_days",
-            "required": true,
-            "schema": {
-              "exclusiveMinimum": 0,
-              "title": "Last Days",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Graphic Reading Trend",
-        "tags": [
-          "system-api"
-        ]
-      }
-    },
-    "/api/v1/system/graphics/repeated-materials-trend": {
-      "get": {
-        "operationId": "graphic_repeated_materials_trend_api_v1_system_graphics_repeated_materials_trend_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "last_days",
-            "required": true,
-            "schema": {
-              "exclusiveMinimum": 0,
-              "title": "Last Days",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetTrendGraphicResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Graphic Repeated Materials Trend",
-        "tags": [
-          "system-api"
-        ]
-      }
-    },
-    "/api/v1/system/graphics/total-read": {
-      "get": {
-        "operationId": "graphic_total_read_api_v1_system_graphics_total_read_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "last_days",
-            "required": true,
-            "schema": {
-              "exclusiveMinimum": 0,
-              "title": "Last Days",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetImageResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Graphic Total Read",
         "tags": [
           "system-api"
         ]

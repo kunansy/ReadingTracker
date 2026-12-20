@@ -6,15 +6,11 @@ from typing import Any
 
 import sqlalchemy.sql as sa
 from pydantic import NonNegativeInt, computed_field, model_validator
-lazy from matplotlib import ticker
 
 from tracker.common import database, settings
 from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
-from tracker.common.theme import Theme
-from tracker.models import models
-from tracker.reading_log import db as logs_db
-from tracker.system import figures
+from tracker.models import enums, models
 
 
 class TrendException(database.DatabaseException):
@@ -85,42 +81,23 @@ class SpanStatistics(CustomBaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def max_record(self) -> DayStatistics:
+    def active_days(self) -> int:
+        return sum(1 for day in self.data if day.amount != 0)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def best_day(self) -> DayStatistics | None:
+        """The first of the days with the largest amount, None when every day is empty."""
+        if not self.active_days:
+            return None
         return max(self.data, key=lambda day: day.amount)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def min_record(self) -> DayStatistics:
-        data = filter(lambda day: day.amount != 0, self.data)
-        try:
-            return min(data, key=lambda day: day.amount)
-        except ValueError:
-            return self.data[0]
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def zero_days(self) -> int:
-        return sum(1 for day in self.data if day.amount == 0)
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def lost_pages(self) -> int:
-        return round(self.zero_days * self.mean)
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def would_be_total(self) -> int:
-        return self.total + self.lost_pages
-
-    def dump(self) -> dict[str, Any]:
-        return {
-            "total": self.total,
-            "median": self.median,
-            "mean": self.mean,
-            "lost_count": self.lost_pages,
-            "zero_days": self.zero_days,
-            "would_be_total": self.would_be_total,
-        }
+    def typical_day(self) -> float:
+        """Median of the days something was done in."""
+        active = [day.amount for day in self.data if day.amount != 0]
+        return round(statistics.median(active), 2) if active else 0.0
 
     def __str__(self) -> str:
         return "\n".join(str(day) for day in self.data)
@@ -283,6 +260,7 @@ async def _calculate_span_outlined_materials_statistics(
             models.Notes.c.material_id,
         )
         .group_by(models.Notes.c.material_id)
+        .where(~models.Notes.c.is_deleted)
         .where(sa.func.date(models.Notes.c.added_at) >= span.start)
         .where(sa.func.date(models.Notes.c.added_at) <= span.stop)
     ).cte("last_inserted_notes")
@@ -309,26 +287,56 @@ async def _calculate_span_outlined_materials_statistics(
     return {row.date: row.cnt for row in rows}
 
 
-async def _calculate_span_total_read(
-    *,
-    span: TimeSpan,
-) -> dict[dt.date, int]:
+class TotalRead(CustomBaseModel):
+    """Running totals of every material type that has something read by the span end."""
+
+    dates: list[dt.date]
+    series: dict[enums.MaterialTypesEnum, list[int]]
+
+
+async def _calculate_span_total_read(*, span: TimeSpan) -> TotalRead:
     logger.debug("Calculating span total read statistics")
 
-    records = await logs_db.list_log_records(from_date=span.start, to_date=span.stop)
-    sum_before_date = span.start - dt.timedelta(days=1)
-    sum_before = await logs_db.records_sum(to_date=sum_before_date)
+    # Everything read before the span falls into the single NULL day of its type.
+    day = sa.case(
+        (models.ReadingLog.c.date >= span.start, models.ReadingLog.c.date),
+        else_=None,
+    ).label("day")
+    stmt = (
+        sa.select(
+            models.Materials.c.material_type,
+            day,
+            sa.func.sum(models.ReadingLog.c.count).label("cnt"),
+        )
+        .join(
+            models.Materials,
+            models.Materials.c.material_id == models.ReadingLog.c.material_id,
+        )
+        .where(models.ReadingLog.c.date <= span.stop)
+        .group_by(models.Materials.c.material_type, sa.literal_column("day"))
+    )
 
-    date_to_count: dict[dt.date, int] = {}
-    for r in records:
-        date_to_count[r.date] = date_to_count.get(r.date, 0) + r.count
+    async with database.session() as ses:
+        rows = (await ses.execute(stmt)).all()
 
-    res = {}
-    for date in span.iter():
-        if count := date_to_count.get(date):
-            sum_before += count
-        res[date] = sum_before
-    return res
+    read: dict[enums.MaterialTypesEnum, dict[dt.date | None, int]] = {}
+    for row in rows:
+        read.setdefault(enums.MaterialTypesEnum(row.material_type), {})[row.day] = row.cnt
+
+    dates = list(span.iter())
+    series = {}
+    for material_type in sorted(read):
+        by_day = read[material_type]
+        total = by_day.get(None, 0)
+        totals = []
+        for date in dates:
+            total += by_day.get(date, 0)
+            totals.append(total)
+        if total:
+            series[material_type] = totals
+
+    logger.debug("Span total read statistics calculated")
+    return TotalRead(dates=dates, series=series)
 
 
 def _get_span_statistics(
@@ -383,142 +391,6 @@ async def get_span_outlined_materials_statistics(*, span_size: int) -> SpanStati
     return _get_span_statistics(stat=stat, span=span, span_size=span_size)
 
 
-async def get_span_total_read_statistics(*, span_size: int) -> dict[dt.date, int]:
+async def get_span_total_read_statistics(*, span_size: int) -> TotalRead:
     span = _get_span(span_size)
     return await _calculate_span_total_read(span=span)
-
-
-def _get_colors(
-    completion_dates: dict[Any, dt.datetime] | None,
-    days: list[str],
-    palette: figures.Palette,
-) -> list[str] | None:
-    """Highlight the days when a material was completed."""
-    if not completion_dates:
-        return None
-
-    dates = {
-        date.date().strftime(settings.DATE_FORMAT) for date in completion_dates.values()
-    }
-    return [palette.highlighted_bar if day in dates else palette.bar for day in days]
-
-
-def _create_graphic(
-    *,
-    stat: SpanStatistics,
-    theme: Theme,
-    title: str = "Total items completed",
-    show_mean_line: bool = True,
-    completion_dates: dict[Any, dt.datetime] | None = None,
-) -> str:
-    logger.debug("Creating graphic started")
-
-    days = stat.days
-    palette = figures.PALETTES[theme]
-    colors = _get_colors(completion_dates, days, palette)
-
-    fig, ax = figures.create_figure(theme)
-    bar = ax.barh(days, stat.values, edgecolor=palette.background, color=colors)
-    ax.bar_label(bar, color=palette.text)
-
-    if show_mean_line:
-        line = ax.axvline(x=float(stat.mean), color=palette.marker_line, linestyle="-")
-        line.set_label(f"Mean {stat.mean} items")
-
-    a_percent = stat.max_record.amount / 100
-    xlim = -a_percent, a_percent * 115 or 100
-
-    ax.set_title(title)
-    ax.set_xlabel("Items count")
-    ax.set_ylabel("Date")
-    ax.set_xlim(xlim)
-    if show_mean_line:
-        ax.legend()
-    ax.invert_yaxis()
-
-    image = figures.render_themed_svg_base64(fig, theme)
-
-    logger.debug("Creating graphic completed")
-    return image
-
-
-def create_reading_graphic(
-    stat: SpanStatistics,
-    *,
-    theme: Theme,
-    completion_dates: dict[Any, dt.datetime] | None = None,
-) -> str:
-    logger.info("Creating reading graphic")
-
-    return _create_graphic(
-        stat=stat,
-        theme=theme,
-        title="Total pages read",
-        completion_dates=completion_dates,
-    )
-
-
-def create_notes_graphic(
-    stat: SpanStatistics,
-    *,
-    theme: Theme,
-) -> str:
-    logger.info("Creating notes graphic")
-
-    return _create_graphic(stat=stat, theme=theme, title="Total notes inserted")
-
-
-def create_completed_materials_graphic(
-    stat: SpanStatistics,
-    *,
-    theme: Theme,
-) -> str:
-    logger.info("Creating completed materials graphic")
-
-    return _create_graphic(stat=stat, theme=theme, title="Total materials completed")
-
-
-def create_repeated_materials_graphic(
-    stat: SpanStatistics,
-    *,
-    theme: Theme,
-) -> str:
-    logger.info("Creating repeated materials graphic")
-
-    return _create_graphic(stat=stat, theme=theme, title="Total materials repeated")
-
-
-def create_outlined_materials_graphic(
-    stat: SpanStatistics,
-    *,
-    theme: Theme,
-) -> str:
-    logger.info("Creating outlined materials graphic")
-
-    return _create_graphic(stat=stat, theme=theme, title="Total materials outlined")
-
-
-def create_total_read_graphic(
-    stat: dict[dt.date, int],
-    *,
-    theme: Theme,
-) -> str:
-    logger.info("Creating total pages read graphic")
-
-    keys = [d.strftime(settings.DATE_FORMAT) for d in stat]
-    text_color = figures.PALETTES[theme].text
-    fig, ax = figures.create_figure(theme)
-    ax.plot(keys, list(stat.values()))
-    ax.set_yscale("log")
-
-    ax.yaxis.set_major_formatter(ticker.FuncFormatter(lambda x, _: f"{int(x)}"))
-
-    for i, v in enumerate(stat.values()):
-        ax.text(i, v + 10, str(v), ha="center", color=text_color)
-
-    ax.legend()
-
-    image = figures.render_themed_svg_base64(fig, theme)
-
-    logger.debug("Creating graphic completed")
-    return image

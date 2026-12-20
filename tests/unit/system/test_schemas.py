@@ -4,105 +4,99 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from tests.unit.system.conftest import frozen_datetime_module
-from tracker.common.theme import Theme
+from tests.unit.system.conftest import build_statistics
 from tracker.system import schemas
 
 
-START = datetime.date(2024, 1, 10)
-NOW = datetime.datetime(2024, 3, 5, 23, 59, 59)  # noqa: DTZ001
-
-
-@pytest.fixture
-def frozen_now(mocker):
-    mocker.patch.object(schemas, "datetime", frozen_datetime_module(NOW))
-
-
-
-
 LAST_DAYS_REQUESTS = [
-    schemas.GetReadingTrendGraphicRequest,
-    schemas.GetNotesTrendGraphicRequest,
-    schemas.GetCompletedMaterialsTrendGraphicRequest,
-    schemas.GetRepeatedMaterialsTrendGraphicRequest,
-    schemas.GetOutlinedMaterialsTrendGraphicRequest,
-    schemas.GetTotalReadGraphicRequest,
+    (schemas.GetTrendRequest, {"kind": "notes"}),
+    (schemas.GetTotalReadRequest, {}),
+    (schemas.GetKnowledgeGrowthRequest, {}),
+    (schemas.GetReadingProgressRequest, {"material_id": UUID(int=1)}),
 ]
 
 
-@pytest.mark.parametrize("model", LAST_DAYS_REQUESTS)
+@pytest.mark.parametrize(
+    ("model", "fields"),
+    LAST_DAYS_REQUESTS,
+    ids=[model.__name__ for model, _ in LAST_DAYS_REQUESTS],
+)
 class TestLastDaysRequests:
-    @pytest.mark.parametrize("last_days", [1, 7, 10**6])
-    def test_positive_last_days_is_accepted(self, model, last_days):
-        assert model(last_days=last_days).last_days == last_days
+    @pytest.mark.parametrize("last_days", [1, 7, 3650])
+    def test_positive_last_days_is_accepted(self, model, fields, last_days):
+        assert model(last_days=last_days, **fields).last_days == last_days
 
-    @pytest.mark.parametrize("last_days", [0, -1, 1.5, "x", None])
-    def test_non_positive_or_non_int_last_days_is_rejected(self, model, last_days):
+    @pytest.mark.parametrize("last_days", [0, -1, 3651, 10**9, 1.5, "x", None])
+    def test_non_positive_or_non_int_last_days_is_rejected(self, model, fields, last_days):
         with pytest.raises(ValidationError, match="last_days"):
-            model(last_days=last_days)
+            model(last_days=last_days, **fields)
 
-    def test_last_days_is_required(self, model):
+    def test_last_days_is_required(self, model, fields):
         with pytest.raises(ValidationError, match="last_days"):
-            model()
-
-    def test_theme_defaults_to_light(self, model):
-        assert model(last_days=1).theme is Theme.light
-
-    @pytest.mark.parametrize(("value", "theme"), [("light", Theme.light), ("dark", Theme.dark)])
-    def test_theme_is_parsed(self, model, value, theme):
-        assert model(last_days=1, theme=value).theme is theme
-
-    @pytest.mark.parametrize("value", ["sepia", "Dark", "", None])
-    def test_unknown_theme_is_rejected(self, model, value):
-        with pytest.raises(ValidationError, match="theme"):
-            model(last_days=1, theme=value)
+            model(**fields)
 
 
-class TestGetReadingProgressGraphicRequest:
+class TestGetTrendRequest:
+    @pytest.mark.parametrize(
+        "kind",
+        [
+            "reading",
+            "notes",
+            "completed_materials",
+            "repeated_materials",
+            "outlined_materials",
+        ],
+    )
+    def test_kind_is_parsed(self, kind):
+        request = schemas.GetTrendRequest(kind=kind, last_days=1)
+
+        assert request.kind is schemas.TrendKind(kind)
+        assert request.kind == kind
+
+    def test_there_are_five_kinds(self):
+        assert len(schemas.TrendKind) == 5
+
+    @pytest.mark.parametrize("kind", ["cards", "Reading", "reading-trend", "", None])
+    def test_unknown_kind_is_rejected(self, kind):
+        with pytest.raises(ValidationError, match="kind"):
+            schemas.GetTrendRequest(kind=kind, last_days=1)
+
+    def test_kind_is_required(self):
+        with pytest.raises(ValidationError, match="kind"):
+            schemas.GetTrendRequest(last_days=1)
+
+
+class TestGetReadingProgressRequest:
     def test_valid_request(self):
-        request = schemas.GetReadingProgressGraphicRequest(
+        request = schemas.GetReadingProgressRequest(
             material_id=str(UUID(int=1)),
             last_days=1,
         )
 
         assert (request.material_id, request.last_days) == (UUID(int=1), 1)
 
-    def test_theme_defaults_to_light(self):
-        request = schemas.GetReadingProgressGraphicRequest(
-            material_id=UUID(int=1),
-            last_days=1,
-        )
-
-        assert request.theme is Theme.light
-
-    def test_dark_theme_is_parsed(self):
-        request = schemas.GetReadingProgressGraphicRequest(
-            material_id=UUID(int=1),
-            last_days=1,
-            theme="dark",
-        )
-
-        assert request.theme is Theme.dark
-
-    def test_unknown_theme_is_rejected(self):
-        with pytest.raises(ValidationError, match="theme"):
-            schemas.GetReadingProgressGraphicRequest(
-                material_id=UUID(int=1),
-                last_days=1,
-                theme="sepia",
-            )
-
-    @pytest.mark.parametrize("last_days", [0, -1])
-    def test_non_positive_last_days_is_rejected(self, last_days):
-        with pytest.raises(ValidationError, match="last_days"):
-            schemas.GetReadingProgressGraphicRequest(
-                material_id=UUID(int=1),
-                last_days=last_days,
-            )
-
-    def test_invalid_material_id_is_rejected(self):
+    @pytest.mark.parametrize("material_id", ["x", "", None, 1])
+    def test_invalid_material_id_is_rejected(self, material_id):
         with pytest.raises(ValidationError, match="material_id"):
-            schemas.GetReadingProgressGraphicRequest(material_id="x", last_days=1)
+            schemas.GetReadingProgressRequest(material_id=material_id, last_days=1)
+
+    def test_material_id_is_required(self):
+        with pytest.raises(ValidationError, match="material_id"):
+            schemas.GetReadingProgressRequest(last_days=1)
+
+
+class TestGetNoteDensityRequest:
+    def test_months_default_to_a_year(self):
+        assert schemas.GetNoteDensityRequest().months == 12
+
+    @pytest.mark.parametrize("months", [1, 12, 60])
+    def test_months_within_the_range_are_accepted(self, months):
+        assert schemas.GetNoteDensityRequest(months=months).months == months
+
+    @pytest.mark.parametrize("months", [0, -1, 61, 1.5, "x", None])
+    def test_months_out_of_the_range_or_non_int_are_rejected(self, months):
+        with pytest.raises(ValidationError, match="months"):
+            schemas.GetNoteDensityRequest(months=months)
 
 
 COUNTERS = {
@@ -134,20 +128,49 @@ class TestCountersResponses:
             model(**counters)
 
 
-def test_span_stats_response_rejects_negative_values():
-    record = {"date": datetime.date(2024, 1, 1), "amount": 0}
-    values = {
+class TestSpanStatsResponse:
+    VALUES = {
         "total": 0,
-        "would_be_total": 0,
-        "zero_days": 0,
+        "active_days": 0,
         "mean": 0,
         "median": 0,
-        "max_record": record,
-        "min_record": record,
+        "typical_day": 0,
+        "best_day": None,
     }
 
-    assert schemas.SpanStatsResponse(**values).max_record.amount == 0
-    with pytest.raises(ValidationError, match="mean"):
-        schemas.SpanStatsResponse(**(values | {"mean": -0.01}))
-    with pytest.raises(ValidationError, match="amount"):
-        schemas.SpanStatsResponse(**(values | {"min_record": record | {"amount": -1}}))
+    def test_a_span_without_a_best_day_is_accepted(self):
+        assert schemas.SpanStatsResponse(**self.VALUES).best_day is None
+
+    def test_span_statistics_are_validated_from_attributes(self):
+        response = schemas.SpanStatsResponse.model_validate(
+            build_statistics([4, 0, 6, 2]),
+            from_attributes=True,
+        )
+
+        assert response.model_dump() == {
+            "total": 12,
+            "active_days": 3,
+            "mean": 3.0,
+            "median": 3.0,
+            "typical_day": 4.0,
+            "best_day": {"date": datetime.date(2024, 1, 3), "amount": 6},
+        }
+
+    @pytest.mark.parametrize("field", ["total", "active_days", "mean", "median", "typical_day"])
+    def test_negative_value_is_rejected(self, field):
+        with pytest.raises(ValidationError, match=field):
+            schemas.SpanStatsResponse(**(self.VALUES | {field: -1}))
+
+    def test_negative_best_day_amount_is_rejected(self):
+        best_day = {"date": datetime.date(2024, 1, 1), "amount": -1}
+
+        with pytest.raises(ValidationError, match="amount"):
+            schemas.SpanStatsResponse(**(self.VALUES | {"best_day": best_day}))
+
+
+def test_trend_day_requires_the_completion_mark():
+    day = {"date": datetime.date(2024, 1, 1), "amount": 3}
+
+    assert schemas.TrendDay(**day, has_completion=True).has_completion is True
+    with pytest.raises(ValidationError, match="has_completion"):
+        schemas.TrendDay(**day)
