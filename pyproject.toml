@@ -159,7 +159,7 @@ argon2-cffi = "~25.1"
 hvac = "~2.4.0"
 
 [tool.poetry.group.dev.dependencies]
-mypy = "~2.4.1"
+mypy = "~2.5.0"
 bumpversion = "~0.6.0"
 ruff = "~0.17.6"
 pytest = "~9.1.1"
