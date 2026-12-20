@@ -1,5 +1,5 @@
 import { errorMessage } from "../../api/client";
-import { NoteStrip, type NotePick } from "../../components/NoteStrip";
+import { NoteStrip, noteLabel, type NotePick } from "../../components/NoteStrip";
 import { useNotesMeta, usePossibleLinks } from "../../notes/queries";
 
 interface TagNotesProps {
@@ -34,7 +34,7 @@ export function TagNotes({ noteId, noteTags, pick }: TagNotesProps) {
       heading="Notes sharing tags"
       items={notes.map((note) => ({
         noteId: note.note_id,
-        label: note.title ? `«${note.title}»` : `«${titles[note.material_id] ?? "Note"}»`,
+        label: noteLabel({ title: note.title, materialId: note.material_id }, titles),
         content: note.content,
         extra: (
           <ul className="note-strip__tags" aria-label="Shared tags">

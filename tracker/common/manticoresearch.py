@@ -415,7 +415,7 @@ def _to_hit(row: Sequence[Any]) -> NoteHit:
 async def semantic_page(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
     """Get the notes closest to the query by meaning, the closest first.
 
-    There are always notes to return: the closest ones may still be far from the query.
+    No relevance cut-off: the nearest notes are returned however far they are.
     """
     _require_semantic()
     logger.debug("Searching notes by meaning: %r", filters)
@@ -483,7 +483,7 @@ def _fused(*rankings: Sequence[NoteHit]) -> list[NoteHit]:
 async def hybrid_page(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
     """Get the notes found by the words or by the meaning of the query, the best first.
 
-    The two searches are fused here: Manticore 32.1.3 does not merge the two
+    The two searches are fused here: Manticore does not merge the two
     places of one document of a table with uuid ids.
     """
     _require_semantic()

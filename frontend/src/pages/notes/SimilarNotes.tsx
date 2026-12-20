@@ -1,5 +1,5 @@
 import { errorMessage, isNotImplemented } from "../../api/client";
-import { NoteStrip, type NotePick } from "../../components/NoteStrip";
+import { NoteStrip, noteLabel, type NotePick } from "../../components/NoteStrip";
 import { useNotesMeta, useSimilarNotes } from "../../notes/queries";
 
 /** The notes about the same thing as the note; nothing when the search by meaning is off. */
@@ -30,9 +30,10 @@ export function SimilarNotes({ noteId, pick }: { noteId: string; pick?: NotePick
       heading="Similar notes"
       items={similar.map((note) => ({
         noteId: note.note_id,
-        label:
-          (note.title ? `«${note.title}»` : `«${titles[note.material_id] ?? "Note"}»`) +
-          (note.chapter ? `, chapter ${note.chapter}` : ""),
+        label: noteLabel(
+          { title: note.title, materialId: note.material_id, chapter: note.chapter },
+          titles,
+        ),
         content: note.content,
       }))}
     />
