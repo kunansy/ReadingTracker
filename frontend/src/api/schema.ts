@@ -1304,6 +1304,11 @@ export interface components {
             /** Content */
             content: string;
             /**
+             * Material Id
+             * Format: uuid
+             */
+            material_id: string;
+            /**
              * Note Id
              * Format: uuid
              */
@@ -5442,6 +5447,7 @@ export interface operations {
         parameters: {
             query: {
                 note_id: string;
+                limit?: number;
             };
             header?: never;
             path?: never;

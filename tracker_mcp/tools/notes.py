@@ -37,6 +37,7 @@ type SearchMode = Annotated[
     ),
 ]
 type SimilarNotesLimit = Annotated[int, Field(ge=1, le=50)]
+type PossibleLinksLimit = Annotated[int, Field(ge=1, le=50)]
 type LinkId = Annotated[
     UUID | None,
     Field(description="Id of the note this one continues (Zettelkasten link)"),
@@ -102,9 +103,16 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         )
 
     @tools.tool(annotations=READ_ONLY)
-    async def list_possible_note_links(note_id: UUID) -> dict[str, Any]:
-        """List the notes a note could link to: the ones that share its tags."""
-        return await api.get("/notes/possible-links", params={"note_id": str(note_id)})
+    async def list_possible_note_links(
+        *,
+        note_id: UUID,
+        limit: PossibleLinksLimit = 20,
+    ) -> dict[str, Any]:
+        """List the notes sharing tags with a note, the most shared tags first."""
+        return await api.get(
+            "/notes/possible-links",
+            params={"note_id": str(note_id), "limit": limit},
+        )
 
     @tools.tool(annotations=READ_ONLY)
     async def list_similar_notes(

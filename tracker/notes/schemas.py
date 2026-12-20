@@ -264,6 +264,7 @@ class ListSimilarNotesResponse(CustomBaseModel):
 
 class ListPossibleLinksItem(CustomBaseModel):
     note_id: UUID
+    material_id: UUID
     title: str | None
     content: str
     tags: list[str]

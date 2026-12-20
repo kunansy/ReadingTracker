@@ -7,6 +7,8 @@ from uuid import UUID
 
 import sqlalchemy.sql as sa
 from fastapi.encoders import jsonable_encoder
+from sqlalchemy import Text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 lazy import networkx as nx
@@ -445,22 +447,34 @@ async def _get_material_tags(material_id: str | UUID) -> list[str]:
     return tags
 
 
-async def get_possible_links(note_id: UUID, note_tags: set[str]) -> list[Note]:
-    """Get notes with which the given one might be linked.
-
-    So possibility coeff = size of tags set intersection.
-    """
+async def get_possible_links(
+    note_id: UUID,
+    note_tags: set[str],
+    *,
+    limit: int,
+) -> list[Note]:
+    """Get the notes sharing tags with the given one, the most shared tags first."""
     logger.debug("Getting possible links for note=%s, tags=%s", note_id, note_tags)
+    if not note_tags:
+        return []
 
+    tag = (
+        sa.func.jsonb_array_elements_text(models.Notes.c.tags)
+        .table_valued("value")
+        .lateral("tag")
+    )
     stmt = (
         sa.select(models.Notes)
+        .select_from(models.Notes.join(tag, sa.true()))
         .where(~models.Notes.c.is_deleted)
         .where(models.Notes.c.note_id != note_id)
         .where(
-            sa.text(
-                f"tags ?| array(SELECT jsonb_array_elements_text(tags) FROM notes WHERE note_id = '{note_id}')",  # noqa: S608, E501
-            ),
+            tag.c.value
+            == sa.any_(sa.bindparam("tags", sorted(note_tags), type_=ARRAY(Text))),
         )
+        .group_by(models.Notes.c.note_id)
+        .order_by(sa.func.count().desc(), models.Notes.c.note_number)
+        .limit(limit)
     )
 
     async with database.session() as ses:
@@ -468,9 +482,6 @@ async def get_possible_links(note_id: UUID, note_tags: set[str]) -> list[Note]:
             Note.model_validate(link, from_attributes=True)
             for link in (await ses.execute(stmt)).all()
         ]
-
-    # most possible first
-    links.sort(key=lambda link: len(note_tags.intersection(link.tags)), reverse=True)
 
     logger.debug("%s possible links got", len(links))
     return links

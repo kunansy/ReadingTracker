@@ -1194,6 +1194,11 @@
             "title": "Content",
             "type": "string"
           },
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
           "note_id": {
             "format": "uuid",
             "title": "Note Id",
@@ -1220,6 +1225,7 @@
         },
         "required": [
           "note_id",
+          "material_id",
           "title",
           "content",
           "tags"
@@ -7209,6 +7215,18 @@
               "format": "uuid",
               "title": "Note Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],
