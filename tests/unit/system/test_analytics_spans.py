@@ -31,12 +31,19 @@ class TestDayStatistics:
 
 
 class TestSpanStatistics:
-    @pytest.mark.parametrize("size", [1, 5, 7])
+    @pytest.mark.parametrize("size", [2, 5, 7])
     def test_span_size_larger_than_data_is_rejected(self, size):
+        with pytest.raises(analytics.TrendException) as e:
+            analytics.SpanStatistics(data=[_day(1, 1)], span_size=size)
+
+        assert str(e.value) == f"Wrong span size: expected={size}, found=1"
+
+    @pytest.mark.parametrize("size", [-1, 0, 1])
+    def test_empty_span_is_rejected(self, size):
         with pytest.raises(analytics.TrendException) as e:
             analytics.SpanStatistics(data=[], span_size=size)
 
-        assert str(e.value) == f"Wrong span size: expected={size}, found=0"
+        assert str(e.value) == "Span statistics is empty"
 
     def test_span_size_smaller_than_data_is_rejected(self):
         with pytest.raises(analytics.TrendException) as e:
@@ -49,22 +56,6 @@ class TestSpanStatistics:
 
         assert stat.start == D(2024, 1, 1)
         assert stat.stop == D(2024, 1, 3)
-
-    def test_empty_start_raises(self):
-        stat = analytics.SpanStatistics(data=[], span_size=0)
-
-        with pytest.raises(analytics.TrendException) as e:
-            stat.start  # noqa: B018
-
-        assert str(e.value) == "Span statistics is empty"
-
-    def test_empty_stop_raises(self):
-        stat = analytics.SpanStatistics(data=[], span_size=0)
-
-        with pytest.raises(analytics.TrendException) as e:
-            stat.stop  # noqa: B018
-
-        assert str(e.value) == "Span statistics is empty"
 
     def test_days_and_values_keep_data_order(self):
         stat = build_statistics([3, 0, 7])
@@ -175,41 +166,6 @@ class TestSpanStatistics:
         assert dumped["active_days"] == 0
         assert dumped["typical_day"] == 0.0
 
-    def test_empty_span_counters_are_zero(self):
-        stat = analytics.SpanStatistics(data=[], span_size=0)
-
-        assert stat.total == 0
-        assert stat.active_days == 0
-        assert stat.best_day is None
-        assert stat.typical_day == 0.0
-        assert stat.days == []
-        assert stat.values == []
-        assert str(stat) == ""
-
-    @pytest.mark.parametrize(
-        ("attribute", "error"),
-        [
-            ("mean", decimal.InvalidOperation),
-            ("median", statistics.StatisticsError),
-        ],
-    )
-    def test_empty_span_aggregates_raise_current_behaviour(self, attribute, error):
-        stat = analytics.SpanStatistics(data=[], span_size=0)
-
-        with pytest.raises(error):
-            getattr(stat, attribute)
-
-    def test_empty_span_cannot_be_dumped_current_behaviour(self):
-        stat = analytics.SpanStatistics(data=[], span_size=0)
-
-        with pytest.raises(decimal.InvalidOperation):
-            stat.model_dump()
-
-    def test_negative_span_size_is_rejected(self):
-        with pytest.raises(analytics.TrendException, match="expected=-1, found=0"):
-            analytics.SpanStatistics(data=[], span_size=-1)
-
-
 class TestTimeSpan:
     @pytest.mark.parametrize(
         ("start", "stop", "size"),
@@ -279,35 +235,29 @@ class TestTimeSpan:
 
 
 class TestGetSpan:
-    @pytest.fixture(autouse=True)
-    def frozen_clock(self, mocker):
-        mocker.patch.object(
-            database,
-            "utcnow",
-            return_value=datetime.datetime(2024, 3, 1, 23, 59, 59),  # noqa: DTZ001
-        )
+    TODAY = D(2024, 3, 1)
 
     @pytest.mark.parametrize(
         ("size", "start"),
         [(1, D(2024, 3, 1)), (2, D(2024, 2, 29)), (7, D(2024, 2, 24)), (34, D(2024, 1, 28))],
     )
     def test_span_ends_today_and_has_the_requested_size(self, size, start):
-        span = analytics._get_span(size)
+        span = analytics._get_span(size, today=self.TODAY)
 
-        assert span == analytics.TimeSpan(start=start, stop=D(2024, 3, 1), span_size=size)
+        assert span == analytics.TimeSpan(start=start, stop=self.TODAY, span_size=size)
 
     @pytest.mark.parametrize("size", [1, 6, 7, 34])
     def test_span_methods(self, size):
-        span = analytics._get_span(size)
+        span = analytics._get_span(size, today=self.TODAY)
 
-        start = (D(2024, 3, 1) - datetime.timedelta(days=size - 1)).isoformat()
+        start = (self.TODAY - datetime.timedelta(days=size - 1)).isoformat()
         assert span.format() == f"{start}_2024-03-01"
         assert str(span) == f"[{start}; 2024-03-01]"
 
     @pytest.mark.parametrize("size", [0, -1])
     def test_non_positive_size_is_rejected(self, size):
         with pytest.raises(analytics.TrendException, match="Start is better than stop"):
-            analytics._get_span(size)
+            analytics._get_span(size, today=self.TODAY)
 
 
 class TestGetSpanStatistics:

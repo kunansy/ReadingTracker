@@ -1,43 +1,21 @@
+import asyncio
 import datetime as dt
-from typing import NamedTuple
+from collections.abc import Mapping
 from uuid import UUID
 
 import sqlalchemy.sql as sa
 from pydantic import NonNegativeInt, computed_field
-from sqlalchemy import Date
 from sqlalchemy.engine import Row
 
 from tracker.common import database
 from tracker.common.schemas import CustomBaseModel, UtcDatetime
 from tracker.materials import db as materials_db
 from tracker.models import enums, models
-from tracker.reading_log import (
-    db as logs_db,
-)
 
 
 CALENDAR_DAYS = 53 * 7
 OUTLINE_CANDIDATES_LIMIT = 10
 ONE_DAY = dt.timedelta(days=1)
-
-
-class ReadingData(NamedTuple):
-    counts: list[int]
-    dates: list[dt.date]
-
-
-async def _get_graphic_data(*, material_id: UUID, last_days: int) -> ReadingData:
-    dates, counts, total = [], [], 0
-
-    async for date, info in logs_db.data():
-        if info.material_id != material_id:
-            continue
-        total += info.count
-
-        counts.append(total)
-        dates.append(date)
-
-    return ReadingData(counts[-last_days:], dates[-last_days:])
 
 
 class ProgressDay(CustomBaseModel):
@@ -109,17 +87,6 @@ class KnowledgeGrowth(CustomBaseModel):
     cards: list[NonNegativeInt]
 
 
-class MonthAmount(CustomBaseModel):
-    month: dt.date
-    amount: NonNegativeInt
-
-
-class ActivityTotals(CustomBaseModel):
-    total: NonNegativeInt
-    active_days: NonNegativeInt
-    first_day: dt.date | None
-
-
 class TotalRead(CustomBaseModel):
     """Running totals of every material type that has something read by the span end."""
 
@@ -127,14 +94,41 @@ class TotalRead(CustomBaseModel):
     series: dict[enums.MaterialTypesEnum, list[int]]
 
 
-async def get_reading_progress(*, material_id: UUID, last_days: int) -> ReadingProgress:
-    material = await materials_db.get_material(material_id=material_id)
-    data = await _get_graphic_data(material_id=material_id, last_days=last_days)
+def _running_totals(
+    by_day: Mapping[dt.date, int],
+    *,
+    last_days: int,
+) -> list[ProgressDay]:
+    """Totals by the end of the last days, from the first to the last day of `by_day`."""
+    if not by_day:
+        return []
 
-    days = [
-        ProgressDay(date=date, total=total)
-        for date, total in zip(data.dates, data.counts, strict=True)
-    ]
+    first_day, days_count = min(by_day), (max(by_day) - min(by_day)).days + 1
+    days, total = [], 0
+    for shift in range(days_count):
+        date = first_day + ONE_DAY * shift
+        total += by_day.get(date, 0)
+        days.append(ProgressDay(date=date, total=total))
+    return days[-last_days:]
+
+
+async def get_material_pages_by_day(*, material_id: UUID) -> dict[dt.date, int]:
+    # `uix_reading_log` keeps one record of a material a day.
+    stmt = sa.select(
+        models.ReadingLog.c.date,
+        models.ReadingLog.c.count.label("cnt"),
+    ).where(models.ReadingLog.c.material_id == material_id)
+
+    return await _get_amounts_by_day(stmt)
+
+
+async def get_reading_progress(*, material_id: UUID, last_days: int) -> ReadingProgress:
+    async with asyncio.TaskGroup() as tg:
+        material_task = tg.create_task(materials_db.get_material(material_id=material_id))
+        pages_task = tg.create_task(get_material_pages_by_day(material_id=material_id))
+
+    material = material_task.result()
+    days = _running_totals(pages_task.result(), last_days=last_days)
 
     return ReadingProgress(pages=material.pages, days=days)
 
@@ -297,94 +291,20 @@ async def get_outlined_materials_by_day(
     return await _get_amounts_by_day(stmt)
 
 
-async def _get_activity_totals(stmt: sa.Select) -> ActivityTotals:
-    async with database.session() as ses:
-        row = (await ses.execute(stmt)).one()
+async def get_activity_calendar(*, today: dt.date) -> ActivityCalendar:
+    start = today - ONE_DAY * (CALENDAR_DAYS - 1)
 
-    return ActivityTotals.model_validate(row, from_attributes=True)
-
-
-async def get_pages_totals() -> ActivityTotals:
-    """Count the pages read, the days with reading, and find the first of the days."""
-    stmt = sa.select(
-        sa.func.coalesce(sa.func.sum(models.ReadingLog.c.count), 0).label("total"),
-        sa.func.count(sa.distinct(models.ReadingLog.c.date)).label("active_days"),
-        sa.func.min(models.ReadingLog.c.date).label("first_day"),
-    ).where(models.ReadingLog.c.count > 0)
-
-    return await _get_activity_totals(stmt)
-
-
-async def get_notes_totals() -> ActivityTotals:
-    """Count the live notes, the days with a note, and find the first of the days."""
-    stmt = sa.select(
-        sa.func.count(1).label("total"),
-        sa.func.count(sa.distinct(_note_day())).label("active_days"),
-        sa.func.min(_note_day()).label("first_day"),
-    ).where(~models.Notes.c.is_deleted)
-
-    return await _get_activity_totals(stmt)
-
-
-async def _list_days(stmt: sa.Select) -> list[dt.date]:
-    async with database.session() as ses:
-        return list((await ses.scalars(stmt)).all())
-
-
-async def list_reading_days() -> list[dt.date]:
-    """Every day something was read in."""
-    stmt = sa.select(sa.distinct(models.ReadingLog.c.date)).where(
-        models.ReadingLog.c.count > 0,
-    )
-
-    return await _list_days(stmt)
-
-
-async def list_note_days() -> list[dt.date]:
-    """Every day a live note was written in."""
-    stmt = sa.select(sa.distinct(_note_day())).where(~models.Notes.c.is_deleted)
-
-    return await _list_days(stmt)
-
-
-async def get_best_notes_month() -> MonthAmount | None:
-    """Find the month with most live notes, None when there are no notes."""
-    month = sa.cast(
-        sa.func.date_trunc(sa.literal_column("'month'"), _note_day()),
-        Date,
-    ).label("month")
-    # The earliest of equal months, so the answer does not depend on the row order.
-    stmt = (
-        sa.select(month, sa.func.count(1).label("amount"))
-        .where(~models.Notes.c.is_deleted)
-        .group_by(sa.literal_column("month"))
-        .order_by(sa.literal_column("amount").desc(), sa.literal_column("month"))
-        .limit(1)
-    )
-
-    async with database.session() as ses:
-        row = (await ses.execute(stmt)).first()
-
-    if not row:
-        return None
-    return MonthAmount.model_validate(row, from_attributes=True)
-
-
-async def get_activity_calendar() -> ActivityCalendar:
-    stop = database.utc_today()
-    start = stop - ONE_DAY * (CALENDAR_DAYS - 1)
-
-    pages = await get_pages_by_day(from_date=start)
-    notes = await get_notes_by_day(from_date=start)
+    async with asyncio.TaskGroup() as tg:
+        pages_task = tg.create_task(get_pages_by_day(from_date=start, to_date=today))
+        notes_task = tg.create_task(get_notes_by_day(from_date=start, to_date=today))
+    pages, notes = pages_task.result(), notes_task.result()
 
     days = []
     for date in sorted(pages.keys() | notes.keys()):
-        if date > stop:
-            continue
         day_pages, day_notes = pages.get(date, 0), notes.get(date, 0)
         days.append(ActivityDay(date=date, pages=day_pages, notes=day_notes))
 
-    return ActivityCalendar(start=start, stop=stop, days=days)
+    return ActivityCalendar(start=start, stop=today, days=days)
 
 
 def _live_notes_count() -> sa.expression.CTE:
@@ -497,7 +417,7 @@ def _first_month(today: dt.date, months: int) -> dt.date:
     return dt.date(index // 12, index % 12 + 1, 1)
 
 
-async def _amounts_by_day_and_type(
+async def _list_amounts_by_day_and_type(
     day: sa.ColumnElement[dt.date],
     amount: sa.ColumnElement[int],
     material_id: sa.ColumnElement[UUID],
@@ -519,26 +439,31 @@ async def _amounts_by_day_and_type(
         return list((await ses.execute(stmt)).all())
 
 
-async def get_note_density(*, months: int) -> NoteDensity:
+async def get_note_density(*, months: int, today: dt.date) -> NoteDensity:
     """Live notes against pages read in each of the last months, the current included."""
-    today = database.utc_today()
     start = _first_month(today, months)
 
-    pages_rows = await _amounts_by_day_and_type(
-        models.ReadingLog.c.date,
-        sa.func.sum(models.ReadingLog.c.count),
-        models.ReadingLog.c.material_id,
-        models.ReadingLog.c.date >= start,
-        models.ReadingLog.c.date <= today,
-    )
-    notes_rows = await _amounts_by_day_and_type(
-        _note_day(),
-        sa.func.count(1),
-        models.Notes.c.material_id,
-        ~models.Notes.c.is_deleted,
-        _note_day() >= start,
-        _note_day() <= today,
-    )
+    async with asyncio.TaskGroup() as tg:
+        pages_task = tg.create_task(
+            _list_amounts_by_day_and_type(
+                models.ReadingLog.c.date,
+                sa.func.sum(models.ReadingLog.c.count),
+                models.ReadingLog.c.material_id,
+                models.ReadingLog.c.date >= start,
+                models.ReadingLog.c.date <= today,
+            ),
+        )
+        notes_task = tg.create_task(
+            _list_amounts_by_day_and_type(
+                _note_day(),
+                sa.func.count(1),
+                models.Notes.c.material_id,
+                ~models.Notes.c.is_deleted,
+                _note_day() >= start,
+                _note_day() <= today,
+            ),
+        )
+    pages_rows, notes_rows = pages_task.result(), notes_task.result()
 
     by_month = {
         _first_month(today, shift): {"notes": 0, "pages": 0}
@@ -592,20 +517,21 @@ async def _running_count(
     return totals
 
 
-async def get_knowledge_growth(*, last_days: int) -> KnowledgeGrowth:
+async def get_knowledge_growth(*, last_days: int, today: dt.date) -> KnowledgeGrowth:
     """Count live notes, the linked ones among them, and cards by the end of each day."""
-    today = database.utc_today()
     dates = [today - ONE_DAY * shift for shift in range(last_days - 1, -1, -1)]
     is_live = ~models.Notes.c.is_deleted
+    is_linked = models.Notes.c.link_id.is_not(None)
 
-    notes = await _running_count(models.Notes.c.added_at, dates, is_live)
-    links = await _running_count(
-        models.Notes.c.added_at,
-        dates,
-        is_live,
-        models.Notes.c.link_id.is_not(None),
-    )
-    cards = await _running_count(models.Cards.c.added_at, dates)
+    async with asyncio.TaskGroup() as tg:
+        notes_task = tg.create_task(
+            _running_count(models.Notes.c.added_at, dates, is_live),
+        )
+        links_task = tg.create_task(
+            _running_count(models.Notes.c.added_at, dates, is_live, is_linked),
+        )
+        cards_task = tg.create_task(_running_count(models.Cards.c.added_at, dates))
+    notes, links, cards = notes_task.result(), links_task.result(), cards_task.result()
 
     return KnowledgeGrowth(dates=dates, notes=notes, links=links, cards=cards)
 

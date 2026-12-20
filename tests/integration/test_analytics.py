@@ -382,7 +382,7 @@ async def test_get_span_statistics_cover_the_days_up_to_today(name):
     get_statistics, seed, expected = WRAPPERS[name]
     await seed()
 
-    stat = await analytics.get_span_statistics(get_statistics, span_size=SPAN_SIZE)
+    stat = await analytics.get_span_statistics(get_statistics, span_size=SPAN_SIZE, today=helpers.TODAY)
 
     assert stat.span_size == SPAN_SIZE
     assert stat.data == _days(expected)
@@ -396,7 +396,7 @@ async def test_get_span_statistics_of_one_day_is_today_only(name):
     get_statistics, seed, expected = WRAPPERS[name]
     await seed()
 
-    stat = await analytics.get_span_statistics(get_statistics, span_size=1)
+    stat = await analytics.get_span_statistics(get_statistics, span_size=1, today=helpers.TODAY)
 
     assert stat.data == [analytics.DayStatistics(date=LAST_DAY, amount=expected[LAST_DAY])]
 
@@ -405,7 +405,7 @@ async def test_get_span_statistics_of_one_day_is_today_only(name):
 async def test_get_span_statistics_on_an_empty_database_are_all_zero(name):
     get_statistics, _, _ = WRAPPERS[name]
 
-    stat = await analytics.get_span_statistics(get_statistics, span_size=3)
+    stat = await analytics.get_span_statistics(get_statistics, span_size=3, today=helpers.TODAY)
 
     assert stat.data == _days({}, size=3)
     assert stat.total == 0
@@ -420,13 +420,13 @@ async def test_get_span_statistics_reject_an_empty_span(name):
     get_statistics, _, _ = WRAPPERS[name]
 
     with pytest.raises(analytics.TrendException, match="Start is better than stop"):
-        await analytics.get_span_statistics(get_statistics, span_size=0)
+        await analytics.get_span_statistics(get_statistics, span_size=0, today=helpers.TODAY)
 
 
 async def test_get_span_reading_statistics_derives_the_aggregates():
     await _seed_reading_log()
 
-    stat = await analytics.get_span_statistics(system_db.get_pages_by_day, span_size=SPAN_SIZE)
+    stat = await analytics.get_span_statistics(system_db.get_pages_by_day, span_size=SPAN_SIZE, today=helpers.TODAY)
 
     assert (stat.total, stat.active_days) == (42, 3)
     assert (stat.mean, stat.median, stat.typical_day) == (Decimal("6.00"), 0, 10)
@@ -436,7 +436,7 @@ async def test_get_span_reading_statistics_derives_the_aggregates():
 async def test_get_span_total_read_statistics_covers_the_days_up_to_today():
     await _seed_reading_log()
 
-    total = await analytics.get_span_total_read_statistics(span_size=3)
+    total = await analytics.get_span_total_read_statistics(span_size=3, today=helpers.TODAY)
 
     assert total == system_db.TotalRead(
         dates=[helpers.day(-2), helpers.day(-1), helpers.day(0)],
@@ -446,13 +446,13 @@ async def test_get_span_total_read_statistics_covers_the_days_up_to_today():
 
 async def test_get_span_total_read_statistics_rejects_an_empty_span():
     with pytest.raises(analytics.TrendException, match="Start is better than stop"):
-        await analytics.get_span_total_read_statistics(span_size=0)
+        await analytics.get_span_total_read_statistics(span_size=0, today=helpers.TODAY)
 
 
 async def test_span_statistics_render_as_text():
     await _seed_reading_log()
 
-    stat = await analytics.get_span_statistics(system_db.get_pages_by_day, span_size=2)
+    stat = await analytics.get_span_statistics(system_db.get_pages_by_day, span_size=2, today=helpers.TODAY)
 
     assert str(stat) == f"{helpers.day(-1)}: 0\n{LAST_DAY}: 7"
     assert stat.days == [str(helpers.day(-1)), str(LAST_DAY)]
@@ -468,12 +468,9 @@ def test_span_statistics_reject_a_size_that_differs_from_the_data():
         analytics.SpanStatistics(data=_days({}, size=1), span_size=2)
 
 
-@pytest.mark.parametrize("edge", ["start", "stop"])
-def test_empty_span_statistics_have_no_edges(edge):
-    stat = analytics.SpanStatistics(data=[], span_size=0)
-
+def test_empty_span_statistics_are_rejected():
     with pytest.raises(analytics.TrendException, match="Span statistics is empty"):
-        getattr(stat, edge)
+        analytics.SpanStatistics(data=[], span_size=0)
 
 
 def test_time_span_renders_and_iterates_its_inclusive_days():

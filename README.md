@@ -307,11 +307,15 @@ The backend keeps every store behind one module. `tests/unit/test_architecture.p
   of the API lives in `schemas.py`, and a controller takes its `response_model` only from there.
   A structure that only a calculation uses may stay in the module of the calculation
   (`TimeSpan` in `tracker/system/analytics.py`).
+- A route that answers with a body declares its `response_model`. The routes without a body
+  (204, a file, a probe) are listed in the test.
 - `schemas.py` imports no `db.py` and no service module. A response that mirrors a model of the database
   copies its fields; a test compares the two sets of fields.
 - The database is a storage, the logic lives in the code. A query answers one question: no window functions,
   no scalar subqueries, no CTE built on another CTE. A calculation over the rows (a streak, a pace)
   is a pure function of a service module.
+- The clock is read in the controller: a read or a calculation of "the last days" takes `today` as an argument.
+- Imports are absolute: the rules above are checked by the dotted names of the imports.
 
 The code style rules:
 
