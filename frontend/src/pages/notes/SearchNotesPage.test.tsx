@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -570,7 +570,19 @@ describe("SearchNotesPage search by meaning", () => {
     });
 
     expect(searchRequests(fetchMock).every((params) => !params.has("mode"))).toBe(true);
-    expect(screen.getByLabelText<HTMLSelectElement>("Search mode").value).toBe("fulltext");
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "By words" }).checked).toBe(true);
+  });
+
+  it("offers every search mode at once, as a group of choices", async () => {
+    stubFetch();
+    renderPage("/notes?query=foo&mode=hybrid");
+
+    const group = await screen.findByRole("group", { name: "Search mode" });
+    const choices = within(group).getAllByRole<HTMLInputElement>("radio");
+    expect(choices.map((choice) => choice.value)).toEqual(["fulltext", "semantic", "hybrid"]);
+    expect(choices.filter((choice) => choice.checked).map((choice) => choice.value)).toEqual([
+      "hybrid",
+    ]);
   });
 
   it("searches in the mode chosen in the form", async () => {
@@ -582,7 +594,7 @@ describe("SearchNotesPage search by meaning", () => {
 
     const query = screen.getByPlaceholderText<HTMLInputElement>("Enter a query");
     fireEvent.change(query, { target: { value: "what it is about" } });
-    fireEvent.change(screen.getByLabelText("Search mode"), { target: { value: "semantic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "By meaning" }));
     fireEvent.submit(query.form as HTMLFormElement);
 
     await waitFor(() => {
@@ -591,8 +603,8 @@ describe("SearchNotesPage search by meaning", () => {
       );
       expect(sent).toContain("what it is about|semantic");
     });
-    const chosen = await screen.findByLabelText<HTMLSelectElement>("Search mode");
-    expect(chosen.value).toBe("semantic");
+    const chosen = await screen.findByRole<HTMLInputElement>("radio", { name: "By meaning" });
+    expect(chosen.checked).toBe(true);
   });
 
   it("forgets the mode when the query is cleared", async () => {
@@ -610,7 +622,7 @@ describe("SearchNotesPage search by meaning", () => {
       expect(searchRequests(fetchMock).some((params) => !params.has("query"))).toBe(true);
     });
     await waitFor(() => {
-      expect(screen.getByLabelText<HTMLSelectElement>("Search mode").value).toBe("fulltext");
+      expect(screen.getByRole<HTMLInputElement>("radio", { name: "By words" }).checked).toBe(true);
     });
     const listed = searchRequests(fetchMock).filter((params) => !params.has("query"));
     expect(listed.every((params) => !params.has("mode"))).toBe(true);

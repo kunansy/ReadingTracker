@@ -107,39 +107,6 @@
     justify-content: space-between;
     gap: var(--space-sm);
 }
-.segmented {
-    display: inline-flex;
-    align-self: flex-start;
-    flex-wrap: wrap;
-    padding: var(--space-2xs);
-    gap: var(--space-2xs);
-    border-radius: var(--radius-md);
-    background-color: var(--color-muted-surface);
-    box-shadow: var(--shadow-ring);
-}
-.segmented__option {
-    min-width: var(--tap-min);
-    min-height: var(--tap-min);
-    padding: 0 var(--space-sm);
-    border: 0;
-    border-radius: calc(var(--radius-md) - var(--space-2xs));
-    background: transparent;
-    color: var(--color-text);
-    font-size: var(--text-sm);
-    cursor: pointer;
-    transition:
-        background-color var(--duration-fast),
-        color var(--duration-fast);
-}
-.segmented__option:hover {
-    background-color: var(--color-muted-surface-active);
-}
-.segmented__option[aria-pressed="true"] {
-    background-color: var(--color-inverse);
-    color: var(--color-on-inverse);
-    box-shadow: 0 0.125rem 0.5rem var(--color-shadow-soft);
-}
-.segmented__option:focus-visible,
 .carousel__arrow:focus-visible,
 .carousel__tab:focus-visible,
 .chart-legend__item:focus-visible {
@@ -409,9 +376,6 @@
         border-radius: var(--radius-sm);
         background-color: var(--color-text);
     }
-    .segmented__option {
-        padding: 0 var(--space-xs);
-    }
     .share {
         grid-template-columns: 1fr auto;
     }
@@ -423,7 +387,6 @@
 
 @media (prefers-reduced-motion: reduce) {
     .slide__body,
-    .segmented__option,
     .carousel__arrow,
     .carousel__tab,
     .candidate__action {

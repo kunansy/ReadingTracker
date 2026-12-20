@@ -762,3 +762,77 @@ div.note-root-page {
         transition: none;
     }
 }
+
+/* A choice of a few options, all in sight: buttons with aria-pressed, or radios in labels. */
+.segmented {
+    display: inline-flex;
+    align-self: flex-start;
+    flex-wrap: wrap;
+    padding: var(--space-2xs);
+    gap: var(--space-2xs);
+    border-radius: var(--radius-md);
+    background-color: var(--color-muted-surface);
+    box-shadow: var(--shadow-ring);
+}
+.segmented__option {
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+    padding: 0 var(--space-sm);
+    border: 0;
+    border-radius: calc(var(--radius-md) - var(--space-2xs));
+    background: transparent;
+    color: var(--color-text);
+    font-size: var(--text-sm);
+    cursor: pointer;
+    transition:
+        background-color var(--duration-fast),
+        color var(--duration-fast);
+}
+.segmented__option:hover {
+    background-color: var(--color-muted-surface-active);
+}
+.segmented__option[aria-pressed="true"],
+.segmented__option:has(input:checked) {
+    background-color: var(--color-inverse);
+    color: var(--color-on-inverse);
+    box-shadow: 0 0.125rem 0.5rem var(--color-shadow-soft);
+}
+.segmented__option:focus-visible,
+.segmented__option:has(input:focus-visible) {
+    outline: var(--border-width) solid var(--color-accent);
+    outline-offset: 2px;
+}
+label.segmented__option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+fieldset.segmented {
+    margin: var(--space-sm) 0 var(--space-2xs);
+    border: 0;
+    min-width: 0;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+@media (max-width: 40rem) {
+    .segmented__option {
+        padding: 0 var(--space-xs);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .segmented__option {
+        transition: none;
+    }
+}
