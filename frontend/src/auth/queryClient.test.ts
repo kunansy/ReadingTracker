@@ -12,7 +12,7 @@ function shouldRetry(failureCount: number, error: Error): boolean {
 }
 
 describe("query retry policy", () => {
-  it.each([400, 401, 403, 404, 409, 422])("does not retry a %i response", (status) => {
+  it.each([400, 401, 403, 404, 409, 422, 501])("does not retry a %i response", (status) => {
     expect(shouldRetry(0, new ApiError("refused", status))).toBe(false);
   });
 

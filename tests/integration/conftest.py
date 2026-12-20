@@ -1,4 +1,5 @@
 import asyncio
+import os
 import time
 from collections.abc import AsyncGenerator, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +30,17 @@ POSTGRES_DB = "tracker_test"
 
 MANTICORE_IMAGE = "manticoresearch/manticore:32.1.3"
 MANTICORE_MYSQL_PORT = 9306
+# A small English model: the tests of the search by meaning are written in English.
+MANTICORE_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2"
+# Where Manticore keeps a downloaded model inside the container.
+MANTICORE_MODELS_DIR = "/var/lib/manticore/.cache"
+# Kept on the host: the model is downloaded once, not on every run.
+MANTICORE_MODELS_CACHE = Path(
+    os.environ.get(
+        "MANTICORE_MODELS_CACHE",
+        Path.home() / ".cache" / "tracker-tests" / "manticore-models",
+    ),
+)
 
 STARTUP_TIMEOUT_SECONDS = 60
 STARTUP_POLL_SECONDS = 0.3
@@ -39,7 +51,7 @@ def pytest_collection_modifyitems(items):
         if INTEGRATION_DIR in Path(item.path).parents:
             item.add_marker(pytest.mark.integration)
         # the Manticore table name is fixed: keep its tests on one xdist worker and one container
-        if "manticore" in item.fixturenames:
+        if {"manticore", "semantic_manticore"} & set(item.fixturenames):
             item.add_marker(pytest.mark.xdist_group("manticore"))
 
 
@@ -148,9 +160,11 @@ def frozen_clock(mocker) -> None:
 
 @pytest.fixture(scope="session")
 def manticore_address() -> Iterator[tuple[str, int]]:
+    MANTICORE_MODELS_CACHE.mkdir(parents=True, exist_ok=True)
     container = (
         DockerContainer(MANTICORE_IMAGE)
         .with_env("TELEMETRY", "0")
+        .with_volume_mapping(str(MANTICORE_MODELS_CACHE), MANTICORE_MODELS_DIR, "rw")
         .with_exposed_ports(MANTICORE_MYSQL_PORT)
     )
     container.start()
@@ -179,3 +193,31 @@ async def manticore(manticore_address: tuple[str, int], monkeypatch) -> AsyncGen
     await manticoresearch._create_table()
     yield
     await manticoresearch._drop_table()
+
+
+async def _truncate_notes_index() -> None:
+    async with manticoresearch._cursor() as cur:
+        await cur.execute("TRUNCATE TABLE notes")
+
+
+@pytest.fixture
+async def semantic_manticore(
+    manticore_address: tuple[str, int],
+    monkeypatch,
+) -> AsyncGenerator[None]:
+    """A real Manticore with an empty `notes` table that embeds its notes.
+
+    The table is kept between the tests and emptied: creating it loads the model.
+    """
+    host, port = manticore_address
+    monkeypatch.setattr(settings, "MANTICORE_MYSQL_HOST", host)
+    monkeypatch.setattr(settings, "MANTICORE_MYSQL_PORT", port)
+    monkeypatch.setattr(settings, "MANTICORE_EMBEDDING_MODEL", MANTICORE_EMBEDDING_MODEL)
+
+    await manticoresearch._create_table()
+    if not await manticoresearch._has_expected_schema():
+        await manticoresearch._drop_table()
+        await manticoresearch._create_table()
+    await _truncate_notes_index()
+    yield
+    await _truncate_notes_index()

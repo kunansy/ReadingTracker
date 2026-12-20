@@ -582,6 +582,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notes/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Similar Notes
+         * @description The notes closest to the note by meaning, the closest first
+         */
+        get: operations["list_similar_notes_api_v1_notes_similar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notes/tags": {
         parameters: {
             query?: never;
@@ -1325,6 +1345,34 @@ export interface components {
             /** Total Count */
             total_count: number;
         };
+        /** ListSimilarNotesItem */
+        ListSimilarNotesItem: {
+            /** Chapter */
+            chapter: string;
+            /** Content */
+            content: string;
+            /**
+             * Material Id
+             * Format: uuid
+             */
+            material_id: string;
+            /**
+             * Note Id
+             * Format: uuid
+             */
+            note_id: string;
+            /** Page */
+            page: number;
+            /** Tags */
+            tags: string[];
+            /** Title */
+            title: string | null;
+        };
+        /** ListSimilarNotesResponse */
+        ListSimilarNotesResponse: {
+            /** Items */
+            items: components["schemas"]["ListSimilarNotesItem"][];
+        };
         /** LoginRequest */
         LoginRequest: {
             password: components["schemas"]["Password"];
@@ -1561,6 +1609,12 @@ export interface components {
             /** Users Count */
             users_count: number;
         };
+        /**
+         * SearchMode
+         * @description How a query finds the notes: by its words, by its meaning or by both.
+         * @enum {string}
+         */
+        SearchMode: "fulltext" | "semantic" | "hybrid";
         /** SearchNotesItem */
         SearchNotesItem: {
             /** Chapter */
@@ -1918,6 +1972,8 @@ export type ListPossibleNoteLinksResponse = components['schemas']['ListPossibleN
 export type ListReadingLogsResponse = components['schemas']['ListReadingLogsResponse'];
 export type ListReadingMaterialsResponse = components['schemas']['ListReadingMaterialsResponse'];
 export type ListRepeatingQueueResponse = components['schemas']['ListRepeatingQueueResponse'];
+export type ListSimilarNotesItem = components['schemas']['ListSimilarNotesItem'];
+export type ListSimilarNotesResponse = components['schemas']['ListSimilarNotesResponse'];
 export type LoginRequest = components['schemas']['LoginRequest'];
 export type MaterialEstimate = components['schemas']['MaterialEstimate'];
 export type MaterialLink = components['schemas']['MaterialLink'];
@@ -1938,6 +1994,7 @@ export type Password = components['schemas']['Password'];
 export type ProgressDay = components['schemas']['ProgressDay'];
 export type RepeatingQueueItem = components['schemas']['RepeatingQueueItem'];
 export type RestoreResponse = components['schemas']['RestoreResponse'];
+export type SearchMode = components['schemas']['SearchMode'];
 export type SearchNotesItem = components['schemas']['SearchNotesItem'];
 export type SearchNotesResponse = components['schemas']['SearchNotesResponse'];
 export type SessionResponse = components['schemas']['SessionResponse'];
@@ -5490,6 +5547,7 @@ export interface operations {
                 tags_query?: string | null;
                 material_id?: string | null;
                 query?: string | null;
+                mode?: components["schemas"]["SearchMode"];
                 next_token?: string | null;
                 page_size?: number;
                 order?: components["schemas"]["Order"] | null;
@@ -5507,6 +5565,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchNotesResponse"];
+                };
+            };
+            /** @description The request is refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict with the stored state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A service the server depends on failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_similar_notes_api_v1_notes_similar_get: {
+        parameters: {
+            query: {
+                note_id: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSimilarNotesResponse"];
                 };
             };
             /** @description The request is refused */
@@ -7656,5 +7818,6 @@ type ReadonlyArray<T> = [
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
 export const materialTypesEnumValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MaterialTypesEnum"]> = ["book", "article", "course", "lecture", "audiobook"];
 export const orderValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Order"]> = ["asc", "desc"];
+export const searchModeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["SearchMode"]> = ["fulltext", "semantic", "hybrid"];
 export const themeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Theme"]> = ["light", "dark"];
 export const trendKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TrendKind"]> = ["reading", "notes", "completed_materials", "repeated_materials", "outlined_materials"];

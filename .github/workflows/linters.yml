@@ -61,6 +61,13 @@ jobs:
         poetry config virtualenvs.create false
         poetry install --no-interaction --no-root
 
+    # The embedding model the integration suite makes Manticore download.
+    - name: Cache the embedding model of the tests
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/tracker-tests/manticore-models
+        key: manticore-models-Xenova-all-MiniLM-L6-v2
+
     # tests/conftest.py pins the configuration; the integration suite starts
     # its own PostgreSQL and Manticore containers through testcontainers
     - name: Run unit and integration tests with coverage

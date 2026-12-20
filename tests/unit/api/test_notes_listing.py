@@ -382,3 +382,81 @@ async def test_the_token_of_a_corrected_page_belongs_to_the_asked_query(index):
     )
     last = index["search_page"].await_args
     assert (last.args[0].query, last.kwargs["cursor"]) == ("привет", "b")
+
+
+@pytest.fixture
+def ranked(mocker):
+    """The searches that rank the notes by relevance."""
+    return {
+        name: mocker.patch.object(
+            manticoresearch, name, mocker.AsyncMock(return_value=[])
+        )
+        for name in ("semantic_page", "hybrid_page")
+    }
+
+
+@pytest.mark.parametrize(
+    ("mode", "searched", "skipped"),
+    [
+        (schemas.SearchMode.SEMANTIC, "semantic_page", "hybrid_page"),
+        (schemas.SearchMode.HYBRID, "hybrid_page", "semantic_page"),
+    ],
+)
+async def test_a_search_by_relevance_returns_the_best_notes_of_one_page(
+    index, ranked, mode, searched, skipped
+):
+    first = _indexed("b", content="first")
+    second = _indexed("a", note_id=factories.OTHER_NOTE_ID, content="second")
+    ranked[searched].return_value = [first, second]
+
+    result = await listing.build_notes_search_result(
+        search=schemas.SearchParams(
+            query="по смыслу",
+            material_id=factories.MATERIAL_ID,
+            tags_query="b a",
+            mode=mode,
+        ),
+        params=pagination.PageParams(page_size=7),
+    )
+
+    assert result == {
+        "notes": [first, second],
+        "total_count": 2,
+        "next_token": None,
+        "chapters": {},
+        "corrected_query": None,
+    }
+    ranked[searched].assert_awaited_once_with(
+        NotesFilter(
+            query="по смыслу",
+            material_id=factories.MATERIAL_ID,
+            tags=frozenset({"a", "b"}),
+        ),
+        limit=7,
+    )
+    ranked[skipped].assert_not_awaited()
+    for full_text_read in index.values():
+        full_text_read.assert_not_awaited()
+
+
+@pytest.mark.parametrize("mode", [schemas.SearchMode.SEMANTIC, schemas.SearchMode.HYBRID])
+async def test_a_search_by_relevance_has_no_next_page(index, ranked, mode):
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        await listing.build_notes_search_result(
+            search=schemas.SearchParams(query="q", mode=mode),
+            params=pagination.PageParams(next_token="anything"),
+        )
+
+    for search in ranked.values():
+        search.assert_not_awaited()
+
+
+async def test_a_search_by_relevance_is_not_corrected(index, ranked):
+    result = await listing.build_notes_search_result(
+        search=schemas.SearchParams(query="мыр", mode=schemas.SearchMode.SEMANTIC),
+        params=pagination.PageParams(),
+    )
+
+    assert result["notes"] == []
+    assert result["corrected_query"] is None
+    index["respelled"].assert_not_awaited()

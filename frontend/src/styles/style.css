@@ -175,6 +175,15 @@ form {
 textarea.input {
     padding-block: var(--space-xs);
 }
+/* WebKit keeps the native height of a menulist whatever min-height says. */
+select.input {
+    appearance: none;
+    padding-inline-end: 2em;
+    background-image: conic-gradient(from -45deg at 50% 100%, currentColor 90deg, transparent 0);
+    background-position: right 0.75em center;
+    background-size: 0.7em 0.35em;
+    background-repeat: no-repeat;
+}
 .input-datalist::-webkit-calendar-picker-indicator {
     display: none;
 }

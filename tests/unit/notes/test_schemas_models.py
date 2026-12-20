@@ -185,6 +185,7 @@ class TestSearchParams:
             "material_id": None,
             "query": None,
             "tags_query": None,
+            "mode": schemas.SearchMode.FULLTEXT,
         }
         assert params.requested_tags() == set()
 

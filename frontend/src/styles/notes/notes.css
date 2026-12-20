@@ -155,6 +155,38 @@ div.note {
     margin-right: 1em;
 }
 
+.similar-notes {
+    width: min(100%, var(--content-width));
+    margin: var(--space-lg) auto;
+}
+.similar-notes__heading {
+    font-size: var(--text-lg);
+    font-weight: 500;
+    text-align: center;
+    margin-bottom: var(--space-sm);
+}
+.similar-notes__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.similar-notes__item {
+    padding-block: var(--space-sm);
+    border-top: var(--border-width) solid var(--color-divider);
+}
+.similar-notes__link {
+    display: inline-block;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--color-muted-text);
+    margin-bottom: var(--space-2xs);
+    transition: color var(--duration-fast);
+}
+.similar-notes__link:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
 .note-link {
     display: block;
     color: var(--color-text);
@@ -166,7 +198,8 @@ div.note {
 }
 
 @media (hover: hover) {
-    .note-link:hover {
+    .note-link:hover,
+    .similar-notes__link:hover {
         color: var(--color-accent);
     }
     div.menu a:hover {

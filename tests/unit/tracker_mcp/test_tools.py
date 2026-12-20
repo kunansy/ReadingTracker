@@ -25,6 +25,7 @@ READ_TOOLS = {
     "get_note",
     "get_note_links",
     "list_possible_note_links",
+    "list_similar_notes",
     "list_tags",
     "list_reading_log",
     "list_cards",
@@ -183,12 +184,29 @@ async def test_list_material_titles_defaults_to_all(tracker, api):
             {"only_outlined": True},
             {"only_outlined": "true"},
         ),
-        ("search_notes", "/api/v1/notes/search", {}, {}),
+        ("search_notes", "/api/v1/notes/search", {}, {"mode": "fulltext"}),
         (
             "search_notes",
             "/api/v1/notes/search",
             {"query": "word", "material_id": MATERIAL_ID, "tags": ["a"]},
-            {"query": "word", "material_id": MATERIAL_ID, "tags_query": "a"},
+            {
+                "query": "word",
+                "material_id": MATERIAL_ID,
+                "tags_query": "a",
+                "mode": "fulltext",
+            },
+        ),
+        (
+            "search_notes",
+            "/api/v1/notes/search",
+            {"query": "what it is about", "mode": "semantic"},
+            {"query": "what it is about", "mode": "semantic"},
+        ),
+        (
+            "search_notes",
+            "/api/v1/notes/search",
+            {"query": "a term", "mode": "hybrid"},
+            {"query": "a term", "mode": "hybrid"},
         ),
         (
             "get_note_links",
@@ -585,6 +603,41 @@ async def test_list_possible_note_links_asks_for_the_note(tracker, api):
 
     assert result.structured_content == {"items": []}
     assert _query(tracker.calls[0]) == {"note_id": NOTE_ID}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "query"),
+    [
+        ({"note_id": NOTE_ID}, {"note_id": NOTE_ID, "limit": "10"}),
+        ({"note_id": NOTE_ID, "limit": 3}, {"note_id": NOTE_ID, "limit": "3"}),
+    ],
+    ids=["default-limit", "limit"],
+)
+async def test_list_similar_notes_asks_for_the_closest_notes(
+    tracker, api, arguments, query
+):
+    reply = {"items": [{"note_id": NOTE_ID, "content": "closest"}]}
+    tracker.respond("GET", "/api/v1/notes/similar", json=reply)
+
+    result = await call_tool(api, "list_similar_notes", arguments)
+
+    assert result.structured_content == reply
+    assert _query(tracker.calls[0]) == query
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("search_notes", {"mode": "fuzzy"}),
+        ("list_similar_notes", {"note_id": NOTE_ID, "limit": 0}),
+        ("list_similar_notes", {"note_id": NOTE_ID, "limit": 51}),
+    ],
+)
+async def test_search_by_meaning_refuses_invalid_arguments(tracker, api, name, arguments):
+    result = await call_tool(api, name, arguments)
+
+    assert result.is_error
+    assert tracker.calls == []
 
 
 @pytest.mark.parametrize(

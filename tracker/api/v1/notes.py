@@ -21,6 +21,7 @@ from tracker.notes.listing import build_notes_search_result
 router = APIRouter(prefix="/notes", tags=["notes-api"])
 
 MAX_AUTOCOMPLETION_LIMIT = 50
+MAX_SIMILAR_NOTES = 50
 
 
 @router.get(
@@ -88,6 +89,12 @@ async def notes_search_json(
     search: Annotated[schemas.SearchParams, Depends()],
     params: Annotated[PageParams, Depends()],
 ):
+    if search.mode != schemas.SearchMode.FULLTEXT and not search.query:
+        raise HTTPException(
+            status_code=400,
+            detail=f"The {search.mode} search needs a query",
+        )
+
     result = await build_notes_search_result(search=search, params=params)
 
     return {
@@ -173,6 +180,22 @@ async def list_possible_note_links(note_id: UUID):
     )
 
     return {"items": possible_links}
+
+
+@router.get(
+    "/similar",
+    response_model=schemas.ListSimilarNotesResponse,
+    description="The notes closest to the note by meaning, the closest first",
+)
+async def list_similar_notes(
+    note_id: UUID,
+    limit: Annotated[int, Query(ge=1, le=MAX_SIMILAR_NOTES)] = 10,
+):
+    await db.get_note(note_id=note_id)
+
+    similar = await manticoresearch.similar(note_id, limit=limit)
+
+    return {"items": similar}
 
 
 @router.get(

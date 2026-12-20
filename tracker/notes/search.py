@@ -13,7 +13,8 @@ from tracker.common.logger import logger
 from tracker.notes import db
 
 
-_RECONCILE_BATCH_SIZE: Final[int] = 500
+# The notes of a batch stay locked while Manticore embeds them: about 0.1 s a note.
+_RECONCILE_BATCH_SIZE: Final[int] = 100
 
 
 @dataclass(frozen=True, slots=True)

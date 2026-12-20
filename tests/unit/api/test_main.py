@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import subprocess
@@ -217,6 +218,24 @@ async def test_invalid_search_query_is_400_and_not_an_error(client, mocker, trac
     assert tracker_log(logging.WARNING) == []
 
 
+async def test_search_by_meaning_that_is_off_is_501_and_not_an_error(
+    client, mocker, tracker_log
+):
+    mocker.patch.object(
+        manticoresearch,
+        "autocompletion",
+        mocker.AsyncMock(
+            side_effect=manticoresearch.SemanticSearchDisabledException("no model")
+        ),
+    )
+
+    response = await client.get("/api/v1/notes/autocompletion", params={"query": "a"})
+
+    assert response.status_code == 501
+    assert response.json() == {"detail": "The search by meaning is off"}
+    assert tracker_log(logging.WARNING) == []
+
+
 async def test_validation_error_is_flattened_to_one_string(client, tracker_log):
     response = await client.post("/api/v1/cards/", json={})
 
@@ -386,13 +405,51 @@ async def test_init_stops_when_the_database_cannot_be_created(mocker):
     reconcile.assert_not_awaited()
 
 
-async def test_application_reconciles_the_search_before_serving(mocker):
+async def test_application_serves_while_the_search_is_reconciled(mocker):
+    is_started = asyncio.Event()
+    is_cancelled = False
+
+    async def reconcile_for_minutes() -> None:
+        nonlocal is_cancelled
+        is_started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            is_cancelled = True
+            raise
+
+    mocker.patch.object(notes_search, "reconcile_on_start", reconcile_for_minutes)
+
+    async with main.app.router.lifespan_context(main.app):
+        await asyncio.wait_for(is_started.wait(), timeout=1)
+        assert is_cancelled is False
+
+    assert is_cancelled is True
+
+
+async def test_application_stops_cleanly_after_a_failed_reconciliation(mocker):
+    mocker.patch.object(
+        notes_search,
+        "reconcile_on_start",
+        mocker.AsyncMock(side_effect=RuntimeError("unexpected")),
+    )
+    log = mocker.patch.object(main.logger, "exception")
+
+    async with main.app.router.lifespan_context(main.app):
+        await asyncio.sleep(0)
+
+    log.assert_called_once_with("The search is not reconciled")
+
+
+async def test_application_stops_after_the_search_is_reconciled(mocker):
     reconcile = mocker.patch.object(
         notes_search, "reconcile_on_start", mocker.AsyncMock()
     )
 
     async with main.app.router.lifespan_context(main.app):
-        reconcile.assert_awaited_once_with()
+        await asyncio.sleep(0)
+
+    reconcile.assert_awaited_once_with()
 
 
 @pytest.mark.parametrize(

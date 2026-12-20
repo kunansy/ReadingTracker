@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
-import type { SearchNotesItem } from "../../api/schema";
+import type { SearchMode, SearchNotesItem } from "../../api/schema";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { parseMarkdown } from "../../utils/parseMarkdown";
@@ -19,6 +19,21 @@ import { sanitizeTagsQuery } from "../../tags";
 import { formText } from "../../utils/formText";
 
 const SEARCH_PAGE_SIZE = 10;
+// A ranking has no next page: its one page is longer.
+const RANKED_PAGE_SIZE = 20;
+const FULLTEXT_MODE: SearchMode = "fulltext";
+const SEARCH_MODE_LABELS: Record<SearchMode, string> = {
+  fulltext: "By words",
+  semantic: "By meaning",
+  hybrid: "By words and meaning",
+};
+
+function parseSearchMode(value: string | null): SearchMode {
+  if (value !== null && Object.hasOwn(SEARCH_MODE_LABELS, value)) {
+    return value as SearchMode;
+  }
+  return FULLTEXT_MODE;
+}
 const AUTOCOMPLETE_LIMIT = 5;
 const AUTOCOMPLETE_DEBOUNCE_MS = 250;
 
@@ -72,21 +87,84 @@ interface NoteMenuTarget {
   cards_count?: number;
 }
 
-export function SearchNotesPage() {
+interface FoundNoteProps {
+  note: SearchNotesItem;
+  position: string;
+  pageName: string;
+  menuItems: () => MenuItem[];
+  onCopyId: () => void;
+  materialTitle?: string;
+}
+
+function FoundNote({
+  note,
+  position,
+  pageName,
+  menuItems,
+  onCopyId,
+  materialTitle,
+}: FoundNoteProps) {
   const { triggers } = useContextMenu();
+  return (
+    <div className="note hover" id={note.note_id} {...triggers(menuItems)}>
+      <ActionsButton getItems={menuItems} />
+      <p className="little-text"> {position} </p>
+      <p className="little-text note-id-row hover">
+        <button type="button" className="plain-button" title="Copy the note id" onClick={onCopyId}>
+          Note id: {note.note_id}
+        </button>
+      </p>
+      {materialTitle ? (
+        <p className="medium-text">
+          <Link
+            className="plain-link"
+            to={`/materials/completed/${note.material_id}`}
+            title="Open the material"
+          >
+            «{materialTitle}»
+          </Link>
+        </p>
+      ) : null}
+      {note.title ? <p className="note-title large-text"> «{note.title}» </p> : null}
+      <p
+        className="note-content"
+        dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
+      />
+      <NoteTags tags={note.tags} />
+      <NoteLinkRef linkId={note.link_id} />
+      <p className="note-page">
+        {" "}
+        {pageName}: {note.page}{" "}
+      </p>
+      <p className="medium-text" title="How many notes link to this one">
+        {" "}
+        Links count: {note.links_count}{" "}
+      </p>
+    </div>
+  );
+}
+
+export function SearchNotesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const notesRootRef = useRef<HTMLDivElement>(null);
 
   const materialId = searchParams.get("material_id") ?? "";
   const query = searchParams.get("query") ?? "";
   const tagsQuery = searchParams.get("tags_query") ?? "";
+  const chosenMode = parseSearchMode(searchParams.get("mode"));
+  // Without a query there is nothing to rank by: the notes are listed.
+  const mode = query ? chosenMode : FULLTEXT_MODE;
+  const isRanked = mode !== FULLTEXT_MODE;
   const navigate = useNavigate();
   const pagination = useCursorPagination(
     SEARCH_PAGE_SIZE,
-    JSON.stringify([materialId, query, tagsQuery]),
+    JSON.stringify([materialId, query, tagsQuery, mode]),
     "asc",
   );
-  const nextToken = pagination.cursor;
+  const nextToken = isRanked ? undefined : pagination.cursor;
+  const order = isRanked ? undefined : pagination.order;
+  const rankedMode = isRanked ? mode : undefined;
+  const pageSize = isRanked ? RANKED_PAGE_SIZE : SEARCH_PAGE_SIZE;
 
   const [hintInput, setHintInput] = useState("");
   const [tagsNotice, setTagsNotice] = useState<string | null>(null);
@@ -96,8 +174,17 @@ export function SearchNotesPage() {
   const metaQ = useNotesMeta(materialId);
 
   const searchQ = useQuery({
-    queryKey: noteKeys.search({ materialId, query, tagsQuery, nextToken, order: pagination.order }),
-    placeholderData: keepPreviousData,
+    queryKey: noteKeys.search({
+      materialId,
+      query,
+      tagsQuery,
+      rankedMode,
+      pageSize,
+      nextToken,
+      order,
+    }),
+    // A ranking is not shown under the name of another one.
+    placeholderData: isRanked ? undefined : keepPreviousData,
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/notes/search", {
@@ -106,9 +193,10 @@ export function SearchNotesPage() {
               material_id: materialId || undefined,
               query: query || undefined,
               tags_query: tagsQuery || undefined,
+              mode: rankedMode,
               next_token: nextToken,
-              page_size: SEARCH_PAGE_SIZE,
-              order: pagination.order,
+              page_size: pageSize,
+              order,
             },
           },
         }),
@@ -262,7 +350,18 @@ export function SearchNotesPage() {
     return <p>Loading…</p>;
   }
   if (searchQ.error) {
-    return <PageLoadError pagination={pagination} error={searchQ.error} />;
+    const byWords = new URLSearchParams(searchParams);
+    byWords.delete("mode");
+    return (
+      <>
+        <PageLoadError pagination={pagination} error={searchQ.error} />
+        {isRanked ? (
+          <p>
+            <Link to={{ search: byWords.toString() }}>Search by words</Link>
+          </p>
+        ) : null}
+      </>
+    );
   }
 
   const data = searchQ.data;
@@ -292,7 +391,7 @@ export function SearchNotesPage() {
       ) : null}
       <div className="form">
         <form
-          key={`${materialId}|${query}|${tagsQuery}`}
+          key={`${materialId}|${query}|${tagsQuery}|${mode}`}
           id="search-notes-form"
           action="#"
           method="get"
@@ -304,6 +403,7 @@ export function SearchNotesPage() {
             const q = formText(fd, "query").trim();
             const tags = sanitizeTagsQuery(formText(fd, "tags_query"));
             const tq = tags.value;
+            const nextMode = parseSearchMode(formText(fd, "mode"));
             setTagsNotice(tags.notice);
             if (mid) {
               next.set("material_id", mid);
@@ -313,6 +413,9 @@ export function SearchNotesPage() {
             }
             if (tq) {
               next.set("tags_query", tq);
+            }
+            if (q && nextMode !== FULLTEXT_MODE) {
+              next.set("mode", nextMode);
             }
             setSearchParams(next);
           }}
@@ -347,6 +450,19 @@ export function SearchNotesPage() {
               Autocomplete unavailable: {hintError}
             </p>
           ) : null}
+          <select
+            aria-label="Search mode"
+            className="input"
+            name="mode"
+            defaultValue={mode}
+            title="By words: the notes with the words of the query. By meaning: the notes about the same thing, whatever their words are."
+          >
+            {Object.entries(SEARCH_MODE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
           <input
             aria-label="Tags"
             className="input"
@@ -390,7 +506,7 @@ export function SearchNotesPage() {
         </p>
       ) : null}
 
-      {Object.keys(chaptersMenu).length > 0 ? (
+      {!isRanked && Object.keys(chaptersMenu).length > 0 ? (
         <div className="menu">
           <details className="menu">
             <summary> Menu </summary>
@@ -431,12 +547,39 @@ export function SearchNotesPage() {
         </div>
       ) : null}
 
-      <PageNav
-        pagination={pagination}
-        nextToken={data.next_token}
-        isBusy={searchQ.isPlaceholderData}
-      />
-      {data.notes.length > 0 ? (
+      {isRanked && data.notes.length > 0 ? (
+        <p className="medium-text" role="status">
+          The {data.notes.length} best notes, the best first.
+        </p>
+      ) : null}
+      {isRanked ? null : (
+        <PageNav
+          pagination={pagination}
+          nextToken={data.next_token}
+          isBusy={searchQ.isPlaceholderData}
+        />
+      )}
+      {data.notes.length === 0 ? (
+        <div className="not-found">
+          <p className="message"> No notes found </p>
+        </div>
+      ) : isRanked ? (
+        <div ref={notesRootRef}>
+          {data.notes.map((note, index) => (
+            <FoundNote
+              key={note.note_id}
+              note={note}
+              position={`${index + 1} / ${data.notes.length}`}
+              pageName={labelsForMaterialType(materialTypes[note.material_id]).pageName}
+              materialTitle={titles[note.material_id] ?? "Without material"}
+              menuItems={() => noteMenuItems(note)}
+              onCopyId={() => {
+                void copyNoteId(note.note_id);
+              }}
+            />
+          ))}
+        </div>
+      ) : (
         <div ref={notesRootRef}>
           {grouped.map((group, gi) => {
             const mt = materialTypes[group.materialId];
@@ -464,68 +607,32 @@ export function SearchNotesPage() {
                       {" "}
                       {chapterName}: {ch.chapter}{" "}
                     </h4>
-                    {ch.notes.map((note) => {
-                      const idx = indexByNoteId.get(note.note_id) ?? 0;
-                      return (
-                        <div
-                          key={note.note_id}
-                          className="note hover"
-                          id={note.note_id}
-                          {...triggers(() => noteMenuItems(note))}
-                        >
-                          <ActionsButton getItems={() => noteMenuItems(note)} />
-                          <p className="little-text">
-                            {" "}
-                            {idx} / {notesCount}{" "}
-                          </p>
-                          <p className="little-text note-id-row hover">
-                            <button
-                              type="button"
-                              className="plain-button"
-                              title="Copy the note id"
-                              onClick={() => {
-                                void copyNoteId(note.note_id);
-                              }}
-                            >
-                              Note id: {note.note_id}
-                            </button>
-                          </p>
-                          {note.title ? (
-                            <p className="note-title large-text"> «{note.title}» </p>
-                          ) : null}
-                          <p
-                            className="note-content"
-                            dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
-                          />
-                          <NoteTags tags={note.tags} />
-                          <NoteLinkRef linkId={note.link_id} />
-                          <p className="note-page">
-                            {" "}
-                            {pageName}: {note.page}{" "}
-                          </p>
-                          <p className="medium-text" title="How many notes link to this one">
-                            {" "}
-                            Links count: {note.links_count}{" "}
-                          </p>
-                        </div>
-                      );
-                    })}
+                    {ch.notes.map((note) => (
+                      <FoundNote
+                        key={note.note_id}
+                        note={note}
+                        position={`${indexByNoteId.get(note.note_id) ?? 0} / ${notesCount}`}
+                        pageName={pageName}
+                        menuItems={() => noteMenuItems(note)}
+                        onCopyId={() => {
+                          void copyNoteId(note.note_id);
+                        }}
+                      />
+                    ))}
                   </div>
                 ))}
               </div>
             );
           })}
         </div>
-      ) : (
-        <div className="not-found">
-          <p className="message"> No notes found </p>
-        </div>
       )}
-      <PageNav
-        pagination={pagination}
-        nextToken={data.next_token}
-        isBusy={searchQ.isPlaceholderData}
-      />
+      {isRanked ? null : (
+        <PageNav
+          pagination={pagination}
+          nextToken={data.next_token}
+          isBusy={searchQ.isPlaceholderData}
+        />
+      )}
       <ScrollArrows />
     </>
   );

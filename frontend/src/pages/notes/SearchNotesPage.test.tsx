@@ -47,8 +47,8 @@ function note(noteId: string, tags: string[] = [], linkId: string | null = null)
 const SEARCH_RESPONSE = {
   notes: [note(ACTIVE_NOTE_ID, ["тег"], LINKED_NOTE_ID), note(OTHER_NOTE_ID)],
   total_count: 2,
-  chapters: { [MATERIAL_ID]: ["1"] },
-  next_token: null,
+  chapters: { [MATERIAL_ID]: ["1"] } as Record<string, string[]>,
+  next_token: null as string | null,
   corrected_query: null as string | null,
 };
 
@@ -481,5 +481,161 @@ describe("SearchNotesPage search request", () => {
       expect(sent).toContain("c тег");
     });
     expect(screen.getByText(TAG_SEPARATOR_NOTICE)).not.toBeNull();
+  });
+});
+
+function searchRequests(fetchMock: ReturnType<typeof stubFetch>) {
+  return fetchMock.mock.calls
+    .map(([request]) => new URL(request.url))
+    .filter((url) => url.pathname === "/api/v1/notes/search")
+    .map((url) => url.searchParams);
+}
+
+describe("SearchNotesPage search by meaning", () => {
+  const RANKED_RESPONSE = {
+    ...SEARCH_RESPONSE,
+    // the best note is on a later page of the material than the second one
+    notes: [
+      { ...note(OTHER_NOTE_ID), page: 9 },
+      { ...note(ACTIVE_NOTE_ID), page: 1 },
+    ],
+    chapters: {},
+  };
+
+  it("asks for one longer page of the best notes", async () => {
+    const fetchMock = stubFetch({}, RANKED_RESPONSE);
+    renderPage("/notes?query=foo&mode=semantic");
+
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+
+    for (const params of searchRequests(fetchMock)) {
+      expect(params.get("mode")).toBe("semantic");
+      expect(params.get("page_size")).toBe("20");
+      expect(params.has("next_token")).toBe(false);
+      expect(params.has("order")).toBe(false);
+    }
+  });
+
+  it("keeps the notes in the order of the ranking", async () => {
+    stubFetch({}, RANKED_RESPONSE);
+    renderPage("/notes?query=foo&mode=hybrid");
+
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+
+    const shown = [...document.querySelectorAll("div.note")].map((el) => el.id);
+    expect(shown).toEqual([OTHER_NOTE_ID, ACTIVE_NOTE_ID]);
+    expect(screen.getByRole("status").textContent).toBe("The 2 best notes, the best first.");
+    expect(screen.getAllByRole("link", { name: "«Material»" })).toHaveLength(2);
+  });
+
+  it("offers no pages and no chapters for a ranking", async () => {
+    stubFetch(
+      {},
+      { ...RANKED_RESPONSE, next_token: "ignored", chapters: { [MATERIAL_ID]: ["1"] } },
+    );
+    renderPage("/notes?query=foo&mode=semantic");
+
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByText("Menu")).toBeNull();
+  });
+
+  it("lists the notes by words when there is no query to rank by", async () => {
+    const fetchMock = stubFetch();
+    renderPage("/notes?mode=semantic");
+
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+
+    for (const params of searchRequests(fetchMock)) {
+      expect(params.has("mode")).toBe(false);
+      expect(params.get("page_size")).toBe("10");
+    }
+  });
+
+  it.each(["fuzzy", "toString"])("ignores the mode %s it does not know", async (mode) => {
+    const fetchMock = stubFetch();
+    renderPage(`/notes?query=foo&mode=${mode}`);
+
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+
+    expect(searchRequests(fetchMock).every((params) => !params.has("mode"))).toBe(true);
+    expect(screen.getByLabelText<HTMLSelectElement>("Search mode").value).toBe("fulltext");
+  });
+
+  it("searches in the mode chosen in the form", async () => {
+    const fetchMock = stubFetch();
+    renderPage("/notes");
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+
+    const query = screen.getByPlaceholderText<HTMLInputElement>("Enter a query");
+    fireEvent.change(query, { target: { value: "what it is about" } });
+    fireEvent.change(screen.getByLabelText("Search mode"), { target: { value: "semantic" } });
+    fireEvent.submit(query.form as HTMLFormElement);
+
+    await waitFor(() => {
+      const sent = searchRequests(fetchMock).map(
+        (params) => `${params.get("query")}|${params.get("mode")}`,
+      );
+      expect(sent).toContain("what it is about|semantic");
+    });
+    const chosen = await screen.findByLabelText<HTMLSelectElement>("Search mode");
+    expect(chosen.value).toBe("semantic");
+  });
+
+  it("forgets the mode when the query is cleared", async () => {
+    const fetchMock = stubFetch({}, RANKED_RESPONSE);
+    renderPage("/notes?query=foo&mode=semantic");
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+
+    const query = screen.getByPlaceholderText<HTMLInputElement>("Enter a query");
+    fireEvent.change(query, { target: { value: "" } });
+    fireEvent.submit(query.form as HTMLFormElement);
+
+    await waitFor(() => {
+      expect(searchRequests(fetchMock).some((params) => !params.has("query"))).toBe(true);
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLSelectElement>("Search mode").value).toBe("fulltext");
+    });
+    const listed = searchRequests(fetchMock).filter((params) => !params.has("query"));
+    expect(listed.every((params) => !params.has("mode"))).toBe(true);
+  });
+
+  it("leads back to the search by words when the ranking is refused", async () => {
+    const fetchMock = vi.fn((request: Request) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/meta")) {
+        return reply({ status: 200, body: META_RESPONSE });
+      }
+      if (url.searchParams.has("mode")) {
+        return reply({ status: 501, body: { detail: "The search by meaning is off" } });
+      }
+      return reply({ status: 200, body: SEARCH_RESPONSE });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage("/notes?query=foo&mode=semantic");
+
+    expect((await screen.findByRole("alert")).textContent).toBe("The search by meaning is off");
+    fireEvent.click(screen.getByRole("link", { name: "Search by words" }));
+
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+    expect(screen.getByPlaceholderText<HTMLInputElement>("Enter a query").value).toBe("foo");
   });
 });

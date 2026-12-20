@@ -355,6 +355,35 @@ and green if you read more.
 ## Notes
 This page contains your notes (key ideas from what you read).
 You can full-text search via Manticoresearch and filter notes by material or tags.
+
+#### Search by meaning
+A note is also found by what it is about, when its words are not remembered. Manticore embeds the content of
+every note with the model `MANTICORE_EMBEDDING_MODEL` and keeps the vector in the index.
+
+| `mode` of `/api/v1/notes/search` | Finds | Result |
+|---|---|---|
+| `fulltext` (default) | the notes with the words of the query | the listing order, pages, the count, the chapters, typos fixed |
+| `semantic` | the notes closest to the query by meaning | the `page_size` best notes, the closest first |
+| `hybrid` | both, fused by Reciprocal Rank Fusion | the `page_size` best notes, the matched words highlighted |
+
+`semantic` and `hybrid` need a query and have no next page. `/api/v1/notes/similar` lists the notes closest to
+a note. The MCP tools are `search_notes` (argument `mode`) and `list_similar_notes`.
+
+The model is one of the two of the table below, or `Xenova/all-MiniLM-L6-v2`, the small English one of the tests.
+An empty `MANTICORE_EMBEDDING_MODEL` turns the search by meaning off: the index keeps no vectors and the two
+modes answer 501. Measured on 3358 notes:
+
+| Model | Disk | Memory of `tracker-search` | Embedding every note, 4 CPU | A query, 4 CPU |
+|---|---|---|---|---|
+| `BAAI/bge-m3` (default) | 2.2 GB | 2.8 GiB | 7 min | 51 ms |
+| `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | 0.5 GB | 0.9 GiB | 40 s | 12 ms |
+
+`BAAI/bge-m3` puts the note of a paraphrased query first in 53% of the queries, the MiniLM model in 20%.
+It needs 4 CPU and 4 GiB of memory for `tracker-search`.
+
+Manticore downloads the model from Hugging Face when the table is created and keeps it in the `manticore-data`
+volume. A change of the model, or the first start with one, recreates the table: the tracker serves meanwhile
+and embeds the notes in the background, so the search finds only a part of them for these minutes.
 ![Notes](docs/notes.png)
 
 Guidelines:
