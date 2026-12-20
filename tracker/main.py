@@ -27,7 +27,7 @@ from tracker.notes import search as notes_search
 async def _reconcile_search() -> None:
     try:
         await notes_search.reconcile_on_start()
-    # Nothing awaits the task: an error would stay unseen.
+    # The task is awaited only at shutdown: an error unlogged here is lost until then.
     except Exception:
         logger.exception("The search is not reconciled")
 

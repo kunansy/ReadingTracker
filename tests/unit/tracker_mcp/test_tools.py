@@ -1,10 +1,15 @@
 import json
+from typing import get_args
 
+import annotated_types
 import pytest
 from mcp import Client
 
 from tests.unit.tracker_mcp.conftest import call_tool
 from tests.unit.tracker_mcp.samples import LINK_ID, MATERIAL, MATERIAL_ID, NOTE, NOTE_ID
+from tracker.api.v1 import notes as notes_api
+from tracker.notes import schemas as notes_schemas
+from tracker_mcp.tools import notes as notes_tools
 from tracker_mcp.server import (
     INSTRUCTIONS,
     READ_ONLY_INSTRUCTIONS,
@@ -931,3 +936,16 @@ async def test_get_trend_accepts_ten_years(tracker, api):
     result = await call_tool(api, "get_trend", {"kind": "notes", "last_days": 3650})
 
     assert not result.is_error
+
+
+def test_search_modes_of_the_tool_are_the_modes_of_the_api():
+    modes, _ = get_args(notes_tools.SearchMode.__value__)
+
+    assert set(get_args(modes)) == {mode.value for mode in notes_schemas.SearchMode}
+
+
+def test_similar_notes_limit_of_the_tool_is_the_limit_of_the_api():
+    _, field = get_args(notes_tools.SimilarNotesLimit.__value__)
+
+    assert annotated_types.Ge(1) in field.metadata
+    assert annotated_types.Le(notes_api.MAX_SIMILAR_NOTES) in field.metadata

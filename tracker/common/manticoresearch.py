@@ -152,7 +152,7 @@ _EMBEDDING_TYPE: Final[str] = "float_vector"
 _VECTOR_PATTERN: Final = re.compile(r"-?[0-9][0-9.eE+-]*(?:,-?[0-9][0-9.eE+-]*)*")
 # The constant of Reciprocal Rank Fusion: how little the first places differ.
 _RRF_K: Final[int] = 60
-# A note below the page of both rankings outweighs the first note of one of them.
+# Pages each ranking is read deep: a note just below the page of both rises into it.
 _FUSION_DEPTH_FACTOR: Final[int] = 3
 
 # Manticore returns 20 rows unless told otherwise, and never more than max_matches.
@@ -510,7 +510,11 @@ async def similar(note_id: UUID, *, limit: int) -> list[Note]:
             (str(note_id),),
         )
         stored = await cur.fetchone()
-        if stored is None or not stored[0]:
+        if stored is None:
+            logger.warning("Note=%s is not in the search index", note_id)
+            return []
+        if not stored[0]:
+            logger.warning("Note=%s has no vector in the search index", note_id)
             return []
 
         vector = stored[0]
@@ -606,20 +610,24 @@ async def distinct_chapters(filters: NotesFilter) -> defaultdict[UUID, list[str]
     return chapters
 
 
-async def _has_expected_schema() -> bool:
+async def _schema_difference() -> str | None:
+    """How the notes table differs from the expected one; None when it does not."""
     async with _cursor() as cur:
         await cur.execute("DESC notes")
         schema = {field: type_ for field, type_, *_ in await cur.fetchall()}
         if schema != _table_schema():
-            return False
+            return "its columns differ"
         if not is_semantic_enabled():
-            return True
+            return None
 
         # The vectors of another model are not comparable with the ones of this model.
         await cur.execute("SHOW CREATE TABLE notes")
         _, statement = await cur.fetchone()
 
-    return f"model_name='{settings.MANTICORE_EMBEDDING_MODEL}'" in statement
+    model = settings.MANTICORE_EMBEDDING_MODEL
+    if f"model_name='{model}'" in statement:
+        return None
+    return f"its vectors are not of the model {model}"
 
 
 async def _get_stored() -> dict[UUID, Note]:
@@ -650,8 +658,8 @@ async def find_differing(notes: Collection[Note]) -> frozenset[UUID]:
     Creates the table, and anew when its schema is another; the documents are not changed.
     """
     await _create_table()
-    if not await _has_expected_schema():
-        logger.info("The notes table has another schema, recreating it")
+    if difference := await _schema_difference():
+        logger.info("The notes table is recreated: %s", difference)
         await _drop_table()
         await _create_table()
 

@@ -61,7 +61,7 @@ def _ids(result: dict) -> list[uuid.UUID]:
 
 
 async def test_the_table_keeps_the_vectors_of_the_model():
-    assert await manticoresearch._has_expected_schema() is True
+    assert await manticoresearch._schema_difference() is None
 
     async with manticoresearch._cursor() as cur:
         await cur.execute("DESC notes")

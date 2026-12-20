@@ -215,7 +215,7 @@ async def semantic_manticore(
     monkeypatch.setattr(settings, "MANTICORE_EMBEDDING_MODEL", MANTICORE_EMBEDDING_MODEL)
 
     await manticoresearch._create_table()
-    if not await manticoresearch._has_expected_schema():
+    if await manticoresearch._schema_difference():
         await manticoresearch._drop_table()
         await manticoresearch._create_table()
     await _truncate_notes_index()
