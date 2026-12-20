@@ -171,16 +171,26 @@ async def get_note_tags(material_id: UUID | None = None):
     return {"tags": tags}
 
 
-@router.get("/possible-links", response_model=schemas.ListPossibleNoteLinksResponse)
+@router.get(
+    "/possible-links",
+    response_model=schemas.ListPossibleNoteLinksResponse,
+    description=(
+        "The notes sharing tags with the note, the most shared tags first; "
+        "the note it links to is left out"
+    ),
+)
 async def list_possible_note_links(
     note_id: UUID,
     limit: Annotated[int, Query(ge=1, le=MAX_POSSIBLE_LINKS)] = 20,
 ):
     note = await db.get_note(note_id=note_id)
+    exclude_ids = {note_id}
+    if note.link_id:
+        exclude_ids.add(note.link_id)
 
     possible_links = await db.get_possible_links(
-        note_id=note_id,
         note_tags=set(note.tags),
+        exclude_ids=exclude_ids,
         limit=limit,
     )
 
@@ -190,15 +200,21 @@ async def list_possible_note_links(
 @router.get(
     "/similar",
     response_model=schemas.ListSimilarNotesResponse,
-    description="The notes closest to the note by meaning, the closest first",
+    description=(
+        "The notes closest to the note by meaning, the closest first; "
+        "the note it links to is left out"
+    ),
 )
 async def list_similar_notes(
     note_id: UUID,
     limit: Annotated[int, Query(ge=1, le=MAX_SIMILAR_NOTES)] = 10,
 ):
-    await db.get_note(note_id=note_id)
+    note = await db.get_note(note_id=note_id)
+    skip_ids = []
+    if note.link_id:
+        skip_ids.append(note.link_id)
 
-    similar = await manticoresearch.similar(note_id, limit=limit)
+    similar = await manticoresearch.similar(note_id, limit=limit, skip_ids=skip_ids)
 
     return {"items": similar}
 

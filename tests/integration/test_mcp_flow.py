@@ -129,8 +129,11 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
                 link_id=note_id,
             )
         )["note_id"]
+        possible = await tools("list_possible_note_links", note_id=note_id)
+        assert [n["note_id"] for n in possible["items"]] == [second_note_id]
+        # the note it already links to is left out
         possible = await tools("list_possible_note_links", note_id=second_note_id)
-        assert [n["note_id"] for n in possible["items"]] == [note_id]
+        assert possible["items"] == []
         links = await tools("get_note_links", note_id=note_id)
         assert [n["note_id"] for n in links["links_from"]] == [second_note_id]
         assert "HTTP 409: Note is linked from 1 notes" in await tools.error(

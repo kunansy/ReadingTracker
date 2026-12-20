@@ -957,8 +957,20 @@ async def test_possible_links_uses_the_tags_of_the_note(client, mocker, get_note
     }
     get_note.assert_awaited_once_with(note_id=factories.NOTE_ID)
     get_links.assert_awaited_once_with(
-        note_id=factories.NOTE_ID, note_tags={"a", "b"}, limit=20
+        note_tags={"a", "b"}, exclude_ids={factories.NOTE_ID}, limit=20
     )
+
+
+async def test_possible_links_leave_out_the_note_it_links_to(client, mocker, get_note):
+    get_note.return_value = factories.note(tags={"a"}, link_id=factories.OTHER_NOTE_ID)
+    get_links = _patch(mocker, "get_possible_links", return_value=[])
+
+    await client.get(f"{BASE}/possible-links", params={"note_id": str(factories.NOTE_ID)})
+
+    assert get_links.await_args.kwargs["exclude_ids"] == {
+        factories.NOTE_ID,
+        factories.OTHER_NOTE_ID,
+    }
 
 
 async def test_possible_links_pass_the_limit(client, mocker, get_note):
@@ -1034,7 +1046,17 @@ async def test_similar_notes_are_the_closest_ones_of_the_index(client, get_note,
         ],
     }
     get_note.assert_awaited_once_with(note_id=factories.NOTE_ID)
-    similar.assert_awaited_once_with(factories.NOTE_ID, limit=3)
+    similar.assert_awaited_once_with(factories.NOTE_ID, limit=3, skip_ids=[])
+
+
+async def test_similar_notes_leave_out_the_note_it_links_to(client, get_note, similar):
+    get_note.return_value = factories.note(link_id=factories.OTHER_NOTE_ID)
+
+    await client.get(f"{BASE}/similar", params={"note_id": str(factories.NOTE_ID)})
+
+    similar.assert_awaited_once_with(
+        factories.NOTE_ID, limit=10, skip_ids=[factories.OTHER_NOTE_ID]
+    )
 
 
 async def test_similar_notes_default_to_ten(client, get_note, similar):
@@ -1043,7 +1065,7 @@ async def test_similar_notes_default_to_ten(client, get_note, similar):
     )
 
     assert response.json() == {"items": []}
-    similar.assert_awaited_once_with(factories.NOTE_ID, limit=10)
+    similar.assert_awaited_once_with(factories.NOTE_ID, limit=10, skip_ids=[])
 
 
 @pytest.mark.parametrize("limit", [0, 51, "x"])

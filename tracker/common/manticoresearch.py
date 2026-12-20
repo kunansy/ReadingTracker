@@ -496,10 +496,15 @@ async def hybrid_page(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
     return _fused(matched_task.result(), closest_task.result())[:limit]
 
 
-async def similar(note_id: UUID, *, limit: int) -> list[Note]:
+async def similar(
+    note_id: UUID,
+    *,
+    limit: int,
+    skip_ids: Collection[UUID] = (),
+) -> list[Note]:
     """Get the notes closest by meaning to the note, the closest first.
 
-    Nothing for a note the index does not hold.
+    The notes of skip_ids are left out. Nothing for a note the index does not hold.
     """
     _require_semantic()
     logger.debug("Searching notes similar to note=%s", note_id)
@@ -522,12 +527,14 @@ async def similar(note_id: UUID, *, limit: int) -> list[Note]:
             raise ManticoreException(f"Note={note_id} has an invalid vector")
 
         # A vector cannot be a parameter; the pattern above leaves only numbers in it.
+        left_out = [str(note_id), *(str(skip_id) for skip_id in skip_ids)]
+        skip = " AND id != %s" * len(left_out)
         query = (
             f"SELECT {_COLUMNS_SQL} FROM notes "  # noqa: S608
-            f"WHERE knn({_EMBEDDING_COLUMN}, %s, ({vector})) AND id != %s LIMIT %s"
+            f"WHERE knn({_EMBEDDING_COLUMN}, %s, ({vector})){skip} LIMIT %s"
         )
-        # One more: the closest note to a vector is the note itself.
-        await cur.execute(query, (limit + 1, str(note_id), limit))
+        # The notes left out are among the closest ones: the note itself always is.
+        await cur.execute(query, (limit + len(left_out), *left_out, limit))
         notes = [_from_row(row) for row in await cur.fetchall()]
 
     logger.debug("%s similar notes found", len(notes))

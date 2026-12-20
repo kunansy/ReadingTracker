@@ -976,6 +976,19 @@ async def test_similar_searches_by_the_stored_vector_of_the_note(conn, embedding
     ]
 
 
+async def test_similar_leaves_out_the_skipped_notes(conn, embedding_model):
+    conn.cur.fetchone.return_value = (VECTOR,)
+    conn.cur.fetchall.return_value = []
+
+    await manticoresearch.similar(NOTE_ID, limit=3, skip_ids=[OTHER_ID])
+
+    assert _executed(conn)[1] == (
+        f"SELECT {SELECT_COLUMNS} FROM notes "
+        f"WHERE knn(embedding, %s, ({VECTOR})) AND id != %s AND id != %s LIMIT %s",
+        (5, str(NOTE_ID), str(OTHER_ID), 3),
+    )
+
+
 @pytest.mark.parametrize(
     ("stored", "logged"),
     [

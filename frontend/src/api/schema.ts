@@ -555,7 +555,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Possible Note Links */
+        /**
+         * List Possible Note Links
+         * @description The notes sharing tags with the note, the most shared tags first; the note it links to is left out
+         */
         get: operations["list_possible_note_links_api_v1_notes_possible_links_get"];
         put?: never;
         post?: never;
@@ -591,7 +594,7 @@ export interface paths {
         };
         /**
          * List Similar Notes
-         * @description The notes closest to the note by meaning, the closest first
+         * @description The notes closest to the note by meaning, the closest first; the note it links to is left out
          */
         get: operations["list_similar_notes_api_v1_notes_similar_get"];
         put?: never;
