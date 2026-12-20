@@ -91,8 +91,15 @@
     font: inherit;
     cursor: pointer;
 }
+.combobox__field:has(.combobox__chip) {
+    padding-block: 0.25rem;
+}
 .combobox__notice {
     flex-basis: 100%;
+}
+/* An empty notice would add a row gap under the field; absolute keeps it a live region. */
+.combobox__notice:empty {
+    position: absolute;
 }
 .combobox__list {
     position: absolute;
