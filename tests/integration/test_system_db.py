@@ -219,9 +219,10 @@ async def _note(
     return note_id
 
 
-async def _seed_pages() -> None:
+async def _seed_pages() -> uuid.UUID:
+    """Seed the logs of two materials and return the id of the second one."""
     first = await factories.start_material(started_days_ago=30)
-    second = await factories.start_material(started_days_ago=30)
+    second = await factories.start_material(started_days_ago=30, title="Second")
     await _log(first, helpers.day(-6), 100)
     await _log(first, helpers.day(-5), 10)
     await _log(second, helpers.day(-5), 5)
@@ -232,6 +233,7 @@ async def _seed_pages() -> None:
     await _log(second, helpers.day(-3), 7)
     await _log(first, helpers.day(0), 20)
     await _log(first, helpers.day(1), 40)
+    return second
 
 
 async def test_pages_by_day_sum_every_material_and_skip_the_days_of_zero_records():
@@ -572,7 +574,7 @@ async def test_overview_on_an_empty_database_is_empty():
 
 
 async def test_overview_folds_the_days_of_reading_and_of_notes():
-    await _seed_pages()
+    second_id = await _seed_pages()
     await _seed_notes()
 
     overview = await analytics.get_overview(today=helpers.TODAY)
@@ -605,10 +607,12 @@ async def test_overview_folds_the_days_of_reading_and_of_notes():
         notes_previous_7_days=0,
         best_pages_month=analytics.MonthAmount(month=D(2024, 3, 1), amount=143),
         # the first material is read past its end, the second has 12 of 100 pages read
-        closest_material=overview.closest_material,
+        closest_material=system_db.ReadingRemaining(
+            material_id=second_id,
+            title="Second",
+            remaining_pages=88,
+        ),
     )
-    assert overview.closest_material is not None
-    assert overview.closest_material.remaining_pages == 88
 
 
 @pytest.mark.parametrize(

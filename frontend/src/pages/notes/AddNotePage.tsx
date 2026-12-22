@@ -21,7 +21,7 @@ import { sanitizeTagInput, toTag } from "../../tags";
 import { NO_TITLES } from "../../materials/queries";
 import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
-import { noteEffect } from "../../motivation/pageHints";
+import { noteHint } from "../../motivation/pageHints";
 import { useOverview } from "../../system/queries";
 
 type AddNoteForm = NoteDraft & {
@@ -138,7 +138,7 @@ export function AddNotePage() {
     );
   }
 
-  const effect = overviewQ.data ? noteEffect(overviewQ.data) : null;
+  const effect = overviewQ.data ? noteHint(overviewQ.data) : null;
 
   return (
     <>

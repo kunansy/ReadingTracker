@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { UnseenItem } from "../api/schema";
 import { plural } from "../charts/format";
-import { burstFrom, type BurstOrigin } from "../lib/celebrate";
+import { burstFrom, type BurstOrigin, viewportCenter } from "../lib/celebrate";
 import { useMotionPreference } from "../motion/motionPreference";
 import { useToast } from "../motion/Toaster";
 import { achievementLabel } from "./achievementLabels";
@@ -15,7 +15,7 @@ export interface AnnouncerEnvironment {
 
 const browserEnvironment: AnnouncerEnvironment = {
   burst: burstFrom,
-  viewportCenter: () => ({ x: window.innerWidth / 2, y: window.innerHeight / 2 }),
+  viewportCenter,
 };
 
 function headline(unseen: readonly UnseenItem[]): string {
@@ -78,7 +78,7 @@ interface AchievementAnnouncerProps {
  */
 export function AchievementAnnouncer({ env = browserEnvironment }: AchievementAnnouncerProps) {
   const [motion] = useMotionPreference();
-  const { showToast } = useToast();
+  const { showToast, holdToasts } = useToast();
   const { data } = useAchievements();
   const { mutate: award } = useAwardAchievements();
   const { mutate: markSeen } = useMarkAchievementsSeen();
@@ -97,12 +97,12 @@ export function AchievementAnnouncer({ env = browserEnvironment }: AchievementAn
       return;
     }
     fresh.forEach((item) => announcedRef.current.add(item.achievement_id));
-    env.burst(env.viewportCenter(), "large");
 
     if (motion === "playful") {
       setInDialog((shown) => [...shown, ...fresh]);
       return;
     }
+    env.burst(env.viewportCenter(), "large");
     showToast({
       message: headline(fresh),
       detail:
@@ -114,7 +114,17 @@ export function AchievementAnnouncer({ env = browserEnvironment }: AchievementAn
     markSeen(fresh.map((item) => item.achievement_id));
   }, [unseen, motion, env, showToast, markSeen]);
 
-  if (inDialog.length === 0) {
+  // The dialog covers the toasts: they wait for it to close instead of expiring unread.
+  const isDialogOpen = inDialog.length > 0;
+  useEffect(() => {
+    if (!isDialogOpen) {
+      return undefined;
+    }
+    holdToasts(true);
+    return () => holdToasts(false);
+  }, [isDialogOpen, holdToasts]);
+
+  if (!isDialogOpen) {
     return null;
   }
   return (
@@ -123,6 +133,8 @@ export function AchievementAnnouncer({ env = browserEnvironment }: AchievementAn
       onClose={() => {
         markSeen(inDialog.map((item) => item.achievement_id));
         setInDialog([]);
+        // The dialog is in the top layer: particles under it would not be seen.
+        env.burst(env.viewportCenter(), "large");
       }}
     />
   );

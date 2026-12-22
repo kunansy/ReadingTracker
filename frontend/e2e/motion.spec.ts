@@ -85,6 +85,13 @@ test.describe("motion", () => {
 
       expect(counts.length).toBeGreaterThan(1);
       expect(counts.every((count) => count === 0)).toBe(true);
+      // A finished animation is not running any more: the style itself must have none.
+      const names = await page
+        .locator(item)
+        .evaluateAll((elements) =>
+          elements.map((element) => getComputedStyle(element).animationName),
+        );
+      expect(names.every((name) => name === "none")).toBe(true);
     });
   }
 });

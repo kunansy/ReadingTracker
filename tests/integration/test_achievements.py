@@ -10,7 +10,10 @@ from tracker.common import database
 from tracker.materials import db as materials_db
 from tracker.models import models
 from tracker.models.enums import AchievementKind as K
-from tracker.system import db as system_db
+from tracker.system import (
+    analytics,
+    db as system_db,
+)
 
 
 pytestmark = pytest.mark.usefixtures("frozen_clock")
@@ -129,6 +132,24 @@ async def test_mark_seen_of_a_seen_achievement_is_a_conflict():
 
     [after] = await db.list_achievements()
     assert after.seen_at == earlier
+
+
+async def test_concurrent_mark_seen_of_the_same_achievement_succeeds_once():
+    await db.insert_achievements([_new()])
+    [stored] = await db.list_achievements()
+
+    results = await asyncio.gather(
+        *(
+            db.mark_seen(achievement_ids=[stored.achievement_id], seen_at=helpers.NOW)
+            for _ in range(2)
+        ),
+        return_exceptions=True,
+    )
+
+    assert sorted(type(result) for result in results if result is not None) == [
+        database.ConflictException,
+    ]
+    assert results.count(None) == 1
 
 
 async def _read_five_days() -> uuid.UUID:
@@ -256,12 +277,23 @@ async def test_remaining_pages_of_the_materials_being_read():
 
     remaining = await system_db.list_reading_remaining()
 
-    assert {
+    assert [
         (item.material_id, item.title, item.remaining_pages) for item in remaining
-    } == {
+    ] == [
         (read, "Read", 45),
         (untouched, "Untouched", 40),
-    }
+    ]
+
+
+async def test_closest_material_of_equal_ones_is_the_first_in_the_reading_order():
+    first = await factories.start_material(title="First", pages=40)
+    await factories.start_material(title="Second", pages=40)
+
+    remaining = await system_db.list_reading_remaining()
+
+    closest = analytics.find_closest_material(remaining)
+    assert closest is not None
+    assert closest.material_id == first
 
 
 async def test_no_materials_being_read_have_no_remaining_pages():

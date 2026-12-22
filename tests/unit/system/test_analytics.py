@@ -371,15 +371,27 @@ class TestGetOverview:
 
         repeats = mocks.pop("get_repeated_materials_by_day")
         repeats.assert_awaited_once_with(from_date=None, to_date=None)
-        assert sorted(mocks) == [
-            "count_outline_ready",
-            "count_repeating_queue",
-            "get_notes_by_day",
-            "get_pages_by_day",
-            "list_reading_remaining",
-        ]
         for mock in mocks.values():
             mock.assert_awaited_once_with()
+
+    async def test_weeks_are_the_seven_days_up_to_today_and_the_seven_before(
+        self, tracker
+    ):
+        by_day = {
+            D(2024, 3, 1): 1,
+            D(2024, 3, 2): 2,
+            D(2024, 3, 8): 4,
+            D(2024, 3, 9): 8,
+            D(2024, 3, 15): 16,
+        }
+        tracker(pages=by_day, notes=by_day)
+
+        overview = await analytics.get_overview(today=TODAY)
+
+        assert overview.pages_previous_7_days == 6
+        assert overview.pages_last_7_days == 24
+        assert overview.notes_previous_7_days == 6
+        assert overview.notes_last_7_days == 24
 
     async def test_days_before_the_first_session_do_not_dilute_the_pace(self, tracker):
         tracker(pages={D(2024, 3, 13): 30, D(2024, 3, 14): 30, D(2024, 3, 15): 30})

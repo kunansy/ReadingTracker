@@ -62,11 +62,7 @@ test.describe("motivation strip", () => {
     await expect(strip.getByRole("link")).toBeVisible();
 
     const after = await page.getByRole("main").boundingBox();
-    // The phone lays the strip out in two rows; the desktop must not move at all.
-    const isPhone = (page.viewportSize()?.width ?? 0) <= 720;
-    if (!isPhone) {
-      expect(after?.y).toBe(before?.y);
-    }
+    expect(after?.y).toBe(before?.y);
   });
 });
 
@@ -150,6 +146,10 @@ test.describe("achievements", () => {
     const dialog = page.getByRole("dialog", { name: "Achievement earned" });
     await expect(dialog).toContainText("3,360 notes written");
     expect(seen).toEqual([]);
+    const box = await dialog.boundingBox();
+    const viewportWidth = page.viewportSize()?.width ?? 0;
+    expect(box?.x).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(viewportWidth);
 
     await dialog.getByRole("button", { name: "Keep going" }).click();
 

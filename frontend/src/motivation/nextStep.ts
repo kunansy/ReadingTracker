@@ -7,6 +7,7 @@ import type {
 } from "../api/schema";
 import { formatNumber, plural } from "../charts/format";
 import { achievementLabel } from "./achievementLabels";
+import { isSameMonth } from "./isoDate";
 
 export type HintTone = "risk" | "goal" | "compare" | "repeat" | "start";
 
@@ -148,11 +149,30 @@ function closeMilestone(
 
 function closeRecord(overview: GetOverviewResponse): Hint | null {
   const streaks = [
-    { streak: overview.reading_streak, name: "reading", to: ADD_LOG },
-    { streak: overview.notes_streak, name: "notes", to: ADD_NOTE },
-    { streak: overview.repeat_streak, name: "repeat", to: REPEAT },
+    {
+      streak: overview.reading_streak,
+      isDoneToday: overview.pages_today > 0,
+      name: "reading",
+      to: ADD_LOG,
+    },
+    {
+      streak: overview.notes_streak,
+      isDoneToday: overview.notes_today > 0,
+      name: "notes",
+      to: ADD_NOTE,
+    },
+    {
+      streak: overview.repeat_streak,
+      isDoneToday: overview.repeats_today > 0,
+      name: "repeat",
+      to: REPEAT,
+    },
   ];
-  for (const { streak, name, to } of streaks) {
+  for (const { streak, isDoneToday, name, to } of streaks) {
+    // A run that is the longest one already has nothing left to do today.
+    if (isDoneToday && streak.current >= streak.longest) {
+      continue;
+    }
     const away = streak.longest - streak.current + 1;
     if (streak.current > 0 && away >= 1 && away <= RECORD_DAYS_AWAY) {
       return {
@@ -163,12 +183,6 @@ function closeRecord(overview: GetOverviewResponse): Hint | null {
     }
   }
   return null;
-}
-
-const ISO_MONTH_LENGTH = "2026-12".length;
-
-function isSameMonth(first: string, second: string): boolean {
-  return first.slice(0, ISO_MONTH_LENGTH) === second.slice(0, ISO_MONTH_LENGTH);
 }
 
 function closeBestMonth(overview: GetOverviewResponse): Hint | null {

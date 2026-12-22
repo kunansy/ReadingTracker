@@ -290,22 +290,23 @@ class TestCalculateEarned:
         }
         assert len(earned) == len(found)
 
-    def test_day_logged_after_its_week_has_ended_counts_for_that_week(self):
-        # TODAY is a Friday: the Sunday before it closes the week of March 4.
-        sunday = D(2024, 3, 10)
-        activity = _activity(notes={sunday: 1})
+    @pytest.mark.parametrize(
+        ("kind", "threshold", "last_day", "period"),
+        [
+            # TODAY is a Friday: the Sunday before it closes the week of March 4.
+            (K.week_notes, 1, D(2024, 3, 10), D(2024, 3, 4)),
+            (K.month_notes, 5, D(2024, 2, 29), D(2024, 2, 1)),
+        ],
+        ids=["week", "month"],
+    )
+    def test_day_logged_after_its_period_has_ended_counts_for_that_period(
+        self, kind, threshold, last_day, period
+    ):
+        activity = _activity(notes={last_day: threshold})
 
         earned = service.calculate_earned(activity, today=TODAY)
 
-        assert _earned(K.week_notes, 1, sunday, period=D(2024, 3, 4)) in earned
-
-    def test_day_logged_after_its_month_has_ended_counts_for_that_month(self):
-        last_day = D(2024, 2, 29)
-        activity = _activity(notes={last_day: 5})
-
-        earned = service.calculate_earned(activity, today=TODAY)
-
-        assert _earned(K.month_notes, 5, last_day, period=D(2024, 2, 1)) in earned
+        assert _earned(kind, threshold, last_day, period=period) in earned
 
     def test_month_before_has_its_own_number_of_days(self):
         february = {
@@ -384,37 +385,52 @@ class TestFindNew:
 
         assert [achievement.seen_at for achievement in new] == [NOW, None]
 
-    def test_backdated_action_after_the_first_award_is_announced(self):
-        yesterday = D(2024, 3, 14)
-        stored = [_stored(K.notes_total, 1, D(2024, 1, 5), seen_at=NOW)]
+    @pytest.mark.parametrize(
+        ("stored", "earned", "seen_at"),
+        [
+            (
+                [(K.notes_total, 1, D(2024, 1, 5))],
+                (K.notes_total, 5, D(2024, 3, 14)),
+                None,
+            ),
+            (
+                [(K.best_day_notes, 3, D(2024, 1, 5)), (K.best_day_notes, 4, TODAY)],
+                (K.best_day_notes, 5, TODAY),
+                NOW,
+            ),
+            (
+                [(K.best_day_notes, 3, D(2024, 1, 5))],
+                (K.best_day_notes, 4, TODAY),
+                None,
+            ),
+            (
+                [
+                    (K.best_day_pages, 10, D(2024, 1, 5)),
+                    (K.best_day_pages, 100, D(2024, 3, 1)),
+                ],
+                (K.best_day_pages, 50, D(2024, 2, 1)),
+                NOW,
+            ),
+            (
+                [(K.best_day_notes, 4, TODAY)],
+                (K.notes_total, 5, TODAY),
+                None,
+            ),
+        ],
+        ids=[
+            "backdated-action-after-the-first-award-is-announced",
+            "record-beaten-again-in-its-day-is-not-announced-again",
+            "record-of-a-new-day-is-announced",
+            "backdated-record-below-the-stored-best-is-not-announced",
+            "total-earned-in-a-record-day-is-announced",
+        ],
+    )
+    def test_new_one_is_announced_or_stored_as_seen(self, stored, earned, seen_at):
+        stored = [_stored(*achievement, seen_at=NOW) for achievement in stored]
 
-        [new] = service.find_new([_earned(K.notes_total, 5, yesterday)], stored, now=NOW)
+        [new] = service.find_new([_earned(*earned)], stored, now=NOW)
 
-        assert new.seen_at is None
-
-    def test_record_beaten_again_in_its_day_is_not_announced_again(self):
-        stored = [
-            _stored(K.best_day_notes, 3, D(2024, 1, 5), seen_at=NOW),
-            _stored(K.best_day_notes, 4, TODAY, seen_at=NOW),
-        ]
-
-        [new] = service.find_new([_earned(K.best_day_notes, 5, TODAY)], stored, now=NOW)
-
-        assert new.seen_at == NOW
-
-    def test_record_of_a_new_day_is_announced(self):
-        stored = [_stored(K.best_day_notes, 3, D(2024, 1, 5), seen_at=NOW)]
-
-        [new] = service.find_new([_earned(K.best_day_notes, 4, TODAY)], stored, now=NOW)
-
-        assert new.seen_at is None
-
-    def test_total_earned_in_a_record_day_is_announced(self):
-        stored = [_stored(K.best_day_notes, 4, TODAY, seen_at=NOW)]
-
-        [new] = service.find_new([_earned(K.notes_total, 5, TODAY)], stored, now=NOW)
-
-        assert new.seen_at is None
+        assert new.seen_at == seen_at
 
     def test_same_threshold_of_another_period_is_new(self):
         last_week = D(2024, 3, 4)
@@ -621,12 +637,22 @@ class TestGetAchievements:
         assert len(state.unseen) == 1
         mocks["insert_achievements"].assert_not_awaited()
 
-    async def test_days_after_today_are_not_counted(self, tracker):
-        tracker(notes={TODAY + datetime.timedelta(days=1): 2})
+    @pytest.mark.parametrize(
+        ("amounts", "kind"),
+        [
+            ("pages", K.pages_total),
+            ("notes", K.notes_total),
+            ("repeats", K.repeats_total),
+            ("completed", K.materials_completed),
+            ("outlined", K.outlines_total),
+        ],
+    )
+    async def test_days_after_today_are_not_counted(self, tracker, amounts, kind):
+        tracker(**{amounts: {TODAY + datetime.timedelta(days=1): 2}})
 
         state = await service.get_achievements(today=TODAY)
 
-        assert _ladder(state, K.notes_total).value == 0
+        assert _ladder(state, kind).value == 0
 
     async def test_whole_history_is_read(self, tracker):
         mocks = tracker()

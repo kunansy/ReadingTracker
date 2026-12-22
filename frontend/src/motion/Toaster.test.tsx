@@ -41,6 +41,7 @@ function createFakeTimers() {
 }
 
 let show: (options: ToastOptions) => void;
+let hold: (isHeld: boolean) => void;
 
 function renderToaster(env: ToasterEnvironment) {
   const { result } = renderHook(() => useToast(), {
@@ -52,6 +53,7 @@ function renderToaster(env: ToasterEnvironment) {
     ),
   });
   show = result.current.showToast;
+  hold = result.current.holdToasts;
 }
 
 function showToast(options: ToastOptions) {
@@ -109,6 +111,42 @@ describe("Toaster", () => {
 
     expect(messages()).toEqual([]);
     expect(timers.delays()).toEqual([]);
+  });
+
+  test.each([
+    ["the pointer is over it", "pointerEnter", "pointerLeave"],
+    ["it has the focus", "focus", "blur"],
+  ] as const)("stays while %s and starts its time again after", (_, enter, leave) => {
+    const timers = createFakeTimers();
+    renderToaster(timers.env);
+    showToast({ message: "Log saved" });
+    const toast = document.querySelector(".toast");
+    if (!toast) {
+      throw new Error("the toast is expected to be shown");
+    }
+
+    fireEvent[enter](toast);
+
+    expect(timers.delays()).toEqual([]);
+
+    fireEvent[leave](toast);
+
+    expect(timers.delays()).toEqual([TOAST_DURATION_MS]);
+    expect(messages()).toEqual(["Log saved"]);
+  });
+
+  test("stays while the toasts are held and starts its time again after", () => {
+    const timers = createFakeTimers();
+    renderToaster(timers.env);
+    showToast({ message: "Log saved" });
+
+    act(() => hold(true));
+
+    expect(timers.delays()).toEqual([]);
+
+    act(() => hold(false));
+
+    expect(timers.delays()).toEqual([TOAST_DURATION_MS]);
   });
 
   test("honours a custom duration", () => {

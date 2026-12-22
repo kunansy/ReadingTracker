@@ -1147,6 +1147,15 @@ async def test_0016_an_achievement_is_stored_once(period):
         await in_rolled_back_migration(check)
 
 
+async def test_0016_upgrade_makes_the_id_the_primary_key():
+    def check(conn: Connection) -> list[str]:
+        REVISION_0016.downgrade()
+        REVISION_0016.upgrade()
+        return sa.inspect(conn).get_pk_constraint("achievements")["constrained_columns"]
+
+    assert await in_rolled_back_migration(check) == ["achievement_id"]
+
+
 async def test_0016_upgrade_over_an_existing_table_keeps_its_rows():
     def check(conn: Connection) -> int:
         conn.execute(INSERT_ACHIEVEMENT, {"period": None})

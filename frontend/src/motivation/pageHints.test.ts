@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { logEffect, noteEffect, outlineNudge, readingHint, repeatHeadline } from "./pageHints";
+import { logHint, noteHint, outlineNudge, readingHint, repeatHeadline } from "./pageHints";
 import { overview } from "./testData";
 
 describe("readingHint", () => {
@@ -57,42 +57,42 @@ describe("outlineNudge", () => {
   });
 });
 
-describe("noteEffect", () => {
+describe("noteHint", () => {
   test("promises a longer streak", () => {
     const state = overview({ notes_streak: { current: 7, longest: 9 } });
-    expect(noteEffect(state)).toBe("This note extends your notes streak to 8 days.");
+    expect(noteHint(state)).toBe("This note extends your notes streak to 8 days.");
   });
 
   test("promises a new streak when there is none", () => {
-    expect(noteEffect(overview())).toBe("This note starts a new notes streak.");
+    expect(noteHint(overview())).toBe("This note starts a new notes streak.");
   });
 
   test("says nothing once the day has a note", () => {
-    expect(noteEffect(overview({ notes_today: 1 }))).toBeNull();
+    expect(noteHint(overview({ notes_today: 1 }))).toBeNull();
   });
 });
 
-describe("logEffect", () => {
+describe("logHint", () => {
   test("names the pages left to the goal", () => {
-    expect(logEffect(overview({ pages_today: 15, pages_goal: 40 }))).toBe(
+    expect(logHint(overview({ pages_today: 15, pages_goal: 40 }))).toBe(
       "25 pages to today's goal of 40.",
     );
   });
 
   test("reminds of the streak before the first log of the day", () => {
     const state = overview({ pages_goal: 40, reading_streak: { current: 12, longest: 30 } });
-    expect(logEffect(state)).toBe(
+    expect(logHint(state)).toBe(
       "40 pages to today's goal. Any log keeps the 12-day reading streak.",
     );
   });
 
   test("reports a goal that is done", () => {
-    expect(logEffect(overview({ pages_today: 42, pages_goal: 40 }))).toBe(
+    expect(logHint(overview({ pages_today: 42, pages_goal: 40 }))).toBe(
       "Today's goal is done: 42 of 40 pages. The rest is a bonus.",
     );
   });
 
   test("says nothing without a goal", () => {
-    expect(logEffect(overview({ pages_goal: 0 }))).toBeNull();
+    expect(logHint(overview({ pages_goal: 0 }))).toBeNull();
   });
 });

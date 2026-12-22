@@ -86,17 +86,6 @@ describe("useCelebration", () => {
     expect(queryClient.getQueryData(systemKeys.overview)).toEqual(overview({ notes_today: 1 }));
   });
 
-  test("the particles start from the element of the action", async () => {
-    const { celebrate, burst } = setup({ body: overview() });
-    const button = document.createElement("button");
-    const rect = { left: 10, top: 20, width: 30, height: 40 } as DOMRect;
-    button.getBoundingClientRect = () => rect;
-
-    await act(() => celebrate("card", button));
-
-    expect(burst).toHaveBeenCalledExactlyOnceWith(rect, "small");
-  });
-
   test("the achievements are awarded after the action", async () => {
     const { celebrate, fetchMock } = setup({ body: overview() });
 

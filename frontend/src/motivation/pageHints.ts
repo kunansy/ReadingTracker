@@ -43,7 +43,7 @@ export function outlineNudge(notesCount: number, isOutlined: boolean): string | 
 }
 
 /** What a note saved now changes; nothing once the day already has one. */
-export function noteEffect(overview: GetOverviewResponse): string | null {
+export function noteHint(overview: GetOverviewResponse): string | null {
   if (overview.notes_today > 0) {
     return null;
   }
@@ -55,7 +55,7 @@ export function noteEffect(overview: GetOverviewResponse): string | null {
 }
 
 /** What a reading log saved now changes: the way left to the goal of the day. */
-export function logEffect(overview: GetOverviewResponse): string | null {
+export function logHint(overview: GetOverviewResponse): string | null {
   const goal = overview.pages_goal;
   if (goal <= 0) {
     return null;

@@ -1,5 +1,6 @@
 import type { GetOverviewResponse, Streak } from "../api/schema";
 import { formatNumber, plural } from "../charts/format";
+import { isSameMonth } from "./isoDate";
 
 export type Action =
   | "note"
@@ -31,18 +32,16 @@ function streakDetail(name: string, streak: Streak): string {
   return `${name} streak: ${plural(streak.current, "day")}.`;
 }
 
-const ISO_MONTH_LENGTH = "2026-12".length;
-
 /** Whether the notes of this month have just passed the best of the months before it. */
 function hasBeatenBestMonth(before: GetOverviewResponse, after: GetOverviewResponse): boolean {
   const best = before.best_notes_month;
   if (!best) {
     return false;
   }
-  const isThisMonth =
-    best.month.slice(0, ISO_MONTH_LENGTH) === before.today.slice(0, ISO_MONTH_LENGTH);
   return (
-    !isThisMonth && before.notes_this_month <= best.amount && after.notes_this_month > best.amount
+    !isSameMonth(best.month, before.today) &&
+    before.notes_this_month <= best.amount &&
+    after.notes_this_month > best.amount
   );
 }
 
@@ -134,6 +133,17 @@ export function plainEffect(action: Action): Effect {
   return { message: ACTION_MESSAGES[action], detail: null, isBig: false };
 }
 
+/** An overview read in a day before `after` holds the counters of that day, not of today. */
+function atDayOf(
+  before: GetOverviewResponse | undefined,
+  after: GetOverviewResponse,
+): GetOverviewResponse | undefined {
+  if (!before || before.today === after.today) {
+    return before;
+  }
+  return { ...before, pages_today: 0, notes_today: 0, repeats_today: 0 };
+}
+
 /**
  * What an action has changed, from the overview before and after it. `before` is missing
  * when the overview was not loaded yet: the effect then reports only the state after.
@@ -143,13 +153,14 @@ export function describeEffect(
   before: GetOverviewResponse | undefined,
   after: GetOverviewResponse,
 ): Effect {
+  const sameDayBefore = atDayOf(before, after);
   switch (action) {
     case "note":
-      return noteEffect(before, after);
+      return noteEffect(sameDayBefore, after);
     case "log":
-      return logEffect(before, after);
+      return logEffect(sameDayBefore, after);
     case "repeat":
-      return repeatEffect(before, after);
+      return repeatEffect(sameDayBefore, after);
     default:
       return PLAIN_EFFECTS[action];
   }

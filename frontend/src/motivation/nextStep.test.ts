@@ -179,17 +179,20 @@ describe("nextStep", () => {
   });
 
   describe("a record in reach", () => {
-    test.each([
-      [60, 61, "2 more days to beat your longest reading streak of 61 days."],
-      [61, 61, "1 more day to beat your longest reading streak of 61 days."],
-    ])("streak of %i with the longest of %i", (current, longest, text) => {
-      const close = overview({ reading_streak: { current, longest }, pages_today: 50 });
+    test("a streak one day short of the longest is two days away", () => {
+      const close = overview({ reading_streak: { current: 60, longest: 61 }, pages_today: 50 });
 
       expect(nextStep(close, undefined, MORNING)).toEqual({
-        text,
+        text: "2 more days to beat your longest reading streak of 61 days.",
         to: "/reading_logs/add",
         tone: "compare",
       });
+    });
+
+    test("the longest streak already extended today has nothing left to beat", () => {
+      const record = overview({ reading_streak: { current: 61, longest: 61 }, pages_today: 50 });
+
+      expect(nextStep(record, undefined, MORNING).tone).toBe("start");
     });
 
     test("three days away is not in reach", () => {
