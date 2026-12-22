@@ -3,6 +3,9 @@ import { expect, test } from "@playwright/test";
 import { mockApi } from "./support/mockApi";
 
 test.describe("item actions menu", () => {
+  // Playwright scrolls to a button that is still moving, and a scroll closes the menu.
+  test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
+
   test("opens from the actions button, stays inside the viewport and runs the action", async ({
     page,
   }) => {
