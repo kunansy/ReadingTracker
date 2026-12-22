@@ -19,6 +19,8 @@ BOOK = enums.MaterialTypesEnum.book
 ARTICLE = enums.MaterialTypesEnum.article
 LECTURE = enums.MaterialTypesEnum.lecture
 FIXED_ID = "018e4a6c-0000-7000-8000-00000000abcd"
+LINK = "https://habr.com/ru/articles/1/"
+TRIPLE = {"title": "Same title", "authors": "Same author", "material_type": BOOK}
 
 
 @pytest.fixture(autouse=True)
@@ -116,20 +118,39 @@ async def test_insert_material_stores_every_material_type(clock, material_type):
     assert material.material_type is material_type
 
 
-async def test_insert_material_rejects_duplicate_title_and_type(clock):
-    await h.queued(clock, title="Same title", material_type=BOOK)
+async def test_insert_material_rejects_a_link_another_material_has(clock):
+    await h.queued(clock, title="First", link=LINK)
 
     with pytest.raises(database.AlreadyExistsException):
-        await h.queued(clock, title="Same title", material_type=BOOK)
+        await h.queued(clock, title="Second", link=LINK)
 
     assert await factories.count_rows(models.Materials) == 1
 
 
-async def test_insert_material_allows_same_title_with_another_type(clock):
-    book_id = await h.queued(clock, title="Same title", material_type=BOOK)
-    article_id = await h.queued(clock, title="Same title", material_type=ARTICLE)
+async def test_insert_material_rejects_the_same_type_authors_and_title_without_a_link(clock):
+    await h.queued(clock, **TRIPLE)
 
-    assert await db.get_titles() == {book_id: "Same title", article_id: "Same title"}
+    with pytest.raises(database.AlreadyExistsException):
+        await h.queued(clock, **TRIPLE)
+
+    assert await factories.count_rows(models.Materials) == 1
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ({}, {"authors": "Another author"}),
+        ({}, {"material_type": ARTICLE}),
+        ({"link": LINK}, {"link": f"{LINK}?another"}),
+        ({"link": LINK}, {}),
+    ],
+    ids=["other-authors", "other-type", "other-link", "linked-and-linkless"],
+)
+async def test_insert_material_allows_the_same_title(clock, first, second):
+    first_id = await h.queued(clock, **TRIPLE | first)
+    second_id = await h.queued(clock, **TRIPLE | second)
+
+    assert await db.get_titles() == {first_id: "Same title", second_id: "Same title"}
 
 
 async def test_get_titles_of_the_given_materials(clock):
@@ -552,22 +573,50 @@ async def test_update_material_raises_not_found_for_a_missing_id(clock):
     assert (await db.get_material(material_id=material_id)).title == "Untouched"
 
 
-async def test_update_material_rejects_a_title_taken_by_the_same_type(clock):
-    await h.queued(clock, title="Taken")
+async def _update(material_id: UUID, **values: Any) -> None:
+    await db.update_material(
+        material_id=material_id,
+        **TRIPLE | {"pages": 1, "tags": [], "link": None} | values,
+    )
+
+
+async def test_update_material_rejects_a_triple_taken_by_another_material(clock):
+    await h.queued(clock, **TRIPLE)
     material_id = await h.queued(clock, title="Free")
 
     with pytest.raises(database.AlreadyExistsException):
-        await db.update_material(
-            material_id=material_id,
-            title="Taken",
-            authors="A",
-            pages=1,
-            material_type=BOOK,
-            tags=[],
-            link=None,
-        )
+        await _update(material_id)
 
     assert (await db.get_material(material_id=material_id)).title == "Free"
+
+
+async def test_update_material_rejects_a_link_another_material_has(clock):
+    await h.queued(clock, link=LINK)
+    material_id = await h.queued(clock)
+
+    with pytest.raises(database.AlreadyExistsException):
+        await _update(material_id, link=LINK)
+
+    assert (await db.get_material(material_id=material_id)).link is None
+
+
+async def test_update_material_keeps_its_own_link(clock):
+    material_id = await h.queued(clock, link=LINK)
+
+    await _update(material_id, title="Renamed", link=LINK)
+
+    material = await db.get_material(material_id=material_id)
+    assert (material.title, material.link) == ("Renamed", LINK)
+
+
+async def test_update_material_rejects_dropping_the_link_onto_an_existing_triple(clock):
+    await h.queued(clock, **TRIPLE)
+    material_id = await h.queued(clock, **TRIPLE, link=LINK)
+
+    with pytest.raises(database.AlreadyExistsException):
+        await _update(material_id, link=None)
+
+    assert (await db.get_material(material_id=material_id)).link == LINK
 
 
 # start_material, complete_material, outline_material, repeat_material

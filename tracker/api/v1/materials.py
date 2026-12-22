@@ -4,21 +4,16 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from pydantic import HttpUrl
 
 from tracker.common import database
 from tracker.common.logger import logger
 from tracker.common.pagination import PageParams
-from tracker.materials import db, schemas
+from tracker.materials import db, links, schemas
 from tracker.models import enums
 lazy from tracker.reading_log import db as logs_db
 
 
 router = APIRouter(prefix="/materials", tags=["materials-api"])
-
-HABR_HOSTS = frozenset({"habr.com", "habr.ru", "www.habr.com", "www.habr.ru"})
-YOUTUBE_WATCH_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com"})
-YOUTUBE_SHORT_HOSTS = frozenset({"youtu.be", "www.youtu.be"})
 
 
 @router.get("/queue", response_model=schemas.ListMaterialsQueueResponse)
@@ -179,7 +174,7 @@ async def list_materials_with_cards():
 @router.post("/parse/habr", response_model=schemas.ParsedMaterialResponse)
 async def parse_habr(payload: schemas.ParseLinkRequest):
     link = payload.link
-    if link.host not in HABR_HOSTS:
+    if link.host not in links.HABR_HOSTS:
         raise HTTPException(detail="Invalid habr url", status_code=400)
 
     html = await db.get_html(str(link))
@@ -202,10 +197,10 @@ async def parse_habr(payload: schemas.ParseLinkRequest):
 async def parse_youtube(payload: schemas.ParseLinkRequest):
     link = payload.link
     host = link.host
-    if host in YOUTUBE_WATCH_HOSTS:
+    if host in links.YOUTUBE_WATCH_HOSTS:
         if not (video_id := dict(link.query_params()).get("v")):
             raise HTTPException(detail="Invalid YouTube url", status_code=400)
-    elif host in YOUTUBE_SHORT_HOSTS:
+    elif host in links.YOUTUBE_SHORT_HOSTS:
         video_id = (link.path or "").replace("/", "")
     else:
         raise HTTPException(detail="Invalid YouTube url", status_code=400)
@@ -216,18 +211,13 @@ async def parse_youtube(payload: schemas.ParseLinkRequest):
         logger.error("Failed to parse YouTube, link=%s, e=%r", link, e)
         raise HTTPException(detail=str(e), status_code=400) from None
 
+    video_link = links.youtube_link(video_id)
     return schemas.ParsedMaterialResponse(
         title=video_info.title,
         authors=video_info.authors,
         duration=video_info.duration,
         type=enums.MaterialTypesEnum.lecture,
-        # build a custom link to remove redundant query params
-        link=HttpUrl.build(
-            scheme="https",
-            host="youtube.com",
-            path="watch",
-            query=f"v={video_id}",
-        ),
+        link=video_link,
     )
 
 
@@ -239,7 +229,7 @@ async def create_material(material: schemas.CreateMaterialRequest):
         pages=material.pages,
         material_type=material.material_type,
         tags=material.tags,
-        link=material.get_link(),
+        link=links.canonical_link(material.link),
     )
 
     return {"material_id": material_id}
@@ -264,7 +254,7 @@ async def update_material(material_id: UUID, body: schemas.UpdateMaterialRequest
         pages=body.pages,
         material_type=body.material_type,
         tags=body.tags,
-        link=body.get_link(),
+        link=links.canonical_link(body.link),
     )
 
 

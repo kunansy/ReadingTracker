@@ -92,7 +92,15 @@ Materials = Table(
     Column("started_at", DateTime, nullable=True),
     Column("completed_at", DateTime, nullable=True),
     SortKey(),
-    UniqueConstraint("title", "material_type", name="uix_material"),
+    Index("uix_materials_link", "link", unique=True),
+    Index(
+        "uix_materials_type_authors_title",
+        "material_type",
+        "authors",
+        "title",
+        unique=True,
+        postgresql_where=sqlalchemy.text("link IS NULL"),
+    ),
     Index(
         "ix_materials_completed_at_sort_key",
         "completed_at",

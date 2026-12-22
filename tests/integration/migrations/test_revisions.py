@@ -20,8 +20,10 @@ from tests.integration.migrations.revisions import (
     REVISION_0011,
     REVISION_0012,
     REVISION_0013,
+    REVISION_0014,
     in_rolled_back_migration,
 )
+from tests.link_cases import CANONICAL_LINK_CASES
 from tracker.common import sort_keys
 from tracker.models import enums, models
 
@@ -53,13 +55,17 @@ def _insert_material(
     started_at: datetime.datetime | None = None,
     completed_at: datetime.datetime | None = None,
     added_at: datetime.datetime = ADDED_AT,
+    title: str | None = None,
+    authors: str = "Author",
+    link: str | None = None,
 ) -> uuid.UUID:
     material_id = uuid.uuid4()
     conn.execute(
         models.Materials.insert().values(
             material_id=material_id,
-            title=f"Material {material_id}",
-            authors="Author",
+            title=title or f"Material {material_id}",
+            authors=authors,
+            link=link,
             pages=10,
             material_type=enums.MaterialTypesEnum.book,
             added_at=added_at,
@@ -910,3 +916,137 @@ async def test_0013_downgrade_without_the_column_is_a_no_op():
         return _rows(conn, IS_READ_ONLY_COLUMN)
 
     assert await in_rolled_back_migration(check) == []
+
+
+UNIQUE_INDEXES = {
+    "uix_materials_link": "(link)",
+    "uix_materials_type_authors_title": "(material_type, authors, title) WHERE (link IS NULL)",
+}
+
+
+def _uniqueness(conn: Connection) -> tuple[bool, dict[str, str]]:
+    """Whether the old constraint exists, and the definitions of the new unique indexes."""
+    constraints = conn.execute(
+        sa.text("SELECT conname FROM pg_constraint WHERE conrelid = 'materials'::regclass"),
+    ).scalars()
+    indexes = conn.execute(
+        sa.text(
+            "SELECT indexname, indexdef FROM pg_indexes "
+            "WHERE tablename = 'materials' AND indexname LIKE 'uix\\_materials\\_%' "
+            "AND indexdef LIKE 'CREATE UNIQUE INDEX %'",
+        ),
+    )
+    return (
+        "uix_material" in set(constraints),
+        {name: definition.split(" USING btree ", 1)[1] for name, definition in indexes},
+    )
+
+
+def _links(conn: Connection) -> dict[uuid.UUID, str | None]:
+    return dict(_rows(conn, sa.text("SELECT material_id, link FROM materials")))
+
+
+async def test_0014_upgrade_rewrites_the_links_to_the_canonical_form():
+    def check(conn: Connection) -> None:
+        for link, expected in CANONICAL_LINK_CASES:
+            REVISION_0014.downgrade()
+            material_id = _insert_material(conn, link=link)
+            REVISION_0014.upgrade()
+            assert _links(conn) == {material_id: expected}
+            conn.execute(models.Materials.delete())
+
+    await in_rolled_back_migration(check)
+
+
+async def test_0014_upgrade_keeps_a_material_without_a_link():
+    def check(conn: Connection) -> None:
+        REVISION_0014.downgrade()
+        material_id = _insert_material(conn)
+        REVISION_0014.upgrade()
+        assert _links(conn) == {material_id: None}
+
+    await in_rolled_back_migration(check)
+
+
+async def test_0014_replaces_the_constraint_by_the_two_indexes_and_back():
+    def check(conn: Connection) -> None:
+        REVISION_0014.downgrade()
+        assert _uniqueness(conn) == (True, {})
+        REVISION_0014.upgrade()
+        assert _uniqueness(conn) == (False, UNIQUE_INDEXES)
+
+    await in_rolled_back_migration(check)
+
+
+async def test_0014_upgrade_over_the_new_schema_is_a_no_op():
+    def check(conn: Connection) -> None:
+        REVISION_0014.upgrade()
+        assert _uniqueness(conn) == (False, UNIQUE_INDEXES)
+
+    await in_rolled_back_migration(check)
+
+
+async def test_0014_downgrade_over_the_old_schema_is_a_no_op():
+    def check(conn: Connection) -> None:
+        REVISION_0014.downgrade()
+        REVISION_0014.downgrade()
+        assert _uniqueness(conn) == (True, {})
+
+    await in_rolled_back_migration(check)
+
+
+@pytest.mark.parametrize(
+    "links",
+    [
+        ("https://habr.com/ru/articles/1/", "https://habr.com/ru/articles/1/"),
+        ("https://youtu.be/X", "https://www.youtube.com/watch?v=X"),
+        ("https://habr.com/ru/post/1/", "https://habr.com/ru/companies/X/articles/1/"),
+    ],
+    ids=["one-link", "one-video-under-two-spellings", "one-article-under-two-spellings"],
+)
+async def test_0014_upgrade_fails_on_two_materials_with_one_link(links):
+    def check(conn: Connection) -> None:
+        REVISION_0014.downgrade()
+        ids = [_insert_material(conn, link=link) for link in links]
+
+        with pytest.raises(REVISION_0014.DuplicateMaterialsError) as raised:
+            REVISION_0014.upgrade()
+        assert all(str(material_id) in str(raised.value) for material_id in ids)
+
+    await in_rolled_back_migration(check)
+
+
+async def test_0014_upgrade_fails_on_the_same_triple_without_links():
+    def check(conn: Connection) -> None:
+        REVISION_0014.downgrade()
+        # the constraint of 0013 allows no such rows
+        conn.execute(sa.text("ALTER TABLE materials DROP CONSTRAINT uix_material"))
+        ids = [_insert_material(conn, title="Same title") for _ in range(2)]
+
+        with pytest.raises(REVISION_0014.DuplicateMaterialsError) as raised:
+            REVISION_0014.upgrade()
+        assert all(str(material_id) in str(raised.value) for material_id in ids)
+
+    await in_rolled_back_migration(check)
+
+
+async def test_0014_downgrade_restores_the_old_rule():
+    def check(conn: Connection) -> None:
+        REVISION_0014.downgrade()
+        _insert_material(conn, title="Same title", authors="First")
+
+        with pytest.raises(sa.exc.IntegrityError, match="uix_material"):
+            _insert_material(conn, title="Same title", authors="Second")
+
+    await in_rolled_back_migration(check)
+
+
+async def test_0014_downgrade_fails_when_two_materials_share_a_title_and_a_type():
+    def check(conn: Connection) -> None:
+        _insert_material(conn, title="Same title", authors="First")
+        _insert_material(conn, title="Same title", authors="Second")
+
+        with pytest.raises(sa.exc.IntegrityError, match="uix_material"):
+            REVISION_0014.downgrade()
+
+    await in_rolled_back_migration(check)

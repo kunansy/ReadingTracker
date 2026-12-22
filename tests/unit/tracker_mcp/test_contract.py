@@ -11,9 +11,8 @@ from mcp import Client
 
 from tests.unit.tracker_mcp.conftest import call_tool
 from tests.unit.tracker_mcp.samples import SAMPLES
-from tracker.api.v1 import materials as materials_api
 from tracker.main import app
-from tracker.materials import schemas as materials_schemas
+from tracker.materials import links, schemas as materials_schemas
 from tracker_mcp.server import build_server
 from tracker_mcp.tools import materials as materials_tools, reading_log as log_tools
 
@@ -94,14 +93,14 @@ def test_a_call_outside_the_schema_is_reported():
 
 
 def test_the_parsers_cover_the_hosts_the_tracker_parses():
-    youtube_hosts = materials_api.YOUTUBE_WATCH_HOSTS | materials_api.YOUTUBE_SHORT_HOSTS
+    youtube_hosts = links.YOUTUBE_WATCH_HOSTS | links.YOUTUBE_SHORT_HOSTS
     parsers = materials_tools._PARSERS
 
     def hosts_of(parser: str) -> set[str]:
         return {host for host, name in parsers.items() if name == parser}
 
     assert set(parsers.values()) == {"habr", "youtube"}
-    assert hosts_of("habr") == materials_api.HABR_HOSTS
+    assert hosts_of("habr") == links.HABR_HOSTS
     assert hosts_of("youtube") == youtube_hosts
 
 

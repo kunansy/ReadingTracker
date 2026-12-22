@@ -183,7 +183,7 @@ async def test_session_turns_unique_violation_into_already_exists(
     fake_session,
     real_database_api,
 ):
-    error = _integrity_error("23505", "duplicate key value", "uix_material")
+    error = _integrity_error("23505", "duplicate key value", "uix_materials_link")
 
     with pytest.raises(database.AlreadyExistsException) as exc_info:
         async with real_database_api.session():

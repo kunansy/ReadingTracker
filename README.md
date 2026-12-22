@@ -332,6 +332,11 @@ The modules that still break the rules are listed in the test and tracked in
 ### Queue
 This page contains books/articles/courses you plan to read, with basic analytics (for example,
 an estimated reading time based on your average pace).
+
+A material with a link is unique by the link, one without a link by its type, authors and title.
+A link to a YouTube video is stored as `https://youtube.com/watch?v=<id>`, and one to a Habr article
+as `https://habr.com/<language>/articles/<id>/`, whatever its original form.
+
 ![Queue](docs/queue.png)
 
 ## Reading

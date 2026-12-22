@@ -253,12 +253,15 @@ def _create_index_sql(table: sqlalchemy.Table) -> set[str]:
     return {compile_sql(sqlalchemy.schema.CreateIndex(index)) for index in table.indexes}
 
 
-def test_materials_listing_indexes():
+def test_materials_indexes():
     assert _create_index_sql(models.Materials) == {
         "CREATE INDEX ix_materials_completed_at_sort_key ON materials "
         "(completed_at, sort_key) WHERE completed_at IS NOT NULL",
         "CREATE INDEX ix_materials_started_at_sort_key ON materials "
         "(started_at, sort_key) WHERE started_at IS NOT NULL",
+        "CREATE UNIQUE INDEX uix_materials_link ON materials (link)",
+        "CREATE UNIQUE INDEX uix_materials_type_authors_title ON materials "
+        "(material_type, authors, title) WHERE link IS NULL",
     }
 
 

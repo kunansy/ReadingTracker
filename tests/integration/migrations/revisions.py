@@ -40,6 +40,7 @@ REVISION_0010 = load("0010_users.py")
 REVISION_0011 = load("0011_users_session_version.py")
 REVISION_0012 = load("0012_notes_links_count.py")
 REVISION_0013 = load("0013_users_is_read_only.py")
+REVISION_0014 = load("0014_material_uniqueness.py")
 ALL_REVISIONS = (
     REVISION_0001,
     REVISION_0002,
@@ -54,6 +55,7 @@ ALL_REVISIONS = (
     REVISION_0011,
     REVISION_0012,
     REVISION_0013,
+    REVISION_0014,
 )
 
 
