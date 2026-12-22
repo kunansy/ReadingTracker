@@ -12,7 +12,8 @@ INSTRUCTIONS: Final[str] = (
     "Reading Tracker keeps a reading queue, a reading log, Zettelkasten notes and "
     "repetition cards. A material goes from the queue to reading, then to completed, "
     "then to the repeat queue. Materials and notes are addressed by UUID: find the id "
-    "of a material with list_material_titles and of a note with search_notes. "
+    "of a material with list_material_titles, or with title_query and author of "
+    "list_queue and list_completed, and of a note with search_notes. "
     "search_notes finds a note by its words, or by what it is about with the mode "
     "semantic; list_similar_notes finds the notes about the same thing as a note."
 )

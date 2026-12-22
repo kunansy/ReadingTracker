@@ -10,6 +10,7 @@ from tracker_mcp.client import Params
 
 DEFAULT_PAGE_SIZE: Final[int] = 10
 MAX_PAGE_SIZE: Final[int] = 100
+MAX_SEARCH_TEXT_LENGTH: Final[int] = 100
 
 READ_ONLY: Final = ToolAnnotations(read_only_hint=True)
 # It fetches a third-party page, so its world is open.
@@ -39,6 +40,23 @@ type Order = Annotated[
     Field(description="Sort direction; omit for the default of the listing"),
 ]
 type MaterialType = Literal["book", "article", "course", "lecture", "audiobook"]
+type TitleQuery = Annotated[
+    str | None,
+    Field(
+        max_length=MAX_SEARCH_TEXT_LENGTH,
+        description=(
+            "Words of the title, in any order and case; when no title has them all, "
+            "the titles that look alike are matched, so a typo is forgiven"
+        ),
+    ),
+]
+type Author = Annotated[
+    str | None,
+    Field(
+        max_length=MAX_SEARCH_TEXT_LENGTH,
+        description="A part of the name of one of the authors",
+    ),
+]
 type Tags = Annotated[
     list[str],
     Field(description="Tags of letters, digits and underscores, without '#'"),
