@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { GetAchievementsResponse, UnseenItem } from "../api/schema";
 import { MOTION_STORAGE_KEY } from "../motion/motionPreference";
-import { Toaster, ToasterProvider } from "../motion/Toaster";
+import { Toaster, type ToasterEnvironment, ToasterProvider, useToast } from "../motion/Toaster";
 import { type Reply, requestsTo, stubApi } from "../test/api";
 import { AchievementAnnouncer, type AnnouncerEnvironment } from "./AchievementAnnouncer";
 import { achievementKeys } from "./queries";
@@ -130,15 +130,21 @@ describe("AchievementAnnouncer", () => {
   });
 
   test("an achievement is announced once even when marking it seen fails", async () => {
-    const { queryClient, burst } = setup(achievements({ unseen: [NOTES] }), { status: 403 });
-    await screen.findByText("3,360 notes written");
-
-    act(() => {
-      queryClient.setQueryData(achievementKeys.all, achievements({ unseen: [NOTES] }));
+    // The list is read again after the refusal, now with one more achievement.
+    const { burst } = setup(achievements({ unseen: [NOTES] }), {
+      status: 403,
+      listed: achievements({ unseen: [NOTES, WEEK] }),
     });
 
-    expect(burst).toHaveBeenCalledTimes(1);
-    expect(document.querySelectorAll(".toast")).toHaveLength(1);
+    await screen.findByText("1 note this week");
+
+    expect(toastLines()).toEqual([
+      "3,360 notes written",
+      "Achievement earned.",
+      "1 note this week",
+      "Achievement earned.",
+    ]);
+    expect(burst).toHaveBeenCalledTimes(2);
   });
 
   test("an achievement seen elsewhere does not keep the others unseen", async () => {
@@ -212,5 +218,46 @@ describe("AchievementAnnouncer", () => {
       ]),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a toast under the dialog waits for it to close", async () => {
+    localStorage.setItem(MOTION_STORAGE_KEY, "playful");
+    window.dispatchEvent(new StorageEvent("storage", { key: MOTION_STORAGE_KEY }));
+    stubApi({
+      [BASE]: { body: achievements() },
+      [`POST ${BASE}/award`]: { body: achievements({ unseen: [NOTES] }) },
+      [`POST ${BASE}/seen`]: { body: { seen: 1 } },
+    });
+    const running = new Set<number>();
+    let lastHandle = 0;
+    const timers: ToasterEnvironment = {
+      setTimer: () => {
+        lastHandle += 1;
+        running.add(lastHandle);
+        return lastHandle;
+      },
+      clearTimer: (handle) => running.delete(handle),
+    };
+    function SaveButton() {
+      const { showToast } = useToast();
+      return <button onClick={() => showToast({ message: "Note saved." })}>Save</button>;
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToasterProvider env={timers}>
+          <SaveButton />
+          <AchievementAnnouncer env={{ burst: vi.fn(), viewportCenter: () => CENTER }} />
+          <Toaster />
+        </ToasterProvider>
+      </QueryClientProvider>,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Achievement earned" });
+
+    fireEvent.click(screen.getByText("Save"));
+    expect(toastLines()).toEqual(["Note saved."]);
+    expect(running.size).toBe(0);
+
+    fireEvent(dialog, new Event("close"));
+    expect(running.size).toBe(1);
   });
 });

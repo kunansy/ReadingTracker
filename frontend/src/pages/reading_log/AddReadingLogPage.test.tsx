@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { GetOverviewResponse } from "../../api/schema";
+import { overview } from "../../motivation/testData";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { AddReadingLogPage } from "./AddReadingLogPage";
 
@@ -29,7 +31,11 @@ function json(status: number, body: unknown): Promise<Response> {
   );
 }
 
-function stubFetch(readingNowId: string | null, addStatus = 201) {
+function stubFetch(
+  readingNowId: string | null,
+  addStatus = 201,
+  overviewBody?: GetOverviewResponse,
+) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/reading_logs/material-reading-now") {
@@ -37,6 +43,9 @@ function stubFetch(readingNowId: string | null, addStatus = 201) {
     }
     if (path === "/api/v1/materials/reading-titles") {
       return json(200, { items: { [READING_NOW_ID]: "Reading now", [CHOSEN_ID]: "Chosen" } });
+    }
+    if (overviewBody && path === "/api/v1/system/analytics/overview") {
+      return json(200, overviewBody);
     }
     if (COMPLETION_INFO_PATH.test(path)) {
       return json(200, {
@@ -128,6 +137,13 @@ describe("AddReadingLogPage material selection", () => {
       expect(requestCount(fetchMock, "/api/v1/materials/reading-titles")).toBe(2);
       expect(requestCount(fetchMock, "/api/v1/reading_logs/material-reading-now")).toBe(2);
     });
+  });
+
+  it("shows the way left to the goal of the day", async () => {
+    stubFetch(READING_NOW_ID, 201, overview({ pages_today: 10 }));
+    renderPage();
+
+    expect(await screen.findByText("30 pages to today's goal of 40.")).toBeTruthy();
   });
 
   it("reports the log and stores what it has earned", async () => {

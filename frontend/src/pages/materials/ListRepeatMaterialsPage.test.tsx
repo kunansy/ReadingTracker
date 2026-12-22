@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -42,7 +42,7 @@ function queue(items: RepeatingQueueItem[] = [item()]): ListRepeatingQueueRespon
   return { repeating_queue: items, total_count: items.length, next_token: null };
 }
 
-function renderPage(routes: Record<string, Reply>, url = "/materials/repeat") {
+function renderPage(routes: Parameters<typeof stubApi>[0], url = "/materials/repeat") {
   const fetchMock = stubApi(routes);
   renderAt(
     <ContextMenuProvider>
@@ -132,6 +132,32 @@ describe("ListRepeatMaterialsPage", () => {
     expect(
       await screen.findByText("3 materials have waited over a month. Start with the first one."),
     ).toBeTruthy();
+  });
+
+  it("says nothing about waiting materials over an empty list", async () => {
+    const fetchMock = renderPage({
+      [QUEUE_PATH]: { body: queue([]) },
+      [OVERVIEW_PATH]: { body: overview({ repeat_due: 3 }) },
+    });
+    await screen.findByText("No repeating queue found");
+    await waitFor(() => expect(requestsTo(fetchMock, OVERVIEW_PATH)).toHaveLength(1));
+    // The answer has to reach the page before its absence means anything.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(screen.queryByText(/have waited over a month/)).toBeNull();
+  });
+
+  it("does not take a second repeat while the first one is being saved", async () => {
+    renderPage({
+      [QUEUE_PATH]: { body: queue() },
+      [REPEAT]: () => new Promise<Reply>(() => undefined),
+    });
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Repeat" });
+    expect(button.disabled).toBe(false);
+
+    fireEvent.click(button);
+
+    await waitFor(() => expect(button.disabled).toBe(true));
   });
 
   it("points an empty queue at the reading list", async () => {
