@@ -1,8 +1,9 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError, unwrap } from "../api/client";
+import { ACHIEVEMENTS_SEEN_MAX_ITEMS } from "../api/constraints";
 import type { GetAchievementsResponse } from "../api/schema";
-import { keepsOverview } from "../auth/queryClient";
+import { keepsOverview } from "../system/queries";
 
 const STALE_TIME_MS = 60_000;
 const CONFLICT = 409;
@@ -45,24 +46,41 @@ function postSeen(achievementIds: string[]) {
   );
 }
 
+function seenBatches(achievementIds: readonly string[]): string[][] {
+  const count = Math.ceil(achievementIds.length / ACHIEVEMENTS_SEEN_MAX_ITEMS);
+  return Array.from({ length: count }, (_, index) =>
+    achievementIds.slice(
+      index * ACHIEVEMENTS_SEEN_MAX_ITEMS,
+      (index + 1) * ACHIEVEMENTS_SEEN_MAX_ITEMS,
+    ),
+  );
+}
+
 export function useMarkAchievementsSeen() {
   const queryClient = useQueryClient();
+
+  const markBatch = async (achievementIds: string[]) => {
+    try {
+      await postSeen(achievementIds);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === CONFLICT)) {
+        throw error;
+      }
+      // One id seen elsewhere rejects the whole batch: the ones still unseen are sent again.
+      const fresh = await queryClient.query({ ...achievementsOptions(), staleTime: 0 });
+      const unseen = new Set(fresh.unseen.map((item) => item.achievement_id));
+      const left = achievementIds.filter((id) => unseen.has(id));
+      if (left.length > 0) {
+        await postSeen(left);
+      }
+    }
+  };
+
   return useMutation({
     meta: keepsOverview,
     mutationFn: async (achievementIds: string[]) => {
-      try {
-        await postSeen(achievementIds);
-      } catch (error) {
-        if (!(error instanceof ApiError && error.status === CONFLICT)) {
-          throw error;
-        }
-        // One id seen elsewhere rejects the whole batch: the ones still unseen are sent again.
-        const fresh = await queryClient.query({ ...achievementsOptions(), staleTime: 0 });
-        const unseen = new Set(fresh.unseen.map((item) => item.achievement_id));
-        const left = achievementIds.filter((id) => unseen.has(id));
-        if (left.length > 0) {
-          await postSeen(left);
-        }
+      for (const batch of seenBatches(achievementIds)) {
+        await markBatch(batch);
       }
     },
     onError: () => {

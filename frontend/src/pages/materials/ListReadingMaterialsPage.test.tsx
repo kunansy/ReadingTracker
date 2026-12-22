@@ -62,14 +62,14 @@ function json(body: unknown): Response {
   });
 }
 
-function stubFetch(notesCount = 0) {
+function stubFetch(notesCount = 0, statistics = READING_PAGE.statistics) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/materials/reading") {
       return Promise.resolve(
         json({
           ...READING_PAGE,
-          statistics: READING_PAGE.statistics.map((item) => ({ ...item, notes_count: notesCount })),
+          statistics: statistics.map((item) => ({ ...item, notes_count: notesCount })),
         }),
       );
     }
@@ -142,13 +142,24 @@ function clickButton(selector: string) {
   fireEvent.click(button);
 }
 
+describe("ListReadingMaterialsPage", () => {
+  it("points an empty list at the queue", async () => {
+    stubFetch(0, []);
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: "Pick the next one from the queue" });
+
+    expect(link.getAttribute("href")).toBe("/materials/queue");
+  });
+});
+
 describe("ListReadingMaterialsPage complete dialog", () => {
   it("shows how far the end of the material is", async () => {
     stubFetch();
     renderPage();
 
     expect(await screen.findByText("130 pages left: one sitting at your pace.")).toBeTruthy();
-    const bar = screen.getByRole("progressbar", { name: "Read" });
+    const bar = screen.getByRole("progressbar", { name: "Read: War and Peace" });
     expect(bar.getAttribute("aria-valuenow")).toBe("90");
     expect(bar.getAttribute("aria-valuetext")).toBe("90% read");
   });

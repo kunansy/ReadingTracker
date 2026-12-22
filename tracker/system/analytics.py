@@ -3,7 +3,6 @@
 import asyncio
 import calendar
 import datetime as dt
-import math
 import statistics
 from collections.abc import Collection, Coroutine, Iterator, Mapping, Sequence
 from decimal import Decimal
@@ -358,10 +357,16 @@ def sum_week(by_day: Mapping[dt.date, int], *, last_day: dt.date) -> int:
     return sum(by_day.get(last_day - ONE_DAY * shift, 0) for shift in range(WEEK_DAYS))
 
 
-def _days_left(material: db.ReadingRemaining, *, means: enums.MEANS) -> Decimal:
+def _daily_pace(material: db.ReadingRemaining, *, means: enums.MEANS) -> int:
+    """Calculate the pace the reading page shows: of the material, else of its type."""
+    if material.read_days > 0:
+        return max(1, round(material.pages_read / material.read_days))
     # A type without a pace yet goes by one page, minute or lecture a day.
-    mean = means.get(material.material_type) or Decimal(1)
-    return material.remaining_pages / mean
+    return max(1, round(means.get(material.material_type, Decimal(1))))
+
+
+def _days_left(material: db.ReadingRemaining, *, means: enums.MEANS) -> float:
+    return material.remaining_pages / _daily_pace(material, means=means)
 
 
 def find_closest_material(
@@ -378,7 +383,7 @@ def find_closest_material(
         return None
 
     closest = min(unfinished, key=lambda material: _days_left(material, means=means))
-    remaining_days = math.ceil(_days_left(closest, means=means))
+    remaining_days = max(1, round(_days_left(closest, means=means)))
     return ClosestMaterial(
         material_id=closest.material_id,
         title=closest.title,

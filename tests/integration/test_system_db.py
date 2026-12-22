@@ -606,9 +606,29 @@ async def test_overview_folds_the_days_of_reading_and_of_notes():
             title="Second",
             material_type=BOOK,
             remaining_pages=88,
-            remaining_days=3,
+            # 12 pages in 2 days: 6 a day
+            remaining_days=15,
         ),
     )
+
+
+async def test_closest_material_has_the_days_left_of_the_reading_page():
+    slow_id = await factories.start_material(pages=45, started_days_ago=6)
+    fast_id = await factories.start_material(pages=500, started_days_ago=6)
+    await _log(slow_id, helpers.day(-3), 5)
+    await _log(slow_id, helpers.day(-2), 0)
+    await _log(slow_id, helpers.day(-1), 10)
+    await _log(fast_id, helpers.day(-1), 100)
+
+    overview = await analytics.get_overview(today=helpers.TODAY)
+
+    page = {
+        stat.material.material_id: stat.remaining_days
+        for stat in await materials_db.reading_statistics()
+    }
+    assert page == {slow_id: 4, fast_id: 4}
+    assert overview.closest_material is not None
+    assert overview.closest_material.remaining_days == page[slow_id]
 
 
 @pytest.mark.parametrize(

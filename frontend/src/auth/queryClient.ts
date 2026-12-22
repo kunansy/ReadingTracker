@@ -1,12 +1,8 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
 import { ApiError, isNotImplemented } from "../api/client";
-import { systemKeys } from "../system/queries";
+import { KEEPS_OVERVIEW, systemKeys } from "../system/queries";
 import { authKeys, isUnauthorized } from "./queries";
-
-/** The `meta` key of a mutation that changes none of the numbers of the day. */
-export const KEEPS_OVERVIEW = "keepsOverview";
-export const keepsOverview = { [KEEPS_OVERVIEW]: true } as const;
 
 const MAX_RETRIES = 3;
 const STALE_TIME_MS = 30_000;

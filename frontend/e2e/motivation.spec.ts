@@ -64,6 +64,45 @@ test.describe("motivation strip", () => {
     const after = await page.getByRole("main").boundingBox();
     expect(after?.y).toBe(before?.y);
   });
+
+  test("a long title does not make it higher", async ({ page }) => {
+    await mockApi(page);
+    let release: () => void = () => {};
+    const isReleased = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const title = "A very long title of a book ".repeat(9).trim();
+    const idle = { current: 0, longest: 0 };
+    await page.route(OVERVIEW_URL, async (route) => {
+      await isReleased;
+      await route.fulfill({
+        json: {
+          ...OVERVIEW,
+          // No streak: in the evening one at risk would take the place of the material.
+          reading_streak: idle,
+          notes_streak: idle,
+          repeat_streak: idle,
+          closest_material: {
+            material_id: MATERIAL_ID,
+            title,
+            material_type: "book",
+            remaining_pages: 5,
+            remaining_days: 1,
+          },
+        },
+      });
+    });
+    await page.goto("/materials/queue");
+    const strip = page.getByRole("complementary", { name: "Today" });
+    await expect(strip).toHaveAttribute("aria-busy", "true");
+    const before = await page.getByRole("main").boundingBox();
+
+    release();
+    await expect(strip.getByRole("link")).toContainText(title);
+
+    const after = await page.getByRole("main").boundingBox();
+    expect(after?.y).toBe(before?.y);
+  });
 });
 
 test.describe("celebration", () => {
@@ -93,8 +132,22 @@ test.describe("celebration", () => {
     await expect(page.getByRole("complementary", { name: "Today" })).toContainText("1 note");
   });
 
+  test("the playful tone throws particles", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.addInitScript(() => localStorage.setItem("motion", "playful"));
+    await mockApi(page);
+    await page.goto(`/notes/add?material_id=${MATERIAL_ID}`);
+
+    await page.getByLabel("Content").fill("A thought worth keeping");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+
+    await expect(page.locator(".celebrate-particle")).not.toHaveCount(0);
+  });
+
   test("the text of a celebration stays with reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // The calm tone has no particles for a small success, with reduced motion or without.
+    await page.addInitScript(() => localStorage.setItem("motion", "playful"));
     await mockApi(page);
     await page.goto(`/notes/add?material_id=${MATERIAL_ID}`);
 
@@ -102,7 +155,8 @@ test.describe("celebration", () => {
     await page.getByRole("button", { name: "Add", exact: true }).click();
 
     await expect(page.locator(".toaster")).toContainText("Note saved.");
-    await expect(page.locator(".celebrate-particle")).toHaveCount(0);
+    // Counted at once: a retrying assertion would wait until the particles are gone.
+    expect(await page.locator(".celebrate-particle").count()).toBe(0);
   });
 });
 

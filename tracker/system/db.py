@@ -24,6 +24,8 @@ class ReadingRemaining(CustomBaseModel):
     material_type: enums.MaterialTypesEnum
     # Negative when more pages are logged than the material has.
     remaining_pages: int
+    pages_read: NonNegativeInt
+    read_days: NonNegativeInt
 
 
 class ProgressDay(CustomBaseModel):
@@ -284,14 +286,19 @@ async def get_repeated_materials_by_day(
 
 
 async def list_reading_remaining() -> list[ReadingRemaining]:
-    """Pages left in every material being read."""
+    """Pages left and read, and the days of reading of every material being read."""
     pages_read = sa.func.coalesce(sa.func.sum(models.ReadingLog.c.count), 0)
+    read_days = sa.func.count(models.ReadingLog.c.log_id).filter(
+        models.ReadingLog.c.count != 0,
+    )
     stmt = (
         sa.select(
             models.Materials.c.material_id,
             models.Materials.c.title,
             models.Materials.c.material_type,
             (models.Materials.c.pages - pages_read).label("remaining_pages"),
+            pages_read.label("pages_read"),
+            read_days.label("read_days"),
         )
         .join(
             models.ReadingLog,
