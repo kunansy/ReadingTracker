@@ -9,6 +9,7 @@ from tracker.common import database
 
 GUNICORN_CONF = Path(__file__).resolve().parents[2] / "gunicorn.conf.py"
 HOOKS = {"on_starting", "post_fork"}
+SETTINGS = {"limit_request_line"}
 
 
 @pytest.fixture
@@ -17,9 +18,13 @@ def config() -> dict:
 
 
 def test_gunicorn_conf_names_do_not_override_settings(config):
-    clashes = (config.keys() & Config().settings.keys()) - HOOKS
+    clashes = (config.keys() & Config().settings.keys()) - HOOKS - SETTINGS
 
     assert clashes == set()
+
+
+def test_request_line_limit_is_raised_to_the_gunicorn_maximum(config):
+    assert config["limit_request_line"] == 8190
 
 
 def test_on_starting_migrates_the_database_once(config, mocker):

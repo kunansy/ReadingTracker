@@ -45,8 +45,9 @@ type TitleQuery = Annotated[
     Field(
         max_length=MAX_SEARCH_TEXT_LENGTH,
         description=(
-            "Words of the title, in any order and case; when no title has them all, "
-            "the titles that look alike are matched, so a typo is forgiven"
+            "Words or parts of words of the title, in any order and case; when no title "
+            "has them all, titles with a similar spelling are matched, which forgives "
+            "most typos in long words but not in short ones"
         ),
     ),
 ]

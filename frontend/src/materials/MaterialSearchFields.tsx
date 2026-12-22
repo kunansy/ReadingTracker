@@ -10,9 +10,11 @@ type Props = {
   onChange: (next: MaterialSearch) => void;
   tags: readonly string[];
   authors: readonly string[];
+  /** The suggestions are optional: the search works without them. */
+  suggestionsError: Error | null;
 };
 
-export function MaterialSearchFields({ value, onChange, tags, authors }: Props) {
+export function MaterialSearchFields({ value, onChange, tags, authors, suggestionsError }: Props) {
   const authorsListId = useId();
 
   return (
@@ -73,6 +75,12 @@ export function MaterialSearchFields({ value, onChange, tags, authors }: Props) 
         <ComboboxInput aria-label="Tags" placeholder="Enter material tags" />
         <ComboboxList />
       </ComboboxRoot>
+
+      {suggestionsError ? (
+        <p className="error" role="alert">
+          Suggestions unavailable: {suggestionsError.message}
+        </p>
+      ) : null}
     </>
   );
 }

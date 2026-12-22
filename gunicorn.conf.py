@@ -11,6 +11,11 @@ from tracker.common import (
 )
 
 
+# A search and its page token share the request line: a long Cyrillic one exceeds
+# the default of 4094 bytes.
+limit_request_line = 8190
+
+
 def on_starting(server: Arbiter) -> None:  # noqa: ARG001
     """Migrate the database once in the master, before workers are forked."""
     database.migrate_db()

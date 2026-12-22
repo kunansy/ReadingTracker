@@ -25,9 +25,9 @@ PINNED_TOKEN = (
 )
 PINNED_CONTINUE_FROM = {"cursor": "2024-01-02T03:04:05.000006$$x"}
 PINNED_URLSAFE_TOKEN = (
-    "eyJjb250aW51ZV9mcm9tIjp7ImN1cnNvciI6Ilx1MDBmNj8-Iiwic3RhcnRfZGF0ZSI6IjIwMjQtMDEt"
-    "MDIifSwicGFyYW1zIjp7Im1heF9pdGVtcyI6IjUiLCJvcmRlciI6ImRlc2MifSwidiI6MX0=."
-    "jQmzkKUSuRqtsIbe5sJmLnQ3cEXr8YJdJhus8LXa2Lo"
+    "eyJjb250aW51ZV9mcm9tIjp7ImN1cnNvciI6InjDtj8-Iiwic3RhcnRfZGF0ZSI6IjIwMjQtMDEtMDIi"
+    "fSwicGFyYW1zIjp7Im1heF9pdGVtcyI6IjUiLCJvcmRlciI6ImRlc2MifSwidiI6MX0=.PT8IiNJfYtd"
+    "b7VJuJsQntVBu_jxpctYX0yQAVxxjQMw"
 )
 
 
@@ -105,10 +105,10 @@ def test_encode_next_token_wire_format_is_pinned():
     assert token == PINNED_TOKEN
 
 
-def test_encode_next_token_uses_urlsafe_alphabet_and_ascii_json():
+def test_encode_next_token_uses_urlsafe_alphabet_and_unescaped_json():
     token = pagination.encode_next_token(
         {"order": "desc", "max_items": "5"},
-        {"cursor": "ö?>", "start_date": "2024-01-02"},
+        {"cursor": "xö?>", "start_date": "2024-01-02"},
     )
 
     assert token == PINNED_URLSAFE_TOKEN
@@ -121,6 +121,38 @@ def test_encode_next_token_does_not_depend_on_key_order():
     second = pagination.encode_next_token({"b": "2", "a": "1"}, {"x": "y", "cursor": "c"})
 
     assert first == second
+
+
+def test_decode_accepts_a_token_with_escaped_non_ascii_text():
+    params = PARAMS | {"title_query": "память"}
+    token = _raw_token({"v": 1, "params": params, "continue_from": {"cursor": "я"}})
+
+    assert pagination.decode_and_check_next_token(token, params) == {"cursor": "я"}
+
+
+def test_token_with_a_lone_surrogate_is_issued_and_refused():
+    token = pagination.encode_next_token(PARAMS, {"cursor": "\ud800"})
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        pagination.decode_and_check_next_token(token, PARAMS)
+
+
+def test_encode_next_token_fits_the_limit_for_the_longest_cyrillic_search():
+    params = {
+        "order": "desc",
+        "max_items": "100",
+        "material_type": "audiobook",
+        "is_outlined": "False",
+        "tags": ",".join(letter * 127 for letter in "абвг"),
+        "title_query": "я" * 100,
+        "author": "я" * 100,
+    }
+
+    token = pagination.encode_next_token(
+        params, PINNED_CONTINUE_FROM | {"title_match": "similar"}
+    )
+
+    assert len(token) <= pagination.MAX_TOKEN_LENGTH
 
 
 def test_decode_pinned_token_returns_continue_from():
