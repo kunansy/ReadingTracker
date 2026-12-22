@@ -135,19 +135,53 @@ jobs:
         npm run typecheck
         npm run test:coverage
 
-    - name: Install Playwright browsers
-      working-directory: frontend
-      run: npx playwright install --with-deps chromium webkit
+  e2e:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # The image carries the browsers and their system packages: installing them with apt
+    # once took 13 minutes. Its version has to match @playwright/test in package-lock.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-resolute
+      options: --ipc=host
+    env:
+      PLAYWRIGHT_IMAGE_VERSION: 1.65.2
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
 
-    - name: Check the layout on phone and desktop viewports
-      working-directory: frontend
-      run: npm run test:e2e
+    - name: Install frontend dependencies
+      run: npm ci
+
+    - name: Check the Playwright image matches the package
+      run: |
+        installed="$(node -p "require('@playwright/test/package.json').version")"
+        if [ "$installed" != "$PLAYWRIGHT_IMAGE_VERSION" ]; then
+          echo "::error::@playwright/test is $installed, the e2e image is $PLAYWRIGHT_IMAGE_VERSION: update the image in linters.yml"
+          exit 1
+        fi
+
+    - name: Check the pages on phone and desktop viewports
+      run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
     - name: Upload the Playwright report
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: playwright-report
+        name: playwright-report-${{ matrix.shard }}
         path: frontend/playwright-report/
         retention-days: 7
 
