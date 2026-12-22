@@ -883,6 +883,16 @@ async def test_create_material_rejects_invalid_body(
     insert_material.assert_not_awaited()
 
 
+async def test_create_material_stores_the_canonical_link(client, insert_material):
+    response = await client.post(
+        f"{BASE}/", json=_material_body(link="https://youtu.be/dQw4w9WgXcQ?t=10")
+    )
+
+    assert response.status_code == 201
+    link = insert_material.await_args.kwargs["link"]
+    assert link == "https://youtube.com/watch?v=dQw4w9WgXcQ"
+
+
 async def test_create_material_maps_a_duplicate_to_409(client, insert_material):
     insert_material.side_effect = database.AlreadyExistsException("Material exists")
 
@@ -955,6 +965,20 @@ async def test_update_material(client, update_material):
         tags=["a"],
         link="https://example.com/book",
     )
+
+
+async def test_update_material_stores_the_canonical_link(client, update_material):
+    response = await client.patch(
+        MATERIAL_URL,
+        json=_material_body(
+            material_id=str(factories.MATERIAL_ID),
+            link="https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10",
+        ),
+    )
+
+    assert response.status_code == 204
+    link = update_material.await_args.kwargs["link"]
+    assert link == "https://youtube.com/watch?v=dQw4w9WgXcQ"
 
 
 async def test_update_material_clears_optional_fields_when_omitted(

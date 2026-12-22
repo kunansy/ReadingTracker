@@ -1,0 +1,62 @@
+"""Links and their canonical form: the API and the migration 0014 must agree on them."""
+
+VIDEO = "https://youtube.com/watch?v=lnM9RAllSKs"
+ARTICLE = "https://habr.com/ru/articles/851642/"
+UNCHANGED_LINKS = [
+    VIDEO,
+    ARTICLE,
+    "https://youtube.com/playlist?list=PLRDzFCPr95fK7tr47883DFUbm4GeOjjc0",
+    "https://www.youtube.com/watch?list=PLx",
+    "https://www.youtube.com/watch?v=",
+    "https://youtube.com/shorts/lnM9RAllSKs",
+    "https://youtu.be/",
+    "https://habr.com/en/articles/851642/",
+    "https://habr.com/ru/news/736286/",
+    "https://habr.com/ru/sandbox/171066/",
+    "https://habr.com/ru/specials/714004/",
+    "https://habr.com/ru/companies/amvera/articles/",
+    "https://habr.com/ru/articles/851642abc/",
+    "https://habr.com/ru/articles/top/851642/",
+    "https://habr.com/ru/feed/?next=/ru/articles/851642/",
+    "https://nothabr.com/ru/post/851642/",
+    "https://example.com/?next=https://habr.com/ru/post/851642/",
+    "https://notyoutube.com/watch?v=lnM9RAllSKs",
+    "https://example.com/?next=https://youtu.be/lnM9RAllSKs",
+]
+
+# (stored or received link, canonical link)
+CANONICAL_LINK_CASES = [
+    ("https://www.youtube.com/watch?v=lnM9RAllSKs", VIDEO),
+    ("https://m.youtube.com/watch?v=lnM9RAllSKs", VIDEO),
+    ("http://www.youtube.com/watch?v=lnM9RAllSKs", VIDEO),
+    ("https://www.youtube.com/watch?v=lnM9RAllSKs&list=PLx&index=3", VIDEO),
+    ("https://www.youtube.com/watch?list=PLx&v=lnM9RAllSKs", VIDEO),
+    ("https://www.youtube.com/watch?v=lnM9RAllSKs&t=120s", VIDEO),
+    ("https://www.youtube.com/watch?v=lnM9RAllSKs#comments", VIDEO),
+    ("https://youtu.be/lnM9RAllSKs", VIDEO),
+    ("https://www.youtu.be/lnM9RAllSKs", VIDEO),
+    ("https://youtu.be/lnM9RAllSKs?t=42", VIDEO),
+    ("https://youtu.be/lnM9RAllSKs/", VIDEO),
+    ("https://youtu.be/lnM9RAllSKs/extra", VIDEO),
+    ("https://youtu.be/-a_b-C", "https://youtube.com/watch?v=-a_b-C"),
+    ("https://habr.com/ru/companies/amvera/articles/851642/", ARTICLE),
+    ("https://habr.com/ru/company/amvera/blog/851642/", ARTICLE),
+    ("https://habr.com/ru/post/851642/", ARTICLE),
+    ("https://habr.com/ru/amp/publications/851642/", ARTICLE),
+    ("https://habr.com/ru/articles/851642/comments/", ARTICLE),
+    ("https://habr.com/ru/articles/851642/comments/#comment_1", ARTICLE),
+    ("https://habr.com/ru/articles/851642/?utm_source=telegram", ARTICLE),
+    ("https://habr.com/ru/articles/851642?utm_source=telegram", ARTICLE),
+    ("https://habr.com/ru/articles/851642#habracut", ARTICLE),
+    ("https://habr.com/ru/articles/851642", ARTICLE),
+    ("https://habr.com/articles/851642/", ARTICLE),
+    ("https://habr.com/post/851642/", ARTICLE),
+    ("https://habr.ru/post/851642/", ARTICLE),
+    ("https://www.habr.com/ru/articles/851642/", ARTICLE),
+    ("http://habr.com/ru/articles/851642/", ARTICLE),
+    (
+        "https://habr.com/en/companies/amvera/articles/851642/",
+        "https://habr.com/en/articles/851642/",
+    ),
+    *((link, link) for link in UNCHANGED_LINKS),
+]

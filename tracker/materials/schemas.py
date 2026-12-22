@@ -121,11 +121,6 @@ class CreateMaterialRequest(CustomBaseModel):
     tags: Tags = Field(default_factory=list)
     link: MaterialLink | None = None
 
-    def get_link(self) -> str | None:
-        if link := self.link:
-            return str(link)
-        return None
-
 
 class CreateMaterialResponse(CustomBaseModel):
     material_id: UUID

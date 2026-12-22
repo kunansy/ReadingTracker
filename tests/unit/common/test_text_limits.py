@@ -87,7 +87,9 @@ def test_required_text_cannot_be_empty(model, payload, field, value):
 def test_material_link_fits_its_column():
     link = "https://example.com/" + "a" * (2048 - len("https://example.com/"))
 
-    assert materials_schemas.CreateMaterialRequest(**_material(link=link)).get_link() == link
+    request = materials_schemas.CreateMaterialRequest(**_material(link=link))
+
+    assert str(request.link) == link
     with pytest.raises(ValidationError):
         materials_schemas.CreateMaterialRequest(**_material(link=link + "a"))
 

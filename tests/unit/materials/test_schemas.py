@@ -52,7 +52,6 @@ def test_create_material_request_defaults():
     assert request.material_type is enums.MaterialTypesEnum.book
     assert request.tags == []
     assert request.link is None
-    assert request.get_link() is None
 
 
 def test_create_material_request_strips_strings():
@@ -71,21 +70,6 @@ def test_create_material_request_strips_strings():
 def test_create_material_request_rejects_invalid_tags(tags):
     with pytest.raises(ValidationError, match="tags"):
         schemas.CreateMaterialRequest(**_create_payload(tags=tags))
-
-
-@pytest.mark.parametrize(
-    ("link", "expected"),
-    [
-        ("https://habr.com/ru/articles/1/", "https://habr.com/ru/articles/1/"),
-        ("http://example.com", "http://example.com/"),
-        ("https://example.com/путь?q=1#frag", "https://example.com/%D0%BF%D1%83%D1%82%D1%8C?q=1#frag"),
-    ],
-    ids=["https", "root-slash-added", "cyrillic-path"],
-)
-def test_get_link_returns_normalised_string(link, expected):
-    request = schemas.CreateMaterialRequest(**_create_payload(link=link))
-
-    assert request.get_link() == expected
 
 
 @pytest.mark.parametrize("pages", [1, 2**31 - 1], ids=["minimum", "large"])
