@@ -56,6 +56,14 @@ function goalLabel(overview: GetOverviewResponse): string {
   return `Daily goal: ${formatNumber(overview.pages_today)} of ${plural(overview.pages_goal, "page")}`;
 }
 
+export function MotivationUnavailable() {
+  return (
+    <aside className="motivation" aria-label="Today">
+      <p className="motivation__hint">Today's numbers could not be loaded.</p>
+    </aside>
+  );
+}
+
 interface MotivationStripProps {
   /** The local hour of the reader; a streak is at risk only in the evening. */
   getHour?: () => number;
@@ -68,11 +76,7 @@ export function MotivationStrip({ getHour = browserHour }: MotivationStripProps)
 
   // A failed refetch keeps the numbers it could not refresh.
   if (error && !overview) {
-    return (
-      <aside className="motivation" aria-label="Today">
-        <p className="motivation__hint">Today's numbers could not be loaded.</p>
-      </aside>
-    );
+    return <MotivationUnavailable />;
   }
   if (!overview) {
     // The empty strip keeps its height, so the page does not jump when the numbers come.

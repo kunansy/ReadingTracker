@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { AddReadingLogPage } from "./AddReadingLogPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -28,7 +29,7 @@ function json(status: number, body: unknown): Promise<Response> {
   );
 }
 
-function stubFetch(readingNowId: string | null) {
+function stubFetch(readingNowId: string | null, addStatus = 201) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/reading_logs/material-reading-now") {
@@ -46,7 +47,7 @@ function stubFetch(readingNowId: string | null) {
       });
     }
     if (request.method === "POST" && path === "/api/v1/reading_logs/") {
-      return json(201, {});
+      return json(addStatus, { detail: "The record already exists" });
     }
     return json(404, { detail: `unexpected ${path}` });
   });
@@ -70,11 +71,20 @@ function renderPage(url = "/reading_logs/add-view") {
   });
   render(
     <MemoryRouter initialEntries={[url]}>
-      <QueryClientProvider client={qc}>
-        <AddReadingLogPage />
-      </QueryClientProvider>
+      <QueryClientProvider client={qc}>{withToaster(<AddReadingLogPage />)}</QueryClientProvider>
     </MemoryRouter>,
   );
+}
+
+async function submitLog() {
+  await screen.findByDisplayValue("Reading now");
+  fireEvent.change(screen.getByPlaceholderText("Enter the date"), {
+    target: { value: "2026-01-05" },
+  });
+  fireEvent.change(screen.getByPlaceholderText("Enter a count of items"), {
+    target: { value: "10" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
 }
 
 afterEach(() => {
@@ -112,19 +122,30 @@ describe("AddReadingLogPage material selection", () => {
   it("reloads what depends on the reading progress once a log is added", async () => {
     const fetchMock = stubFetch(READING_NOW_ID);
     renderPage();
-    await screen.findByDisplayValue("Reading now");
-    fireEvent.change(screen.getByPlaceholderText("Enter the date"), {
-      target: { value: "2026-01-05" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("Enter a count of items"), {
-      target: { value: "10" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await submitLog();
 
     await waitFor(() => {
       expect(requestCount(fetchMock, "/api/v1/materials/reading-titles")).toBe(2);
       expect(requestCount(fetchMock, "/api/v1/reading_logs/material-reading-now")).toBe(2);
     });
+  });
+
+  it("reports the log and stores what it has earned", async () => {
+    const fetchMock = stubFetch(READING_NOW_ID);
+    renderPage();
+    await submitLog();
+
+    await waitFor(() => expect(requestCount(fetchMock, AWARD_PATH)).toBe(1));
+    expect(toastLines()).toEqual(["Reading logged."]);
+  });
+
+  it("celebrates nothing when the log is refused", async () => {
+    const fetchMock = stubFetch(READING_NOW_ID, 409);
+    renderPage();
+    await submitLog();
+
+    expect(await screen.findByText("The record already exists")).toBeTruthy();
+    expect(toastLines()).toEqual([]);
+    expect(requestCount(fetchMock, AWARD_PATH)).toBe(0);
   });
 });

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { GetAchievementsResponse, UnseenItem } from "../api/schema";
 import { MOTION_STORAGE_KEY } from "../motion/motionPreference";
 import { Toaster, ToasterProvider } from "../motion/Toaster";
-import { stubApi } from "../test/api";
+import { type Reply, requestsTo, stubApi } from "../test/api";
 import { AchievementAnnouncer, type AnnouncerEnvironment } from "./AchievementAnnouncer";
 import { achievementKeys } from "./queries";
 import { achievements } from "./testData";
@@ -155,6 +155,36 @@ describe("AchievementAnnouncer", () => {
         { achievement_ids: [WEEK.achievement_id] },
       ]),
     );
+  });
+
+  test("a read that began before the award does not put the older list back", async () => {
+    let answerList: (reply: Reply) => void = () => undefined;
+    const listed = new Promise<Reply>((resolve) => {
+      answerList = resolve;
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const awarded = achievements({ unseen: [NOTES] });
+    const fetchMock = stubApi({
+      [BASE]: () => listed,
+      [`POST ${BASE}/award`]: { body: awarded },
+      // Never answered: marking as seen changes the cache too.
+      [`POST ${BASE}/seen`]: () => new Promise<Reply>(() => undefined),
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AchievementAnnouncer env={{ burst: vi.fn(), viewportCenter: () => CENTER }} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(queryClient.getQueryData(achievementKeys.all)).toEqual(awarded));
+    expect(requestsTo(fetchMock, BASE)).toHaveLength(1);
+
+    await act(async () => {
+      answerList({ body: achievements() });
+      // The answer passes through several promises before it could reach the cache.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(queryClient.getQueryData(achievementKeys.all)).toEqual(awarded);
   });
 
   test("the playful tone shows a dialog and marks it seen when closed", async () => {

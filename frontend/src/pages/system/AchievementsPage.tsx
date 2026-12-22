@@ -1,8 +1,13 @@
+import { useEffect } from "react";
+
+import { ApiError } from "../../api/client";
 import type { LadderItem, PeriodItem } from "../../api/schema";
 import { formatDay, formatFullDay, formatMonth, formatNumber, plural } from "../../charts/format";
 import { achievementLabel, KIND_TITLES, KIND_UNITS } from "../../motivation/achievementLabels";
 import { ProgressBar } from "../../motivation/ProgressBar";
-import { useAchievements } from "../../motivation/queries";
+import { useAchievements, useAwardAchievements } from "../../motivation/queries";
+
+const FORBIDDEN = 403;
 
 const STREAK_KINDS: ReadonlySet<LadderItem["kind"]> = new Set([
   "reading_streak",
@@ -108,8 +113,18 @@ function PeriodSection({
   );
 }
 
+/** A read-only user may not store achievements: for them it is not a failure. */
+function isForbidden(error: Error): boolean {
+  return error instanceof ApiError && error.status === FORBIDDEN;
+}
+
 export function AchievementsPage() {
   const query = useAchievements();
+  // An award that failed after an action is repeated here, and its failure is shown.
+  const { mutate: award, error: awardError } = useAwardAchievements();
+  useEffect(() => {
+    award();
+  }, [award]);
 
   if (query.isLoading) {
     return <p role="status">Loading the achievements…</p>;
@@ -134,6 +149,11 @@ export function AchievementsPage() {
   return (
     <div className="achievements">
       <h2 className="achievements__header">Achievements</h2>
+      {awardError && !isForbidden(awardError) ? (
+        <p className="error" role="alert">
+          The achievements could not be updated: {awardError.message}
+        </p>
+      ) : null}
       {weekStart ? (
         <PeriodSection
           id="achievements-week"

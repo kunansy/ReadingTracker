@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
+import { achievements, overview } from "../../motivation/testData";
+import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { ListReadingMaterialsPage } from "./ListReadingMaterialsPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -53,16 +55,29 @@ const READING_PAGE = {
   ],
 };
 
-function stubFetch() {
+function json(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function stubFetch(notesCount = 0) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/materials/reading") {
       return Promise.resolve(
-        new Response(JSON.stringify(READING_PAGE), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
+        json({
+          ...READING_PAGE,
+          statistics: READING_PAGE.statistics.map((item) => ({ ...item, notes_count: notesCount })),
         }),
       );
+    }
+    if (path === "/api/v1/system/analytics/overview") {
+      return Promise.resolve(json(overview()));
+    }
+    if (path === AWARD_PATH) {
+      return Promise.resolve(json(achievements()));
     }
     if (path === COMPLETE_PATH) {
       return Promise.resolve(new Response(null, { status: 204 }));
@@ -86,7 +101,7 @@ function renderPage() {
     <QueryClientProvider client={client}>
       <ContextMenuProvider>
         <MemoryRouter initialEntries={["/materials/reading"]}>
-          <ListReadingMaterialsPage />
+          {withToaster(<ListReadingMaterialsPage />)}
         </MemoryRouter>
       </ContextMenuProvider>
     </QueryClientProvider>,
@@ -166,4 +181,26 @@ describe("ListReadingMaterialsPage complete dialog", () => {
       expect(bodies[0]).toMatchObject({ is_outlined: true });
     });
   });
+
+  it.each([
+    { notesCount: 3, isOutlined: false, detail: ["Its notes are one step away from an outline."] },
+    { notesCount: 3, isOutlined: true, detail: [] },
+    { notesCount: 0, isOutlined: false, detail: [] },
+  ])(
+    "reports the end of a material with $notesCount notes, outlined: $isOutlined",
+    async ({ notesCount, isOutlined, detail }) => {
+      const fetchMock = stubFetch(notesCount);
+      renderPage();
+
+      await openDialog();
+      if (isOutlined) {
+        fireEvent.click(screen.getByLabelText("With outline"));
+      }
+      confirm();
+
+      await waitFor(() => expect(toastLines()).toEqual(["Material completed.", ...detail]));
+      const paths = fetchMock.mock.calls.map(([request]) => new URL(request.url).pathname);
+      expect(paths.filter((path) => path === AWARD_PATH)).toHaveLength(1);
+    },
+  );
 });

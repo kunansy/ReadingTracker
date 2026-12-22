@@ -12,6 +12,7 @@ import {
   stubGetRoutes,
 } from "../../test/tagInput";
 import { materialKeys } from "../../materials/queries";
+import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { AddMaterialPage } from "./AddMaterialPage";
 import { unlabelledFields } from "../../test/labels";
 
@@ -56,6 +57,49 @@ describe("AddMaterialPage tags", () => {
 });
 
 describe("AddMaterialPage", () => {
+  function stubAdded() {
+    const fetchMock = vi.fn((request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === "POST" && path === "/api/v1/materials/") {
+        return json(201, {});
+      }
+      if (path === "/api/v1/materials/tags") {
+        return json(200, { tags: [] });
+      }
+      if (path === "/api/v1/materials/authors") {
+        return json(200, { authors: [] });
+      }
+      return json(404, { detail: `unexpected ${path}` });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  async function submitMaterial() {
+    fireEvent.change(await screen.findByPlaceholderText("Enter a title"), {
+      target: { value: "Dune" },
+    });
+    const materialType = screen.getByPlaceholderText("Enter a material type");
+    fireEvent.focus(materialType);
+    fireEvent.change(materialType, { target: { value: "book" } });
+    fireEvent.keyDown(materialType, { key: "Enter" });
+    fireEvent.change(screen.getByPlaceholderText("Enter a count of pages"), {
+      target: { value: "600" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  }
+
+  it("reports the material and stores what it has earned", async () => {
+    const fetchMock = stubAdded();
+    renderPage(withToaster(<AddMaterialPage />), "/materials/add");
+
+    await submitMaterial();
+
+    await waitFor(() => expect(toastLines()).toEqual(["Material added to the queue."]));
+    const paths = fetchMock.mock.calls.map(([request]) => new URL(request.url).pathname);
+    expect(paths.filter((path) => path === AWARD_PATH)).toHaveLength(1);
+  });
+
   it("refuses a link that no parser understands without asking the server", async () => {
     const fetchMock = vi.fn((request: Request) =>
       json(200, new URL(request.url).pathname.endsWith("/tags") ? { tags: [] } : { authors: [] }),
@@ -82,33 +126,11 @@ describe("AddMaterialPage", () => {
   });
 
   it("marks the cached material titles stale once a material is added", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((request: Request) => {
-        const path = new URL(request.url).pathname;
-        if (request.method === "POST" && path === "/api/v1/materials/") {
-          return json(201, {});
-        }
-        if (path === "/api/v1/materials/tags") {
-          return json(200, { tags: [] });
-        }
-        return json(200, { authors: [] });
-      }),
-    );
+    stubAdded();
     const queryClient = renderPage(<AddMaterialPage />, "/materials/add");
     queryClient.setQueryData(materialKeys.titles, { items: {} });
-    fireEvent.change(await screen.findByPlaceholderText("Enter a title"), {
-      target: { value: "Dune" },
-    });
-    const materialType = screen.getByPlaceholderText("Enter a material type");
-    fireEvent.focus(materialType);
-    fireEvent.change(materialType, { target: { value: "book" } });
-    fireEvent.keyDown(materialType, { key: "Enter" });
-    fireEvent.change(screen.getByPlaceholderText("Enter a count of pages"), {
-      target: { value: "600" },
-    });
 
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await submitMaterial();
 
     await waitFor(() =>
       expect(queryClient.getQueryState(materialKeys.titles)?.isInvalidated).toBe(true),

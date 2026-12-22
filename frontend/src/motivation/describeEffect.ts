@@ -7,6 +7,7 @@ export type Action =
   | "note-update"
   | "log"
   | "complete"
+  | "complete-to-outline"
   | "repeat"
   | "start"
   | "card"
@@ -105,7 +106,8 @@ function repeatEffect(before: GetOverviewResponse | undefined, after: GetOvervie
 
 const PLAIN_EFFECTS: Readonly<Record<Exclude<Action, "note" | "log" | "repeat">, Effect>> = {
   "note-update": { message: "Note updated.", detail: null, isBig: false },
-  complete: {
+  complete: { message: "Material completed.", detail: null, isBig: true },
+  "complete-to-outline": {
     message: "Material completed.",
     detail: "Its notes are one step away from an outline.",
     isBig: true,
@@ -122,11 +124,17 @@ const ACTION_MESSAGES: Readonly<Record<Action, string>> = {
   repeat: "Repeat counted.",
   "note-update": PLAIN_EFFECTS["note-update"].message,
   complete: PLAIN_EFFECTS.complete.message,
+  "complete-to-outline": PLAIN_EFFECTS["complete-to-outline"].message,
   start: PLAIN_EFFECTS.start.message,
   card: PLAIN_EFFECTS.card.message,
   material: PLAIN_EFFECTS.material.message,
   outline: PLAIN_EFFECTS.outline.message,
 };
+
+/** An outline is a step ahead only when there are notes to write it from. */
+export function completeAction(notesCount: number, isOutlined: boolean): Action {
+  return notesCount > 0 && !isOutlined ? "complete-to-outline" : "complete";
+}
 
 /** The effect to report when the overview after the action could not be read. */
 export function plainEffect(action: Action): Effect {

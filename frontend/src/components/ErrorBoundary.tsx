@@ -4,6 +4,8 @@ interface ErrorBoundaryProps {
   children: ReactNode;
   /** The failure is dropped when this changes, so that navigation leaves a broken page. */
   resetKey: string;
+  /** Shown instead of the message of a failed page. */
+  fallback?: ReactNode;
   reload?: () => void;
 }
 
@@ -35,13 +37,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("A page failed to render", error, info.componentStack);
+    console.error("A part of the application failed to render", error, info.componentStack);
   }
 
   render(): ReactNode {
     const { error } = this.state;
     if (error === null) {
       return this.props.children;
+    }
+    if (this.props.fallback !== undefined) {
+      return this.props.fallback;
     }
     return (
       <div className="page-error" role="alert">
