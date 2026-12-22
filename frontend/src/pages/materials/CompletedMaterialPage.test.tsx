@@ -44,10 +44,12 @@ const STATISTICS: MaterialStatistics = {
   percent_completed: 100,
 };
 
-function renderPage(materialId: string, reply: Reply) {
+type Route = Parameters<typeof stubApi>[0][string];
+
+function renderPage(materialId: string, reply: Reply, outline: Route = { status: 204 }) {
   const fetchMock = stubApi({
     [`/api/v1/materials/completed/${materialId}`]: reply,
-    [`POST /api/v1/materials/${materialId}/outline`]: { status: 204 },
+    [`POST /api/v1/materials/${materialId}/outline`]: outline,
   });
   renderAt(
     <ContextMenuProvider>
@@ -88,6 +90,26 @@ describe("CompletedMaterialPage", () => {
 
     await waitFor(() => expect(requestsTo(fetchMock, AWARD_PATH)).toHaveLength(1));
     expect(toastLines()).toEqual(["Outline done."]);
+  });
+
+  it("reminds of the outline of a material with notes", async () => {
+    renderPage(MATERIAL_ID, { body: { statistics: STATISTICS } });
+
+    expect(await screen.findByText("12 notes written: the outline is one step away.")).toBeTruthy();
+  });
+
+  it("does not take a second outline while the first one is being saved", async () => {
+    renderPage(
+      MATERIAL_ID,
+      { body: { statistics: STATISTICS } },
+      () => new Promise<Reply>(() => undefined),
+    );
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Outline" });
+    expect(button.disabled).toBe(false);
+
+    fireEvent.click(button);
+
+    await waitFor(() => expect(button.disabled).toBe(true));
   });
 
   it("does not offer to outline an outlined material", async () => {

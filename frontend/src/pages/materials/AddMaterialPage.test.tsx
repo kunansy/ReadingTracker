@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -11,7 +13,10 @@ import {
   renderPage,
   stubGetRoutes,
 } from "../../test/tagInput";
+import { createQueryClient } from "../../auth/queryClient";
 import { materialKeys } from "../../materials/queries";
+import { overview } from "../../motivation/testData";
+import { systemKeys } from "../../system/queries";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { AddMaterialPage } from "./AddMaterialPage";
 import { unlabelledFields } from "../../test/labels";
@@ -116,6 +121,41 @@ describe("AddMaterialPage", () => {
       "Only Habr and YouTube links can be parsed",
     );
     expect(fetchMock.mock.calls.filter(([request]) => request.method === "POST")).toEqual([]);
+  });
+
+  it("keeps the numbers of the day fresh when a link is parsed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((request: Request) => {
+        const path = new URL(request.url).pathname;
+        if (path === "/api/v1/materials/parse/habr") {
+          return json(200, {
+            title: "Parsed title",
+            authors: "Author",
+            type: "article",
+            link: "https://habr.com/ru/articles/1/",
+          });
+        }
+        return json(200, path.endsWith("/tags") ? { tags: [] } : { authors: [] });
+      }),
+    );
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(systemKeys.overview, overview());
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <AddMaterialPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(await screen.findByLabelText("Habr or YouTube URL"), {
+      target: { value: "https://habr.com/ru/articles/1/" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+
+    expect(await screen.findByDisplayValue("Parsed title")).toBeTruthy();
+    expect(queryClient.getQueryState(systemKeys.overview)?.isInvalidated).toBe(false);
   });
 
   it("names every form field", async () => {

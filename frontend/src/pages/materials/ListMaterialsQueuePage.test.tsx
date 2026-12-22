@@ -49,12 +49,12 @@ const QUEUE_PAGE = {
   estimates: [estimate(FIRST_ID, "First"), estimate(SECOND_ID, "Second")],
 };
 
-function stubFetch(startStatus = 204) {
+function stubFetch(startStatus = 204, queuePage: object = QUEUE_PAGE) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/materials/queue") {
       return Promise.resolve(
-        new Response(JSON.stringify(QUEUE_PAGE), {
+        new Response(JSON.stringify(queuePage), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),
@@ -125,6 +125,15 @@ describe("ListMaterialsQueuePage", () => {
 
     expect(document.querySelectorAll("dialog")).toHaveLength(1);
     expect(screen.getByText("Start date")).toBeTruthy();
+  });
+
+  it("points an empty queue at the form of a new material", async () => {
+    stubFetch(204, { ...QUEUE_PAGE, total_count: 0, estimates: [] });
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: "Add a material" });
+
+    expect(link.getAttribute("href")).toBe("/materials/add");
   });
 
   it("starts the material whose button was pressed", async () => {
