@@ -94,10 +94,7 @@ export function ListCompletedMaterialsPage() {
     setFormState((prev) => ({ ...prev, is_outlined: value }));
   };
 
-  if (q.isLoading || materialTagsQ.isLoading || materialAuthorsQ.isLoading) return <p>Loading…</p>;
-
-  const lookupError = materialTagsQ.error ?? materialAuthorsQ.error;
-  if (lookupError) return <p className="error">{lookupError.message}</p>;
+  if (q.isLoading) return <p>Loading…</p>;
 
   const stats = q.data?.statistics ?? [];
 
@@ -110,6 +107,7 @@ export function ListCompletedMaterialsPage() {
             onChange={(next) => setFormState((prev) => ({ ...prev, ...next }))}
             tags={materialTagsQ.data?.tags ?? []}
             authors={materialAuthorsQ.data?.authors ?? []}
+            suggestionsError={materialTagsQ.error ?? materialAuthorsQ.error}
           />
 
           <div className="outlined-checkbox">

@@ -59,8 +59,9 @@ def _signature(body: str) -> str:
 
 
 def sign_token_payload(payload: object) -> str:
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    body = base64.urlsafe_b64encode(raw.encode()).decode()
+    # Escaped, a Cyrillic letter takes 6 bytes: a long search outgrows MAX_TOKEN_LENGTH.
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    body = base64.urlsafe_b64encode(raw.encode("utf-8", "surrogatepass")).decode()
     return f"{body}{_SIGNATURE_SEPARATOR}{_signature(body)}"
 
 

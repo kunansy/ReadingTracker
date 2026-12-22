@@ -107,8 +107,6 @@ export function ListMaterialsQueuePage() {
   if (q.isLoading) {
     return <p>Loading…</p>;
   }
-  // The suggestions are optional: without them the queue is still listed and searched.
-  const lookupError = materialTagsQ.error ?? materialAuthorsQ.error;
 
   const searchForm = (
     <div className="form">
@@ -123,12 +121,8 @@ export function ListMaterialsQueuePage() {
           onChange={setFormState}
           tags={materialTagsQ.data?.tags ?? []}
           authors={materialAuthorsQ.data?.authors ?? []}
+          suggestionsError={materialTagsQ.error ?? materialAuthorsQ.error}
         />
-        {lookupError ? (
-          <p className="error" role="alert">
-            Suggestions unavailable: {lookupError.message}
-          </p>
-        ) : null}
         <button type="submit" className="submit-button">
           Search
         </button>

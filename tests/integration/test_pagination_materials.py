@@ -1017,18 +1017,28 @@ async def test_completed_search_token_carries_the_title_match(clock):
     assert helpers.decode_token(page.next_token)["continue_from"]["title_match"] == "words"
 
 
-async def test_search_token_of_the_longest_cyrillic_query_fits_the_token_limit(clock):
+async def test_search_token_of_the_longest_cyrillic_query_leads_to_the_next_page(clock):
     text = "я" * 100
-    for number in range(2):
-        await h.queued(clock, title=text, authors=f"{text}, {number}", tags=["sql"])
+    # four tags of the greatest length that fit the 512 characters of tags_query
+    tags = [letter * 127 for letter in "абвг"]
+    ids = [
+        await h.queued(clock, title=text, authors=f"{text}, {number}", tags=tags)
+        for number in range(2)
+    ]
+    search = {
+        "material_type": enums.MaterialTypesEnum.book,
+        "tags": set(tags),
+        "title_query": text,
+        "author": text,
+    }
 
-    page = await materials_db.queue_page(
-        material_type=enums.MaterialTypesEnum.book,
-        tags={"sql"},
-        title_query=text,
-        author=text,
-        params=PageParams(page_size=1),
+    first = await materials_db.queue_page(
+        **search, params=PageParams(page_size=1, order=Order.ASC)
+    )
+    second = await materials_db.queue_page(
+        **search,
+        params=PageParams(page_size=1, order=Order.ASC, next_token=first.next_token),
     )
 
-    assert page.next_token is not None
-    assert len(page.next_token) <= pagination.MAX_TOKEN_LENGTH
+    assert [material.material_id for material in first.items + second.items] == ids
+    assert second.next_token is None

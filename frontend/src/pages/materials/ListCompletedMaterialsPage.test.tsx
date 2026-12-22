@@ -20,18 +20,21 @@ vi.mock("../../api/client", async (importOriginal) => {
 
 const COMPLETED_PATH = "/api/v1/materials/completed";
 
-function json(body: unknown): Promise<Response> {
+function json(body: unknown, status = 200): Promise<Response> {
   return Promise.resolve(
     new Response(JSON.stringify(body), {
-      status: 200,
+      status,
       headers: { "Content-Type": "application/json" },
     }),
   );
 }
 
-function stubFetch() {
+function stubFetch(failingPath?: string) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
+    if (path === failingPath) {
+      return json({ detail: "The lookup is down" }, 500);
+    }
     if (path === "/api/v1/materials/tags") {
       return json({ tags: [] });
     }
@@ -153,10 +156,22 @@ describe("ListCompletedMaterialsPage search", () => {
   it("suggests every author", async () => {
     stubFetch();
     const { container } = renderPage();
-    await screen.findByLabelText("Author");
 
-    const options = [...container.querySelectorAll("datalist option")];
-
-    expect(options.map((option) => option.getAttribute("value"))).toEqual(["Knuth", "Кандель"]);
+    await waitFor(() => {
+      const options = [...container.querySelectorAll("datalist option")];
+      expect(options.map((option) => option.getAttribute("value"))).toEqual(["Knuth", "Кандель"]);
+    });
   });
+
+  it.each(["/api/v1/materials/authors", "/api/v1/materials/tags"])(
+    "lists the materials when %s fails",
+    async (path) => {
+      stubFetch(path);
+      renderPage();
+
+      expect((await screen.findByRole("alert")).textContent).toContain("Suggestions unavailable");
+      expect(screen.getByLabelText("Title")).toBeTruthy();
+      expect(await screen.findByText(/No completed materials found/)).toBeTruthy();
+    },
+  );
 });
