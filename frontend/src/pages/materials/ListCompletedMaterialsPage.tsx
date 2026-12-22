@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useEffect, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { api, PAGE_SIZE, unwrap } from "../../api/client";
@@ -9,48 +9,43 @@ import { PageLoadError } from "../../components/PageLoadError";
 import { useDebounce } from "../../lib/debounce";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
+import { useUrlState } from "../../hooks/useUrlState";
 import { CompletedMaterialCard } from "./CompletedMaterialCard";
-import { materialTypesEnumValues } from "../../api/schema";
-import { isMaterialType } from "../../types";
-import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
-import { materialKeys, useMaterialTags } from "../../materials/queries";
-import { sanitizeTagInput, toTag } from "../../tags";
+import { MaterialSearchFields } from "../../materials/MaterialSearchFields";
+import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
+import {
+  MATERIAL_SEARCH_DEBOUNCE_MS,
+  readMaterialSearch,
+  toMaterialFilters,
+  writeMaterialSearch,
+  type MaterialSearch,
+} from "../../materials/search";
 
 type OutlinedParam = "true" | "false" | "";
+
+type CompletedSearch = MaterialSearch & { is_outlined: OutlinedParam };
 
 function readOutlinedParam(value: string | null): OutlinedParam {
   return value === "true" || value === "false" ? value : "";
 }
 
-function readTagsParam(value: string | null): string[] {
-  return value ? value.split(" ") : [];
+function readCompletedSearch(params: URLSearchParams): CompletedSearch {
+  return {
+    ...readMaterialSearch(params),
+    is_outlined: readOutlinedParam(params.get("is_outlined")),
+  };
 }
 
 export function ListCompletedMaterialsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [formState, setFormState] = useState({
-    material_type: searchParams.get("material_type") ?? "",
-    tags_query: readTagsParam(searchParams.get("tags_query")),
-    is_outlined: readOutlinedParam(searchParams.get("is_outlined")),
-  });
+  const [formState, setFormState] = useUrlState(searchParams, readCompletedSearch);
 
-  useEffect(() => {
-    setFormState({
-      material_type: searchParams.get("material_type") ?? "",
-      tags_query: readTagsParam(searchParams.get("tags_query")),
-      is_outlined: readOutlinedParam(searchParams.get("is_outlined")),
-    });
-  }, [searchParams]);
-
-  const debouncedForm = useDebounce(formState, 300);
+  const debouncedForm = useDebounce(formState, MATERIAL_SEARCH_DEBOUNCE_MS);
 
   const filters = useMemo(
     () => ({
-      material_type: isMaterialType(debouncedForm.material_type)
-        ? debouncedForm.material_type
-        : undefined,
-      tags_query: debouncedForm.tags_query.length ? debouncedForm.tags_query.join(" ") : undefined,
+      ...toMaterialFilters(debouncedForm),
       is_outlined: debouncedForm.is_outlined ? debouncedForm.is_outlined === "true" : undefined,
     }),
     [debouncedForm],
@@ -78,15 +73,11 @@ export function ListCompletedMaterialsPage() {
       ),
   });
   const materialTagsQ = useMaterialTags();
+  const materialAuthorsQ = useMaterialAuthors();
 
   const updateURL = useCallback(
-    (state: typeof formState) => {
-      const next: Record<string, string> = {};
-
-      if (state.material_type) next.material_type = state.material_type;
-      if (state.tags_query.length) {
-        next.tags_query = state.tags_query.join(" ");
-      }
+    (state: CompletedSearch) => {
+      const next = writeMaterialSearch(state);
       if (state.is_outlined) next.is_outlined = state.is_outlined;
 
       setSearchParams(next);
@@ -103,38 +94,23 @@ export function ListCompletedMaterialsPage() {
     setFormState((prev) => ({ ...prev, is_outlined: value }));
   };
 
-  if (q.isLoading || materialTagsQ.isLoading) return <p>Loading…</p>;
+  if (q.isLoading || materialTagsQ.isLoading || materialAuthorsQ.isLoading) return <p>Loading…</p>;
 
-  if (materialTagsQ.error) return <p className="error">{materialTagsQ.error.message}</p>;
+  const lookupError = materialTagsQ.error ?? materialAuthorsQ.error;
+  if (lookupError) return <p className="error">{lookupError.message}</p>;
 
   const stats = q.data?.statistics ?? [];
-  const materialTags = materialTagsQ.data?.tags ?? [];
 
   return (
     <>
       <div className="form">
         <form onSubmit={onSubmit}>
-          <ComboboxRoot
-            value={formState.material_type}
-            onChange={(v) => setFormState((p) => ({ ...p, material_type: v }))}
-            options={materialTypesEnumValues}
-          >
-            <ComboboxInput aria-label="Material type" placeholder="Enter a material type" />
-            <ComboboxList />
-          </ComboboxRoot>
-
-          <ComboboxRoot
-            value={formState.tags_query}
-            onChange={(v) => setFormState((p) => ({ ...p, tags_query: v }))}
-            options={materialTags}
-            multiple
-            allowCreate
-            sanitizeInput={sanitizeTagInput}
-            toCreated={toTag}
-          >
-            <ComboboxInput aria-label="Tags" placeholder="Enter material tags" />
-            <ComboboxList />
-          </ComboboxRoot>
+          <MaterialSearchFields
+            value={formState}
+            onChange={(next) => setFormState((prev) => ({ ...prev, ...next }))}
+            tags={materialTagsQ.data?.tags ?? []}
+            authors={materialAuthorsQ.data?.authors ?? []}
+          />
 
           <div className="outlined-checkbox">
             <label>

@@ -42,6 +42,8 @@ function estimate(materialId: string, title: string) {
   };
 }
 
+const QUEUE_PATH = "/api/v1/materials/queue";
+
 const QUEUE_PAGE = {
   next_token: null,
   total_count: 2,
@@ -49,16 +51,39 @@ const QUEUE_PAGE = {
   estimates: [estimate(FIRST_ID, "First"), estimate(SECOND_ID, "Second")],
 };
 
-function stubFetch(startStatus = 204, queuePage: object = QUEUE_PAGE) {
+function json(body: unknown): Promise<Response> {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+}
+
+function stubFetch(
+  startStatus = 204,
+  queuePage: object | ((query: URLSearchParams) => object) = QUEUE_PAGE,
+  tagsStatus = 200,
+) {
   const fetchMock = vi.fn((request: Request) => {
-    const path = new URL(request.url).pathname;
-    if (path === "/api/v1/materials/queue") {
-      return Promise.resolve(
-        new Response(JSON.stringify(queuePage), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      );
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (path === QUEUE_PATH) {
+      return json(typeof queuePage === "function" ? queuePage(url.searchParams) : queuePage);
+    }
+    if (path === "/api/v1/materials/tags") {
+      if (tagsStatus !== 200) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: "Tags are down" }), {
+            status: tagsStatus,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return json({ tags: ["sql"] });
+    }
+    if (path === "/api/v1/materials/authors") {
+      return json({ authors: ["Knuth"] });
     }
     if (request.method === "POST" && path.endsWith("/start")) {
       if (startStatus !== 204) {
@@ -83,12 +108,19 @@ function ReturnPathProbe() {
   return <output data-testid="from">{from}</output>;
 }
 
-function renderPage() {
+function queueQueries(fetchMock: ReturnType<typeof stubFetch>): URLSearchParams[] {
+  return fetchMock.mock.calls
+    .map(([request]) => new URL(request.url))
+    .filter((url) => url.pathname === QUEUE_PATH)
+    .map((url) => url.searchParams);
+}
+
+function renderPage(search = "?order=asc") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ContextMenuProvider>
-        <MemoryRouter initialEntries={["/materials/queue?order=asc"]}>
+        <MemoryRouter initialEntries={[`/materials/queue${search}`]}>
           <Routes>
             <Route path="/materials/queue" element={withToaster(<ListMaterialsQueuePage />)} />
             <Route path="/materials/update" element={<ReturnPathProbe />} />
@@ -194,5 +226,131 @@ describe("ListMaterialsQueuePage", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
 
     expect((await screen.findByTestId("from")).textContent).toBe("/materials/queue?order=asc");
+  });
+});
+
+function searched(materialId: string, title: string) {
+  return {
+    material: estimate(materialId, title).material,
+    will_be_started: null,
+    will_be_completed: null,
+    expected_duration: null,
+  };
+}
+
+const EMPTY_PAGE = { next_token: null, total_count: 0, mean: {}, estimates: [] };
+
+describe("ListMaterialsQueuePage search", () => {
+  it("sends no filter and shows the estimates without a search", async () => {
+    const fetchMock = stubFetch();
+    renderPage("");
+    await screen.findByText(/Second/);
+
+    const query = queueQueries(fetchMock).at(-1);
+    expect(
+      ["title_query", "author", "tags_query", "material_type"].filter((k) => query?.has(k)),
+    ).toEqual([]);
+    expect(screen.getAllByText(/Will be started: 2026-02-01/)).toHaveLength(2);
+  });
+
+  it("passes the filters from the URL to the API", async () => {
+    const fetchMock = stubFetch();
+
+    renderPage("?title_query=память&author=Кандель&tags_query=sql+db&material_type=book");
+
+    await waitFor(() => expect(queueQueries(fetchMock).at(-1)?.get("title_query")).toBe("память"));
+    const query = queueQueries(fetchMock).at(-1);
+    expect(query?.get("author")).toBe("Кандель");
+    expect(query?.get("tags_query")).toBe("sql db");
+    expect(query?.get("material_type")).toBe("book");
+  });
+
+  it("drops an unknown material type of the URL", async () => {
+    const fetchMock = stubFetch();
+
+    renderPage("?material_type=podcast");
+
+    await waitFor(() => expect(queueQueries(fetchMock)).not.toHaveLength(0));
+    expect(queueQueries(fetchMock).at(-1)?.has("material_type")).toBe(false);
+  });
+
+  it("searches by the typed title", async () => {
+    const fetchMock = stubFetch();
+    renderPage("");
+
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "rust" } });
+
+    await waitFor(() => expect(queueQueries(fetchMock).at(-1)?.get("title_query")).toBe("rust"));
+  });
+
+  it("shows the found materials without the estimates", async () => {
+    stubFetch(204, {
+      next_token: null,
+      total_count: 1,
+      mean: { book: 10 },
+      estimates: [searched(FIRST_ID, "Found")],
+    });
+    renderPage("?title_query=found");
+
+    await screen.findByText(/Found/);
+
+    expect(screen.queryByText(/Will be started/)).toBeNull();
+    expect(screen.queryByText(/Expected duration/)).toBeNull();
+    expect(screen.getByText(/Expected mean: 10 pages per day/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+  });
+
+  it("keeps the form when the search finds nothing", async () => {
+    stubFetch(204, EMPTY_PAGE);
+    renderPage("?author=Nobody");
+
+    await screen.findByText(/No materials found/);
+
+    expect(screen.getByLabelText<HTMLInputElement>("Author").value).toBe("Nobody");
+  });
+
+  it("shows no form over an empty queue", async () => {
+    stubFetch(204, EMPTY_PAGE);
+    renderPage("");
+
+    await screen.findByText(/No materials found/);
+
+    expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("writes the search to the URL on submit, so Edit returns to it", async () => {
+    stubFetch();
+    renderPage("");
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: " rust " } });
+    fireEvent.change(screen.getByLabelText("Author"), { target: { value: "Knuth" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Actions" })[0]!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+
+    expect((await screen.findByTestId("from")).textContent).toBe(
+      "/materials/queue?title_query=rust&author=Knuth",
+    );
+  });
+
+  it("keeps the form while the queue loads after the search is erased", async () => {
+    stubFetch(204, (query) => (query.has("author") ? EMPTY_PAGE : QUEUE_PAGE));
+    renderPage("?author=Nobody");
+    await screen.findByText(/No materials found/);
+
+    fireEvent.change(screen.getByLabelText("Author"), { target: { value: "" } });
+
+    await screen.findByText(/Second/);
+    expect(screen.getByLabelText<HTMLInputElement>("Author").value).toBe("");
+  });
+
+  it("lists the queue when the suggestions fail to load", async () => {
+    stubFetch(204, QUEUE_PAGE, 500);
+    renderPage("");
+
+    await screen.findByText(/Second/);
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Suggestions unavailable");
+    expect(screen.getAllByRole("button", { name: "Start" })).toHaveLength(2);
   });
 });

@@ -35,6 +35,9 @@ function stubFetch() {
     if (path === "/api/v1/materials/tags") {
       return json({ tags: [] });
     }
+    if (path === "/api/v1/materials/authors") {
+      return json({ authors: ["Knuth", "Кандель"] });
+    }
     if (path === COMPLETED_PATH) {
       return json({ statistics: [], next_token: null, total_count: 0 });
     }
@@ -107,5 +110,53 @@ describe("ListCompletedMaterialsPage outlined filter", () => {
     await waitFor(() =>
       expect(completedQueries(fetchMock).at(-1)?.get("is_outlined")).toBe("true"),
     );
+  });
+});
+
+describe("ListCompletedMaterialsPage search", () => {
+  it("passes the title and the author from the URL to the API", async () => {
+    const fetchMock = stubFetch();
+
+    renderPage("?title_query=память+мозг&author=Кандель");
+
+    await waitFor(() =>
+      expect(completedQueries(fetchMock).at(-1)?.get("title_query")).toBe("память мозг"),
+    );
+    expect(completedQueries(fetchMock).at(-1)?.get("author")).toBe("Кандель");
+    expect((await screen.findByLabelText<HTMLInputElement>("Title")).value).toBe("память мозг");
+    expect(screen.getByLabelText<HTMLInputElement>("Author").value).toBe("Кандель");
+  });
+
+  it("omits the empty title and author", async () => {
+    const fetchMock = stubFetch();
+
+    renderPage("?title_query=++&author=");
+
+    await waitFor(() => expect(completedQueries(fetchMock)).not.toHaveLength(0));
+    expect(completedQueries(fetchMock).at(-1)?.has("title_query")).toBe(false);
+    expect(completedQueries(fetchMock).at(-1)?.has("author")).toBe(false);
+  });
+
+  it("searches by the typed title and author", async () => {
+    const fetchMock = stubFetch();
+    renderPage();
+
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: " rust " } });
+    fireEvent.change(screen.getByLabelText("Author"), { target: { value: "Knuth" } });
+
+    await waitFor(() =>
+      expect(completedQueries(fetchMock).at(-1)?.get("title_query")).toBe("rust"),
+    );
+    expect(completedQueries(fetchMock).at(-1)?.get("author")).toBe("Knuth");
+  });
+
+  it("suggests every author", async () => {
+    stubFetch();
+    const { container } = renderPage();
+    await screen.findByLabelText("Author");
+
+    const options = [...container.querySelectorAll("datalist option")];
+
+    expect(options.map((option) => option.getAttribute("value"))).toEqual(["Knuth", "Кандель"]);
   });
 });

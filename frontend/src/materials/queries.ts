@@ -17,8 +17,8 @@ export const materialKeys = {
   readingTitles: ["materials", "reading_titles"],
   withCardsTitles: ["materials", "with_cards_titles"],
   queue: ["materials", "queue"],
-  queueList: (nextToken: string | undefined, order: string) =>
-    ["materials", "queue", nextToken, order] as const,
+  queueList: (filters: object, nextToken: string | undefined, order: string) =>
+    ["materials", "queue", filters, nextToken, order] as const,
   reading: ["materials", "reading"],
   readingList: (nextToken: string | undefined, order: string) =>
     ["materials", "reading", nextToken, order] as const,

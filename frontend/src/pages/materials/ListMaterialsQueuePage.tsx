@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
@@ -12,7 +12,17 @@ import { dateInputValue } from "../../utils/dateInputValue";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
-import { materialKeys } from "../../materials/queries";
+import { useUrlState } from "../../hooks/useUrlState";
+import { useDebounce } from "../../lib/debounce";
+import { MaterialSearchFields } from "../../materials/MaterialSearchFields";
+import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
+import {
+  MATERIAL_SEARCH_DEBOUNCE_MS,
+  hasMaterialFilters,
+  readMaterialSearch,
+  toMaterialFilters,
+  writeMaterialSearch,
+} from "../../materials/search";
 import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
 
@@ -24,16 +34,24 @@ export function ListMaterialsQueuePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { triggers } = useContextMenu();
-  const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [formState, setFormState] = useUrlState(searchParams, readMaterialSearch);
+
+  const debouncedForm = useDebounce(formState, MATERIAL_SEARCH_DEBOUNCE_MS);
+  const filters = useMemo(() => toMaterialFilters(debouncedForm), [debouncedForm]);
+  const isSearched = hasMaterialFilters(filters);
+
+  const pagination = useCursorPagination(PAGE_SIZE, JSON.stringify(filters), "desc");
   const nextToken = pagination.cursor;
 
   const q = useQuery({
-    queryKey: materialKeys.queueList(nextToken, pagination.order),
+    queryKey: materialKeys.queueList(filters, nextToken, pagination.order),
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/materials/queue", {
           params: {
             query: {
+              ...filters,
               next_token: nextToken,
               page_size: PAGE_SIZE,
               order: pagination.order,
@@ -43,6 +61,8 @@ export function ListMaterialsQueuePage() {
       ),
     placeholderData: keepPreviousData,
   });
+  const materialTagsQ = useMaterialTags();
+  const materialAuthorsQ = useMaterialAuthors();
 
   const celebrate = useCelebration();
   const startMut = useMutation({
@@ -87,11 +107,53 @@ export function ListMaterialsQueuePage() {
   if (q.isLoading) {
     return <p>Loading…</p>;
   }
+  // The suggestions are optional: without them the queue is still listed and searched.
+  const lookupError = materialTagsQ.error ?? materialAuthorsQ.error;
+
+  const searchForm = (
+    <div className="form">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSearchParams(writeMaterialSearch(formState));
+        }}
+      >
+        <MaterialSearchFields
+          value={formState}
+          onChange={setFormState}
+          tags={materialTagsQ.data?.tags ?? []}
+          authors={materialAuthorsQ.data?.authors ?? []}
+        />
+        {lookupError ? (
+          <p className="error" role="alert">
+            Suggestions unavailable: {lookupError.message}
+          </p>
+        ) : null}
+        <button type="submit" className="submit-button">
+          Search
+        </button>
+      </form>
+    </div>
+  );
+
   if (q.error) {
-    return <PageLoadError pagination={pagination} error={q.error} />;
+    return (
+      <>
+        {searchForm}
+        <PageLoadError pagination={pagination} error={q.error} />
+      </>
+    );
   }
   const data = q.data;
   if (!data?.estimates.length) {
+    if (isSearched || q.isPlaceholderData) {
+      return (
+        <>
+          {searchForm}
+          <NotFoundMaterials kind="materials" />
+        </>
+      );
+    }
     return (
       <NotFoundMaterials
         kind="materials"
@@ -102,6 +164,7 @@ export function ListMaterialsQueuePage() {
 
   return (
     <>
+      {searchForm}
       <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
       {data.estimates.map((estimate, i) => {
         const material = estimate.material;
@@ -131,9 +194,13 @@ export function ListMaterialsQueuePage() {
             {material.tags.length > 0 ? <p> Tags: {material.tags.join(", ")} </p> : null}
             {material.link ? <p> Link: {material.link} </p> : null}
             <hr />
-            <p> Will be started: {estimate.will_be_started} </p>
-            <p> Will be completed: {estimate.will_be_completed} </p>
-            <p> Expected duration: {estimate.expected_duration} days </p>
+            {estimate.will_be_started ? (
+              <>
+                <p> Will be started: {estimate.will_be_started} </p>
+                <p> Will be completed: {estimate.will_be_completed} </p>
+                <p> Expected duration: {estimate.expected_duration} days </p>
+              </>
+            ) : null}
             <p>
               {" "}
               Expected mean: {mean === undefined ? "n/a" : `${Math.ceil(mean)} ${ill} per day`}{" "}
