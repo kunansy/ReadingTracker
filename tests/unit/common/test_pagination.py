@@ -928,6 +928,23 @@ async def test_fetch_page_emits_token_when_extra_row_exists(fake_session):
     }
 
 
+async def test_fetch_page_puts_the_token_extras_next_to_the_cursor(fake_session):
+    fake_session([_Row("a"), _Row("b")], total=2)
+
+    page = await pagination.fetch_page(
+        STMT,
+        key=CURSOR_EXPR,
+        request=_request(page_size=1, params=PARAMS),
+        to_item=lambda row: row.cursor,
+        token_extras={"title_match": "words"},
+    )
+
+    assert pagination.decode_and_check_next_token(page.next_token, PARAMS) == {
+        "cursor": "b",
+        "title_match": "words",
+    }
+
+
 async def test_fetch_page_emits_no_token_for_exactly_full_last_page(fake_session):
     fake_session([_Row("a"), _Row("b")], total=2)
 

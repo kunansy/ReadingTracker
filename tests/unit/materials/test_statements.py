@@ -208,15 +208,14 @@ def _next_page(**continue_from):
     )
 
 
-async def test_match_title_keeps_the_titles_with_every_word(mocker):
+async def test_title_match_is_words_when_a_title_has_every_word(mocker):
     session = _ExistsSession(is_found=True)
     mocker.patch.object(database, "session", fake_session_factory(session))
     scope = db._get_free_materials_stmt()
 
-    stmt, continue_from = await db._match_title(scope, "война мир", _first_page())
+    title_match = await db._resolve_title_match(scope, "война мир", _first_page())
 
-    assert compile_sql(stmt) == compile_sql(db._title_has_words(scope, "война мир"))
-    assert continue_from == {"title_match": "words"}
+    assert title_match is db.TitleMatch.WORDS
     [exists_stmt] = session.statements
     sql, params = _compile_params(exists_stmt)
     assert sql == (
@@ -232,47 +231,43 @@ async def test_match_title_keeps_the_titles_with_every_word(mocker):
     assert params == {"title_1": "война", "title_2": "мир"}
 
 
-async def test_match_title_falls_back_to_similar_titles_when_no_title_has_the_words(mocker):
+async def test_title_match_falls_back_to_similar_when_no_title_has_the_words(mocker):
     session = _ExistsSession(is_found=False)
     mocker.patch.object(database, "session", fake_session_factory(session))
     scope = db._get_completed_materials_stmt()
 
-    stmt, continue_from = await db._match_title(scope, "войан", _first_page())
+    title_match = await db._resolve_title_match(scope, "войан", _first_page())
 
-    assert compile_sql(stmt) == compile_sql(db._title_is_similar(scope, "войан"))
-    assert continue_from == {"title_match": "similar"}
+    assert title_match is db.TitleMatch.SIMILAR
 
 
 @pytest.mark.parametrize(
-    ("title_match", "is_found", "builder"),
-    [("similar", True, db._title_is_similar), ("words", False, db._title_has_words)],
+    ("title_match", "is_found"),
+    [(db.TitleMatch.SIMILAR, True), (db.TitleMatch.WORDS, False)],
     ids=["similar-though-words-appeared", "words-though-they-are-gone"],
 )
-async def test_match_title_of_a_next_page_follows_the_token(
-    mocker, title_match, is_found, builder
-):
+async def test_title_match_of_a_next_page_follows_the_token(mocker, title_match, is_found):
     session = _ExistsSession(is_found=is_found)
     mocker.patch.object(database, "session", fake_session_factory(session))
     scope = db._get_free_materials_stmt()
 
-    stmt, continue_from = await db._match_title(
-        scope, "война", _next_page(title_match=title_match)
+    resolved = await db._resolve_title_match(
+        scope, "война", _next_page(title_match=title_match.value)
     )
 
-    assert compile_sql(stmt) == compile_sql(builder(scope, "война"))
-    assert continue_from == {"title_match": title_match}
+    assert resolved is title_match
     assert session.statements == []
 
 
 @pytest.mark.parametrize(
     "continue_from", [{}, {"title_match": "fuzzy"}], ids=["no-match", "unknown-match"]
 )
-async def test_match_title_rejects_a_token_without_a_known_match(mocker, continue_from):
+async def test_title_match_rejects_a_token_without_a_known_match(mocker, continue_from):
     session = _ExistsSession(is_found=True)
     mocker.patch.object(database, "session", fake_session_factory(session))
 
     with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
-        await db._match_title(
+        await db._resolve_title_match(
             db._get_free_materials_stmt(), "война", _next_page(**continue_from)
         )
 
@@ -280,13 +275,55 @@ async def test_match_title_rejects_a_token_without_a_known_match(mocker, continu
 
 
 @pytest.mark.parametrize("title_query", [None, ""], ids=["none", "empty"])
-async def test_match_title_without_a_query_asks_nothing(mocker, title_query):
+async def test_title_match_without_a_query_asks_nothing(mocker, title_query):
     session = _ExistsSession(is_found=True)
     mocker.patch.object(database, "session", fake_session_factory(session))
     scope = db._get_free_materials_stmt()
 
-    assert await db._match_title(scope, title_query, _first_page()) == (scope, {})
+    assert await db._resolve_title_match(scope, title_query, _first_page()) is None
     assert session.statements == []
+
+
+@pytest.mark.parametrize(
+    ("title_match", "builder"),
+    [
+        (db.TitleMatch.WORDS, db._title_has_words),
+        (db.TitleMatch.SIMILAR, db._title_is_similar),
+    ],
+    ids=["words", "similar"],
+)
+def test_filter_title_builds_the_statement_of_the_match(title_match, builder):
+    scope = db._get_free_materials_stmt()
+
+    stmt = db._filter_title(scope, "война мир", title_match)
+
+    assert _compile_params(stmt) == _compile_params(builder(scope, "война мир"))
+
+
+@pytest.mark.parametrize(
+    ("title_query", "title_match"),
+    [(None, None), ("", None), ("война", None), (None, db.TitleMatch.WORDS)],
+    ids=["no-query", "empty-query", "no-match", "match-without-query"],
+)
+def test_filter_title_keeps_the_statement_without_a_query_or_a_match(
+    title_query, title_match
+):
+    scope = db._get_free_materials_stmt()
+
+    assert db._filter_title(scope, title_query, title_match) is scope
+
+
+@pytest.mark.parametrize(
+    ("title_match", "expected"),
+    [
+        (None, {}),
+        (db.TitleMatch.WORDS, {"title_match": "words"}),
+        (db.TitleMatch.SIMILAR, {"title_match": "similar"}),
+    ],
+    ids=["no-match", "words", "similar"],
+)
+def test_title_match_token(title_match, expected):
+    assert db._title_match_token(title_match) == expected
 
 
 @pytest.mark.parametrize(

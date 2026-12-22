@@ -398,9 +398,9 @@ async def fetch_page[T](
     key: sa.ColumnElement[str] | Keyset,
     request: PageRequest,
     to_item: Callable[[Row], T],
-    continue_from: TokenMap | None = None,
+    token_extras: TokenMap | None = None,
 ) -> Page[T]:
-    """Put `continue_from`, what the next page needs besides the cursor, in the token."""
+    """`token_extras` go into the next token next to the cursor."""
     items, next_cursor, total_count = await fetch_rows(
         stmt,
         key=key,
@@ -409,6 +409,6 @@ async def fetch_page[T](
     )
     return Page(
         items=items,
-        next_token=request.next_token(next_cursor, **(continue_from or {})),
+        next_token=request.next_token(next_cursor, **(token_extras or {})),
         total_count=total_count,
     )

@@ -1,8 +1,11 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 
 import { api, unwrap } from "../api/client";
+import type { MaterialFilters } from "./search";
 
 const LOOKUP_STALE_TIME_MS = 5 * 60 * 1000;
+
+type CompletedFilters = MaterialFilters & { is_outlined?: boolean };
 
 /** A stable stand-in for titles that are not loaded yet, so that memos depending on them hold. */
 export const NO_TITLES: Readonly<Record<string, string>> = {};
@@ -17,7 +20,7 @@ export const materialKeys = {
   readingTitles: ["materials", "reading_titles"],
   withCardsTitles: ["materials", "with_cards_titles"],
   queue: ["materials", "queue"],
-  queueList: (filters: object, nextToken: string | undefined, order: string) =>
+  queueList: (filters: MaterialFilters, nextToken: string | undefined, order: string) =>
     ["materials", "queue", filters, nextToken, order] as const,
   reading: ["materials", "reading"],
   readingList: (nextToken: string | undefined, order: string) =>
@@ -26,7 +29,7 @@ export const materialKeys = {
   completionInfo: (materialId: string) => ["materials", materialId, "completion-info"] as const,
   repeat: (query: object) => ["materials", "repeat", query] as const,
   completedItem: (materialId: string) => ["materials", "completed", "item", materialId] as const,
-  completedList: (filters: object, nextToken: string | undefined, order: string) =>
+  completedList: (filters: CompletedFilters, nextToken: string | undefined, order: string) =>
     ["materials", "completed", "list", filters, nextToken, order] as const,
 } as const;
 

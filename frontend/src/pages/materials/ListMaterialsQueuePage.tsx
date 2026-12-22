@@ -130,24 +130,10 @@ export function ListMaterialsQueuePage() {
     </div>
   );
 
-  if (q.error) {
-    return (
-      <>
-        {searchForm}
-        <PageLoadError pagination={pagination} error={q.error} />
-      </>
-    );
-  }
   const data = q.data;
-  if (!data?.estimates.length) {
-    if (isSearched || q.isPlaceholderData) {
-      return (
-        <>
-          {searchForm}
-          <NotFoundMaterials kind="materials" />
-        </>
-      );
-    }
+  const hasMaterials = Boolean(data?.estimates.length);
+  const isQueueEmpty = !q.error && !hasMaterials && !isSearched && !q.isPlaceholderData;
+  if (isQueueEmpty) {
     return (
       <NotFoundMaterials
         kind="materials"
@@ -156,129 +142,144 @@ export function ListMaterialsQueuePage() {
     );
   }
 
+  const renderQueue = () => {
+    if (q.error) {
+      return <PageLoadError pagination={pagination} error={q.error} />;
+    }
+    if (!data?.estimates.length) {
+      return <NotFoundMaterials kind="materials" />;
+    }
+    return (
+      <>
+        <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
+        {data.estimates.map((estimate, i) => {
+          const material = estimate.material;
+          const il = itemsLabel(material.material_type);
+          const ill = itemsLabelLower(material.material_type);
+          const mean = data.mean[material.material_type];
+          return (
+            <div
+              key={material.material_id}
+              className="material hover queue-item motion-rise-in"
+              style={staggerStyle(i)}
+              id={material.material_id}
+              {...triggers(() => materialMenuItems(material.material_id))}
+            >
+              <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
+              <p className="little-text">
+                {" "}
+                {pagination.offset + i + 1} / {data.total_count}
+              </p>
+              <p> Title: «{material.title}» </p>
+              <p> Author: {material.authors} </p>
+              <p>
+                {" "}
+                {il}: {material.pages}{" "}
+              </p>
+              <p> Type: {material.material_type} </p>
+              {material.tags.length > 0 ? <p> Tags: {material.tags.join(", ")} </p> : null}
+              {material.link ? <p> Link: {material.link} </p> : null}
+              <hr />
+              {estimate.will_be_started ? (
+                <>
+                  <p> Will be started: {estimate.will_be_started} </p>
+                  <p> Will be completed: {estimate.will_be_completed} </p>
+                  <p> Expected duration: {estimate.expected_duration} days </p>
+                </>
+              ) : null}
+              <p>
+                {" "}
+                Expected mean:{" "}
+                {mean === undefined ? "n/a" : `${Math.ceil(mean)} ${ill} per day`}{" "}
+              </p>
+              <div className="form start" title={`Start the material id=${material.material_id}`}>
+                <button
+                  type="button"
+                  className="submit-button"
+                  onClick={() => {
+                    openStart(material.material_id);
+                  }}
+                >
+                  Start
+                </button>
+              </div>
+            </div>
+          );
+        })}
+        <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
+        <dialog
+          ref={dialogRef}
+          id="start-material-dialog"
+          className="complete-material-dialog"
+          onClose={() => {
+            setStartId(null);
+          }}
+        >
+          <p className="complete-material-dialog__title">Start date</p>
+          <p>
+            <label className="complete-material-dialog__label">
+              Date{" "}
+              <input
+                type="date"
+                id="start-material-date"
+                className="complete-material-dialog__date"
+                required
+                value={dateStr}
+                onChange={(e) => {
+                  setDateStr(e.target.value);
+                }}
+              />
+            </label>
+          </p>
+          {startMut.error ? (
+            <p className="error" role="alert">
+              {errorMessage(startMut.error)}
+            </p>
+          ) : null}
+          <div className="complete-material-dialog__actions">
+            <button
+              type="button"
+              id="start-material-cancel"
+              className="submit-button"
+              onClick={() => {
+                dialogRef.current?.close();
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="start-material-confirm"
+              className="submit-button"
+              disabled={startMut.isPending}
+              onClick={() => {
+                if (!startId || !dateStr) {
+                  return;
+                }
+                startMut.mutate(
+                  { materialId: startId, startedAt: dateStr },
+                  {
+                    onSuccess: () => {
+                      dialogRef.current?.close();
+                      navigate("/materials/reading#header");
+                    },
+                  },
+                );
+              }}
+            >
+              Start
+            </button>
+          </div>
+        </dialog>
+        <ScrollArrows />
+      </>
+    );
+  };
+
   return (
     <>
       {searchForm}
-      <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
-      {data.estimates.map((estimate, i) => {
-        const material = estimate.material;
-        const il = itemsLabel(material.material_type);
-        const ill = itemsLabelLower(material.material_type);
-        const mean = data.mean[material.material_type];
-        return (
-          <div
-            key={material.material_id}
-            className="material hover queue-item motion-rise-in"
-            style={staggerStyle(i)}
-            id={material.material_id}
-            {...triggers(() => materialMenuItems(material.material_id))}
-          >
-            <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
-            <p className="little-text">
-              {" "}
-              {pagination.offset + i + 1} / {data.total_count}
-            </p>
-            <p> Title: «{material.title}» </p>
-            <p> Author: {material.authors} </p>
-            <p>
-              {" "}
-              {il}: {material.pages}{" "}
-            </p>
-            <p> Type: {material.material_type} </p>
-            {material.tags.length > 0 ? <p> Tags: {material.tags.join(", ")} </p> : null}
-            {material.link ? <p> Link: {material.link} </p> : null}
-            <hr />
-            {estimate.will_be_started ? (
-              <>
-                <p> Will be started: {estimate.will_be_started} </p>
-                <p> Will be completed: {estimate.will_be_completed} </p>
-                <p> Expected duration: {estimate.expected_duration} days </p>
-              </>
-            ) : null}
-            <p>
-              {" "}
-              Expected mean: {mean === undefined ? "n/a" : `${Math.ceil(mean)} ${ill} per day`}{" "}
-            </p>
-            <div className="form start" title={`Start the material id=${material.material_id}`}>
-              <button
-                type="button"
-                className="submit-button"
-                onClick={() => {
-                  openStart(material.material_id);
-                }}
-              >
-                Start
-              </button>
-            </div>
-          </div>
-        );
-      })}
-      <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
-      <dialog
-        ref={dialogRef}
-        id="start-material-dialog"
-        className="complete-material-dialog"
-        onClose={() => {
-          setStartId(null);
-        }}
-      >
-        <p className="complete-material-dialog__title">Start date</p>
-        <p>
-          <label className="complete-material-dialog__label">
-            Date{" "}
-            <input
-              type="date"
-              id="start-material-date"
-              className="complete-material-dialog__date"
-              required
-              value={dateStr}
-              onChange={(e) => {
-                setDateStr(e.target.value);
-              }}
-            />
-          </label>
-        </p>
-        {startMut.error ? (
-          <p className="error" role="alert">
-            {errorMessage(startMut.error)}
-          </p>
-        ) : null}
-        <div className="complete-material-dialog__actions">
-          <button
-            type="button"
-            id="start-material-cancel"
-            className="submit-button"
-            onClick={() => {
-              dialogRef.current?.close();
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="start-material-confirm"
-            className="submit-button"
-            disabled={startMut.isPending}
-            onClick={() => {
-              if (!startId || !dateStr) {
-                return;
-              }
-              startMut.mutate(
-                { materialId: startId, startedAt: dateStr },
-                {
-                  onSuccess: () => {
-                    dialogRef.current?.close();
-                    navigate("/materials/reading#header");
-                  },
-                },
-              );
-            }}
-          >
-            Start
-          </button>
-        </div>
-      </dialog>
-      <ScrollArrows />
+      {renderQueue()}
     </>
   );
 }

@@ -1,5 +1,7 @@
 """Enable pg_trgm: materials are searched by the similarity of the title.
 
+The downgrade drops the extension even when it was installed before this revision.
+
 Revision ID: 0017
 Revises: 0016
 Create Date: 2026-12-22
