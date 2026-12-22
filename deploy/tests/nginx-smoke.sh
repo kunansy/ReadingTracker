@@ -267,6 +267,13 @@ run_checks() {
         "$(plain_curl --output /dev/null --write-out '%{http_code}' 'http://[::1]/' || true)"
     check "foreign Host gets no TLS handshake" 000 \
         "$(plain_curl --output /dev/null --write-out '%{http_code}' https://127.0.0.1/ || true)"
+    check "TLS 1.2 gets no handshake" 000 \
+        "$(site_curl --tls-max 1.2 --output /dev/null --write-out '%{http_code}' https://kunansy.ru/robots.txt || true)"
+    check "the handshake takes the post-quantum hybrid group" "X25519MLKEM768" \
+        "$(docker exec "$nginx_container" openssl s_client -connect 127.0.0.1:443 -servername kunansy.ru \
+            -brief </dev/null 2>&1 | grep -i 'group' || true)"
+    check "a client without the hybrid group still connects" "Disallow: /" \
+        "$(site_curl --curves X25519 https://kunansy.ru/robots.txt)"
     check "site answers over IPv6" "Disallow: /" \
         "$(plain_curl --resolve 'kunansy.ru:443:[::1]' https://kunansy.ru/robots.txt)"
 

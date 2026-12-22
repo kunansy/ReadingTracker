@@ -99,6 +99,11 @@ and then `make deploy-all`.
 nginx must be 1.31 or newer and comes from the nginx.org mainline repository; security updates of the
 distribution and of nginx are installed automatically by unattended-upgrades, without a reboot.
 
+The site speaks TLS 1.3 only and prefers the post-quantum hybrid group `X25519MLKEM768`, which needs
+OpenSSL 3.5 on the VM; a client without it falls back to a classical group. sshd accepts only the hybrid
+key exchanges `mlkem768x25519-sha256` and `sntrup761x25519-sha512`, so the ssh client must be OpenSSH 8.5
+or newer.
+
 `make deploy-firewall` cannot lock the VM out: the rules remove themselves after 90 seconds unless
 a new ssh connection and the site answer with them loaded. The rules live in their own nftables table
 next to the tables of Docker; the distribution `nftables.service` must stay disabled, it flushes them all.
