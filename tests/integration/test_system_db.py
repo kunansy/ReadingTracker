@@ -248,6 +248,22 @@ async def test_pages_by_day_sum_every_material_and_skip_the_days_of_zero_records
     }
 
 
+async def test_whole_history_by_day_skips_the_rows_without_a_day():
+    await factories.start_material()
+    completed = await factories.complete_material(completed=helpers.day(-2))
+    await factories.insert_repeat(
+        material_id=completed, repeated_at=helpers.at(helpers.day(-1))
+    )
+
+    completions = await system_db.get_completed_materials_by_day(
+        from_date=None, to_date=None
+    )
+    repeats = await system_db.get_repeated_materials_by_day(from_date=None, to_date=None)
+
+    assert completions == {helpers.day(-2): 1}
+    assert repeats == {helpers.day(-1): 1}
+
+
 async def test_pages_by_day_start_from_the_inclusive_date():
     await _seed_pages()
 
@@ -541,6 +557,17 @@ async def test_overview_on_an_empty_database_is_empty():
         total_pages=0,
         total_notes=0,
         active_days=0,
+        pages_goal=0,
+        notes_goal=1,
+        repeat_streak=analytics.Streak(current=0, longest=0),
+        repeats_today=0,
+        repeat_due=0,
+        pages_last_7_days=0,
+        pages_previous_7_days=0,
+        notes_last_7_days=0,
+        notes_previous_7_days=0,
+        best_pages_month=None,
+        closest_material=None,
     )
 
 
@@ -566,7 +593,22 @@ async def test_overview_folds_the_days_of_reading_and_of_notes():
         total_pages=143,
         total_notes=5,
         active_days=4,
+        # the 6 days up to yesterday hold 100, 16 and 7
+        pages_goal=16,
+        notes_goal=1,
+        repeat_streak=analytics.Streak(current=0, longest=0),
+        repeats_today=0,
+        repeat_due=0,
+        pages_last_7_days=143,
+        pages_previous_7_days=0,
+        notes_last_7_days=5,
+        notes_previous_7_days=0,
+        best_pages_month=analytics.MonthAmount(month=D(2024, 3, 1), amount=143),
+        # the first material is read past its end, the second has 12 of 100 pages read
+        closest_material=overview.closest_material,
     )
+    assert overview.closest_material is not None
+    assert overview.closest_material.remaining_pages == 88
 
 
 @pytest.mark.parametrize(
@@ -863,6 +905,7 @@ async def test_get_tables_analytics_on_an_empty_database_is_all_zero():
         "repeats_count": 0,
         "note_repeats_history_count": 0,
         "users_count": 0,
+        "achievements_count": 0,
     }
 
 
@@ -895,6 +938,7 @@ async def test_get_tables_analytics_counts_every_row_including_deleted_notes():
         "repeats_count": 2,
         "note_repeats_history_count": 1,
         "users_count": 0,
+        "achievements_count": 0,
     }
 
 

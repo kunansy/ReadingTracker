@@ -4,7 +4,6 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
 
 import { api, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
-import { CelebrateButton } from "../../components/CelebrateButton";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
@@ -15,6 +14,10 @@ import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { materialKeys } from "../../materials/queries";
 import { formatDate } from "../../utils/formatDate";
+import { staggerStyle } from "../../motion/stagger";
+import { useCelebration } from "../../motivation/useCelebration";
+import { repeatHeadline } from "../../motivation/pageHints";
+import { useOverview } from "../../system/queries";
 
 export function ListRepeatMaterialsPage() {
   const qc = useQueryClient();
@@ -41,6 +44,8 @@ export function ListRepeatMaterialsPage() {
     queryFn: () => unwrap(api.GET("/api/v1/materials/repeat", { params: { query } })),
   });
 
+  const celebrate = useCelebration();
+  const overviewQ = useOverview();
   const repeatMut = useMutation({
     mutationFn: (materialId: string) =>
       unwrapEmpty(
@@ -50,6 +55,7 @@ export function ListRepeatMaterialsPage() {
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: materialKeys.all });
+      void celebrate("repeat");
     },
   });
 
@@ -97,6 +103,8 @@ export function ListRepeatMaterialsPage() {
     ];
   };
 
+  const headline = repeatHeadline(overviewQ.data?.repeat_due ?? 0);
+
   return (
     <>
       <div className="form">
@@ -117,13 +125,17 @@ export function ListRepeatMaterialsPage() {
         </form>
       </div>
 
+      {headline ? <p className="page-hint page-hint--lead">{headline}</p> : null}
       <PageNav
         pagination={pagination}
         nextToken={q.data?.next_token}
         isBusy={q.isPlaceholderData}
       />
       {!rows.length ? (
-        <NotFoundMaterials kind="repeating queue" />
+        <NotFoundMaterials
+          kind="repeating queue"
+          action={{ text: "Nothing to repeat: read something new", to: "/materials/reading" }}
+        />
       ) : (
         rows.map((repeat, idx) => {
           const il = itemsLabel(repeat.material_type);
@@ -135,7 +147,8 @@ export function ListRepeatMaterialsPage() {
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
             <div
               key={repeat.material_id}
-              className="repeat hover"
+              className="repeat hover motion-rise-in"
+              style={staggerStyle(idx)}
               id={repeat.material_id}
               onClick={(e) => {
                 if (!isInteractiveTarget(e.target)) {
@@ -176,9 +189,9 @@ export function ListRepeatMaterialsPage() {
                     repeatMut.mutate(repeat.material_id);
                   }}
                 >
-                  <CelebrateButton type="submit" className="submit-button">
+                  <button type="submit" className="submit-button">
                     Repeat
-                  </CelebrateButton>
+                  </button>
                 </form>
               </div>
               {repeatMut.error && repeatMut.variables === repeat.material_id ? (

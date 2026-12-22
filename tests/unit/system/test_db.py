@@ -496,6 +496,7 @@ class TestGetTotalRead:
 
 
 MODEL_TABLES = (
+    "achievements",
     "cards",
     "materials",
     "note_repeats_history",

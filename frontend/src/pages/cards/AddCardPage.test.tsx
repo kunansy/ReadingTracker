@@ -71,6 +71,7 @@ function sentCards(fetchMock: ReturnType<typeof stubApi>): Promise<unknown>[] {
   return fetchMock.mock.calls
     .map(([request]) => request)
     .filter((request) => request.method === "POST")
+    .filter((request) => new URL(request.url).pathname === "/api/v1/cards/")
     .map((request) => request.json());
 }
 

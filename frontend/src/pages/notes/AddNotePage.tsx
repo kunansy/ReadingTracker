@@ -4,7 +4,6 @@ import { useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
 import type { AddNoteRequest } from "../../api/schema";
-import { CelebrateButton } from "../../components/CelebrateButton";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
@@ -21,6 +20,9 @@ import {
 import { sanitizeTagInput, toTag } from "../../tags";
 import { NO_TITLES } from "../../materials/queries";
 import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
+import { useCelebration } from "../../motivation/useCelebration";
+import { noteEffect } from "../../motivation/pageHints";
+import { useOverview } from "../../system/queries";
 
 type AddNoteForm = NoteDraft & {
   title: string;
@@ -71,6 +73,8 @@ export function AddNotePage() {
     setError(null);
   }, []);
 
+  const celebrate = useCelebration();
+  const overviewQ = useOverview();
   const addMut = useMutation({
     mutationFn: async (request: AddNoteForm) => {
       if (!isUuid(request.materialId)) {
@@ -93,6 +97,7 @@ export function AddNotePage() {
       setSuccessId("optimistic");
     },
     onSuccess: (data, request) => {
+      void celebrate("note");
       setSuccessId(data.note_id);
       const { materialId, chapter, page } = request;
       const draft: NoteDraft = { materialId, chapter, page };
@@ -133,6 +138,8 @@ export function AddNotePage() {
     );
   }
 
+  const effect = overviewQ.data ? noteEffect(overviewQ.data) : null;
+
   return (
     <>
       {materialQ.error ? (
@@ -145,6 +152,7 @@ export function AddNotePage() {
           {successId === "optimistic" ? "Pending..." : `Note '${successId}' created`}
         </div>
       ) : null}
+      {effect ? <p className="page-hint page-hint--lead">{effect}</p> : null}
       <div className="form">
         <form
           onSubmit={(e) => {
@@ -243,9 +251,9 @@ export function AddNotePage() {
               onChange={(e) => updateFormData({ page: Number(e.target.value) || 0 })}
             />
 
-            <CelebrateButton type="submit" className="submit-button" disabled={addMut.isPending}>
+            <button type="submit" className="submit-button" disabled={addMut.isPending}>
               {addMut.isPending ? "Pending..." : "Add"}
-            </CelebrateButton>
+            </button>
           </fieldset>
         </form>
       </div>

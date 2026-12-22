@@ -7,13 +7,14 @@ import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
-import { CelebrateButton } from "../../components/CelebrateButton";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { dateInputValue } from "../../utils/dateInputValue";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { materialKeys } from "../../materials/queries";
+import { staggerStyle } from "../../motion/stagger";
+import { useCelebration } from "../../motivation/useCelebration";
 
 export function ListMaterialsQueuePage() {
   const [startId, setStartId] = useState<string | null>(null);
@@ -43,6 +44,7 @@ export function ListMaterialsQueuePage() {
     placeholderData: keepPreviousData,
   });
 
+  const celebrate = useCelebration();
   const startMut = useMutation({
     mutationFn: (p: { materialId: string; startedAt: string }) =>
       unwrapEmpty(
@@ -53,6 +55,7 @@ export function ListMaterialsQueuePage() {
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: materialKeys.all });
+      void celebrate("start");
     },
   });
 
@@ -89,7 +92,12 @@ export function ListMaterialsQueuePage() {
   }
   const data = q.data;
   if (!data?.estimates.length) {
-    return <NotFoundMaterials kind="materials" />;
+    return (
+      <NotFoundMaterials
+        kind="materials"
+        action={{ text: "Add a material", to: "/materials/add" }}
+      />
+    );
   }
 
   return (
@@ -103,7 +111,8 @@ export function ListMaterialsQueuePage() {
         return (
           <div
             key={material.material_id}
-            className="material hover queue-item"
+            className="material hover queue-item motion-rise-in"
+            style={staggerStyle(i)}
             id={material.material_id}
             {...triggers(() => materialMenuItems(material.material_id))}
           >
@@ -184,7 +193,8 @@ export function ListMaterialsQueuePage() {
           >
             Cancel
           </button>
-          <CelebrateButton
+          <button
+            type="button"
             id="start-material-confirm"
             className="submit-button"
             disabled={startMut.isPending}
@@ -204,7 +214,7 @@ export function ListMaterialsQueuePage() {
             }}
           >
             Start
-          </CelebrateButton>
+          </button>
         </div>
       </dialog>
       <ScrollArrows />

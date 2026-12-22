@@ -8,6 +8,8 @@ test.describe("item actions menu", () => {
   }) => {
     await mockApi(page);
     await page.goto("/materials/reading");
+    // A font that arrives later moves the text, and the scroll that follows closes the menu.
+    await page.evaluate(() => document.fonts.ready);
 
     await page.getByRole("button", { name: "Actions" }).first().click();
     const menu = page.getByRole("menu");

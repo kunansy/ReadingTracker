@@ -2,6 +2,8 @@ import { type ReactNode, Suspense } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { LogoutButton } from "../auth/LogoutButton";
+import { usePageEnterPhase } from "../motion/usePageEnterPhase";
+import { MotivationStrip } from "../motivation/MotivationStrip";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { MobileNav } from "./MobileNav";
 import { PRIMARY_LINKS } from "./primaryLinks";
@@ -12,6 +14,7 @@ interface AppShellProps {
 
 export function AppShell({ subnav }: AppShellProps) {
   const { pathname, search } = useLocation();
+  const pageEnterPhase = usePageEnterPhase(pathname);
   return (
     <>
       <header>
@@ -26,7 +29,8 @@ export function AppShell({ subnav }: AppShellProps) {
         </nav>
         {subnav}
       </header>
-      <main>
+      <MotivationStrip />
+      <main data-page-enter={pageEnterPhase}>
         <ErrorBoundary resetKey={pathname + search}>
           <Suspense fallback={<p>Loading…</p>}>
             <Outlet />

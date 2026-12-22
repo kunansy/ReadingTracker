@@ -142,7 +142,7 @@ const OUTLINE_SHARE = {
   ],
 };
 
-const OVERVIEW = {
+export const OVERVIEW = {
   today: TODAY,
   pages_today: 42,
   notes_today: 0,
@@ -156,6 +156,21 @@ const OVERVIEW = {
   total_pages: 68_887,
   total_notes: 1_512,
   active_days: 1_157,
+  pages_goal: 40,
+  notes_goal: 1,
+  repeat_streak: { current: 0, longest: 4 },
+  repeats_today: 0,
+  repeat_due: 3,
+  pages_last_7_days: 260,
+  pages_previous_7_days: 200,
+  notes_last_7_days: 1,
+  notes_previous_7_days: 2,
+  best_pages_month: { month: "2024-10-01", amount: 2140 },
+  closest_material: {
+    material_id: "018e0000-0000-7000-8000-000000000001",
+    title: "Designing Data-Intensive Applications",
+    remaining_pages: 12,
+  },
 };
 
 const SUMMARY = {
@@ -181,9 +196,73 @@ const SUMMARY = {
   },
 };
 
+/** Nothing is unseen: an announcement over every page would hide what the specs look at. */
+export const ACHIEVEMENTS = {
+  ladders: [
+    {
+      kind: "pages_total",
+      value: 69_182,
+      level: 72,
+      last_threshold: 69_000,
+      last_earned_at: "2026-12-04",
+      next_threshold: 70_000,
+    },
+    {
+      kind: "notes_total",
+      value: 3359,
+      level: 337,
+      last_threshold: 3350,
+      last_earned_at: "2026-11-02",
+      next_threshold: 3360,
+    },
+    {
+      kind: "reading_streak",
+      value: 12,
+      level: 5,
+      last_threshold: 10,
+      last_earned_at: "2026-12-17",
+      next_threshold: 14,
+    },
+    {
+      kind: "repeats_total",
+      value: 0,
+      level: 0,
+      last_threshold: null,
+      last_earned_at: null,
+      next_threshold: 1,
+    },
+  ],
+  periods: [
+    {
+      kind: "week_pages",
+      period: "2026-12-14",
+      value: 290,
+      thresholds: [
+        { threshold: 250, earned_at: "2026-12-18" },
+        { threshold: 350, earned_at: null },
+        { threshold: 500, earned_at: null },
+        { threshold: 750, earned_at: null },
+      ],
+    },
+    {
+      kind: "month_notes",
+      period: "2026-12-01",
+      value: 6,
+      thresholds: [
+        { threshold: 5, earned_at: "2026-12-11" },
+        { threshold: 10, earned_at: null },
+        { threshold: 20, earned_at: null },
+        { threshold: 40, earned_at: null },
+      ],
+    },
+  ],
+  unseen: [],
+};
+
 const SYSTEM = "/api/v1/system";
 const HANDLERS: Readonly<Record<string, (query: URLSearchParams) => unknown>> = {
   [`${SYSTEM}/summary`]: () => SUMMARY,
+  [`${SYSTEM}/achievements`]: () => ACHIEVEMENTS,
   [`${SYSTEM}/analytics/overview`]: () => OVERVIEW,
   [`${SYSTEM}/analytics/trend`]: trend,
   [`${SYSTEM}/analytics/total-read`]: totalRead,

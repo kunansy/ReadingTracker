@@ -953,6 +953,14 @@ async def get_repeating_queue_page(
     return page
 
 
+async def count_repeating_queue() -> int:
+    stmt, _ = _get_repeating_queue_stmt(is_outlined=False)
+    count_stmt = sa.select(sa.func.count(1)).select_from(stmt.subquery())
+
+    async with database.session() as ses:
+        return await ses.scalar(count_stmt) or 0
+
+
 async def get_html(link: str, *, http_timeout: int = 5) -> str:
     timeout = aiohttp.ClientTimeout(http_timeout)
     async with aiohttp.ClientSession(timeout=timeout) as ses:

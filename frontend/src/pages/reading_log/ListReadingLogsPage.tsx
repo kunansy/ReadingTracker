@@ -11,6 +11,7 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useReadMaterialTitles } from "../../materials/queries";
 import { readingLogKeys } from "../../reading_log/queries";
 import { NO_TITLES } from "../../materials/queries";
+import { staggerStyle } from "../../motion/stagger";
 
 export function ListReadingLogsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -148,7 +149,12 @@ export function ListReadingLogsPage() {
             {data.map((item, index) => {
               const title = materialsTitles[item.material_id] ?? "";
               return (
-                <div key={item.log_id} className="record hover" id={item.log_id}>
+                <div
+                  key={item.log_id}
+                  className="record hover motion-rise-in"
+                  id={item.log_id}
+                  style={staggerStyle(index)}
+                >
                   <p className="little-text">
                     {" "}
                     {pagination.offset + index + 1} / {logsQ.data?.total_count ?? 0}

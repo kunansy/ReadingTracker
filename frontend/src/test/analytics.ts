@@ -23,6 +23,21 @@ export const OVERVIEW: GetOverviewResponse = {
   total_pages: 68_887,
   total_notes: 1512,
   active_days: 1157,
+  pages_goal: 40,
+  notes_goal: 1,
+  repeat_streak: { current: 0, longest: 4 },
+  repeats_today: 0,
+  repeat_due: 3,
+  pages_last_7_days: 260,
+  pages_previous_7_days: 200,
+  notes_last_7_days: 1,
+  notes_previous_7_days: 2,
+  best_pages_month: { month: "2024-10-01", amount: 2140 },
+  closest_material: {
+    material_id: "018e0000-0000-7000-8000-000000000001",
+    title: "Designing Data-Intensive Applications",
+    remaining_pages: 12,
+  },
 };
 
 /** The last `count` days, ending today. */

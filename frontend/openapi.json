@@ -1,6 +1,30 @@
 {
   "components": {
     "schemas": {
+      "AchievementKind": {
+        "enum": [
+          "pages_total",
+          "materials_completed",
+          "notes_total",
+          "repeats_total",
+          "outlines_total",
+          "reading_streak",
+          "notes_streak",
+          "repeat_streak",
+          "best_day_pages",
+          "best_day_notes",
+          "week_reading_days",
+          "week_pages",
+          "week_notes",
+          "week_repeats",
+          "month_pages",
+          "month_notes",
+          "month_completed",
+          "month_reading_days"
+        ],
+        "title": "AchievementKind",
+        "type": "string"
+      },
       "ActivityDay": {
         "additionalProperties": false,
         "properties": {
@@ -117,6 +141,11 @@
       "BackupResponse": {
         "additionalProperties": false,
         "properties": {
+          "achievements_count": {
+            "minimum": 0.0,
+            "title": "Achievements Count",
+            "type": "integer"
+          },
           "cards_count": {
             "minimum": 0.0,
             "title": "Cards Count",
@@ -160,7 +189,8 @@
           "cards_count",
           "repeats_count",
           "note_repeats_history_count",
-          "users_count"
+          "users_count",
+          "achievements_count"
         ],
         "title": "BackupResponse",
         "type": "object"
@@ -168,6 +198,32 @@
       "Chapter": {
         "maxLength": 256,
         "type": "string"
+      },
+      "ClosestMaterial": {
+        "additionalProperties": false,
+        "properties": {
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "remaining_pages": {
+            "exclusiveMinimum": 0.0,
+            "title": "Remaining Pages",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_id",
+          "title",
+          "remaining_pages"
+        ],
+        "title": "ClosestMaterial",
+        "type": "object"
       },
       "CompleteMaterialRequest": {
         "additionalProperties": false,
@@ -362,6 +418,39 @@
           "detail"
         ],
         "title": "ErrorResponse",
+        "type": "object"
+      },
+      "GetAchievementsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ladders": {
+            "items": {
+              "$ref": "#/components/schemas/LadderItem"
+            },
+            "title": "Ladders",
+            "type": "array"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/PeriodItem"
+            },
+            "title": "Periods",
+            "type": "array"
+          },
+          "unseen": {
+            "items": {
+              "$ref": "#/components/schemas/UnseenItem"
+            },
+            "title": "Unseen",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ladders",
+          "periods",
+          "unseen"
+        ],
+        "title": "GetAchievementsResponse",
         "type": "object"
       },
       "GetActivityCalendarResponse": {
@@ -869,6 +958,41 @@
               }
             ]
           },
+          "best_pages_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonthRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closest_material": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClosestMaterial"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes_goal": {
+            "minimum": 0.0,
+            "title": "Notes Goal",
+            "type": "integer"
+          },
+          "notes_last_7_days": {
+            "minimum": 0.0,
+            "title": "Notes Last 7 Days",
+            "type": "integer"
+          },
+          "notes_previous_7_days": {
+            "minimum": 0.0,
+            "title": "Notes Previous 7 Days",
+            "type": "integer"
+          },
           "notes_streak": {
             "$ref": "#/components/schemas/Streak"
           },
@@ -885,6 +1009,21 @@
           "outline_ready": {
             "minimum": 0.0,
             "title": "Outline Ready",
+            "type": "integer"
+          },
+          "pages_goal": {
+            "minimum": 0.0,
+            "title": "Pages Goal",
+            "type": "integer"
+          },
+          "pages_last_7_days": {
+            "minimum": 0.0,
+            "title": "Pages Last 7 Days",
+            "type": "integer"
+          },
+          "pages_previous_7_days": {
+            "minimum": 0.0,
+            "title": "Pages Previous 7 Days",
             "type": "integer"
           },
           "pages_this_month": {
@@ -904,6 +1043,19 @@
           },
           "reading_streak": {
             "$ref": "#/components/schemas/Streak"
+          },
+          "repeat_due": {
+            "minimum": 0.0,
+            "title": "Repeat Due",
+            "type": "integer"
+          },
+          "repeat_streak": {
+            "$ref": "#/components/schemas/Streak"
+          },
+          "repeats_today": {
+            "minimum": 0.0,
+            "title": "Repeats Today",
+            "type": "integer"
           },
           "today": {
             "format": "date",
@@ -934,7 +1086,18 @@
           "outline_ready",
           "total_pages",
           "total_notes",
-          "active_days"
+          "active_days",
+          "pages_goal",
+          "notes_goal",
+          "repeat_streak",
+          "repeats_today",
+          "repeat_due",
+          "pages_last_7_days",
+          "pages_previous_7_days",
+          "notes_last_7_days",
+          "notes_previous_7_days",
+          "best_pages_month",
+          "closest_material"
         ],
         "title": "GetOverviewResponse",
         "type": "object"
@@ -1033,6 +1196,63 @@
           "summary"
         ],
         "title": "GetTrendResponse",
+        "type": "object"
+      },
+      "LadderItem": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/AchievementKind"
+          },
+          "last_earned_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Earned At"
+          },
+          "last_threshold": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Threshold"
+          },
+          "level": {
+            "minimum": 0.0,
+            "title": "Level",
+            "type": "integer"
+          },
+          "next_threshold": {
+            "exclusiveMinimum": 0.0,
+            "title": "Next Threshold",
+            "type": "integer"
+          },
+          "value": {
+            "minimum": 0.0,
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "level",
+          "last_threshold",
+          "last_earned_at",
+          "next_threshold"
+        ],
+        "title": "LadderItem",
         "type": "object"
       },
       "ListCardsResponse": {
@@ -1440,6 +1660,41 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "MarkAchievementsSeenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "achievement_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Achievement Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "achievement_ids"
+        ],
+        "title": "MarkAchievementsSeenRequest",
+        "type": "object"
+      },
+      "MarkAchievementsSeenResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "seen": {
+            "exclusiveMinimum": 0.0,
+            "title": "Seen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen"
+        ],
+        "title": "MarkAchievementsSeenResponse",
         "type": "object"
       },
       "MaterialEstimate": {
@@ -1922,6 +2177,67 @@
         "minLength": 1,
         "type": "string"
       },
+      "PeriodItem": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/AchievementKind"
+          },
+          "period": {
+            "format": "date",
+            "title": "Period",
+            "type": "string"
+          },
+          "thresholds": {
+            "items": {
+              "$ref": "#/components/schemas/PeriodThresholdItem"
+            },
+            "title": "Thresholds",
+            "type": "array"
+          },
+          "value": {
+            "minimum": 0.0,
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "period",
+          "value",
+          "thresholds"
+        ],
+        "title": "PeriodItem",
+        "type": "object"
+      },
+      "PeriodThresholdItem": {
+        "additionalProperties": false,
+        "properties": {
+          "earned_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned At"
+          },
+          "threshold": {
+            "exclusiveMinimum": 0.0,
+            "title": "Threshold",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "threshold",
+          "earned_at"
+        ],
+        "title": "PeriodThresholdItem",
+        "type": "object"
+      },
       "ProgressDay": {
         "additionalProperties": false,
         "properties": {
@@ -2035,6 +2351,11 @@
       "RestoreResponse": {
         "additionalProperties": false,
         "properties": {
+          "achievements_count": {
+            "minimum": 0.0,
+            "title": "Achievements Count",
+            "type": "integer"
+          },
           "cards_count": {
             "minimum": 0.0,
             "title": "Cards Count",
@@ -2078,7 +2399,8 @@
           "cards_count",
           "repeats_count",
           "note_repeats_history_count",
-          "users_count"
+          "users_count",
+          "achievements_count"
         ],
         "title": "RestoreResponse",
         "type": "object"
@@ -2512,6 +2834,50 @@
           "notes_per_100_pages"
         ],
         "title": "TypeDensity",
+        "type": "object"
+      },
+      "UnseenItem": {
+        "additionalProperties": false,
+        "properties": {
+          "achievement_id": {
+            "format": "uuid",
+            "title": "Achievement Id",
+            "type": "string"
+          },
+          "earned_at": {
+            "format": "date",
+            "title": "Earned At",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AchievementKind"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "threshold": {
+            "exclusiveMinimum": 0.0,
+            "title": "Threshold",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "achievement_id",
+          "kind",
+          "threshold",
+          "period",
+          "earned_at"
+        ],
+        "title": "UnseenItem",
         "type": "object"
       },
       "UpdateMaterialRequest": {
@@ -8740,6 +9106,349 @@
         "summary": "Get Material Reading Now",
         "tags": [
           "reading-logs-api"
+        ]
+      }
+    },
+    "/api/v1/system/achievements": {
+      "get": {
+        "operationId": "get_achievements_api_v1_system_achievements_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetAchievementsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Achievements",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/achievements/award": {
+      "post": {
+        "operationId": "award_achievements_api_v1_system_achievements_award_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetAchievementsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Award Achievements",
+        "tags": [
+          "system-api"
+        ]
+      }
+    },
+    "/api/v1/system/achievements/seen": {
+      "post": {
+        "operationId": "mark_achievements_seen_api_v1_system_achievements_seen_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkAchievementsSeenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkAchievementsSeenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Mark Achievements Seen",
+        "tags": [
+          "system-api"
         ]
       }
     },

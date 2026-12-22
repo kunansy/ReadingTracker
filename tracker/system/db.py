@@ -18,6 +18,13 @@ OUTLINE_CANDIDATES_LIMIT = 10
 ONE_DAY = dt.timedelta(days=1)
 
 
+class ReadingRemaining(CustomBaseModel):
+    material_id: UUID
+    title: str
+    # Negative when more pages are logged than the material has.
+    remaining_pages: int
+
+
 class ProgressDay(CustomBaseModel):
     date: dt.date
     total: NonNegativeInt
@@ -237,12 +244,13 @@ async def get_notes_by_day(
 async def _count_by_day(
     column: sa.ColumnElement[dt.datetime],
     *,
-    from_date: dt.date,
-    to_date: dt.date,
+    from_date: dt.date | None,
+    to_date: dt.date | None,
 ) -> dict[dt.date, int]:
     day = sa.func.date(column)
     stmt = (
         sa.select(day.label("date"), sa.func.count(1).label("cnt"))
+        .where(column.is_not(None))
         .where(*_in_days(day, from_date=from_date, to_date=to_date))
         .group_by(day)
     )
@@ -252,8 +260,8 @@ async def _count_by_day(
 
 async def get_completed_materials_by_day(
     *,
-    from_date: dt.date,
-    to_date: dt.date,
+    from_date: dt.date | None,
+    to_date: dt.date | None,
 ) -> dict[dt.date, int]:
     return await _count_by_day(
         models.Materials.c.completed_at,
@@ -264,8 +272,8 @@ async def get_completed_materials_by_day(
 
 async def get_repeated_materials_by_day(
     *,
-    from_date: dt.date,
-    to_date: dt.date,
+    from_date: dt.date | None,
+    to_date: dt.date | None,
 ) -> dict[dt.date, int]:
     return await _count_by_day(
         models.Repeats.c.repeated_at,
@@ -274,10 +282,36 @@ async def get_repeated_materials_by_day(
     )
 
 
+async def list_reading_remaining() -> list[ReadingRemaining]:
+    """Pages left in every material being read."""
+    pages_read = sa.func.coalesce(sa.func.sum(models.ReadingLog.c.count), 0)
+    stmt = (
+        sa.select(
+            models.Materials.c.material_id,
+            models.Materials.c.title,
+            (models.Materials.c.pages - pages_read).label("remaining_pages"),
+        )
+        .join(
+            models.ReadingLog,
+            models.ReadingLog.c.material_id == models.Materials.c.material_id,
+            isouter=True,
+        )
+        .where(models.MATERIAL_IS_READING)
+        .group_by(models.Materials.c.material_id)
+        .order_by(models.Materials.c.sort_key)
+    )
+
+    async with database.session() as ses:
+        return [
+            ReadingRemaining.model_validate(row, from_attributes=True)
+            for row in (await ses.execute(stmt)).all()
+        ]
+
+
 async def get_outlined_materials_by_day(
     *,
-    from_date: dt.date,
-    to_date: dt.date,
+    from_date: dt.date | None,
+    to_date: dt.date | None,
 ) -> dict[dt.date, int]:
     """Outlined materials by the day of the last note written to them in the range."""
     last_notes = (

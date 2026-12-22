@@ -3,7 +3,6 @@ import { useCallback, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
-import { CelebrateButton } from "../../components/CelebrateButton";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
@@ -14,6 +13,10 @@ import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { materialKeys } from "../../materials/queries";
+import { staggerStyle } from "../../motion/stagger";
+import { useCelebration } from "../../motivation/useCelebration";
+import { readingHint } from "../../motivation/pageHints";
+import { ProgressBar } from "../../motivation/ProgressBar";
 
 export function ListReadingMaterialsPage() {
   const qc = useQueryClient();
@@ -44,6 +47,7 @@ export function ListReadingMaterialsPage() {
       ),
   });
 
+  const celebrate = useCelebration();
   const completeMut = useMutation({
     mutationFn: (p: { materialId: string; completedAt: string; isOutlined: boolean }) =>
       unwrapEmpty(
@@ -54,6 +58,7 @@ export function ListReadingMaterialsPage() {
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: materialKeys.all });
+      void celebrate("complete");
     },
   });
 
@@ -117,7 +122,12 @@ export function ListReadingMaterialsPage() {
   }
   const stats = q.data?.statistics;
   if (!stats?.length) {
-    return <NotFoundMaterials kind="reading materials" />;
+    return (
+      <NotFoundMaterials
+        kind="reading materials"
+        action={{ text: "Pick the next one from the queue", to: "/materials/queue" }}
+      />
+    );
   }
 
   return (
@@ -127,19 +137,28 @@ export function ListReadingMaterialsPage() {
         nextToken={q.data?.next_token}
         isBusy={q.isPlaceholderData}
       />
-      {stats.map((ms) => {
+      {stats.map((ms, idx) => {
         const material = ms.material;
         const il = itemsLabel(material.material_type);
         const ill = itemsLabelLower(material.material_type);
+        const hint = readingHint(ms.remaining_pages, ms.remaining_days, ill);
         return (
           <div
             key={material.material_id}
-            className="material hover reading"
+            className="material hover reading motion-rise-in"
+            style={staggerStyle(idx)}
             id={material.material_id}
             {...triggers(() => materialMenuItems(material.material_id))}
           >
             <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
             <p> Title: «{material.title}» </p>
+            <ProgressBar
+              value={ms.percent_completed}
+              max={100}
+              label="Read"
+              valueText={`${ms.percent_completed}% read`}
+            />
+            {hint ? <p className="page-hint">{hint}</p> : null}
             <p> Author: {material.authors} </p>
             <p>
               {" "}
@@ -258,7 +277,8 @@ export function ListReadingMaterialsPage() {
           >
             Cancel
           </button>
-          <CelebrateButton
+          <button
+            type="button"
             id="complete-material-confirm"
             className="submit-button"
             disabled={completeMut.isPending}
@@ -278,7 +298,7 @@ export function ListReadingMaterialsPage() {
             }}
           >
             Complete
-          </CelebrateButton>
+          </button>
         </div>
       </dialog>
       <ScrollArrows />

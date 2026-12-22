@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
-import { CelebrateButton } from "../../components/CelebrateButton";
 import { isUuid } from "../../utils/isUuid";
 import { dateInputValue } from "../../utils/dateInputValue";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
@@ -16,6 +15,9 @@ import { readingLogKeys } from "../../reading_log/queries";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
 import { READING_LOG_COUNT_MIN } from "../../api/constraints";
+import { useCelebration } from "../../motivation/useCelebration";
+import { logEffect } from "../../motivation/pageHints";
+import { useOverview } from "../../system/queries";
 
 interface HintButtonProps {
   label: string;
@@ -86,6 +88,8 @@ export function AddReadingLogPage() {
     }
   }, [materialReadingNowQ.data?.material_id, initialMaterial]);
 
+  const celebrate = useCelebration();
+  const overviewQ = useOverview();
   const addMut = useMutation({
     mutationFn: async () => {
       if (!materialId || !isUuid(materialId)) {
@@ -99,6 +103,7 @@ export function AddReadingLogPage() {
     },
     onSuccess: (_) => {
       setError(null);
+      void celebrate("log");
       setCount("");
       setDate("");
 
@@ -133,8 +138,11 @@ export function AddReadingLogPage() {
     return <p className="error">{hasError.message || "Failed to load data"}</p>;
   }
 
+  const effect = overviewQ.data ? logEffect(overviewQ.data) : null;
+
   return (
     <>
+      {effect ? <p className="page-hint page-hint--lead">{effect}</p> : null}
       <div className="form">
         <form
           onSubmit={(e) => {
@@ -226,9 +234,9 @@ export function AddReadingLogPage() {
                 />
               )}
             </div>
-            <CelebrateButton type="submit" className="submit-button" disabled={addMut.isPending}>
+            <button type="submit" className="submit-button" disabled={addMut.isPending}>
               {addMut.isPending ? "Pending..." : "Add"}
-            </CelebrateButton>
+            </button>
           </fieldset>
         </form>
       </div>

@@ -31,6 +31,7 @@ COMPLETED_AT = datetime.datetime(2024, 2, 5)  # noqa: DTZ001
 LOG_DATE = datetime.date(2024, 1, 6)
 
 TABLES_AT_HEAD = [
+    "achievements",
     "alembic_version",
     "cards",
     "materials",

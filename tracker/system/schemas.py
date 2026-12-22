@@ -2,7 +2,7 @@ import datetime as dt
 from enum import StrEnum, auto
 from uuid import UUID
 
-from pydantic import Field, NonNegativeFloat, NonNegativeInt
+from pydantic import Field, NonNegativeFloat, NonNegativeInt, PositiveInt
 
 from tracker.common.schemas import CustomBaseModel, UtcDatetime
 from tracker.models import enums
@@ -29,6 +29,7 @@ class TablesCountResponse(CustomBaseModel):
     repeats_count: NonNegativeInt
     note_repeats_history_count: NonNegativeInt
     users_count: NonNegativeInt
+    achievements_count: NonNegativeInt
 
 
 class BackupResponse(TablesCountResponse):
@@ -176,6 +177,12 @@ class MonthRecord(CustomBaseModel):
     amount: NonNegativeInt
 
 
+class ClosestMaterial(CustomBaseModel):
+    material_id: UUID
+    title: str
+    remaining_pages: PositiveInt
+
+
 class GetOverviewResponse(CustomBaseModel):
     today: dt.date
     pages_today: NonNegativeInt
@@ -190,6 +197,17 @@ class GetOverviewResponse(CustomBaseModel):
     total_pages: NonNegativeInt
     total_notes: NonNegativeInt
     active_days: NonNegativeInt
+    pages_goal: NonNegativeInt
+    notes_goal: NonNegativeInt
+    repeat_streak: Streak
+    repeats_today: NonNegativeInt
+    repeat_due: NonNegativeInt
+    pages_last_7_days: NonNegativeInt
+    pages_previous_7_days: NonNegativeInt
+    notes_last_7_days: NonNegativeInt
+    notes_previous_7_days: NonNegativeInt
+    best_pages_month: MonthRecord | None
+    closest_material: ClosestMaterial | None
 
 
 class _SpanRequest(CustomBaseModel):

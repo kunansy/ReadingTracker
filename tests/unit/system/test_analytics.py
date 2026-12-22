@@ -1,14 +1,18 @@
 import datetime
+import uuid
 
 import pytest
 from pydantic import ValidationError
 
 from tracker.common import database
+from tracker.materials import db as materials_db
 from tracker.system import analytics, db
 
 
 D = datetime.date
 TODAY = D(2024, 3, 15)
+MATERIAL_ID = uuid.UUID("018e0000-0000-7000-8000-000000000001")
+OTHER_ID = uuid.UUID("018e0000-0000-7000-8000-000000000002")
 
 
 def _days(*days: int) -> list[datetime.date]:
@@ -224,20 +228,105 @@ class TestProjectPages:
         assert analytics._project_pages({}, today=TODAY) == 0
 
 
+class TestCalculatePagesGoal:
+    def test_nothing_read_gives_no_goal(self):
+        assert analytics.calculate_pages_goal({}, today=TODAY) == 0
+
+    def test_goal_is_the_median_of_the_active_days(self):
+        pages = dict(zip(_days(10, 12, 14), [10, 40, 30], strict=True))
+
+        assert analytics.calculate_pages_goal(pages, today=TODAY) == 30
+
+    def test_pages_of_today_do_not_move_the_goal(self):
+        pages = {D(2024, 3, 14): 20, TODAY: 500}
+
+        assert analytics.calculate_pages_goal(pages, today=TODAY) == 20
+
+    def test_only_today_read_gives_no_goal_yet(self):
+        assert analytics.calculate_pages_goal({TODAY: 50}, today=TODAY) == 0
+
+    def test_days_before_the_window_are_not_in_the_goal(self):
+        pages = {D(2024, 2, 13): 300, D(2024, 3, 14): 20}
+
+        assert analytics.calculate_pages_goal(pages, today=TODAY) == 20
+
+    def test_goal_is_rounded(self):
+        pages = dict(zip(_days(13, 14), [10, 15], strict=True))
+
+        # banker's rounding of 12.5
+        assert analytics.calculate_pages_goal(pages, today=TODAY) == 12
+
+
+class TestSumWeek:
+    def test_seven_days_ending_with_the_last_day_are_summed(self):
+        by_day = dict(zip(_days(8, 9, 15, 16), [1, 2, 4, 8], strict=True))
+
+        assert analytics.sum_week(by_day, last_day=TODAY) == 6
+
+    def test_no_days_sum_to_zero(self):
+        assert analytics.sum_week({}, last_day=TODAY) == 0
+
+
+class TestFindClosestMaterial:
+    def _remaining(self, material_id, pages):
+        return db.ReadingRemaining(
+            material_id=material_id, title="Title", remaining_pages=pages
+        )
+
+    def test_nothing_being_read(self):
+        assert analytics.find_closest_material([]) is None
+
+    def test_fewest_pages_left_wins(self):
+        near = self._remaining(OTHER_ID, 5)
+
+        found = analytics.find_closest_material([self._remaining(MATERIAL_ID, 9), near])
+
+        assert found == near
+
+    def test_first_of_equal_ones_wins(self):
+        first = self._remaining(MATERIAL_ID, 5)
+
+        found = analytics.find_closest_material([first, self._remaining(OTHER_ID, 5)])
+
+        assert found == first
+
+    @pytest.mark.parametrize("pages", [0, -3], ids=["all-read", "over-read"])
+    def test_materials_read_to_the_end_are_skipped(self, pages):
+        assert (
+            analytics.find_closest_material([self._remaining(MATERIAL_ID, pages)]) is None
+        )
+
+
 @pytest.fixture
 def tracker(mocker):
     """Replace the reads of the overview with the given days."""
 
-    def fill(*, pages=None, notes=None, outline_ready=0):
+    def fill(
+        *,
+        pages=None,
+        notes=None,
+        repeats=None,
+        outline_ready=0,
+        repeat_due=0,
+        remaining=(),
+    ):
         results = {
             "get_pages_by_day": pages or {},
             "get_notes_by_day": notes or {},
+            "get_repeated_materials_by_day": repeats or {},
             "count_outline_ready": outline_ready,
+            "list_reading_remaining": list(remaining),
         }
-        return {
+        mocks = {
             name: mocker.patch.object(db, name, mocker.AsyncMock(return_value=result))
             for name, result in results.items()
         }
+        mocks["count_repeating_queue"] = mocker.patch.object(
+            materials_db,
+            "count_repeating_queue",
+            mocker.AsyncMock(return_value=repeat_due),
+        )
+        return mocks
 
     return fill
 
@@ -262,6 +351,17 @@ class TestGetOverview:
             "total_pages": 0,
             "total_notes": 0,
             "active_days": 0,
+            "pages_goal": 0,
+            "notes_goal": 1,
+            "repeat_streak": {"current": 0, "longest": 0},
+            "repeats_today": 0,
+            "repeat_due": 0,
+            "pages_last_7_days": 0,
+            "pages_previous_7_days": 0,
+            "notes_last_7_days": 0,
+            "notes_previous_7_days": 0,
+            "best_pages_month": None,
+            "closest_material": None,
         }
 
     async def test_every_day_is_read_once(self, tracker):
@@ -269,10 +369,14 @@ class TestGetOverview:
 
         await analytics.get_overview(today=TODAY)
 
+        repeats = mocks.pop("get_repeated_materials_by_day")
+        repeats.assert_awaited_once_with(from_date=None, to_date=None)
         assert sorted(mocks) == [
             "count_outline_ready",
+            "count_repeating_queue",
             "get_notes_by_day",
             "get_pages_by_day",
+            "list_reading_remaining",
         ]
         for mock in mocks.values():
             mock.assert_awaited_once_with()
@@ -326,7 +430,19 @@ class TestGetOverview:
             D(2024, 3, 12): 2,
             D(2024, 3, 14): 1,
         }
-        tracker(pages=pages, notes=notes, outline_ready=3)
+        repeats = {D(2024, 3, 14): 2, D(2024, 3, 15): 1}
+        remaining = [
+            db.ReadingRemaining(material_id=MATERIAL_ID, title="Far", remaining_pages=90),
+            db.ReadingRemaining(material_id=OTHER_ID, title="Near", remaining_pages=12),
+        ]
+        tracker(
+            pages=pages,
+            notes=notes,
+            repeats=repeats,
+            outline_ready=3,
+            repeat_due=4,
+            remaining=remaining,
+        )
 
         overview = await analytics.get_overview(today=TODAY)
 
@@ -345,6 +461,22 @@ class TestGetOverview:
             "total_pages": 260,
             "total_notes": 10,
             "active_days": 6,
+            # the 30 days up to yesterday hold 40, 60, 20 and 30
+            "pages_goal": 35,
+            "notes_goal": 1,
+            "repeat_streak": {"current": 2, "longest": 2},
+            "repeats_today": 1,
+            "repeat_due": 4,
+            "pages_last_7_days": 60,
+            "pages_previous_7_days": 0,
+            "notes_last_7_days": 3,
+            "notes_previous_7_days": 0,
+            "best_pages_month": {"month": D(2023, 12, 1), "amount": 100},
+            "closest_material": {
+                "material_id": OTHER_ID,
+                "title": "Near",
+                "remaining_pages": 12,
+            },
         }
 
     @pytest.mark.parametrize(

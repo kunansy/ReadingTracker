@@ -421,16 +421,6 @@ footer {
     min-height: calc(clamp(6rem, 20vw, 20rem) + var(--safe-bottom));
 }
 
-celebrate {
-    position: fixed;
-    top: 0;
-    left: 0;
-    opacity: 0;
-    pointer-events: none;
-    background-repeat: no-repeat;
-    background-size: contain;
-}
-
 div.repeat-btns {
     display: flex;
     flex-wrap: wrap;

@@ -1,0 +1,156 @@
+import type { GetOverviewResponse, Streak } from "../api/schema";
+import { formatNumber, plural } from "../charts/format";
+
+export type Action =
+  | "note"
+  | "note-update"
+  | "log"
+  | "complete"
+  | "repeat"
+  | "start"
+  | "card"
+  | "material"
+  | "outline";
+
+export interface Effect {
+  message: string;
+  detail: string | null;
+  /** A big effect is celebrated in the calm tone too. */
+  isBig: boolean;
+}
+
+function hasGrown(before: Streak | undefined, after: Streak): boolean {
+  return before !== undefined && after.current > before.current;
+}
+
+function isRecord(before: Streak | undefined, after: Streak): boolean {
+  return before !== undefined && after.current > before.longest;
+}
+
+function streakDetail(name: string, streak: Streak): string {
+  return `${name} streak: ${plural(streak.current, "day")}.`;
+}
+
+const ISO_MONTH_LENGTH = "2026-12".length;
+
+/** Whether the notes of this month have just passed the best of the months before it. */
+function hasBeatenBestMonth(before: GetOverviewResponse, after: GetOverviewResponse): boolean {
+  const best = before.best_notes_month;
+  if (!best) {
+    return false;
+  }
+  const isThisMonth =
+    best.month.slice(0, ISO_MONTH_LENGTH) === before.today.slice(0, ISO_MONTH_LENGTH);
+  return (
+    !isThisMonth && before.notes_this_month <= best.amount && after.notes_this_month > best.amount
+  );
+}
+
+function noteEffect(before: GetOverviewResponse | undefined, after: GetOverviewResponse): Effect {
+  const message = "Note saved.";
+  if (hasGrown(before?.notes_streak, after.notes_streak)) {
+    return {
+      message,
+      detail: streakDetail("Notes", after.notes_streak),
+      isBig: isRecord(before?.notes_streak, after.notes_streak),
+    };
+  }
+  if (before && hasBeatenBestMonth(before, after)) {
+    return { message, detail: "This is now your best month for notes.", isBig: true };
+  }
+  return { message, detail: `${plural(after.notes_today, "note")} today.`, isBig: false };
+}
+
+function logEffect(before: GetOverviewResponse | undefined, after: GetOverviewResponse): Effect {
+  const added = after.pages_today - (before?.pages_today ?? after.pages_today);
+  const message = added > 0 ? `+${plural(added, "page")}.` : "Reading logged.";
+  const goal = after.pages_goal;
+  if (before && goal > 0 && before.pages_today < goal && after.pages_today >= goal) {
+    return { message, detail: "Daily goal reached.", isBig: true };
+  }
+  if (hasGrown(before?.reading_streak, after.reading_streak)) {
+    return {
+      message,
+      detail: streakDetail("Reading", after.reading_streak),
+      isBig: isRecord(before?.reading_streak, after.reading_streak),
+    };
+  }
+  if (goal > 0 && after.pages_today < goal) {
+    return {
+      message,
+      detail: `Daily goal: ${formatNumber(after.pages_today)} of ${plural(goal, "page")}.`,
+      isBig: false,
+    };
+  }
+  return { message, detail: null, isBig: false };
+}
+
+function repeatEffect(before: GetOverviewResponse | undefined, after: GetOverviewResponse): Effect {
+  const message = "Repeat counted.";
+  if (hasGrown(before?.repeat_streak, after.repeat_streak)) {
+    return {
+      message,
+      detail: streakDetail("Repeat", after.repeat_streak),
+      isBig: isRecord(before?.repeat_streak, after.repeat_streak),
+    };
+  }
+  if (after.repeat_due === 0) {
+    return { message, detail: "The repeat queue is clear.", isBig: true };
+  }
+  return {
+    message,
+    detail: `${plural(after.repeat_due, "material")} left to repeat.`,
+    isBig: false,
+  };
+}
+
+const PLAIN_EFFECTS: Readonly<Record<Exclude<Action, "note" | "log" | "repeat">, Effect>> = {
+  "note-update": { message: "Note updated.", detail: null, isBig: false },
+  complete: {
+    message: "Material completed.",
+    detail: "Its notes are one step away from an outline.",
+    isBig: true,
+  },
+  start: { message: "Material started.", detail: "Log the first pages today.", isBig: false },
+  card: { message: "Card added.", detail: null, isBig: false },
+  material: { message: "Material added to the queue.", detail: null, isBig: false },
+  outline: { message: "Outline done.", detail: "The material is ready to repeat.", isBig: true },
+};
+
+const ACTION_MESSAGES: Readonly<Record<Action, string>> = {
+  note: "Note saved.",
+  log: "Reading logged.",
+  repeat: "Repeat counted.",
+  "note-update": PLAIN_EFFECTS["note-update"].message,
+  complete: PLAIN_EFFECTS.complete.message,
+  start: PLAIN_EFFECTS.start.message,
+  card: PLAIN_EFFECTS.card.message,
+  material: PLAIN_EFFECTS.material.message,
+  outline: PLAIN_EFFECTS.outline.message,
+};
+
+/** The effect to report when the overview after the action could not be read. */
+export function plainEffect(action: Action): Effect {
+  return { message: ACTION_MESSAGES[action], detail: null, isBig: false };
+}
+
+/**
+ * What an action has changed, from the overview before and after it. `before` is missing
+ * when the overview was not loaded yet: the effect then reports only the state after.
+ */
+export function describeEffect(
+  action: Action,
+  before: GetOverviewResponse | undefined,
+  after: GetOverviewResponse,
+): Effect {
+  switch (action) {
+    case "note":
+      return noteEffect(before, after);
+    case "log":
+      return logEffect(before, after);
+    case "repeat":
+      return repeatEffect(before, after);
+    default:
+      return PLAIN_EFFECTS[action];
+  }
+}

@@ -28,6 +28,21 @@ const OVERVIEW: GetOverviewResponse = {
   total_pages: 68_887,
   total_notes: 1512,
   active_days: 1157,
+  pages_goal: 40,
+  notes_goal: 1,
+  repeat_streak: { current: 0, longest: 4 },
+  repeats_today: 0,
+  repeat_due: 3,
+  pages_last_7_days: 260,
+  pages_previous_7_days: 200,
+  notes_last_7_days: 1,
+  notes_previous_7_days: 2,
+  best_pages_month: { month: "2024-10-01", amount: 2140 },
+  closest_material: {
+    material_id: "018e0000-0000-7000-8000-000000000001",
+    title: "Designing Data-Intensive Applications",
+    remaining_pages: 12,
+  },
 };
 
 const SUMMARY: GetSystemSummaryResponse = {
@@ -121,6 +136,35 @@ describe("Overview", () => {
 
     expect((await screen.findByRole("link", { name: "See them" })).getAttribute("href")).toBe(
       "/system?last_days=7&chart=almost-outlined",
+    );
+  });
+
+  test("the nearest milestone is one of the steps", async () => {
+    stubApi({
+      [OVERVIEW_PATH]: { body: OVERVIEW },
+      "/api/v1/system/achievements": {
+        body: {
+          ladders: [
+            {
+              kind: "notes_total",
+              value: 3359,
+              level: 337,
+              last_threshold: 3350,
+              last_earned_at: "2026-11-02",
+              next_threshold: 3360,
+            },
+          ],
+          periods: [],
+          unseen: [],
+        },
+      },
+    });
+    renderAt(<Overview chartsId="charts" />, "/system");
+
+    const link = await screen.findByRole("link", { name: "All achievements" });
+    expect(link.getAttribute("href")).toBe("/system/achievements");
+    expect(link.closest("li")?.textContent).toBe(
+      "Next milestone: 3,360 notes written, 1 to go. All achievements",
     );
   });
 

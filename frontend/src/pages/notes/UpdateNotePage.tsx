@@ -4,7 +4,6 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
 import type { UpdateNoteRequest } from "../../api/schema";
-import { CelebrateButton } from "../../components/CelebrateButton";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
@@ -20,6 +19,7 @@ import {
 import { sanitizeTagInput, toTag } from "../../tags";
 import { NO_TITLES } from "../../materials/queries";
 import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
+import { useCelebration } from "../../motivation/useCelebration";
 
 export function UpdateNotePage() {
   const qc = useQueryClient();
@@ -56,6 +56,7 @@ export function UpdateNotePage() {
   const noteTagsQ = useNoteTags(materialId, { requireMaterial: true });
   const notePick = { selectedId: linkId.trim(), onPick: setLinkId };
 
+  const celebrate = useCelebration();
   const updateMut = useMutation({
     mutationFn: async () => {
       if (!noteId || !isUuid(noteId)) {
@@ -79,6 +80,7 @@ export function UpdateNotePage() {
     },
     onSuccess: async () => {
       setError(null);
+      void celebrate("note-update");
       await qc.invalidateQueries({ queryKey: noteKeys.all });
       navigate(`/notes/${noteId}`);
     },
@@ -220,9 +222,9 @@ export function UpdateNotePage() {
                 setPage(e.target.value);
               }}
             />
-            <CelebrateButton type="submit" className="submit-button" disabled={updateMut.isPending}>
+            <button type="submit" className="submit-button" disabled={updateMut.isPending}>
               {updateMut.isPending ? "Pending..." : "Save"}
-            </CelebrateButton>
+            </button>
           </fieldset>
         </form>
       </div>

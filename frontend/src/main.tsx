@@ -6,6 +6,8 @@ import { App } from "./App";
 
 import "./styles/tokens.css";
 import "./styles/style.css";
+import "./styles/motion.css";
+import "./styles/motivation.css";
 import "./styles/materials/reading.css";
 import "./styles/materials/completed.css";
 import "./styles/materials/add_material.css";
@@ -16,6 +18,7 @@ import "./styles/cards/add_card.css";
 import "./styles/system/system.css";
 import "./styles/system/charts.css";
 import "./styles/system/analytics.css";
+import "./styles/system/achievements.css";
 
 const rootEl = document.getElementById("root");
 if (!rootEl) {

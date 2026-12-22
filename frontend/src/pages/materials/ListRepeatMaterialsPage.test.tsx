@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ListRepeatingQueueResponse, RepeatingQueueItem } from "../../api/schema";
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
+import { overview } from "../../motivation/testData";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
 import { ListRepeatMaterialsPage } from "./ListRepeatMaterialsPage";
 
@@ -15,6 +16,8 @@ vi.mock("../../api/client", async (importOriginal) => {
 
 const MATERIAL_ID = "11111111-1111-4111-8111-111111111111";
 const QUEUE_PATH = "/api/v1/materials/repeat";
+const OVERVIEW_PATH = "/api/v1/system/analytics/overview";
+const AWARD_PATH = "/api/v1/system/achievements/award";
 const REPEAT = `POST /api/v1/materials/${MATERIAL_ID}/repeat`;
 
 function item(fields: Partial<RepeatingQueueItem> = {}): RepeatingQueueItem {
@@ -106,6 +109,36 @@ describe("ListRepeatMaterialsPage", () => {
       expect(requestsTo(fetchMock, QUEUE_PATH)).toHaveLength(2);
     });
     expect(requestsTo(fetchMock, `/api/v1/materials/${MATERIAL_ID}/repeat`)).toHaveLength(1);
+  });
+
+  it("stores what the repeat has earned", async () => {
+    const fetchMock = renderPage({ [QUEUE_PATH]: { body: queue() }, [REPEAT]: { status: 204 } });
+    await screen.findByText("Is outlined: Yes");
+
+    fireEvent.submit(screen.getByTitle("Repeat the material"));
+
+    await waitFor(() => {
+      expect(requestsTo(fetchMock, AWARD_PATH)).toHaveLength(1);
+    });
+  });
+
+  it("says how many materials have waited over a month", async () => {
+    renderPage({
+      [QUEUE_PATH]: { body: queue() },
+      [OVERVIEW_PATH]: { body: overview({ repeat_due: 3 }) },
+    });
+
+    expect(
+      await screen.findByText("3 materials have waited over a month. Start with the first one."),
+    ).toBeTruthy();
+  });
+
+  it("points an empty queue at the reading list", async () => {
+    renderPage({ [QUEUE_PATH]: { body: queue([]) } });
+
+    const link = await screen.findByRole("link", { name: "Nothing to repeat: read something new" });
+
+    expect(link.getAttribute("href")).toBe("/materials/reading");
   });
 
   it("shows why the repeat failed on the card", async () => {

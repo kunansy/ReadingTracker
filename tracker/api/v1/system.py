@@ -3,6 +3,11 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks
 from fastapi.params import Depends
 
+from tracker.achievements import (
+    db as achievements_db,
+    schemas as achievements_schemas,
+    service as achievements,
+)
 from tracker.backup import client as backup_client
 from tracker.common import database, workers
 from tracker.common.logger import logger
@@ -104,6 +109,37 @@ async def get_analytics_knowledge_growth(
         last_days=r.last_days,
         today=database.utc_today(),
     )
+
+
+@router.get(
+    "/achievements",
+    response_model=achievements_schemas.GetAchievementsResponse,
+)
+async def get_achievements():
+    return await achievements.get_achievements(today=database.utc_today())
+
+
+@router.post(
+    "/achievements/award",
+    response_model=achievements_schemas.GetAchievementsResponse,
+)
+async def award_achievements():
+    return await achievements.award(now=database.utcnow())
+
+
+@router.post(
+    "/achievements/seen",
+    response_model=achievements_schemas.MarkAchievementsSeenResponse,
+)
+async def mark_achievements_seen(
+    r: achievements_schemas.MarkAchievementsSeenRequest,
+):
+    achievement_ids = sorted(set(r.achievement_ids))
+    await achievements_db.mark_seen(
+        achievement_ids=achievement_ids,
+        seen_at=database.utcnow(),
+    )
+    return {"seen": len(achievement_ids)}
 
 
 @router.post("/backup", response_model=schemas.BackupResponse)
