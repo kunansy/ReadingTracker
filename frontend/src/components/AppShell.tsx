@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { LogoutButton } from "../auth/LogoutButton";
 import { usePageEnterPhase } from "../motion/usePageEnterPhase";
-import { MotivationStrip } from "../motivation/MotivationStrip";
+import { MotivationStrip, MotivationUnavailable } from "../motivation/MotivationStrip";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { MobileNav } from "./MobileNav";
 import { PRIMARY_LINKS } from "./primaryLinks";
@@ -14,6 +14,7 @@ interface AppShellProps {
 
 export function AppShell({ subnav }: AppShellProps) {
   const { pathname, search } = useLocation();
+  const resetKey = pathname + search;
   const pageEnterPhase = usePageEnterPhase(pathname);
   return (
     <>
@@ -29,9 +30,11 @@ export function AppShell({ subnav }: AppShellProps) {
         </nav>
         {subnav}
       </header>
-      <MotivationStrip />
+      <ErrorBoundary resetKey={resetKey} fallback={<MotivationUnavailable />}>
+        <MotivationStrip />
+      </ErrorBoundary>
       <main data-page-enter={pageEnterPhase}>
-        <ErrorBoundary resetKey={pathname + search}>
+        <ErrorBoundary resetKey={resetKey}>
           <Suspense fallback={<p>Loading…</p>}>
             <Outlet />
           </Suspense>

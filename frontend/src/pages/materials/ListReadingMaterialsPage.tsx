@@ -15,8 +15,16 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { materialKeys } from "../../materials/queries";
 import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
+import { completeAction } from "../../motivation/describeEffect";
 import { readingHint } from "../../motivation/pageHints";
 import { ProgressBar } from "../../motivation/ProgressBar";
+
+interface CompleteRequest {
+  materialId: string;
+  completedAt: string;
+  isOutlined: boolean;
+  notesCount: number;
+}
 
 export function ListReadingMaterialsPage() {
   const qc = useQueryClient();
@@ -49,16 +57,16 @@ export function ListReadingMaterialsPage() {
 
   const celebrate = useCelebration();
   const completeMut = useMutation({
-    mutationFn: (p: { materialId: string; completedAt: string; isOutlined: boolean }) =>
+    mutationFn: (p: CompleteRequest) =>
       unwrapEmpty(
         api.POST("/api/v1/materials/{material_id}/complete", {
           params: { path: { material_id: p.materialId } },
           body: { completed_at: p.completedAt, is_outlined: p.isOutlined },
         }),
       ),
-    onSuccess: () => {
+    onSuccess: (_, { notesCount, isOutlined }) => {
       void qc.invalidateQueries({ queryKey: materialKeys.all });
-      void celebrate("complete");
+      void celebrate(completeAction(notesCount, isOutlined));
     },
   });
 
@@ -286,8 +294,14 @@ export function ListReadingMaterialsPage() {
               if (!completeId || !dateStr) {
                 return;
               }
+              const completed = stats.find((ms) => ms.material.material_id === completeId);
               completeMut.mutate(
-                { materialId: completeId, completedAt: dateStr, isOutlined: withOutline },
+                {
+                  materialId: completeId,
+                  completedAt: dateStr,
+                  isOutlined: withOutline,
+                  notesCount: completed?.notes_count ?? 0,
+                },
                 {
                   onSuccess: () => {
                     dialogRef.current?.close();

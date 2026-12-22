@@ -40,6 +40,19 @@ describe("ErrorBoundary", () => {
     expect(screen.queryByText("page content")).toBeNull();
   });
 
+  it("shows the given fallback instead of the message of a page", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    render(
+      <ErrorBoundary resetKey="/a" fallback={<p>no numbers</p>}>
+        <Broken isBroken />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByText("no numbers")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("shows the next page after navigation", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { rerender } = render(

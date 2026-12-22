@@ -2,9 +2,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { overview } from "../motivation/testData";
 import { Toaster, ToasterProvider, useToast } from "../motion/Toaster";
+import { systemKeys } from "../system/queries";
+import { stubApi } from "../test/api";
 import { AppShell } from "./AppShell";
 
 function SavePage() {
@@ -16,9 +19,9 @@ function SavePage() {
   );
 }
 
-function renderShell() {
+function renderShell(queryClient = new QueryClient()) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <ToasterProvider>
         <MemoryRouter initialEntries={["/notes"]}>
           <Routes>
@@ -34,7 +37,11 @@ function renderShell() {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("AppShell", () => {
   test("restarts the entrance of the main region when the path changes", async () => {
@@ -59,5 +66,23 @@ describe("AppShell", () => {
 
     expect(await screen.findByText("add page")).toBeTruthy();
     expect(region?.textContent).toContain("Log saved");
+  });
+
+  test("a strip that fails to render leaves the page and the navigation", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stubApi({});
+    const queryClient = new QueryClient();
+    // The overview of a server older than this build.
+    const { repeat_streak: _, ...older } = overview();
+    queryClient.setQueryData(systemKeys.overview, older);
+
+    renderShell(queryClient);
+
+    expect(screen.getByRole("complementary", { name: "Today" }).textContent).toBe(
+      "Today's numbers could not be loaded.",
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Add" }));
+    expect(await screen.findByText("add page")).toBeTruthy();
   });
 });

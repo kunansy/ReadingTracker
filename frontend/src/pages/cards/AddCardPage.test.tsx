@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SearchNotesItem } from "../../api/schema";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
+import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { AddCardPage } from "./AddCardPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -58,10 +59,12 @@ const ROUTES: Record<string, Reply> = {
 function renderPage(routes: Record<string, Reply> = {}, url = "/cards/add") {
   const fetchMock = stubApi({ ...ROUTES, ...routes });
   renderAt(
-    <Routes>
-      <Route path="/cards/add" element={<AddCardPage />} />
-      <Route path="/cards" element={<p>Cards page</p>} />
-    </Routes>,
+    withToaster(
+      <Routes>
+        <Route path="/cards/add" element={<AddCardPage />} />
+        <Route path="/cards" element={<p>Cards page</p>} />
+      </Routes>,
+    ),
     url,
   );
   return fetchMock;
@@ -157,6 +160,16 @@ describe("AddCardPage form", () => {
     expect(await Promise.all(sentCards(fetchMock))).toEqual([
       { material_id: MATERIAL_ID, note_id: NOTE_ID, question: "What is it?", answer: "A note" },
     ]);
+  });
+
+  it("reports the card and stores what it has earned", async () => {
+    const fetchMock = renderPage({ [ADD_CARD]: { status: 201, body: { card_id: NOTE_ID } } });
+    await chooseFirstNote();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await waitFor(() => expect(requestsTo(fetchMock, AWARD_PATH)).toHaveLength(1));
+    expect(toastLines()).toEqual(["Card added."]);
   });
 
   it("sends no answer when the answer is left empty", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { describeEffect } from "./describeEffect";
+import { completeAction, describeEffect } from "./describeEffect";
 import { overview } from "./testData";
 
 describe("describeEffect", () => {
@@ -174,6 +174,7 @@ describe("describeEffect", () => {
 
   test.each([
     ["complete", "Material completed.", true],
+    ["complete-to-outline", "Material completed.", true],
     ["outline", "Outline done.", true],
     ["start", "Material started.", false],
     ["card", "Card added.", false],
@@ -181,5 +182,23 @@ describe("describeEffect", () => {
     ["note-update", "Note updated.", false],
   ] as const)("%s reports «%s»", (action, message, isBig) => {
     expect(describeEffect(action, overview(), overview())).toMatchObject({ message, isBig });
+  });
+
+  test("only a material still to be outlined points at its outline", () => {
+    expect(describeEffect("complete", overview(), overview()).detail).toBeNull();
+    expect(describeEffect("complete-to-outline", overview(), overview()).detail).toBe(
+      "Its notes are one step away from an outline.",
+    );
+  });
+});
+
+describe("completeAction", () => {
+  test.each([
+    [3, false, "complete-to-outline"],
+    [3, true, "complete"],
+    [0, false, "complete"],
+    [0, true, "complete"],
+  ] as const)("%i notes, outlined: %s", (notesCount, isOutlined, action) => {
+    expect(completeAction(notesCount, isOutlined)).toBe(action);
   });
 });

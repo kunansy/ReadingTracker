@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { MaterialStatistics } from "../../api/schema";
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
-import { renderAt, stubApi, type Reply } from "../../test/api";
+import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
+import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { CompletedMaterialPage } from "./CompletedMaterialPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -44,11 +45,17 @@ const STATISTICS: MaterialStatistics = {
 };
 
 function renderPage(materialId: string, reply: Reply) {
-  const fetchMock = stubApi({ [`/api/v1/materials/completed/${materialId}`]: reply });
+  const fetchMock = stubApi({
+    [`/api/v1/materials/completed/${materialId}`]: reply,
+    [`POST /api/v1/materials/${materialId}/outline`]: { status: 204 },
+  });
   renderAt(
     <ContextMenuProvider>
       <Routes>
-        <Route path="/materials/completed/:materialId" element={<CompletedMaterialPage />} />
+        <Route
+          path="/materials/completed/:materialId"
+          element={withToaster(<CompletedMaterialPage />)}
+        />
       </Routes>
     </ContextMenuProvider>,
     `/materials/completed/${materialId}`,
@@ -72,6 +79,15 @@ describe("CompletedMaterialPage", () => {
     expect(screen.getByText("Total duration: 1 months, 10 days")).toBeTruthy();
     expect(screen.getByText("Notes count: 12")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Outline" })).toBeTruthy();
+  });
+
+  it("reports the outline and stores what it has earned", async () => {
+    const fetchMock = renderPage(MATERIAL_ID, { body: { statistics: STATISTICS } });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Outline" }));
+
+    await waitFor(() => expect(requestsTo(fetchMock, AWARD_PATH)).toHaveLength(1));
+    expect(toastLines()).toEqual(["Outline done."]);
   });
 
   it("does not offer to outline an outlined material", async () => {

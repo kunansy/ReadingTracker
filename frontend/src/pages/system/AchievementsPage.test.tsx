@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { GetAchievementsResponse } from "../../api/schema";
 import { achievements, ladder } from "../../motivation/testData";
-import { renderAt, stubApi } from "../../test/api";
+import { renderAt, type Reply, stubApi } from "../../test/api";
+import { AWARD_PATH } from "../../test/toaster";
 import { AchievementsPage } from "./AchievementsPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -65,8 +66,8 @@ const STATE: GetAchievementsResponse = achievements({
   ],
 });
 
-function renderPage(reply: { status?: number; body?: unknown } = { body: STATE }) {
-  stubApi({ [PATH]: reply });
+function renderPage(reply: Reply = { body: STATE }, award: Reply = reply) {
+  stubApi({ [PATH]: reply, [`POST ${AWARD_PATH}`]: award });
   renderAt(<AchievementsPage />, "/system/achievements");
 }
 
@@ -173,5 +174,42 @@ describe("AchievementsPage", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Could not load the achievements");
+  });
+
+  test("shows what the award has just stored", async () => {
+    const awarded = achievements({
+      ladders: [
+        ladder({
+          kind: "outlines_total",
+          value: 1,
+          level: 1,
+          last_threshold: 1,
+          last_earned_at: "2026-12-22",
+          next_threshold: 5,
+        }),
+      ],
+    });
+    renderPage({ body: STATE }, { body: awarded });
+
+    expect(await screen.findByText("1 outline written")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("a failed award is reported next to the stored achievements", async () => {
+    renderPage({ body: STATE }, { status: 500, body: { detail: "insert failed" } });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The achievements could not be updated: insert failed",
+    );
+    expect(await screen.findByText("69,000 pages read")).toBeTruthy();
+  });
+
+  test("a reader who may not store achievements is not told about it", async () => {
+    renderPage({ body: STATE }, { status: 403, body: { detail: "read only" } });
+
+    await screen.findByText("69,000 pages read");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

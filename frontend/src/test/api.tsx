@@ -15,28 +15,26 @@ class NoopResizeObserver {
   disconnect(): void {}
 }
 
-type Route = Reply | ((request: Request) => Reply);
+type Route = Reply | ((request: Request) => Reply | Promise<Reply>);
 
 /**
  * Stubs `fetch` with replies keyed by `"METHOD /path"`, or by the path for a GET.
  * A request without a route is answered with 500, so a test cannot pass on a missing stub.
  */
 export function stubApi(routes: Record<string, Route>) {
-  const fetchMock = vi.fn((request: Request) => {
+  const fetchMock = vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname;
     const route = routes[`${request.method} ${path}`] ?? routes[path];
     const { status = 200, body }: Reply =
       route === undefined
         ? { status: 500, body: { detail: `No stub for ${request.method} ${path}` } }
         : typeof route === "function"
-          ? route(request)
+          ? await route(request)
           : route;
-    return Promise.resolve(
-      new Response(body === undefined ? null : JSON.stringify(body), {
-        status,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
+    return new Response(body === undefined ? null : JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
   });
   vi.stubGlobal("fetch", fetchMock);
   // jsdom has none, and the pages observe their own height.

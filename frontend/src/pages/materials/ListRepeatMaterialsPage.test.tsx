@@ -7,6 +7,7 @@ import type { ListRepeatingQueueResponse, RepeatingQueueItem } from "../../api/s
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
 import { overview } from "../../motivation/testData";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
+import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { ListRepeatMaterialsPage } from "./ListRepeatMaterialsPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -17,7 +18,6 @@ vi.mock("../../api/client", async (importOriginal) => {
 const MATERIAL_ID = "11111111-1111-4111-8111-111111111111";
 const QUEUE_PATH = "/api/v1/materials/repeat";
 const OVERVIEW_PATH = "/api/v1/system/analytics/overview";
-const AWARD_PATH = "/api/v1/system/achievements/award";
 const REPEAT = `POST /api/v1/materials/${MATERIAL_ID}/repeat`;
 
 function item(fields: Partial<RepeatingQueueItem> = {}): RepeatingQueueItem {
@@ -47,7 +47,7 @@ function renderPage(routes: Record<string, Reply>, url = "/materials/repeat") {
   renderAt(
     <ContextMenuProvider>
       <Routes>
-        <Route path="/materials/repeat" element={<ListRepeatMaterialsPage />} />
+        <Route path="/materials/repeat" element={withToaster(<ListRepeatMaterialsPage />)} />
         <Route path="/notes" element={<p>Notes page</p>} />
       </Routes>
     </ContextMenuProvider>,
@@ -111,7 +111,7 @@ describe("ListRepeatMaterialsPage", () => {
     expect(requestsTo(fetchMock, `/api/v1/materials/${MATERIAL_ID}/repeat`)).toHaveLength(1);
   });
 
-  it("stores what the repeat has earned", async () => {
+  it("reports the repeat and stores what it has earned", async () => {
     const fetchMock = renderPage({ [QUEUE_PATH]: { body: queue() }, [REPEAT]: { status: 204 } });
     await screen.findByText("Is outlined: Yes");
 
@@ -120,6 +120,7 @@ describe("ListRepeatMaterialsPage", () => {
     await waitFor(() => {
       expect(requestsTo(fetchMock, AWARD_PATH)).toHaveLength(1);
     });
+    expect(toastLines()).toEqual(["Repeat counted."]);
   });
 
   it("says how many materials have waited over a month", async () => {

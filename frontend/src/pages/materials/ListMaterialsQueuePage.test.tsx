@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
+import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { ListMaterialsQueuePage } from "./ListMaterialsQueuePage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -89,7 +90,7 @@ function renderPage() {
       <ContextMenuProvider>
         <MemoryRouter initialEntries={["/materials/queue?order=asc"]}>
           <Routes>
-            <Route path="/materials/queue" element={<ListMaterialsQueuePage />} />
+            <Route path="/materials/queue" element={withToaster(<ListMaterialsQueuePage />)} />
             <Route path="/materials/update" element={<ReturnPathProbe />} />
             <Route path="*" element={null} />
           </Routes>
@@ -144,6 +145,19 @@ describe("ListMaterialsQueuePage", () => {
         .filter((path) => path.endsWith("/start"));
       expect(started).toEqual([`/api/v1/materials/${FIRST_ID}/start`]);
     });
+  });
+
+  it("reports the start and stores what it has earned", async () => {
+    const fetchMock = stubFetch();
+    renderPage();
+    await screen.findByText(/Second/);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Start" })[0]!);
+    fireEvent.click(document.querySelector<HTMLButtonElement>("#start-material-confirm")!);
+
+    await waitFor(() => expect(toastLines()).toEqual(["Material started."]));
+    const paths = fetchMock.mock.calls.map(([request]) => new URL(request.url).pathname);
+    expect(paths.filter((path) => path === AWARD_PATH)).toHaveLength(1);
   });
 
   it("shows a start failure inside the dialog and not in a browser alert", async () => {

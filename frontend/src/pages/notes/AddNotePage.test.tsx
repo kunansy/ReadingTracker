@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,6 +10,8 @@ import {
   renderPage,
   stubGetRoutes,
 } from "../../test/tagInput";
+import { requestsTo, stubApi } from "../../test/api";
+import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { AddNotePage } from "./AddNotePage";
 import { unlabelledFields } from "../../test/labels";
 
@@ -25,11 +27,13 @@ vi.mock("../../api/client", async (importOriginal) => {
   };
 });
 
+const MATERIAL_ID = "11111111-1111-1111-1111-111111111111";
+
 beforeEach(() => {
   localStorage.clear();
   stubGetRoutes({
     "/api/v1/notes/tags": { tags: [] },
-    "/api/v1/materials/titles": { items: { "11111111-1111-1111-1111-111111111111": "Title" } },
+    "/api/v1/materials/titles": { items: { [MATERIAL_ID]: "Title" } },
   });
 });
 
@@ -39,6 +43,22 @@ afterEach(() => {
 });
 
 describe("AddNotePage form", () => {
+  it("reports the note and stores what it has earned", async () => {
+    const fetchMock = stubApi({
+      "/api/v1/notes/tags": { body: { tags: [] } },
+      "/api/v1/materials/titles": { body: { items: { [MATERIAL_ID]: "Title" } } },
+      "POST /api/v1/notes/add": { status: 201, body: { note_id: MATERIAL_ID } },
+    });
+    renderPage(withToaster(<AddNotePage />), `/notes/add?material_id=${MATERIAL_ID}`);
+    const content = await screen.findByLabelText("Content");
+    fireEvent.change(content, { target: { value: "A thought" } });
+
+    fireEvent.submit(content.closest("form")!);
+
+    await waitFor(() => expect(requestsTo(fetchMock, AWARD_PATH)).toHaveLength(1));
+    expect(toastLines()).toEqual(["Note saved."]);
+  });
+
   it("names every form field", async () => {
     renderPage(<AddNotePage />, "/notes/add");
     await screen.findByPlaceholderText("Enter tags");
