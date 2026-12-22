@@ -44,6 +44,13 @@ function estimate(materialId: string, title: string) {
 
 const QUEUE_PATH = "/api/v1/materials/queue";
 
+type QueuePageBody = {
+  next_token: string | null;
+  total_count: number;
+  mean: Record<string, number>;
+  estimates: object[];
+};
+
 const QUEUE_PAGE = {
   next_token: null,
   total_count: 2,
@@ -51,10 +58,10 @@ const QUEUE_PAGE = {
   estimates: [estimate(FIRST_ID, "First"), estimate(SECOND_ID, "Second")],
 };
 
-function json(body: unknown): Promise<Response> {
+function json(body: unknown, status = 200): Promise<Response> {
   return Promise.resolve(
     new Response(JSON.stringify(body), {
-      status: 200,
+      status,
       headers: { "Content-Type": "application/json" },
     }),
   );
@@ -62,14 +69,14 @@ function json(body: unknown): Promise<Response> {
 
 function stubFetch(
   startStatus = 204,
-  queuePage: object | ((query: URLSearchParams) => object) = QUEUE_PAGE,
+  queuePage: QueuePageBody | ((query: URLSearchParams) => Promise<Response>) = QUEUE_PAGE,
   tagsStatus = 200,
 ) {
   const fetchMock = vi.fn((request: Request) => {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === QUEUE_PATH) {
-      return json(typeof queuePage === "function" ? queuePage(url.searchParams) : queuePage);
+      return typeof queuePage === "function" ? queuePage(url.searchParams) : json(queuePage);
     }
     if (path === "/api/v1/materials/tags") {
       if (tagsStatus !== 200) {
@@ -334,14 +341,66 @@ describe("ListMaterialsQueuePage search", () => {
   });
 
   it("keeps the form while the queue loads after the search is erased", async () => {
-    stubFetch(204, (query) => (query.has("author") ? EMPTY_PAGE : QUEUE_PAGE));
+    let respond: (response: Promise<Response>) => void = () => {};
+    const fullQueue = new Promise<Response>((resolve) => {
+      respond = resolve;
+    });
+    const fetchMock = stubFetch(204, (query) =>
+      query.has("author") ? json(EMPTY_PAGE) : fullQueue,
+    );
     renderPage("?author=Nobody");
     await screen.findByText(/No materials found/);
+    const author = screen.getByLabelText("Author");
 
-    fireEvent.change(screen.getByLabelText("Author"), { target: { value: "" } });
+    fireEvent.change(author, { target: { value: "" } });
+    await waitFor(() => expect(queueQueries(fetchMock).at(-1)?.has("author")).toBe(false));
+
+    expect(screen.getByLabelText("Author")).toBe(author);
+    expect(screen.queryByRole("link", { name: "Add a material" })).toBeNull();
+
+    respond(json(QUEUE_PAGE));
+    await screen.findByText(/Second/);
+    expect(screen.getByLabelText("Author")).toBe(author);
+  });
+
+  it("returns to the first page when the search changes", async () => {
+    const fetchMock = stubFetch(204, { ...QUEUE_PAGE, next_token: "t" });
+    renderPage("");
+    await screen.findByText(/Second/);
+    fireEvent.click(screen.getAllByRole("button", { name: /Next/ })[0]!);
+    await waitFor(() => expect(queueQueries(fetchMock).at(-1)?.get("next_token")).toBe("t"));
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "rust" } });
+
+    await waitFor(() => expect(queueQueries(fetchMock).at(-1)?.get("title_query")).toBe("rust"));
+    const searches = queueQueries(fetchMock).filter((query) => query.has("title_query"));
+    expect(searches.filter((query) => query.has("next_token"))).toEqual([]);
+  });
+
+  it("keeps the form when the search fails, so it can be corrected", async () => {
+    stubFetch(204, (query) =>
+      query.has("title_query") ? json({ detail: "Too long" }, 422) : json(QUEUE_PAGE),
+    );
+    renderPage("?title_query=long");
+
+    await screen.findByRole("alert");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "" } });
 
     await screen.findByText(/Second/);
-    expect(screen.getByLabelText<HTMLInputElement>("Author").value).toBe("");
+  });
+
+  it("drops the material type when its text is erased", async () => {
+    const fetchMock = stubFetch();
+    renderPage("?material_type=book");
+    await screen.findByText(/Second/);
+    expect(queueQueries(fetchMock).at(-1)?.get("material_type")).toBe("book");
+
+    const materialType = screen.getByLabelText("Material type");
+    fireEvent.focus(materialType);
+    fireEvent.change(materialType, { target: { value: "bo" } });
+    fireEvent.change(materialType, { target: { value: "" } });
+
+    await waitFor(() => expect(queueQueries(fetchMock).at(-1)?.has("material_type")).toBe(false));
   });
 
   it("lists the queue when the suggestions fail to load", async () => {

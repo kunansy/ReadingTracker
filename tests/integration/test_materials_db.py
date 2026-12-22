@@ -909,6 +909,7 @@ async def test_authors_are_split_distinct_and_sorted_without_case(clock):
     await h.queued(clock, authors="Knuth")
     await h.queued(clock, authors="Кнут, Грэхем,Knuth")
     await h.queued(clock, authors="bobuk ,  Грэхем")
+    await h.queued(clock, authors="Knuth, , ")
 
     assert await db.get_authors() == ["bobuk", "Knuth", "Грэхем", "Кнут"]
 
@@ -972,6 +973,27 @@ async def test_queue_page_search(clock, search, expected):
 
     assert [material.material_id for material in page.items] == [ids[name] for name in expected]
     assert page.total_count == len(expected)
+
+
+async def test_queue_search_ignores_the_words_in_a_title_of_another_author(clock):
+    similar = await h.queued(clock, title="Памяти павших", authors="Кандель")
+    await h.queued(clock, title="памяьт", authors="Дойдж")
+
+    page = await db.queue_page(title_query="памяьт", author="Кандель", params=PageParams())
+
+    assert [material.material_id for material in page.items] == [similar]
+
+
+async def test_completed_search_ignores_the_words_in_a_title_of_another_author(clock):
+    period = {"started": helpers.day(-20), "finished": helpers.day(-9)}
+    similar = await h.completed(clock, title="Памяти павших", authors="Кандель", **period)
+    await h.completed(clock, title="памяьт", authors="Дойдж", **period)
+
+    page = await db.completed_statistics_page(
+        title_query="памяьт", author="Кандель", params=PageParams()
+    )
+
+    assert [stat.material.material_id for stat in page.items] == [similar]
 
 
 async def test_title_search_prefers_the_titles_with_the_words_to_the_similar_ones(clock):
