@@ -1,3 +1,4 @@
+import type { GetOverviewResponse } from "../../src/api/schema";
 import { mockUuid } from "./mockApi";
 
 const TODAY = "2026-12-19";
@@ -142,7 +143,7 @@ const OUTLINE_SHARE = {
   ],
 };
 
-export const OVERVIEW = {
+export const OVERVIEW: GetOverviewResponse = {
   today: TODAY,
   pages_today: 42,
   notes_today: 0,

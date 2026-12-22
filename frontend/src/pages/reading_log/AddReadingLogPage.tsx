@@ -16,7 +16,7 @@ import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
 import { READING_LOG_COUNT_MIN } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
-import { logEffect } from "../../motivation/pageHints";
+import { logHint } from "../../motivation/pageHints";
 import { useOverview } from "../../system/queries";
 
 interface HintButtonProps {
@@ -138,7 +138,7 @@ export function AddReadingLogPage() {
     return <p className="error">{hasError.message || "Failed to load data"}</p>;
   }
 
-  const effect = overviewQ.data ? logEffect(overviewQ.data) : null;
+  const effect = overviewQ.data ? logHint(overviewQ.data) : null;
 
   return (
     <>

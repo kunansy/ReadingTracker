@@ -4,6 +4,10 @@ import { ApiError, isNotImplemented } from "../api/client";
 import { systemKeys } from "../system/queries";
 import { authKeys, isUnauthorized } from "./queries";
 
+/** The `meta` key of a mutation that changes none of the numbers of the day. */
+export const KEEPS_OVERVIEW = "keepsOverview";
+export const keepsOverview = { [KEEPS_OVERVIEW]: true } as const;
+
 const MAX_RETRIES = 3;
 const STALE_TIME_MS = 30_000;
 const SERVER_ERROR = 500;
@@ -29,8 +33,10 @@ export function createQueryClient(): QueryClient {
     mutationCache: new MutationCache({
       onError: endSessionOnUnauthorized,
       // Any change may move the numbers of the day, which every page shows.
-      onSuccess: () => {
-        void queryClient.invalidateQueries({ queryKey: systemKeys.overview });
+      onSuccess: (_data, _variables, _context, mutation) => {
+        if (mutation.meta?.[KEEPS_OVERVIEW] !== true) {
+          void queryClient.invalidateQueries({ queryKey: systemKeys.overview });
+        }
       },
     }),
     defaultOptions: {

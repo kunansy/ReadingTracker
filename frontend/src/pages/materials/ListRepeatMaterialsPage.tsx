@@ -103,7 +103,8 @@ export function ListRepeatMaterialsPage() {
     ];
   };
 
-  const headline = repeatHeadline(overviewQ.data?.repeat_due ?? 0);
+  // The count is of the whole queue: over a filtered list with no rows it would point nowhere.
+  const headline = rows.length > 0 ? repeatHeadline(overviewQ.data?.repeat_due ?? 0) : null;
 
   return (
     <>
@@ -189,7 +190,7 @@ export function ListRepeatMaterialsPage() {
                     repeatMut.mutate(repeat.material_id);
                   }}
                 >
-                  <button type="submit" className="submit-button">
+                  <button type="submit" className="submit-button" disabled={repeatMut.isPending}>
                     Repeat
                   </button>
                 </form>

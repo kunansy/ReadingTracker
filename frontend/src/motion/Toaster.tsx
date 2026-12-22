@@ -36,10 +36,13 @@ interface Toast {
 
 interface ToastActions {
   showToast: (options: ToastOptions) => void;
+  /** Keeps the toasts on the screen while something covers them, a modal dialog for one. */
+  holdToasts: (isHeld: boolean) => void;
 }
 
 interface ToastList {
   toasts: readonly Toast[];
+  isHeld: boolean;
   dismiss: (id: number) => void;
   env: ToasterEnvironment;
 }
@@ -50,9 +53,13 @@ const browserEnvironment: ToasterEnvironment = {
 };
 
 // Without a provider a toast is dropped: a page rendered on its own, as in a test, still works.
-const ToastActionsContext = createContext<ToastActions>({ showToast: () => undefined });
+const ToastActionsContext = createContext<ToastActions>({
+  showToast: () => undefined,
+  holdToasts: () => undefined,
+});
 const ToastListContext = createContext<ToastList>({
   toasts: [],
+  isHeld: false,
   dismiss: () => undefined,
   env: browserEnvironment,
 });
@@ -64,6 +71,7 @@ interface ToasterProviderProps {
 
 export function ToasterProvider({ children, env = browserEnvironment }: ToasterProviderProps) {
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
+  const [isHeld, setIsHeld] = useState(false);
   const nextId = useRef(1);
 
   const showToast = useCallback(
@@ -80,8 +88,8 @@ export function ToasterProvider({ children, env = browserEnvironment }: ToasterP
     setToasts((shown) => shown.filter((toast) => toast.id !== id));
   }, []);
 
-  const actions = useMemo(() => ({ showToast }), [showToast]);
-  const list = useMemo(() => ({ toasts, dismiss, env }), [toasts, dismiss, env]);
+  const actions = useMemo(() => ({ showToast, holdToasts: setIsHeld }), [showToast]);
+  const list = useMemo(() => ({ toasts, isHeld, dismiss, env }), [toasts, isHeld, dismiss, env]);
 
   return (
     <ToastActionsContext.Provider value={actions}>
@@ -90,27 +98,41 @@ export function ToasterProvider({ children, env = browserEnvironment }: ToasterP
   );
 }
 
-/** `showToast` keeps its identity, so it is safe in effect and callback dependencies. */
+/** The actions keep their identity, so they are safe in effect and callback dependencies. */
 export function useToast(): ToastActions {
   return useContext(ToastActionsContext);
 }
 
 interface ToastItemProps {
   toast: Toast;
+  isHeld: boolean;
   onDismiss: (id: number) => void;
   env: ToasterEnvironment;
 }
 
-function ToastItem({ toast, onDismiss, env }: ToastItemProps) {
+function ToastItem({ toast, isHeld, onDismiss, env }: ToastItemProps) {
   const { id, durationMs } = toast;
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  // A toast being read stays: its time starts again once the reader has left it.
+  const isPaused = isHeld || isHovered || isFocused;
 
   useEffect(() => {
+    if (isPaused) {
+      return undefined;
+    }
     const handle = env.setTimer(() => onDismiss(id), durationMs);
     return () => env.clearTimer(handle);
-  }, [id, durationMs, onDismiss, env]);
+  }, [id, durationMs, isPaused, onDismiss, env]);
 
   return (
-    <div className={`toast toast--${toast.tone} motion-rise-in`}>
+    <div
+      className={`toast toast--${toast.tone} motion-rise-in`}
+      onPointerEnter={() => setIsHovered(true)}
+      onPointerLeave={() => setIsHovered(false)}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => setIsFocused(false)}
+    >
       <div className="toast__text">
         <p className="toast__message">{toast.message}</p>
         {toast.detail ? <p className="toast__detail">{toast.detail}</p> : null}
@@ -134,12 +156,12 @@ function ToastItem({ toast, onDismiss, env }: ToastItemProps) {
 
 /** The live region that shows the toasts; render it once per screen, inside a `ToasterProvider`. */
 export function Toaster() {
-  const { toasts, dismiss, env } = useContext(ToastListContext);
+  const { toasts, isHeld, dismiss, env } = useContext(ToastListContext);
 
   return (
     <div className="toaster" role="status" aria-live="polite" aria-atomic="false">
       {toasts.map((toast) => (
-        <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} env={env} />
+        <ToastItem key={toast.id} toast={toast} isHeld={isHeld} onDismiss={dismiss} env={env} />
       ))}
     </div>
   );

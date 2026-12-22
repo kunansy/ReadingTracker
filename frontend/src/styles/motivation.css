@@ -107,8 +107,8 @@
         flex-wrap: wrap;
         row-gap: 0;
         padding-block: var(--space-xs);
-        /* Two rows: the ring, then the step. */
-        min-height: calc(2.25rem + var(--tap-min) + 2 * var(--space-xs));
+        /* Two rows: the ring, then the step; the border is inside the box. */
+        min-height: calc(2.25rem + var(--tap-min) + 2 * var(--space-xs) + 1px);
     }
     /* Flames and counts say enough on a phone; the names stay for screen readers. */
     .motivation__streak .motivation__name,
@@ -148,7 +148,7 @@
     background-color: var(--color-backdrop);
 }
 .achievement-dialog[open] {
-    animation: rise-in var(--duration-normal, 300ms) var(--ease-out-expo, ease-out);
+    animation: rise-in var(--duration-normal) var(--ease-out-expo);
 }
 .achievement-dialog__badge {
     margin: 0;
@@ -212,7 +212,7 @@
     font-weight: 600;
 }
 .page-hint--lead {
-    max-width: var(--content-max, 60rem);
+    max-width: 60rem;
     margin: var(--space-md) auto;
     font-size: var(--text-md);
 }

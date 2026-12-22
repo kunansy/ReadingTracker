@@ -35,6 +35,10 @@ const COOL_HUE = { from: 200, spread: 50, saturation: 70 };
 const COOL_SHARE = 0.25;
 const EASING = "cubic-bezier(0, .9, .57, 1)";
 
+export function viewportCenter(): BurstOrigin {
+  return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+}
+
 export function particleCount(motion: MotionPreference, intensity: BurstIntensity): number {
   return PARTICLE_COUNTS[motion][intensity];
 }

@@ -1,3 +1,5 @@
+import { progressRatio } from "./progressRatio";
+
 const DEFAULT_SIZE_PX = 44;
 const ROOT_FONT_PX = 16;
 const VIEW_BOX = 36;
@@ -13,13 +15,6 @@ interface ProgressRingProps {
   label: string;
   /** The diameter in CSS pixels at a 16px root; it scales with the root font size. */
   size?: number;
-}
-
-export function progressRatio(value: number, max: number): number {
-  if (max <= 0 || Number.isNaN(value) || Number.isNaN(max)) {
-    return 0;
-  }
-  return Math.min(Math.max(value / max, 0), 1);
 }
 
 export function ProgressRing({ value, max, label, size = DEFAULT_SIZE_PX }: ProgressRingProps) {

@@ -15,18 +15,6 @@
     }
 }
 
-@keyframes pulse {
-    0%,
-    100% {
-        opacity: 1;
-        transform: scale(1);
-    }
-    50% {
-        opacity: 0.7;
-        transform: scale(1.06);
-    }
-}
-
 /* No end frame: the element lands on its own style, so no transform outlives the animation. */
 @keyframes rise-in {
     from {
@@ -62,10 +50,6 @@
 
 .motion-pop {
     animation: pop var(--duration-normal) var(--ease-spring);
-}
-
-.motion-pulse {
-    animation: pulse var(--duration-slow) ease-in-out 2;
 }
 
 /* The delay stops growing after --stagger-cap items, so a long list never waits for its tail. */
@@ -211,7 +195,6 @@ main[data-page-enter="b"] {
 
 @media (prefers-reduced-motion: reduce) {
     .motion-pop,
-    .motion-pulse,
     .motion-rise-in,
     main[data-page-enter],
     :root[data-motion="playful"] .streak-flame--lit {

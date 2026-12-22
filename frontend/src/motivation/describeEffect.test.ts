@@ -70,6 +70,17 @@ describe("describeEffect", () => {
       });
     });
 
+    test("after an overview of the day before counts the pages of today from zero", () => {
+      const before = overview({ today: "2026-12-18", pages_today: 45 });
+      const after = overview({ today: "2026-12-19", pages_today: 40 });
+
+      expect(describeEffect("log", before, after)).toEqual({
+        message: "+40 pages.",
+        detail: "Daily goal reached.",
+        isBig: true,
+      });
+    });
+
     test("that reached the goal is big", () => {
       const before = overview({ pages_today: 35 });
       const after = overview({ pages_today: 40 });

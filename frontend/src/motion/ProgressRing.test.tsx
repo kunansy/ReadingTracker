@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { ProgressRing, progressRatio } from "./ProgressRing";
+import { ProgressRing } from "./ProgressRing";
 
 afterEach(cleanup);
 
@@ -18,20 +18,6 @@ function filledShare(): number {
   const length = Number(arc().getAttribute("stroke-dasharray"));
   return 1 - Number(arc().getAttribute("stroke-dashoffset")) / length;
 }
-
-describe("progressRatio", () => {
-  test.each([
-    [35, 40, 0.875],
-    [0, 40, 0],
-    [-5, 40, 0],
-    [80, 40, 1],
-    [10, 0, 0],
-    [10, -3, 0],
-    [Number.NaN, 40, 0],
-  ])("%d of %d is %d", (value, max, expected) => {
-    expect(progressRatio(value, max)).toBe(expected);
-  });
-});
 
 describe("ProgressRing", () => {
   test("is an image named by the caller", () => {

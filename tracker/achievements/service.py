@@ -16,7 +16,7 @@ from tracker.system import (
 )
 
 
-ONE_DAY = dt.timedelta(days=1)
+ONE_DAY = analytics.ONE_DAY
 
 
 @dataclass(frozen=True)
@@ -303,8 +303,10 @@ def calculate_earned(activity: Activity, *, today: dt.date) -> list[Earned]:
     return earned
 
 
-def _key(achievement: Earned | db.Achievement) -> tuple[str, int, dt.date | None]:
-    return str(achievement.kind), achievement.threshold, achievement.period
+def _key(
+    achievement: Earned | db.Achievement,
+) -> tuple[AchievementKind, int, dt.date | None]:
+    return achievement.kind, achievement.threshold, achievement.period
 
 
 def find_new(
@@ -318,16 +320,21 @@ def find_new(
     The first award fills the table from the history: what it finds in the days before
     today is stored as seen. Later, a day before today is a backdated action of the
     reader and is announced. A record day is announced once: the records it keeps
-    beating are stored as seen.
+    beating are stored as seen. So is a backdated record below the stored best.
     """
     stored = list(stored)
     stored_keys = {_key(achievement) for achievement in stored}
     is_backfill = not stored_keys
-    record_days = {
-        (str(achievement.kind), achievement.earned_at)
-        for achievement in stored
-        if achievement.kind in RECORDS
-    }
+    record_days: set[tuple[AchievementKind, dt.date]] = set()
+    best_records: dict[AchievementKind, int] = {}
+    for record in stored:
+        if record.kind not in RECORDS:
+            continue
+        record_days.add((record.kind, record.earned_at))
+        best_records[record.kind] = max(
+            best_records.get(record.kind, 0),
+            record.threshold,
+        )
     new = []
     for achievement in earned:
         if _key(achievement) in stored_keys:
@@ -335,9 +342,11 @@ def find_new(
         seen_at = None
         if is_backfill and achievement.earned_at < now.date():
             seen_at = now
-        record_day = (str(achievement.kind), achievement.earned_at)
-        if achievement.kind in RECORDS and record_day in record_days:
-            seen_at = now
+        if achievement.kind in RECORDS:
+            record_day = (achievement.kind, achievement.earned_at)
+            is_below_best = achievement.threshold <= best_records.get(achievement.kind, 0)
+            if record_day in record_days or is_below_best:
+                seen_at = now
         new.append(
             db.NewAchievement(
                 kind=achievement.kind,
@@ -418,7 +427,7 @@ def build_state(
     *,
     today: dt.date,
 ) -> Achievements:
-    by_kind: dict[str, list[db.Achievement]] = {}
+    by_kind: dict[AchievementKind, list[db.Achievement]] = {}
     for achievement in stored:
         by_kind.setdefault(achievement.kind, []).append(achievement)
 
@@ -478,10 +487,6 @@ def build_state(
     return Achievements(ladders=ladders, periods=periods, unseen=unseen)
 
 
-def _until(by_day: Mapping[dt.date, int], today: dt.date) -> dict[dt.date, int]:
-    return {day: amount for day, amount in by_day.items() if day <= today}
-
-
 async def _read_activity(*, today: dt.date) -> Activity:
     async with asyncio.TaskGroup() as tg:
         pages = tg.create_task(system_db.get_pages_by_day())
@@ -497,33 +502,37 @@ async def _read_activity(*, today: dt.date) -> Activity:
         )
 
     return Activity(
-        pages=_until(pages.result(), today),
-        notes=_until(notes.result(), today),
-        repeats=_until(repeats.result(), today),
-        completed=_until(completed.result(), today),
-        outlined=_until(outlined.result(), today),
+        pages=analytics.until(pages.result(), today=today),
+        notes=analytics.until(notes.result(), today=today),
+        repeats=analytics.until(repeats.result(), today=today),
+        completed=analytics.until(completed.result(), today=today),
+        outlined=analytics.until(outlined.result(), today=today),
     )
 
 
-async def get_achievements(*, today: dt.date) -> Achievements:
+async def _read_activity_and_stored(
+    *,
+    today: dt.date,
+) -> tuple[Activity, list[db.Achievement]]:
     async with asyncio.TaskGroup() as tg:
         activity = tg.create_task(_read_activity(today=today))
         stored = tg.create_task(db.list_achievements())
 
-    return build_state(activity.result(), stored.result(), today=today)
+    return activity.result(), stored.result()
+
+
+async def get_achievements(*, today: dt.date) -> Achievements:
+    activity, stored = await _read_activity_and_stored(today=today)
+    return build_state(activity, stored, today=today)
 
 
 async def award(*, now: dt.datetime) -> Achievements:
     """Store the achievements earned by now and report all of them."""
     today = now.date()
-    async with asyncio.TaskGroup() as tg:
-        activity_task = tg.create_task(_read_activity(today=today))
-        stored_task = tg.create_task(db.list_achievements())
-    activity = activity_task.result()
+    activity, stored = await _read_activity_and_stored(today=today)
 
     earned = calculate_earned(activity, today=today)
-    new = find_new(earned, stored_task.result(), now=now)
-    stored = stored_task.result()
+    new = find_new(earned, stored, now=now)
     if new:
         # Read again even when nothing was inserted: a concurrent award has stored them.
         await db.insert_achievements(new)

@@ -10,6 +10,9 @@ from tracker.common.schemas import CustomBaseModel
 from tracker.models import enums, models
 
 
+UNIQUE_CONSTRAINT = "uix_achievements_kind_threshold_period"
+
+
 class Achievement(CustomBaseModel):
     achievement_id: UUID
     kind: enums.AchievementKind
@@ -31,6 +34,8 @@ async def list_achievements() -> list[Achievement]:
     stmt = sa.select(models.Achievements).order_by(
         models.Achievements.c.earned_at,
         models.Achievements.c.threshold,
+        models.Achievements.c.kind,
+        models.Achievements.c.achievement_id,
     )
 
     async with database.session() as ses:
@@ -47,7 +52,11 @@ async def insert_achievements(achievements: Sequence[NewAchievement]) -> int:
 
     values = [achievement.model_dump() for achievement in achievements]
     # Fewer rows than values is expected: a concurrent award stores the same achievements.
-    stmt = insert(models.Achievements).values(values).on_conflict_do_nothing()
+    stmt = (
+        insert(models.Achievements)
+        .values(values)
+        .on_conflict_do_nothing(constraint=UNIQUE_CONSTRAINT)
+    )
 
     # At REPEATABLE READ a row committed by a concurrent award is a serialization error
     # instead of a skipped conflict.

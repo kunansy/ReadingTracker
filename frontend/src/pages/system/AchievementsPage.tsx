@@ -114,7 +114,7 @@ export function AchievementsPage() {
   if (query.isLoading) {
     return <p role="status">Loading the achievements…</p>;
   }
-  if (query.error) {
+  if (query.error && !query.data) {
     return (
       <p className="error" role="alert">
         Could not load the achievements: {query.error.message}

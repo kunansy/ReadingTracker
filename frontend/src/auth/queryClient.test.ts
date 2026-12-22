@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/client";
 import { systemKeys } from "../system/queries";
-import { createQueryClient } from "./queryClient";
+import { createQueryClient, keepsOverview } from "./queryClient";
 
 function shouldRetry(failureCount: number, error: Error): boolean {
   const retry = createQueryClient().getDefaultOptions().queries?.retry;
@@ -41,6 +41,18 @@ describe("the numbers of the day", () => {
       .execute(undefined);
 
     expect(queryClient.getQueryState(systemKeys.overview)?.isInvalidated).toBe(true);
+  });
+
+  it("stay fresh after a change that does not move them", async () => {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(systemKeys.overview, { pages_today: 1 });
+
+    await queryClient
+      .getMutationCache()
+      .build(queryClient, { mutationFn: () => Promise.resolve(null), meta: keepsOverview })
+      .execute(undefined);
+
+    expect(queryClient.getQueryState(systemKeys.overview)?.isInvalidated).toBe(false);
   });
 
   it("stay fresh after a failed change", async () => {

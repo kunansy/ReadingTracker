@@ -15,6 +15,7 @@ import { sanitizeTagInput, toTag } from "../../tags";
 import { materialParser } from "../../materials/parser";
 import { LINK_MAX_LENGTH, MATERIAL_PAGES_MIN } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
+import { keepsOverview } from "../../auth/queryClient";
 
 const PARSE_ENDPOINTS = {
   habr: "/api/v1/materials/parse/habr",
@@ -37,6 +38,7 @@ export function AddMaterialPage() {
 
   const celebrate = useCelebration();
   const parseMut = useMutation({
+    meta: keepsOverview,
     mutationFn: async (url: string) => {
       const parser = materialParser(url);
       if (parser === null) {

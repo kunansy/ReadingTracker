@@ -296,7 +296,7 @@ def _pace_window(by_day: Mapping[dt.date, int], *, last_day: dt.date) -> list[in
     return [by_day.get(last_day - ONE_DAY * shift, 0) for shift in range(window_days)]
 
 
-def _until(by_day: Mapping[dt.date, int], *, today: dt.date) -> dict[dt.date, int]:
+def until(by_day: Mapping[dt.date, int], *, today: dt.date) -> dict[dt.date, int]:
     """Drop the days after `today`: a session dated ahead is not done yet."""
     return {day: amount for day, amount in by_day.items() if day <= today}
 
@@ -370,9 +370,9 @@ async def get_overview(*, today: dt.date) -> Overview:
         outline_ready_task = tg.create_task(db.count_outline_ready())
         repeat_due_task = tg.create_task(materials_db.count_repeating_queue())
         remaining_task = tg.create_task(db.list_reading_remaining())
-    pages = _until(pages_task.result(), today=today)
-    notes = _until(notes_task.result(), today=today)
-    repeats = _until(repeats_task.result(), today=today)
+    pages = until(pages_task.result(), today=today)
+    notes = until(notes_task.result(), today=today)
+    repeats = until(repeats_task.result(), today=today)
     week_ago = today - ONE_DAY * WEEK_DAYS
 
     pages_today = pages.get(today, 0)

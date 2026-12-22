@@ -10,7 +10,7 @@
     border-radius: inherit;
     background-color: var(--color-accent);
     transform-origin: left center;
-    transition: transform var(--duration-slow, 600ms) var(--ease-out-expo, ease-out);
+    transition: transform var(--duration-slow) var(--ease-out-expo);
 }
 .progress-bar--complete .progress-bar__fill {
     background-color: var(--chart-highlight);

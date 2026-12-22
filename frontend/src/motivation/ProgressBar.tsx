@@ -1,3 +1,5 @@
+import { progressRatio } from "../motion/progressRatio";
+
 interface ProgressBarProps {
   value: number;
   max: number;
@@ -6,13 +8,6 @@ interface ProgressBarProps {
   /** What the value reads as, e.g. "12 of 20 notes". */
   valueText: string;
   isComplete?: boolean;
-}
-
-export function progressRatio(value: number, max: number): number {
-  if (max <= 0 || !Number.isFinite(value)) {
-    return 0;
-  }
-  return Math.min(1, Math.max(0, value / max));
 }
 
 export function ProgressBar({

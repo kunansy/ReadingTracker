@@ -2,22 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { ProgressBar, progressRatio } from "./ProgressBar";
-
-describe("progressRatio", () => {
-  test.each([
-    [0, 10, 0],
-    [5, 10, 0.5],
-    [10, 10, 1],
-    [15, 10, 1],
-    [-5, 10, 0],
-    [5, 0, 0],
-    [5, -1, 0],
-    [Number.NaN, 10, 0],
-  ])("%d of %d is %d", (value, max, ratio) => {
-    expect(progressRatio(value, max)).toBe(ratio);
-  });
-});
+import { ProgressBar } from "./ProgressBar";
 
 describe("ProgressBar", () => {
   afterEach(cleanup);
