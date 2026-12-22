@@ -51,10 +51,26 @@ _GET_NOTE = Reply("GET", f"/api/v1/notes/{NOTE_ID}", {"note": NOTE})
 
 SAMPLES: dict[str, Sample] = {
     "list_material_titles": Sample({"scope": "reading"}),
-    "list_queue": Sample({"start_date": "2026-12-01", **_PAGE}),
+    "list_queue": Sample(
+        {
+            "start_date": "2026-12-01",
+            "material_type": "book",
+            "tags": ["a", "b"],
+            "title_query": "title",
+            "author": "author",
+            **_PAGE,
+        },
+    ),
     "list_reading": Sample(_PAGE),
     "list_completed": Sample(
-        {"material_type": "book", "is_outlined": True, "tags": ["a", "b"], **_PAGE},
+        {
+            "material_type": "book",
+            "is_outlined": True,
+            "tags": ["a", "b"],
+            "title_query": "title",
+            "author": "author",
+            **_PAGE,
+        },
     ),
     "list_repeat_queue": Sample({"only_outlined": True, **_PAGE}),
     "get_material": Sample({"material_id": MATERIAL_ID}, (_GET_MATERIAL,)),

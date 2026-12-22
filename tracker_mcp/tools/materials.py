@@ -14,11 +14,13 @@ from tracker_mcp.tools.params import (
     OVERWRITING,
     READ_ONLY,
     READ_ONLY_OPEN_WORLD,
+    Author,
     MaterialType,
     NextToken,
     Order,
     PageSize,
     Tags,
+    TitleQuery,
     ToolRegistry,
     page_params,
     tags_query,
@@ -66,6 +68,10 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     async def list_queue(
         *,
         start_date: dt.date | None = None,
+        material_type: MaterialType | None = None,
+        tags: Tags | None = None,
+        title_query: TitleQuery = None,
+        author: Author = None,
         page_size: PageSize = DEFAULT_PAGE_SIZE,
         next_token: NextToken = None,
         order: Order = None,
@@ -74,11 +80,18 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
 
         Every item carries the estimated start and completion dates, counted from
         start_date (today when omitted) with the mean reading speed per material type.
+        With material_type, tags, title_query or author the queue is searched instead:
+        the dates are null and start_date is ignored. A material must carry every
+        given tag to match.
         """
         return await api.get(
             "/materials/queue",
             params={
                 "start_date": start_date.isoformat() if start_date else None,
+                "material_type": material_type,
+                "tags_query": tags_query(tags),
+                "title_query": title_query,
+                "author": author,
                 **page_params(page_size=page_size, next_token=next_token, order=order),
             },
         )
@@ -106,6 +119,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         material_type: MaterialType | None = None,
         is_outlined: bool | None = None,
         tags: Tags | None = None,
+        title_query: TitleQuery = None,
+        author: Author = None,
         page_size: PageSize = DEFAULT_PAGE_SIZE,
         next_token: NextToken = None,
         order: Order = None,
@@ -120,6 +135,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
                 "material_type": material_type,
                 "is_outlined": is_outlined,
                 "tags_query": tags_query(tags),
+                "title_query": title_query,
+                "author": author,
                 **page_params(page_size=page_size, next_token=next_token, order=order),
             },
         )

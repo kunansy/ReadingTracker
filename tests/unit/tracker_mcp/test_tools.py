@@ -169,13 +169,41 @@ async def test_list_material_titles_defaults_to_all(tracker, api):
             {"start_date": "2026-12-01"},
             {"start_date": "2026-12-01"},
         ),
+        (
+            "list_queue",
+            "/api/v1/materials/queue",
+            {
+                "material_type": "lecture",
+                "tags": ["a", "b"],
+                "title_query": "память мозг",
+                "author": "Кандель",
+            },
+            {
+                "material_type": "lecture",
+                "tags_query": "a b",
+                "title_query": "память мозг",
+                "author": "Кандель",
+            },
+        ),
         ("list_reading", "/api/v1/materials/reading", {}, {}),
         ("list_completed", "/api/v1/materials/completed", {}, {}),
         (
             "list_completed",
             "/api/v1/materials/completed",
-            {"material_type": "book", "is_outlined": False, "tags": ["a", "b"]},
-            {"material_type": "book", "is_outlined": "false", "tags_query": "a b"},
+            {
+                "material_type": "book",
+                "is_outlined": False,
+                "tags": ["a", "b"],
+                "title_query": "память",
+                "author": "Кандель",
+            },
+            {
+                "material_type": "book",
+                "is_outlined": "false",
+                "tags_query": "a b",
+                "title_query": "память",
+                "author": "Кандель",
+            },
         ),
         (
             "list_repeat_queue",
