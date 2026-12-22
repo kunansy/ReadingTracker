@@ -234,9 +234,6 @@ def _overview(**fields) -> analytics.Overview:
         "repeat_due": 0,
         "pages_last_7_days": 0,
         "pages_previous_7_days": 0,
-        "notes_last_7_days": 0,
-        "notes_previous_7_days": 0,
-        "best_pages_month": None,
         "closest_material": None,
     }
     return analytics.Overview(**empty | fields)
@@ -262,15 +259,12 @@ async def test_overview(client, analytics_layer):
         repeat_due=6,
         pages_last_7_days=60,
         pages_previous_7_days=45,
-        notes_last_7_days=2,
-        notes_previous_7_days=1,
-        best_pages_month=analytics.MonthAmount(
-            month=datetime.date(2024, 1, 1), amount=90
-        ),
-        closest_material=system_db.ReadingRemaining(
+        closest_material=analytics.ClosestMaterial(
             material_id=uuid.UUID("018e0000-0000-7000-8000-000000000001"),
             title="Near",
+            material_type=enums.MaterialTypesEnum.lecture,
             remaining_pages=12,
+            remaining_days=1,
         ),
     )
 
@@ -298,13 +292,12 @@ async def test_overview(client, analytics_layer):
         "repeat_due": 6,
         "pages_last_7_days": 60,
         "pages_previous_7_days": 45,
-        "notes_last_7_days": 2,
-        "notes_previous_7_days": 1,
-        "best_pages_month": {"month": "2024-01-01", "amount": 90},
         "closest_material": {
             "material_id": "018e0000-0000-7000-8000-000000000001",
             "title": "Near",
+            "material_type": "lecture",
             "remaining_pages": 12,
+            "remaining_days": 1,
         },
     }
     analytics_layer["analytics.get_overview"].assert_awaited_once_with(

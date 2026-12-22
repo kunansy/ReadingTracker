@@ -410,15 +410,14 @@ def _period_state(
         for achievement in stored
         if achievement.period == period
     }
-    return PeriodState(
-        kind=kind,
-        period=period,
-        value=_sum_since(by_day, period),
-        thresholds=[
-            PeriodThreshold(threshold=threshold, earned_at=earned_at.get(threshold))
-            for threshold in thresholds
-        ],
-    )
+    states = []
+    for threshold in thresholds:
+        threshold_earned_at = earned_at.get(threshold)
+        states.append(
+            PeriodThreshold(threshold=threshold, earned_at=threshold_earned_at),
+        )
+    value = _sum_since(by_day, period)
+    return PeriodState(kind=kind, period=period, value=value, thresholds=states)
 
 
 def build_state(
@@ -489,24 +488,29 @@ def build_state(
 
 async def _read_activity(*, today: dt.date) -> Activity:
     async with asyncio.TaskGroup() as tg:
-        pages = tg.create_task(system_db.get_pages_by_day())
-        notes = tg.create_task(system_db.get_notes_by_day())
-        repeats = tg.create_task(
+        pages_task = tg.create_task(system_db.get_pages_by_day())
+        notes_task = tg.create_task(system_db.get_notes_by_day())
+        repeats_task = tg.create_task(
             system_db.get_repeated_materials_by_day(from_date=None, to_date=None),
         )
-        completed = tg.create_task(
+        completed_task = tg.create_task(
             system_db.get_completed_materials_by_day(from_date=None, to_date=None),
         )
-        outlined = tg.create_task(
+        outlined_task = tg.create_task(
             system_db.get_outlined_materials_by_day(from_date=None, to_date=None),
         )
 
+    pages = analytics.until(pages_task.result(), today=today)
+    notes = analytics.until(notes_task.result(), today=today)
+    repeats = analytics.until(repeats_task.result(), today=today)
+    completed = analytics.until(completed_task.result(), today=today)
+    outlined = analytics.until(outlined_task.result(), today=today)
     return Activity(
-        pages=analytics.until(pages.result(), today=today),
-        notes=analytics.until(notes.result(), today=today),
-        repeats=analytics.until(repeats.result(), today=today),
-        completed=analytics.until(completed.result(), today=today),
-        outlined=analytics.until(outlined.result(), today=today),
+        pages=pages,
+        notes=notes,
+        repeats=repeats,
+        completed=completed,
+        outlined=outlined,
     )
 
 

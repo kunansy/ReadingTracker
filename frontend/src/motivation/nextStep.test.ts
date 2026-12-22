@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import type { ClosestMaterial } from "../api/schema";
 import { EVENING_HOUR, nearestMilestone, nextStep, notesStep } from "./nextStep";
 import { achievements, ladder, overview } from "./testData";
 
@@ -63,7 +64,13 @@ describe("nextStep", () => {
     test("comes before a material close to its end", () => {
       const both = overview({
         notes_streak: { current: 2, longest: 9 },
-        closest_material: { material_id: "m-1", title: "Dune", remaining_pages: 3 },
+        closest_material: {
+          material_id: "m-1",
+          title: "Dune",
+          material_type: "book",
+          remaining_pages: 3,
+          remaining_days: 1,
+        },
       });
 
       expect(nextStep(both, undefined, EVENING).tone).toBe("risk");
@@ -71,7 +78,13 @@ describe("nextStep", () => {
   });
 
   describe("a material close to its end", () => {
-    const material = { material_id: "m-1", title: "Dune", remaining_pages: 12 };
+    const material: ClosestMaterial = {
+      material_id: "m-1",
+      title: "Dune",
+      material_type: "book",
+      remaining_pages: 12,
+      remaining_days: 1,
+    };
 
     test("is worth finishing when a usual day covers it", () => {
       expect(nextStep(overview({ closest_material: material }), undefined, MORNING)).toEqual({
@@ -81,34 +94,24 @@ describe("nextStep", () => {
       });
     });
 
-    test("the pages of the goal are the limit, inclusive", () => {
-      const atLimit = overview({ closest_material: { ...material, remaining_pages: 40 } });
-      const beyond = overview({ closest_material: { ...material, remaining_pages: 41 } });
+    test("is not named when it takes more than a day", () => {
+      const beyond = overview({ closest_material: { ...material, remaining_days: 2 } });
 
-      expect(nextStep(atLimit, undefined, MORNING).tone).toBe("goal");
       expect(nextStep(beyond, undefined, MORNING).tone).toBe("start");
     });
 
-    test("without a goal yet, 30 pages are the limit", () => {
-      const noGoal = { pages_goal: 0 };
-      const atLimit = overview({
-        ...noGoal,
-        closest_material: { ...material, remaining_pages: 30 },
-      });
-      const beyond = overview({
-        ...noGoal,
-        closest_material: { ...material, remaining_pages: 31 },
-      });
+    test.each([
+      ["book", 1, "1 page"],
+      ["article", 8, "8 pages"],
+      ["lecture", 45, "45 minutes"],
+      ["lecture", 1, "1 minute"],
+      ["course", 3, "3 lectures"],
+      ["course", 1, "1 lecture"],
+    ] as const)("a %s with %i left names %s", (type, amount, left) => {
+      const closest = { ...material, material_type: type, remaining_pages: amount };
 
-      expect(nextStep(atLimit, undefined, MORNING).tone).toBe("goal");
-      expect(nextStep(beyond, undefined, MORNING).tone).toBe("start");
-    });
-
-    test("one page is singular", () => {
-      const last = overview({ closest_material: { ...material, remaining_pages: 1 } });
-
-      expect(nextStep(last, undefined, MORNING).text).toBe(
-        "1 page left in «Dune»: finish it today.",
+      expect(nextStep(overview({ closest_material: closest }), undefined, MORNING).text).toBe(
+        `${left} left in «Dune»: finish it today.`,
       );
     });
   });

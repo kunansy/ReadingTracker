@@ -180,7 +180,9 @@ class MonthRecord(CustomBaseModel):
 class ClosestMaterial(CustomBaseModel):
     material_id: UUID
     title: str
+    material_type: enums.MaterialTypesEnum
     remaining_pages: PositiveInt
+    remaining_days: PositiveInt
 
 
 class GetOverviewResponse(CustomBaseModel):
@@ -204,9 +206,6 @@ class GetOverviewResponse(CustomBaseModel):
     repeat_due: NonNegativeInt
     pages_last_7_days: NonNegativeInt
     pages_previous_7_days: NonNegativeInt
-    notes_last_7_days: NonNegativeInt
-    notes_previous_7_days: NonNegativeInt
-    best_pages_month: MonthRecord | None
     closest_material: ClosestMaterial | None
 
 

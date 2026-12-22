@@ -3,16 +3,19 @@
 import asyncio
 import calendar
 import datetime as dt
+import math
 import statistics
 from collections.abc import Collection, Coroutine, Iterator, Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Protocol
+from uuid import UUID
 
-from pydantic import NonNegativeInt, computed_field, model_validator
+from pydantic import NonNegativeInt, PositiveInt, computed_field, model_validator
 
 from tracker.common import database
 from tracker.common.schemas import CustomBaseModel
 from tracker.materials import db as materials_db
+from tracker.models import enums
 from tracker.reading_log import db as logs_db
 from tracker.system import db
 
@@ -222,6 +225,14 @@ class Streak(CustomBaseModel):
     longest: NonNegativeInt
 
 
+class ClosestMaterial(CustomBaseModel):
+    material_id: UUID
+    title: str
+    material_type: enums.MaterialTypesEnum
+    remaining_pages: PositiveInt
+    remaining_days: PositiveInt
+
+
 class Overview(CustomBaseModel):
     today: dt.date
     pages_today: NonNegativeInt
@@ -243,10 +254,7 @@ class Overview(CustomBaseModel):
     repeat_due: NonNegativeInt
     pages_last_7_days: NonNegativeInt
     pages_previous_7_days: NonNegativeInt
-    notes_last_7_days: NonNegativeInt
-    notes_previous_7_days: NonNegativeInt
-    best_pages_month: MonthAmount | None
-    closest_material: db.ReadingRemaining | None
+    closest_material: ClosestMaterial | None
 
 
 def calculate_streak(active: Collection[dt.date], *, today: dt.date) -> Streak:
@@ -350,14 +358,34 @@ def sum_week(by_day: Mapping[dt.date, int], *, last_day: dt.date) -> int:
     return sum(by_day.get(last_day - ONE_DAY * shift, 0) for shift in range(WEEK_DAYS))
 
 
+def _days_left(material: db.ReadingRemaining, *, means: enums.MEANS) -> Decimal:
+    # A type without a pace yet goes by one page, minute or lecture a day.
+    mean = means.get(material.material_type) or Decimal(1)
+    return material.remaining_pages / mean
+
+
 def find_closest_material(
     materials: Collection[db.ReadingRemaining],
-) -> db.ReadingRemaining | None:
-    """Find the material with the fewest pages left, the first of equal ones."""
+    *,
+    means: enums.MEANS,
+) -> ClosestMaterial | None:
+    """Find the material with the fewest days left, the first of equal ones.
+
+    The amounts are not compared: they are pages, minutes or lectures.
+    """
     unfinished = [material for material in materials if material.remaining_pages > 0]
     if not unfinished:
         return None
-    return min(unfinished, key=lambda material: material.remaining_pages)
+
+    closest = min(unfinished, key=lambda material: _days_left(material, means=means))
+    remaining_days = math.ceil(_days_left(closest, means=means))
+    return ClosestMaterial(
+        material_id=closest.material_id,
+        title=closest.title,
+        material_type=closest.material_type,
+        remaining_pages=closest.remaining_pages,
+        remaining_days=remaining_days,
+    )
 
 
 async def get_overview(*, today: dt.date) -> Overview:
@@ -370,6 +398,7 @@ async def get_overview(*, today: dt.date) -> Overview:
         outline_ready_task = tg.create_task(db.count_outline_ready())
         repeat_due_task = tg.create_task(materials_db.count_repeating_queue())
         remaining_task = tg.create_task(db.list_reading_remaining())
+        means_task = tg.create_task(materials_db.get_means())
     pages = until(pages_task.result(), today=today)
     notes = until(notes_task.result(), today=today)
     repeats = until(repeats_task.result(), today=today)
@@ -386,6 +415,15 @@ async def get_overview(*, today: dt.date) -> Overview:
     total_pages = sum(pages.values())
     total_notes = sum(notes.values())
     active_days = len(pages)
+    pages_goal = calculate_pages_goal(pages, today=today)
+    repeat_streak = calculate_streak(repeats.keys(), today=today)
+    repeats_today = repeats.get(today, 0)
+    pages_last_7_days = sum_week(pages, last_day=today)
+    pages_previous_7_days = sum_week(pages, last_day=week_ago)
+    closest_material = find_closest_material(
+        remaining_task.result(),
+        means=means_task.result(),
+    )
 
     return Overview(
         today=today,
@@ -401,15 +439,12 @@ async def get_overview(*, today: dt.date) -> Overview:
         total_pages=total_pages,
         total_notes=total_notes,
         active_days=active_days,
-        pages_goal=calculate_pages_goal(pages, today=today),
+        pages_goal=pages_goal,
         notes_goal=NOTES_GOAL,
-        repeat_streak=calculate_streak(repeats.keys(), today=today),
-        repeats_today=repeats.get(today, 0),
+        repeat_streak=repeat_streak,
+        repeats_today=repeats_today,
         repeat_due=repeat_due_task.result(),
-        pages_last_7_days=sum_week(pages, last_day=today),
-        pages_previous_7_days=sum_week(pages, last_day=week_ago),
-        notes_last_7_days=sum_week(notes, last_day=today),
-        notes_previous_7_days=sum_week(notes, last_day=week_ago),
-        best_pages_month=best_month(pages),
-        closest_material=find_closest_material(remaining_task.result()),
+        pages_last_7_days=pages_last_7_days,
+        pages_previous_7_days=pages_previous_7_days,
+        closest_material=closest_material,
     )

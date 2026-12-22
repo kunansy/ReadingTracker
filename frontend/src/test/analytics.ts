@@ -30,13 +30,12 @@ export const OVERVIEW: GetOverviewResponse = {
   repeat_due: 3,
   pages_last_7_days: 260,
   pages_previous_7_days: 200,
-  notes_last_7_days: 1,
-  notes_previous_7_days: 2,
-  best_pages_month: { month: "2024-10-01", amount: 2140 },
   closest_material: {
     material_id: "018e0000-0000-7000-8000-000000000001",
     title: "Designing Data-Intensive Applications",
+    material_type: "book",
     remaining_pages: 12,
+    remaining_days: 1,
   },
 };
 

@@ -197,6 +197,7 @@ SCHEMA_SOURCES = [
     (schemas.GetKnowledgeGrowthResponse, db.KnowledgeGrowth),
     (schemas.Streak, analytics.Streak),
     (schemas.MonthRecord, analytics.MonthAmount),
+    (schemas.ClosestMaterial, analytics.ClosestMaterial),
     (schemas.TrendDay, analytics.TrendDay),
     (schemas.GetOverviewResponse, analytics.Overview),
 ]

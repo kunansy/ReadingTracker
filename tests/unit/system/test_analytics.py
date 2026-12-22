@@ -1,11 +1,13 @@
 import datetime
 import uuid
+from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
 from tracker.common import database
 from tracker.materials import db as materials_db
+from tracker.models.enums import MaterialTypesEnum
 from tracker.system import analytics, db
 
 
@@ -13,6 +15,11 @@ D = datetime.date
 TODAY = D(2024, 3, 15)
 MATERIAL_ID = uuid.UUID("018e0000-0000-7000-8000-000000000001")
 OTHER_ID = uuid.UUID("018e0000-0000-7000-8000-000000000002")
+MEANS = {
+    MaterialTypesEnum.book: Decimal("20.00"),
+    MaterialTypesEnum.lecture: Decimal("60.00"),
+    MaterialTypesEnum.course: Decimal("1.50"),
+}
 
 
 def _days(*days: int) -> list[datetime.date]:
@@ -268,33 +275,98 @@ class TestSumWeek:
 
 
 class TestFindClosestMaterial:
-    def _remaining(self, material_id, pages):
+    def _remaining(self, material_id, amount, material_type=MaterialTypesEnum.book):
         return db.ReadingRemaining(
-            material_id=material_id, title="Title", remaining_pages=pages
+            material_id=material_id,
+            title="Title",
+            material_type=material_type,
+            remaining_pages=amount,
         )
 
     def test_nothing_being_read(self):
-        assert analytics.find_closest_material([]) is None
+        assert analytics.find_closest_material([], means=MEANS) is None
 
     def test_fewest_pages_left_wins(self):
-        near = self._remaining(OTHER_ID, 5)
+        far = self._remaining(MATERIAL_ID, 45)
+        near = self._remaining(OTHER_ID, 25)
 
-        found = analytics.find_closest_material([self._remaining(MATERIAL_ID, 9), near])
+        found = analytics.find_closest_material([far, near], means=MEANS)
 
-        assert found == near
+        assert found == analytics.ClosestMaterial(
+            material_id=OTHER_ID,
+            title="Title",
+            material_type=MaterialTypesEnum.book,
+            remaining_pages=25,
+            remaining_days=2,
+        )
+
+    @pytest.mark.parametrize(
+        ("near_type", "near_amount", "far_type", "far_amount"),
+        [
+            (MaterialTypesEnum.book, 20, MaterialTypesEnum.course, 3),
+            (MaterialTypesEnum.lecture, 60, MaterialTypesEnum.book, 25),
+        ],
+        ids=["book-before-course", "lecture-before-book"],
+    )
+    def test_days_left_are_compared_and_not_the_amounts(
+        self, near_type, near_amount, far_type, far_amount
+    ):
+        near = self._remaining(MATERIAL_ID, near_amount, near_type)
+        far = self._remaining(OTHER_ID, far_amount, far_type)
+
+        found = analytics.find_closest_material([far, near], means=MEANS)
+
+        assert found is not None
+        assert found.material_id == MATERIAL_ID
+        assert found.material_type == near_type
+        assert found.remaining_days == 1
 
     def test_first_of_equal_ones_wins(self):
         first = self._remaining(MATERIAL_ID, 5)
 
-        found = analytics.find_closest_material([first, self._remaining(OTHER_ID, 5)])
+        found = analytics.find_closest_material(
+            [first, self._remaining(OTHER_ID, 5)], means=MEANS
+        )
 
-        assert found == first
+        assert found is not None
+        assert found.material_id == MATERIAL_ID
+
+    @pytest.mark.parametrize(
+        ("amount", "days"),
+        [(1, 1), (20, 1), (21, 2)],
+        ids=["part-of-a-day", "whole-day", "over-a-day"],
+    )
+    def test_a_started_day_counts_as_a_whole(self, amount, days):
+        found = analytics.find_closest_material(
+            [self._remaining(MATERIAL_ID, amount)], means=MEANS
+        )
+
+        assert found is not None
+        assert found.remaining_days == days
+
+    def test_a_type_never_read_goes_by_one_a_day(self):
+        found = analytics.find_closest_material(
+            [self._remaining(MATERIAL_ID, 3)], means={}
+        )
+
+        assert found is not None
+        assert found.remaining_days == 3
+
+    def test_a_type_with_only_empty_records_goes_by_one_a_day(self):
+        means = {MaterialTypesEnum.book: Decimal(0)}
+
+        found = analytics.find_closest_material(
+            [self._remaining(MATERIAL_ID, 3)], means=means
+        )
+
+        assert found is not None
+        assert found.remaining_days == 3
 
     @pytest.mark.parametrize("pages", [0, -3], ids=["all-read", "over-read"])
     def test_materials_read_to_the_end_are_skipped(self, pages):
-        assert (
-            analytics.find_closest_material([self._remaining(MATERIAL_ID, pages)]) is None
-        )
+        remaining = [self._remaining(MATERIAL_ID, pages)]
+
+        assert analytics.find_closest_material(remaining, means=MEANS) is None
 
 
 @pytest.fixture
@@ -309,6 +381,7 @@ def tracker(mocker):
         outline_ready=0,
         repeat_due=0,
         remaining=(),
+        means=None,
     ):
         results = {
             "get_pages_by_day": pages or {},
@@ -325,6 +398,9 @@ def tracker(mocker):
             materials_db,
             "count_repeating_queue",
             mocker.AsyncMock(return_value=repeat_due),
+        )
+        mocks["get_means"] = mocker.patch.object(
+            materials_db, "get_means", mocker.AsyncMock(return_value=means or {})
         )
         return mocks
 
@@ -358,9 +434,6 @@ class TestGetOverview:
             "repeat_due": 0,
             "pages_last_7_days": 0,
             "pages_previous_7_days": 0,
-            "notes_last_7_days": 0,
-            "notes_previous_7_days": 0,
-            "best_pages_month": None,
             "closest_material": None,
         }
 
@@ -384,14 +457,12 @@ class TestGetOverview:
             D(2024, 3, 9): 8,
             D(2024, 3, 15): 16,
         }
-        tracker(pages=by_day, notes=by_day)
+        tracker(pages=by_day)
 
         overview = await analytics.get_overview(today=TODAY)
 
         assert overview.pages_previous_7_days == 6
         assert overview.pages_last_7_days == 24
-        assert overview.notes_previous_7_days == 6
-        assert overview.notes_last_7_days == 24
 
     async def test_days_before_the_first_session_do_not_dilute_the_pace(self, tracker):
         tracker(pages={D(2024, 3, 13): 30, D(2024, 3, 14): 30, D(2024, 3, 15): 30})
@@ -444,8 +515,18 @@ class TestGetOverview:
         }
         repeats = {D(2024, 3, 14): 2, D(2024, 3, 15): 1}
         remaining = [
-            db.ReadingRemaining(material_id=MATERIAL_ID, title="Far", remaining_pages=90),
-            db.ReadingRemaining(material_id=OTHER_ID, title="Near", remaining_pages=12),
+            db.ReadingRemaining(
+                material_id=MATERIAL_ID,
+                title="Far",
+                material_type=MaterialTypesEnum.book,
+                remaining_pages=90,
+            ),
+            db.ReadingRemaining(
+                material_id=OTHER_ID,
+                title="Near",
+                material_type=MaterialTypesEnum.course,
+                remaining_pages=2,
+            ),
         ]
         tracker(
             pages=pages,
@@ -454,6 +535,7 @@ class TestGetOverview:
             outline_ready=3,
             repeat_due=4,
             remaining=remaining,
+            means=MEANS,
         )
 
         overview = await analytics.get_overview(today=TODAY)
@@ -481,13 +563,12 @@ class TestGetOverview:
             "repeat_due": 4,
             "pages_last_7_days": 60,
             "pages_previous_7_days": 0,
-            "notes_last_7_days": 3,
-            "notes_previous_7_days": 0,
-            "best_pages_month": {"month": D(2023, 12, 1), "amount": 100},
             "closest_material": {
                 "material_id": OTHER_ID,
                 "title": "Near",
-                "remaining_pages": 12,
+                "material_type": "course",
+                "remaining_pages": 2,
+                "remaining_days": 2,
             },
         }
 

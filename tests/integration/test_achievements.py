@@ -8,7 +8,7 @@ from tests.integration import factories, helpers
 from tracker.achievements import db, service
 from tracker.common import database
 from tracker.materials import db as materials_db
-from tracker.models import models
+from tracker.models import enums, models
 from tracker.models.enums import AchievementKind as K
 from tracker.system import (
     analytics,
@@ -271,17 +271,20 @@ async def test_remaining_pages_of_the_materials_being_read():
     read = await factories.start_material(title="Read", pages=100)
     await factories.insert_log(material_id=read, count=30, date=helpers.day(-1))
     await factories.insert_log(material_id=read, count=25, date=TODAY)
-    untouched = await factories.start_material(title="Untouched", pages=40)
+    untouched = await factories.start_material(
+        title="Untouched", pages=40, material_type=enums.MaterialTypesEnum.lecture
+    )
     await factories.insert_material(title="Queued")
     await factories.complete_material(title="Completed")
 
     remaining = await system_db.list_reading_remaining()
 
     assert [
-        (item.material_id, item.title, item.remaining_pages) for item in remaining
+        (item.material_id, item.title, item.material_type, item.remaining_pages)
+        for item in remaining
     ] == [
-        (read, "Read", 45),
-        (untouched, "Untouched", 40),
+        (read, "Read", enums.MaterialTypesEnum.book, 45),
+        (untouched, "Untouched", enums.MaterialTypesEnum.lecture, 40),
     ]
 
 
@@ -291,7 +294,7 @@ async def test_closest_material_of_equal_ones_is_the_first_in_the_reading_order(
 
     remaining = await system_db.list_reading_remaining()
 
-    closest = analytics.find_closest_material(remaining)
+    closest = analytics.find_closest_material(remaining, means={})
     assert closest is not None
     assert closest.material_id == first
 

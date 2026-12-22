@@ -207,6 +207,14 @@
             "title": "Material Id",
             "type": "string"
           },
+          "material_type": {
+            "$ref": "#/components/schemas/MaterialTypesEnum"
+          },
+          "remaining_days": {
+            "exclusiveMinimum": 0.0,
+            "title": "Remaining Days",
+            "type": "integer"
+          },
           "remaining_pages": {
             "exclusiveMinimum": 0.0,
             "title": "Remaining Pages",
@@ -220,7 +228,9 @@
         "required": [
           "material_id",
           "title",
-          "remaining_pages"
+          "material_type",
+          "remaining_pages",
+          "remaining_days"
         ],
         "title": "ClosestMaterial",
         "type": "object"
@@ -958,16 +968,6 @@
               }
             ]
           },
-          "best_pages_month": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MonthRecord"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "closest_material": {
             "anyOf": [
               {
@@ -981,16 +981,6 @@
           "notes_goal": {
             "minimum": 0.0,
             "title": "Notes Goal",
-            "type": "integer"
-          },
-          "notes_last_7_days": {
-            "minimum": 0.0,
-            "title": "Notes Last 7 Days",
-            "type": "integer"
-          },
-          "notes_previous_7_days": {
-            "minimum": 0.0,
-            "title": "Notes Previous 7 Days",
             "type": "integer"
           },
           "notes_streak": {
@@ -1094,9 +1084,6 @@
           "repeat_due",
           "pages_last_7_days",
           "pages_previous_7_days",
-          "notes_last_7_days",
-          "notes_previous_7_days",
-          "best_pages_month",
           "closest_material"
         ],
         "title": "GetOverviewResponse",
