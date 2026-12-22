@@ -62,20 +62,19 @@ function findSmallTargets(page: Page): Promise<SmallTarget[]> {
 }
 
 for (const route of APP_ROUTES) {
-  test.describe(route.name, () => {
-    test("has no horizontal scroll", async ({ page }) => {
-      await openRoute(page, route.path);
+  // One load serves all the checks: they only read the page, and loading it is the slow part.
+  test(`${route.name} fits the screen`, async ({ page }, testInfo) => {
+    await openRoute(page, route.path);
 
+    await test.step("has no horizontal scroll", async () => {
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
 
-      expect(overflow).toBeLessThanOrEqual(0);
+      expect.soft(overflow, "horizontal overflow, px").toBeLessThanOrEqual(0);
     });
 
-    test("keeps form controls at a size iOS does not zoom into", async ({ page }) => {
-      await openRoute(page, route.path);
-
+    await test.step("keeps form controls at a size iOS does not zoom into", async () => {
       const sizes = await page.evaluate(() =>
         Array.from(document.querySelectorAll("input:not([type=hidden]), textarea, select"))
           .filter((el) => el.getClientRects().length > 0)
@@ -83,15 +82,14 @@ for (const route of APP_ROUTES) {
       );
 
       for (const size of sizes) {
-        expect(size).toBeGreaterThanOrEqual(MIN_INPUT_FONT_PX);
+        expect.soft(size, "form control font size, px").toBeGreaterThanOrEqual(MIN_INPUT_FONT_PX);
       }
     });
 
-    test("has touch targets of at least 44px", async ({ page }, testInfo) => {
-      test.skip(!testInfo.project.use.hasTouch, "touch projects only");
-      await openRoute(page, route.path);
-
-      expect(await findSmallTargets(page)).toEqual([]);
-    });
+    if (testInfo.project.use.hasTouch) {
+      await test.step("has touch targets of at least 44px", async () => {
+        expect.soft(await findSmallTargets(page), "small touch targets").toEqual([]);
+      });
+    }
   });
 }
