@@ -1,0 +1,98 @@
+import { expect, test, type Page, type Request } from "@playwright/test";
+
+import { mockApi, mockUuid } from "./support/mockApi";
+
+const QUEUE_PATH = "/api/v1/materials/queue";
+const COMPLETED_PATH = "/api/v1/materials/completed";
+
+const FOUND = {
+  estimates: [
+    {
+      material: {
+        material_id: mockUuid("material", 0),
+        title: "SICP",
+        authors: "Harold Abelson, Gerald Jay Sussman",
+        pages: 657,
+        material_type: "book",
+        tags: ["lisp"],
+        link: null,
+        added_at: "2026-01-02T03:04:05Z",
+        is_outlined: false,
+      },
+      will_be_started: null,
+      will_be_completed: null,
+      expected_duration: null,
+    },
+  ],
+  mean: { book: 40 },
+  next_token: null,
+  total_count: 1,
+};
+
+/** Waits for the list request that carries `param`, made by `action`. */
+async function searched(
+  page: Page,
+  pathname: string,
+  param: string,
+  action: () => Promise<void>,
+): Promise<URLSearchParams> {
+  const isSearch = (candidate: Request) => {
+    const url = new URL(candidate.url());
+    return url.pathname === pathname && url.searchParams.has(param);
+  };
+  const [request] = await Promise.all([page.waitForRequest(isSearch), action()]);
+  return new URL(request.url()).searchParams;
+}
+
+test.describe("materials search", () => {
+  test("the queue is searched by title and shows no estimates of the found", async ({ page }) => {
+    await mockApi(page);
+    await page.route(`**${QUEUE_PATH}?*`, (route) =>
+      new URL(route.request().url()).searchParams.has("title_query")
+        ? route.fulfill({ json: FOUND })
+        : route.fallback(),
+    );
+    await page.goto("/materials/queue");
+    await expect(page.getByText(/Will be started/).first()).toBeVisible();
+
+    const query = await searched(page, QUEUE_PATH, "title_query", () =>
+      page.getByLabel("Title").fill("sicp"),
+    );
+
+    expect(query.get("title_query")).toBe("sicp");
+    await expect(page.getByText("Title: «SICP»")).toBeVisible();
+    await expect(page.getByText(/Will be started/)).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(page).toHaveURL(/\/materials\/queue\?title_query=sicp$/);
+  });
+
+  test("the queue restores the search from the URL", async ({ page }) => {
+    await mockApi(page);
+
+    const query = await searched(page, QUEUE_PATH, "author", () =>
+      page.goto("/materials/queue?author=Sussman&tags_query=lisp").then(() => undefined),
+    );
+
+    expect(query.get("author")).toBe("Sussman");
+    expect(query.get("tags_query")).toBe("lisp");
+    await expect(page.getByLabel("Author")).toHaveValue("Sussman");
+    await expect(page.getByRole("button", { name: "Remove lisp" })).toBeVisible();
+  });
+
+  test("the completed materials are searched by title and author", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/materials/completed");
+
+    await page.getByLabel("Title").fill("архитектура");
+    const query = await searched(page, COMPLETED_PATH, "author", () =>
+      page.getByLabel("Author").fill("Мартин"),
+    );
+
+    expect(query.get("author")).toBe("Мартин");
+    expect(query.get("title_query")).toBe("архитектура");
+
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(page).toHaveURL(/title_query=.+&author=/);
+  });
+});
