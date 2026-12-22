@@ -22,9 +22,6 @@ export const QUIET_OVERVIEW: GetOverviewResponse = {
   repeat_due: 0,
   pages_last_7_days: 0,
   pages_previous_7_days: 0,
-  notes_last_7_days: 0,
-  notes_previous_7_days: 0,
-  best_pages_month: null,
   closest_material: null,
 };
 

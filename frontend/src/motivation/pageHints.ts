@@ -2,7 +2,7 @@ import type { GetOverviewResponse } from "../api/schema";
 import { formatNumber, plural } from "../charts/format";
 
 /** `unit` is the plural name of what the material counts: "pages", "lectures". */
-function amountOf(amount: number, unit: string): string {
+export function amountOf(amount: number, unit: string): string {
   if (amount === 1) {
     return `1 ${unit.replace(/s$/, "")}`;
   }

@@ -1029,6 +1029,9 @@ export interface components {
              * Format: uuid
              */
             material_id: string;
+            material_type: components["schemas"]["MaterialTypesEnum"];
+            /** Remaining Days */
+            remaining_days: number;
             /** Remaining Pages */
             remaining_pages: number;
             /** Title */
@@ -1288,14 +1291,9 @@ export interface components {
             /** Active Days */
             active_days: number;
             best_notes_month: components["schemas"]["MonthRecord"] | null;
-            best_pages_month: components["schemas"]["MonthRecord"] | null;
             closest_material: components["schemas"]["ClosestMaterial"] | null;
             /** Notes Goal */
             notes_goal: number;
-            /** Notes Last 7 Days */
-            notes_last_7_days: number;
-            /** Notes Previous 7 Days */
-            notes_previous_7_days: number;
             notes_streak: components["schemas"]["Streak"];
             /** Notes This Month */
             notes_this_month: number;

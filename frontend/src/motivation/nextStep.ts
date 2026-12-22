@@ -6,8 +6,10 @@ import type {
   Streak,
 } from "../api/schema";
 import { formatNumber, plural } from "../charts/format";
+import { itemsLabelLower } from "../materials/format";
 import { achievementLabel } from "./achievementLabels";
 import { isSameMonth } from "./isoDate";
+import { amountOf } from "./pageHints";
 
 export type HintTone = "risk" | "goal" | "compare" | "repeat" | "start";
 
@@ -21,8 +23,6 @@ export interface Hint {
 export const EVENING_HOUR = 18;
 const RECORD_DAYS_AWAY = 2;
 const BEST_MONTH_NOTES_AWAY = 5;
-/** Without a goal yet, a material this close to its end is worth finishing today. */
-const CLOSE_PAGES_WITHOUT_GOAL = 30;
 const MILESTONE_GOAL_DAYS = 2;
 
 const ADD_LOG = "/reading_logs/add";
@@ -97,15 +97,12 @@ function streakAtRisk(overview: GetOverviewResponse): Hint | null {
 
 function closeMaterial(overview: GetOverviewResponse): Hint | null {
   const material = overview.closest_material;
-  if (!material) {
+  if (!material || material.remaining_days > 1) {
     return null;
   }
-  const reach = overview.pages_goal || CLOSE_PAGES_WITHOUT_GOAL;
-  if (material.remaining_pages > reach) {
-    return null;
-  }
+  const left = amountOf(material.remaining_pages, itemsLabelLower(material.material_type));
   return {
-    text: `${plural(material.remaining_pages, "page")} left in «${material.title}»: finish it today.`,
+    text: `${left} left in «${material.title}»: finish it today.`,
     to: `${ADD_LOG}?material_id=${material.material_id}`,
     tone: "goal",
   };

@@ -21,6 +21,7 @@ ONE_DAY = dt.timedelta(days=1)
 class ReadingRemaining(CustomBaseModel):
     material_id: UUID
     title: str
+    material_type: enums.MaterialTypesEnum
     # Negative when more pages are logged than the material has.
     remaining_pages: int
 
@@ -289,6 +290,7 @@ async def list_reading_remaining() -> list[ReadingRemaining]:
         sa.select(
             models.Materials.c.material_id,
             models.Materials.c.title,
+            models.Materials.c.material_type,
             (models.Materials.c.pages - pages_read).label("remaining_pages"),
         )
         .join(

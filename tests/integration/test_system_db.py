@@ -566,9 +566,6 @@ async def test_overview_on_an_empty_database_is_empty():
         repeat_due=0,
         pages_last_7_days=0,
         pages_previous_7_days=0,
-        notes_last_7_days=0,
-        notes_previous_7_days=0,
-        best_pages_month=None,
         closest_material=None,
     )
 
@@ -603,14 +600,13 @@ async def test_overview_folds_the_days_of_reading_and_of_notes():
         repeat_due=0,
         pages_last_7_days=143,
         pages_previous_7_days=0,
-        notes_last_7_days=5,
-        notes_previous_7_days=0,
-        best_pages_month=analytics.MonthAmount(month=D(2024, 3, 1), amount=143),
         # the first material is read past its end, the second has 12 of 100 pages read
-        closest_material=system_db.ReadingRemaining(
+        closest_material=analytics.ClosestMaterial(
             material_id=second_id,
             title="Second",
+            material_type=BOOK,
             remaining_pages=88,
+            remaining_days=3,
         ),
     )
 
