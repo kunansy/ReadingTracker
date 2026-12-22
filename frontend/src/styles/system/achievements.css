@@ -1,0 +1,167 @@
+.progress-bar {
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background-color: var(--chart-grid);
+}
+.progress-bar__fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background-color: var(--color-accent);
+    transform-origin: left center;
+    transition: transform var(--duration-slow, 600ms) var(--ease-out-expo, ease-out);
+}
+.progress-bar--complete .progress-bar__fill {
+    background-color: var(--chart-highlight);
+}
+
+.achievements {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-lg);
+    width: min(100% - 2 * var(--gutter), var(--content-width-wide));
+    margin-inline: auto;
+    padding-block: var(--space-md);
+}
+.achievements__header {
+    margin: 0;
+    font-size: var(--text-2xl);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+.achievements__section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+}
+.achievements__subtitle {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: 700;
+}
+
+.periods,
+.milestones,
+.period__levels {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.periods {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--space-sm);
+}
+.period {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    padding: var(--space-md);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-muted-surface);
+}
+.period p,
+.milestone p {
+    margin: 0;
+}
+/* The muted text token is too faint on the muted surface of a card. */
+.period__title,
+.milestone__title {
+    font-size: var(--text-sm);
+    color: color-mix(in srgb, currentColor 75%, transparent);
+}
+.period .progress-bar,
+.milestone .progress-bar {
+    background-color: color-mix(in srgb, currentColor 18%, transparent);
+}
+.period__progress,
+.milestone__progress,
+.milestone__note {
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+}
+.period__levels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2xs);
+}
+.period__level {
+    padding: 0.125rem 0.625rem;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    color: color-mix(in srgb, currentColor 75%, transparent);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+}
+.period__level--earned {
+    border-color: var(--color-success-border);
+    background-color: var(--color-success-surface);
+    color: var(--color-success-text);
+    font-weight: 700;
+}
+
+/* The totals lead: the first five cards are wider than the streaks and the records below. */
+.milestones {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: var(--space-sm);
+}
+.milestone {
+    grid-column: span 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    padding: var(--space-md);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-muted-surface);
+}
+.milestone:nth-child(-n + 2) {
+    grid-column: span 3;
+    background-color: var(--color-inverse);
+    color: var(--color-on-inverse);
+}
+.milestone:nth-child(-n + 2) .milestone__title {
+    color: inherit;
+    opacity: 0.75;
+}
+.milestone:nth-child(-n + 2) .progress-bar {
+    background-color: color-mix(in srgb, currentColor 25%, transparent);
+}
+.milestone:nth-child(-n + 2) .progress-bar__fill {
+    background-color: var(--color-on-inverse);
+}
+.milestone__level {
+    font-size: var(--text-lg);
+    font-weight: 700;
+    line-height: 1.15;
+}
+.milestone--locked .milestone__level {
+    font-weight: 400;
+    opacity: 0.75;
+}
+.milestone__note {
+    opacity: 0.75;
+}
+.milestone .progress-bar {
+    margin-top: auto;
+}
+
+@media (max-width: 720px) {
+    .periods {
+        grid-template-columns: 1fr 1fr;
+    }
+    .milestones {
+        grid-template-columns: 1fr;
+    }
+    .milestone,
+    .milestone:nth-child(-n + 2) {
+        grid-column: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress-bar__fill {
+        transition: none;
+    }
+}

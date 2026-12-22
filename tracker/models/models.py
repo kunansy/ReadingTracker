@@ -195,6 +195,24 @@ NoteRepeatsHistory = Table(
     Column("repeated_at", DateTime, default=_utc_now),
 )
 
+Achievements = Table(
+    "achievements",
+    metadata,
+    PrimaryKey("achievement_id"),
+    Column("kind", Unicode(64)),
+    Column("threshold", Integer),
+    Column("period", Date, nullable=True, comment="Week or month of a periodic one"),
+    Column("earned_at", Date),
+    Column("seen_at", DateTime, nullable=True),
+    UniqueConstraint(
+        "kind",
+        "threshold",
+        "period",
+        name="uix_achievements_kind_threshold_period",
+        postgresql_nulls_not_distinct=True,
+    ),
+)
+
 Users = Table(
     "users",
     metadata,

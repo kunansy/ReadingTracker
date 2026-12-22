@@ -151,6 +151,7 @@ def test_sort_key_returns_a_new_column_each_time():
 
 def test_metadata_tables():
     assert sorted(models.metadata.tables) == [
+        "achievements",
         "cards",
         "materials",
         "note_repeats_history",
@@ -171,6 +172,7 @@ def test_metadata_tables():
         (models.Repeats, "repeat_id"),
         (models.NoteRepeatsHistory, "repeat_id"),
         (models.Users, "user_id"),
+        (models.Achievements, "achievement_id"),
     ],
     ids=lambda value: getattr(value, "name", value),
 )
@@ -209,6 +211,8 @@ def test_nullable_columns():
         "notes.link_id",
         "notes.title",
         "cards.answer",
+        "achievements.period",
+        "achievements.seen_at",
     }
 
 

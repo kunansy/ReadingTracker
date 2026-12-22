@@ -192,6 +192,7 @@ export function ListCompletedMaterialsPage() {
                 key={ms.material.material_id}
                 stats={ms}
                 position={{ index: pagination.offset + idx + 1, total: q.data?.total_count ?? 0 }}
+                staggerIndex={idx}
               />
             ))
           )}

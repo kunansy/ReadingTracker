@@ -17,6 +17,7 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useDebounce } from "../../lib/debounce";
 import { sanitizeTagsQuery } from "../../tags";
 import { formText } from "../../utils/formText";
+import { staggerStyle } from "../../motion/stagger";
 
 const SEARCH_PAGE_SIZE = 10;
 // A ranking has no next page: its one page is longer.
@@ -104,6 +105,8 @@ function RankBadge({ rank, total }: { rank: number; total: number }) {
 interface FoundNoteProps {
   note: SearchNotesItem;
   position: ReactNode;
+  /** 0-based position in the list; staggers the entrance. */
+  staggerIndex: number;
   pageName: string;
   menuItems: () => MenuItem[];
   onCopyId: () => void;
@@ -113,6 +116,7 @@ interface FoundNoteProps {
 function FoundNote({
   note,
   position,
+  staggerIndex,
   pageName,
   menuItems,
   onCopyId,
@@ -120,7 +124,12 @@ function FoundNote({
 }: FoundNoteProps) {
   const { triggers } = useContextMenu();
   return (
-    <div className="note hover" id={note.note_id} {...triggers(menuItems)}>
+    <div
+      className="note hover motion-rise-in"
+      id={note.note_id}
+      style={staggerStyle(staggerIndex)}
+      {...triggers(menuItems)}
+    >
       <ActionsButton getItems={menuItems} />
       <p className="little-text"> {position} </p>
       <p className="little-text note-id-row hover">
@@ -588,6 +597,7 @@ export function SearchNotesPage() {
               key={note.note_id}
               note={note}
               position={<RankBadge rank={index + 1} total={data.notes.length} />}
+              staggerIndex={index}
               pageName={labelsForMaterialType(materialTypes[note.material_id]).pageName}
               materialTitle={titles[note.material_id] ?? "Without material"}
               menuItems={() => noteMenuItems(note)}
@@ -630,6 +640,7 @@ export function SearchNotesPage() {
                         key={note.note_id}
                         note={note}
                         position={`${indexByNoteId.get(note.note_id) ?? 0} / ${notesCount}`}
+                        staggerIndex={(indexByNoteId.get(note.note_id) ?? 1) - 1}
                         pageName={pageName}
                         menuItems={() => noteMenuItems(note)}
                         onCopyId={() => {

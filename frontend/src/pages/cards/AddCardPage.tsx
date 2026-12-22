@@ -9,7 +9,6 @@ import type { SearchNotesItem } from "../../api/schema";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
-import { CelebrateButton } from "../../components/CelebrateButton";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
@@ -19,6 +18,7 @@ import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
 import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
 import { CARD_TEXT_MAX_LENGTH } from "../../api/constraints";
+import { useCelebration } from "../../motivation/useCelebration";
 
 const NOTES_PAGE_SIZE = 100;
 
@@ -87,6 +87,7 @@ export function AddCardPage() {
     staleTime: 30_000,
   });
 
+  const celebrate = useCelebration();
   const addMut = useMutation({
     mutationFn: async () => {
       const mid = materialId.trim();
@@ -118,6 +119,7 @@ export function AddCardPage() {
     onSuccess: () => {
       setError(null);
       setQuestion("");
+      void celebrate("card");
       setAnswer("");
 
       void qc.invalidateQueries({ queryKey: cardKeys.all });
@@ -332,9 +334,9 @@ export function AddCardPage() {
             placeholder="Enter an answer (optional)"
           />
 
-          <CelebrateButton type="submit" className="submit-button" disabled={addMut.isPending}>
+          <button type="submit" className="submit-button" disabled={addMut.isPending}>
             {addMut.isPending ? "Pending..." : "Add"}
-          </CelebrateButton>
+          </button>
         </form>
       </div>
 

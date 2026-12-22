@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/client";
+import { systemKeys } from "../system/queries";
 import { createQueryClient } from "./queryClient";
 
 function shouldRetry(failureCount: number, error: Error): boolean {
@@ -26,5 +27,32 @@ describe("query retry policy", () => {
 
   it("gives up after three failures", () => {
     expect(shouldRetry(3, new ApiError("failed", 500))).toBe(false);
+  });
+});
+
+describe("the numbers of the day", () => {
+  it("are stale after any successful change", async () => {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(systemKeys.overview, { pages_today: 1 });
+
+    await queryClient
+      .getMutationCache()
+      .build(queryClient, { mutationFn: () => Promise.resolve(null) })
+      .execute(undefined);
+
+    expect(queryClient.getQueryState(systemKeys.overview)?.isInvalidated).toBe(true);
+  });
+
+  it("stay fresh after a failed change", async () => {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(systemKeys.overview, { pages_today: 1 });
+
+    await queryClient
+      .getMutationCache()
+      .build(queryClient, { mutationFn: () => Promise.reject(new ApiError("refused", 409)) })
+      .execute(undefined)
+      .catch(() => null);
+
+    expect(queryClient.getQueryState(systemKeys.overview)?.isInvalidated).toBe(false);
   });
 });

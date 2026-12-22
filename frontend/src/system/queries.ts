@@ -14,12 +14,20 @@ export const systemKeys = {
     ["system-analytics", "reading-progress", { materialId, lastDays }] as const,
 } as const;
 
-export function useOverview() {
-  return useQuery({
+export function fetchOverview() {
+  return unwrap(api.GET("/api/v1/system/analytics/overview"));
+}
+
+export function overviewOptions() {
+  return queryOptions({
     queryKey: systemKeys.overview,
-    queryFn: () => unwrap(api.GET("/api/v1/system/analytics/overview")),
+    queryFn: fetchOverview,
     staleTime: STALE_TIME_MS,
   });
+}
+
+export function useOverview() {
+  return useQuery(overviewOptions());
 }
 
 export function useSystemSummary({ enabled }: { enabled: boolean }) {

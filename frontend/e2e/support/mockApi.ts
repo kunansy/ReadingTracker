@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import type { Page, Route } from "@playwright/test";
 
-import { mockAnalytics } from "./analyticsMocks";
+import { ACHIEVEMENTS, mockAnalytics } from "./analyticsMocks";
 
 type Schema = {
   $ref?: string;
@@ -31,6 +31,7 @@ type Context = { prop: string; index: number };
 
 const ITEMS_PER_LIST = 3;
 const REF_PREFIX = "#/components/schemas/";
+const AWARD_PATH = "/api/v1/system/achievements/award";
 
 const TITLES = [
   "Designing Data-Intensive Applications: The Big Ideas Behind Reliable, Scalable, and Maintainable Systems",
@@ -194,6 +195,10 @@ async function fulfill(route: Route): Promise<void> {
   const analytics = request.method() === "GET" ? mockAnalytics(url) : undefined;
   if (analytics !== undefined) {
     await route.fulfill({ status: 200, json: analytics });
+    return;
+  }
+  if (pathname === AWARD_PATH) {
+    await route.fulfill({ status: 200, json: ACHIEVEMENTS });
     return;
   }
   const operation = matchOperation(request.method().toLowerCase(), pathname);

@@ -33,6 +33,7 @@ export const APP_ROUTES: readonly AppRoute[] = [
   { name: "system-note-density", path: "/system?chart=note-density" },
   { name: "system-almost-outlined", path: "/system?chart=almost-outlined" },
   { name: "system-outline-share", path: "/system?chart=outline-share" },
+  { name: "system-achievements", path: "/system/achievements" },
   { name: "system-backup", path: "/system/backup" },
   { name: "system-restore", path: "/system/restore" },
   { name: "system-settings", path: "/system/settings" },

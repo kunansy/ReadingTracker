@@ -1,5 +1,6 @@
 import datetime
 import logging
+import uuid
 
 import pytest
 
@@ -27,6 +28,7 @@ TABLES_STAT = {
     "repeats_count": 2,
     "note_repeats_history_count": 1,
     "users_count": 1,
+    "achievements_count": 4,
 }
 
 
@@ -225,6 +227,17 @@ def _overview(**fields) -> analytics.Overview:
         "total_pages": 0,
         "total_notes": 0,
         "active_days": 0,
+        "pages_goal": 0,
+        "notes_goal": 1,
+        "repeat_streak": analytics.Streak(current=0, longest=0),
+        "repeats_today": 0,
+        "repeat_due": 0,
+        "pages_last_7_days": 0,
+        "pages_previous_7_days": 0,
+        "notes_last_7_days": 0,
+        "notes_previous_7_days": 0,
+        "best_pages_month": None,
+        "closest_material": None,
     }
     return analytics.Overview(**empty | fields)
 
@@ -243,6 +256,22 @@ async def test_overview(client, analytics_layer):
         total_pages=60,
         total_notes=7,
         active_days=3,
+        pages_goal=25,
+        repeat_streak=analytics.Streak(current=2, longest=4),
+        repeats_today=1,
+        repeat_due=6,
+        pages_last_7_days=60,
+        pages_previous_7_days=45,
+        notes_last_7_days=2,
+        notes_previous_7_days=1,
+        best_pages_month=analytics.MonthAmount(
+            month=datetime.date(2024, 1, 1), amount=90
+        ),
+        closest_material=system_db.ReadingRemaining(
+            material_id=uuid.UUID("018e0000-0000-7000-8000-000000000001"),
+            title="Near",
+            remaining_pages=12,
+        ),
     )
 
     response = await client.get(f"{BASE}/analytics/overview")
@@ -262,6 +291,21 @@ async def test_overview(client, analytics_layer):
         "total_pages": 60,
         "total_notes": 7,
         "active_days": 3,
+        "pages_goal": 25,
+        "notes_goal": 1,
+        "repeat_streak": {"current": 2, "longest": 4},
+        "repeats_today": 1,
+        "repeat_due": 6,
+        "pages_last_7_days": 60,
+        "pages_previous_7_days": 45,
+        "notes_last_7_days": 2,
+        "notes_previous_7_days": 1,
+        "best_pages_month": {"month": "2024-01-01", "amount": 90},
+        "closest_material": {
+            "material_id": "018e0000-0000-7000-8000-000000000001",
+            "title": "Near",
+            "remaining_pages": 12,
+        },
     }
     analytics_layer["analytics.get_overview"].assert_awaited_once_with(
         today=datetime.date(2024, 3, 10),

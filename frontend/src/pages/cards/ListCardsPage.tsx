@@ -12,6 +12,7 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { cardKeys } from "../../cards/queries";
 import { useMaterialsWithCardsTitles } from "../../materials/queries";
 import { NO_TITLES } from "../../materials/queries";
+import { staggerStyle } from "../../motion/stagger";
 
 export function ListCardsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -107,9 +108,14 @@ export function ListCardsPage() {
             isBusy={cardsQ.isPlaceholderData}
           />
           <div>
-            {data.map((item) => {
+            {data.map((item, index) => {
               return (
-                <div key={item.card_id} className="card hover" id={item.card_id}>
+                <div
+                  key={item.card_id}
+                  className="card hover motion-rise-in"
+                  id={item.card_id}
+                  style={staggerStyle(index)}
+                >
                   <p
                     className="question note-content"
                     dangerouslySetInnerHTML={{ __html: parseMarkdown(item.question) }}

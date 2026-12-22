@@ -5,6 +5,7 @@ import uuid
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 
 from tests.integration.migrations import revisions
 from tests.integration.migrations.revisions import (
@@ -22,6 +23,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0013,
     REVISION_0014,
     REVISION_0015,
+    REVISION_0016,
     in_rolled_back_migration,
 )
 from tests.link_cases import CANONICAL_LINK_CASES
@@ -1099,3 +1101,65 @@ async def test_0015_upgrade_without_the_matview_is_a_no_op():
         assert _has_matview(conn) is False
 
     await in_rolled_back_migration(check)
+
+
+ACHIEVEMENTS_COLUMNS = sa.text(
+    "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
+    "WHERE table_name = 'achievements' ORDER BY ordinal_position",
+)
+INSERT_ACHIEVEMENT = sa.text(
+    "INSERT INTO achievements (achievement_id, kind, threshold, period, earned_at) "
+    "VALUES (gen_random_uuid(), 'notes_total', 1, :period, '2024-03-15')",
+)
+
+
+async def test_0016_downgrade_drops_and_upgrade_creates_the_achievements():
+    def check(conn: Connection) -> tuple[list[tuple], list[tuple]]:
+        REVISION_0016.downgrade()
+        columns_at_0015 = _rows(conn, ACHIEVEMENTS_COLUMNS)
+        REVISION_0016.upgrade()
+        return columns_at_0015, _rows(conn, ACHIEVEMENTS_COLUMNS)
+
+    columns_at_0015, columns = await in_rolled_back_migration(check)
+
+    assert columns_at_0015 == []
+    assert columns == [
+        ("achievement_id", "uuid", "NO"),
+        ("kind", "character varying", "NO"),
+        ("threshold", "integer", "NO"),
+        ("period", "date", "YES"),
+        ("earned_at", "date", "NO"),
+        ("seen_at", "timestamp without time zone", "YES"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "period", [None, datetime.date(2024, 3, 11)], ids=["total", "week"]
+)
+async def test_0016_an_achievement_is_stored_once(period):
+    def check(conn: Connection) -> None:
+        REVISION_0016.downgrade()
+        REVISION_0016.upgrade()
+        conn.execute(INSERT_ACHIEVEMENT, {"period": period})
+        conn.execute(INSERT_ACHIEVEMENT, {"period": period})
+
+    with pytest.raises(IntegrityError, match="uix_achievements_kind_threshold_period"):
+        await in_rolled_back_migration(check)
+
+
+async def test_0016_upgrade_over_an_existing_table_keeps_its_rows():
+    def check(conn: Connection) -> int:
+        conn.execute(INSERT_ACHIEVEMENT, {"period": None})
+        REVISION_0016.upgrade()
+        return conn.execute(sa.text("SELECT count(*) FROM achievements")).scalar_one()
+
+    assert await in_rolled_back_migration(check) == 1
+
+
+async def test_0016_downgrade_without_the_table_is_a_no_op():
+    def check(conn: Connection) -> list[tuple]:
+        REVISION_0016.downgrade()
+        REVISION_0016.downgrade()
+        return _rows(conn, ACHIEVEMENTS_COLUMNS)
+
+    assert await in_rolled_back_migration(check) == []

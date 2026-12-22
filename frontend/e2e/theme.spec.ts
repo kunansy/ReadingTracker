@@ -30,11 +30,15 @@ test.describe("theme", () => {
     await openSettings(page);
 
     expect(await pageBackground(page)).toBe(DARK_SURFACE);
-    await expect(page.getByRole("status")).toHaveText("Follows the device setting, now dark.");
+    await expect(page.getByRole("main").getByRole("status")).toHaveText(
+      "Follows the device setting, now dark.",
+    );
 
     await page.emulateMedia({ colorScheme: "light" });
 
-    await expect(page.getByRole("status")).toHaveText("Follows the device setting, now light.");
+    await expect(page.getByRole("main").getByRole("status")).toHaveText(
+      "Follows the device setting, now light.",
+    );
     expect(await pageBackground(page)).toBe(LIGHT_SURFACE);
   });
 

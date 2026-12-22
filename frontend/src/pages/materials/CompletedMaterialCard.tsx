@@ -3,25 +3,34 @@ import { useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, unwrapEmpty } from "../../api/client";
-import { CelebrateButton } from "../../components/CelebrateButton";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { materialKeys } from "../../materials/queries";
 import type { MaterialStatistics } from "../../api/schema";
+import { staggerStyle } from "../../motion/stagger";
+import { useCelebration } from "../../motivation/useCelebration";
+import { outlineNudge } from "../../motivation/pageHints";
 
 interface CompletedMaterialCardProps {
   stats: MaterialStatistics;
   /** 1-based position in the whole list, shown as "position / total". */
   position?: { index: number; total: number };
+  /** 0-based position on the page; staggers the entrance. */
+  staggerIndex?: number;
 }
 
-export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterialCardProps) {
+export function CompletedMaterialCard({
+  stats: ms,
+  position,
+  staggerIndex = 0,
+}: CompletedMaterialCardProps) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const { triggers } = useContextMenu();
 
+  const celebrate = useCelebration();
   const outlineMut = useMutation({
     mutationFn: (materialId: string) =>
       unwrapEmpty(
@@ -31,6 +40,7 @@ export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterial
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: materialKeys.all });
+      void celebrate("outline");
     },
   });
 
@@ -58,11 +68,13 @@ export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterial
   const material = ms.material;
   const il = itemsLabel(material.material_type);
   const ill = itemsLabelLower(material.material_type);
+  const nudge = outlineNudge(ms.notes_count, material.is_outlined);
 
   return (
     <div
       id={material.material_id}
-      className="material hover"
+      className="material hover motion-rise-in"
+      style={staggerStyle(staggerIndex)}
       {...triggers(() => materialMenuItems(material.material_id))}
     >
       <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
@@ -105,6 +117,7 @@ export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterial
         </>
       )}
 
+      {nudge ? <p className="page-hint">{nudge}</p> : null}
       {!material.is_outlined && (
         <form
           className="outline"
@@ -114,9 +127,9 @@ export function CompletedMaterialCard({ stats: ms, position }: CompletedMaterial
             outlineMut.mutate(material.material_id);
           }}
         >
-          <CelebrateButton type="submit" className="submit-button">
+          <button type="submit" className="submit-button">
             Outline
-          </CelebrateButton>
+          </button>
         </form>
       )}
       {outlineMut.error ? (

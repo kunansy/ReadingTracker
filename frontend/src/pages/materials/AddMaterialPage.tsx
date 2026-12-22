@@ -9,12 +9,12 @@ import {
 } from "../../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isMaterialType } from "../../types";
-import { CelebrateButton } from "../../components/CelebrateButton";
 import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
 import { MATERIAL_TITLE_MAX_LENGTH, TAGS_MAX_ITEMS } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
 import { materialParser } from "../../materials/parser";
 import { LINK_MAX_LENGTH, MATERIAL_PAGES_MIN } from "../../api/constraints";
+import { useCelebration } from "../../motivation/useCelebration";
 
 const PARSE_ENDPOINTS = {
   habr: "/api/v1/materials/parse/habr",
@@ -35,6 +35,7 @@ export function AddMaterialPage() {
   const materialTagsQ = useMaterialTags();
   const materialAuthorsQ = useMaterialAuthors();
 
+  const celebrate = useCelebration();
   const parseMut = useMutation({
     mutationFn: async (url: string) => {
       const parser = materialParser(url);
@@ -74,6 +75,7 @@ export function AddMaterialPage() {
     },
     onSuccess: () => {
       setTitle("");
+      void celebrate("material");
       setAuthors([]);
       setPages("");
       setMaterialType(null);
@@ -229,9 +231,9 @@ export function AddMaterialPage() {
                 setLink(e.target.value);
               }}
             />
-            <CelebrateButton type="submit" className="submit-button" disabled={addMut.isPending}>
+            <button type="submit" className="submit-button" disabled={addMut.isPending}>
               {addMut.isPending ? "Pending..." : "Add"}
-            </CelebrateButton>
+            </button>
           </fieldset>
         </form>
       </div>

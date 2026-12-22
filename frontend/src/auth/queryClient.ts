@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
 import { ApiError, isNotImplemented } from "../api/client";
+import { systemKeys } from "../system/queries";
 import { authKeys, isUnauthorized } from "./queries";
 
 const MAX_RETRIES = 3;
@@ -25,7 +26,13 @@ export function createQueryClient(): QueryClient {
 
   const queryClient: QueryClient = new QueryClient({
     queryCache: new QueryCache({ onError: endSessionOnUnauthorized }),
-    mutationCache: new MutationCache({ onError: endSessionOnUnauthorized }),
+    mutationCache: new MutationCache({
+      onError: endSessionOnUnauthorized,
+      // Any change may move the numbers of the day, which every page shows.
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: systemKeys.overview });
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: STALE_TIME_MS,

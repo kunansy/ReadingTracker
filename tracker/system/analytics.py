@@ -12,11 +12,14 @@ from pydantic import NonNegativeInt, computed_field, model_validator
 
 from tracker.common import database
 from tracker.common.schemas import CustomBaseModel
+from tracker.materials import db as materials_db
 from tracker.reading_log import db as logs_db
 from tracker.system import db
 
 
 PACE_WINDOW_DAYS = 30
+WEEK_DAYS = 7
+NOTES_GOAL = 1
 ONE_DAY = dt.timedelta(days=1)
 
 
@@ -233,6 +236,17 @@ class Overview(CustomBaseModel):
     total_pages: NonNegativeInt
     total_notes: NonNegativeInt
     active_days: NonNegativeInt
+    pages_goal: NonNegativeInt
+    notes_goal: NonNegativeInt
+    repeat_streak: Streak
+    repeats_today: NonNegativeInt
+    repeat_due: NonNegativeInt
+    pages_last_7_days: NonNegativeInt
+    pages_previous_7_days: NonNegativeInt
+    notes_last_7_days: NonNegativeInt
+    notes_previous_7_days: NonNegativeInt
+    best_pages_month: MonthAmount | None
+    closest_material: db.ReadingRemaining | None
 
 
 def calculate_streak(active: Collection[dt.date], *, today: dt.date) -> Streak:
@@ -318,13 +332,48 @@ def _project_pages(pages: Mapping[dt.date, int], *, today: dt.date) -> int:
     return project_month_rest(_pace_window(pages, last_day=last_day), days_left=days_left)
 
 
+def calculate_pages_goal(pages: Mapping[dt.date, int], *, today: dt.date) -> int:
+    """Calculate the pages of a usual active day: the goal of today.
+
+    Today is left out of the pace, or the goal would move while it is being reached.
+    """
+    active = [
+        amount for amount in _pace_window(pages, last_day=today - ONE_DAY) if amount
+    ]
+    if not active:
+        return 0
+    return max(1, round(statistics.median(active)))
+
+
+def sum_week(by_day: Mapping[dt.date, int], *, last_day: dt.date) -> int:
+    """Sum the seven days ending with `last_day`."""
+    return sum(by_day.get(last_day - ONE_DAY * shift, 0) for shift in range(WEEK_DAYS))
+
+
+def find_closest_material(
+    materials: Collection[db.ReadingRemaining],
+) -> db.ReadingRemaining | None:
+    """Find the material with the fewest pages left, the first of equal ones."""
+    unfinished = [material for material in materials if material.remaining_pages > 0]
+    if not unfinished:
+        return None
+    return min(unfinished, key=lambda material: material.remaining_pages)
+
+
 async def get_overview(*, today: dt.date) -> Overview:
     async with asyncio.TaskGroup() as tg:
         pages_task = tg.create_task(db.get_pages_by_day())
         notes_task = tg.create_task(db.get_notes_by_day())
+        repeats_task = tg.create_task(
+            db.get_repeated_materials_by_day(from_date=None, to_date=None),
+        )
         outline_ready_task = tg.create_task(db.count_outline_ready())
+        repeat_due_task = tg.create_task(materials_db.count_repeating_queue())
+        remaining_task = tg.create_task(db.list_reading_remaining())
     pages = _until(pages_task.result(), today=today)
     notes = _until(notes_task.result(), today=today)
+    repeats = _until(repeats_task.result(), today=today)
+    week_ago = today - ONE_DAY * WEEK_DAYS
 
     pages_today = pages.get(today, 0)
     notes_today = notes.get(today, 0)
@@ -352,4 +401,15 @@ async def get_overview(*, today: dt.date) -> Overview:
         total_pages=total_pages,
         total_notes=total_notes,
         active_days=active_days,
+        pages_goal=calculate_pages_goal(pages, today=today),
+        notes_goal=NOTES_GOAL,
+        repeat_streak=calculate_streak(repeats.keys(), today=today),
+        repeats_today=repeats.get(today, 0),
+        repeat_due=repeat_due_task.result(),
+        pages_last_7_days=sum_week(pages, last_day=today),
+        pages_previous_7_days=sum_week(pages, last_day=week_ago),
+        notes_last_7_days=sum_week(notes, last_day=today),
+        notes_previous_7_days=sum_week(notes, last_day=week_ago),
+        best_pages_month=best_month(pages),
+        closest_material=find_closest_material(remaining_task.result()),
     )

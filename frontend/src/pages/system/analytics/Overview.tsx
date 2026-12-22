@@ -4,22 +4,13 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { GetOverviewResponse } from "../../../api/schema";
 import { formatFullDay, formatMonth, formatNumber, plural } from "../../../charts/format";
 import { itemsLabelLower } from "../../../materials/format";
+import { nearestMilestone, notesStep } from "../../../motivation/nextStep";
+import { useAchievements } from "../../../motivation/queries";
 import { useOverview, useSystemSummary } from "../../../system/queries";
 import { MATERIAL_TYPES, TYPE_PLURAL } from "./materialTypes";
 
 function streakNote(longest: number): string {
   return `longest: ${plural(longest, "day")}`;
-}
-
-function notesStep(overview: GetOverviewResponse): string {
-  const { current } = overview.notes_streak;
-  if (overview.notes_today > 0) {
-    return `${plural(overview.notes_today, "note")} today: the streak stands at ${plural(current, "day")}.`;
-  }
-  if (current > 0) {
-    return `One note today makes it ${plural(current + 1, "day")} in a row.`;
-  }
-  return "One note today starts a new streak.";
 }
 
 function notesMonth(overview: GetOverviewResponse): string | null {
@@ -124,6 +115,8 @@ function CandidatesLink({ chartsId }: OverviewProps) {
 
 function OverviewBody({ overview, chartsId }: OverviewProps & { overview: GetOverviewResponse }) {
   const monthNote = notesMonth(overview);
+  const achievementsQ = useAchievements();
+  const milestone = achievementsQ.data ? nearestMilestone(achievementsQ.data) : null;
 
   return (
     <>
@@ -160,6 +153,12 @@ function OverviewBody({ overview, chartsId }: OverviewProps & { overview: GetOve
           </li>
         ) : null}
         {monthNote ? <li>{monthNote}</li> : null}
+        {milestone ? (
+          <li>
+            Next milestone: {milestone.label}, {formatNumber(milestone.left)} to go.{" "}
+            <Link to="/system/achievements">All achievements</Link>
+          </li>
+        ) : null}
         {overview.projected_pages > 0 ? (
           <li>
             At your usual pace: about {plural(overview.projected_pages, "more page")} by the end of

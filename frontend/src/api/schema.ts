@@ -693,6 +693,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/achievements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Achievements */
+        get: operations["get_achievements_api_v1_system_achievements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/achievements/award": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Award Achievements */
+        post: operations["award_achievements_api_v1_system_achievements_award_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/achievements/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Achievements Seen */
+        post: operations["mark_achievements_seen_api_v1_system_achievements_seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/analytics/activity-calendar": {
         parameters: {
             query?: never;
@@ -901,6 +952,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AchievementKind
+         * @enum {string}
+         */
+        AchievementKind: "pages_total" | "materials_completed" | "notes_total" | "repeats_total" | "outlines_total" | "reading_streak" | "notes_streak" | "repeat_streak" | "best_day_pages" | "best_day_notes" | "week_reading_days" | "week_pages" | "week_notes" | "week_repeats" | "month_pages" | "month_notes" | "month_completed" | "month_reading_days";
         /** ActivityDay */
         ActivityDay: {
             /**
@@ -948,6 +1004,8 @@ export interface components {
         };
         /** BackupResponse */
         BackupResponse: {
+            /** Achievements Count */
+            achievements_count: number;
             /** Cards Count */
             cards_count: number;
             /** Materials Count */
@@ -964,6 +1022,18 @@ export interface components {
             users_count: number;
         };
         Chapter: string;
+        /** ClosestMaterial */
+        ClosestMaterial: {
+            /**
+             * Material Id
+             * Format: uuid
+             */
+            material_id: string;
+            /** Remaining Pages */
+            remaining_pages: number;
+            /** Title */
+            title: string;
+        };
         /** CompleteMaterialRequest */
         CompleteMaterialRequest: {
             /** Completed At */
@@ -1046,6 +1116,15 @@ export interface components {
         ErrorResponse: {
             /** Detail */
             detail: string;
+        };
+        /** GetAchievementsResponse */
+        GetAchievementsResponse: {
+            /** Ladders */
+            ladders: components["schemas"]["LadderItem"][];
+            /** Periods */
+            periods: components["schemas"]["PeriodItem"][];
+            /** Unseen */
+            unseen: components["schemas"]["UnseenItem"][];
         };
         /** GetActivityCalendarResponse */
         GetActivityCalendarResponse: {
@@ -1209,6 +1288,14 @@ export interface components {
             /** Active Days */
             active_days: number;
             best_notes_month: components["schemas"]["MonthRecord"] | null;
+            best_pages_month: components["schemas"]["MonthRecord"] | null;
+            closest_material: components["schemas"]["ClosestMaterial"] | null;
+            /** Notes Goal */
+            notes_goal: number;
+            /** Notes Last 7 Days */
+            notes_last_7_days: number;
+            /** Notes Previous 7 Days */
+            notes_previous_7_days: number;
             notes_streak: components["schemas"]["Streak"];
             /** Notes This Month */
             notes_this_month: number;
@@ -1216,6 +1303,12 @@ export interface components {
             notes_today: number;
             /** Outline Ready */
             outline_ready: number;
+            /** Pages Goal */
+            pages_goal: number;
+            /** Pages Last 7 Days */
+            pages_last_7_days: number;
+            /** Pages Previous 7 Days */
+            pages_previous_7_days: number;
             /** Pages This Month */
             pages_this_month: number;
             /** Pages Today */
@@ -1223,6 +1316,11 @@ export interface components {
             /** Projected Pages */
             projected_pages: number;
             reading_streak: components["schemas"]["Streak"];
+            /** Repeat Due */
+            repeat_due: number;
+            repeat_streak: components["schemas"]["Streak"];
+            /** Repeats Today */
+            repeats_today: number;
             /**
              * Today
              * Format: date
@@ -1258,6 +1356,20 @@ export interface components {
             /** Days */
             days: components["schemas"]["TrendDay"][];
             summary: components["schemas"]["SpanStatsResponse"];
+        };
+        /** LadderItem */
+        LadderItem: {
+            kind: components["schemas"]["AchievementKind"];
+            /** Last Earned At */
+            last_earned_at: string | null;
+            /** Last Threshold */
+            last_threshold: number | null;
+            /** Level */
+            level: number;
+            /** Next Threshold */
+            next_threshold: number;
+            /** Value */
+            value: number;
         };
         /** ListCardsResponse */
         ListCardsResponse: {
@@ -1385,6 +1497,16 @@ export interface components {
         LoginRequest: {
             password: components["schemas"]["Password"];
             username: components["schemas"]["Username"];
+        };
+        /** MarkAchievementsSeenRequest */
+        MarkAchievementsSeenRequest: {
+            /** Achievement Ids */
+            achievement_ids: string[];
+        };
+        /** MarkAchievementsSeenResponse */
+        MarkAchievementsSeenResponse: {
+            /** Seen */
+            seen: number;
         };
         /** MaterialEstimate */
         MaterialEstimate: {
@@ -1561,6 +1683,26 @@ export interface components {
             type: string;
         };
         Password: string;
+        /** PeriodItem */
+        PeriodItem: {
+            kind: components["schemas"]["AchievementKind"];
+            /**
+             * Period
+             * Format: date
+             */
+            period: string;
+            /** Thresholds */
+            thresholds: components["schemas"]["PeriodThresholdItem"][];
+            /** Value */
+            value: number;
+        };
+        /** PeriodThresholdItem */
+        PeriodThresholdItem: {
+            /** Earned At */
+            earned_at: string | null;
+            /** Threshold */
+            threshold: number;
+        };
         /** ProgressDay */
         ProgressDay: {
             /**
@@ -1602,6 +1744,8 @@ export interface components {
         };
         /** RestoreResponse */
         RestoreResponse: {
+            /** Achievements Count */
+            achievements_count: number;
             /** Cards Count */
             cards_count: number;
             /** Materials Count */
@@ -1772,6 +1916,24 @@ export interface components {
             /** Pages */
             pages: number;
         };
+        /** UnseenItem */
+        UnseenItem: {
+            /**
+             * Achievement Id
+             * Format: uuid
+             */
+            achievement_id: string;
+            /**
+             * Earned At
+             * Format: date
+             */
+            earned_at: string;
+            kind: components["schemas"]["AchievementKind"];
+            /** Period */
+            period: string | null;
+            /** Threshold */
+            threshold: number;
+        };
         /** UpdateMaterialRequest */
         UpdateMaterialRequest: {
             /** Authors */
@@ -1934,12 +2096,14 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type AchievementKind = components['schemas']['AchievementKind'];
 export type ActivityDay = components['schemas']['ActivityDay'];
 export type AddNoteRequest = components['schemas']['AddNoteRequest'];
 export type AddNoteResponse = components['schemas']['AddNoteResponse'];
 export type AutocompletionResponse = components['schemas']['AutocompletionResponse'];
 export type BackupResponse = components['schemas']['BackupResponse'];
 export type Chapter = components['schemas']['Chapter'];
+export type ClosestMaterial = components['schemas']['ClosestMaterial'];
 export type CompleteMaterialRequest = components['schemas']['CompleteMaterialRequest'];
 export type CreateCardRequest = components['schemas']['CreateCardRequest'];
 export type CreateCardResponse = components['schemas']['CreateCardResponse'];
@@ -1948,6 +2112,7 @@ export type CreateMaterialResponse = components['schemas']['CreateMaterialRespon
 export type CreateReadingLogsRequest = components['schemas']['CreateReadingLogsRequest'];
 export type CreateReadingLogsResponse = components['schemas']['CreateReadingLogsResponse'];
 export type ErrorResponse = components['schemas']['ErrorResponse'];
+export type GetAchievementsResponse = components['schemas']['GetAchievementsResponse'];
 export type GetActivityCalendarResponse = components['schemas']['GetActivityCalendarResponse'];
 export type GetAuthorsResponse = components['schemas']['GetAuthorsResponse'];
 export type GetCompletedMaterialResponse = components['schemas']['GetCompletedMaterialResponse'];
@@ -1970,6 +2135,7 @@ export type GetReadingProgressResponse = components['schemas']['GetReadingProgre
 export type GetSystemSummaryResponse = components['schemas']['GetSystemSummaryResponse'];
 export type GetTotalReadResponse = components['schemas']['GetTotalReadResponse'];
 export type GetTrendResponse = components['schemas']['GetTrendResponse'];
+export type LadderItem = components['schemas']['LadderItem'];
 export type ListCardsResponse = components['schemas']['ListCardsResponse'];
 export type ListCompletedMaterialsResponse = components['schemas']['ListCompletedMaterialsResponse'];
 export type ListMaterialTitlesResponse = components['schemas']['ListMaterialTitlesResponse'];
@@ -1983,6 +2149,8 @@ export type ListRepeatingQueueResponse = components['schemas']['ListRepeatingQue
 export type ListSimilarNotesItem = components['schemas']['ListSimilarNotesItem'];
 export type ListSimilarNotesResponse = components['schemas']['ListSimilarNotesResponse'];
 export type LoginRequest = components['schemas']['LoginRequest'];
+export type MarkAchievementsSeenRequest = components['schemas']['MarkAchievementsSeenRequest'];
+export type MarkAchievementsSeenResponse = components['schemas']['MarkAchievementsSeenResponse'];
 export type MaterialEstimate = components['schemas']['MaterialEstimate'];
 export type MaterialLink = components['schemas']['MaterialLink'];
 export type MaterialStatistics = components['schemas']['MaterialStatistics'];
@@ -1999,6 +2167,8 @@ export type OutlineShare = components['schemas']['OutlineShare'];
 export type ParseLinkRequest = components['schemas']['ParseLinkRequest'];
 export type ParsedMaterialResponse = components['schemas']['ParsedMaterialResponse'];
 export type Password = components['schemas']['Password'];
+export type PeriodItem = components['schemas']['PeriodItem'];
+export type PeriodThresholdItem = components['schemas']['PeriodThresholdItem'];
 export type ProgressDay = components['schemas']['ProgressDay'];
 export type RepeatingQueueItem = components['schemas']['RepeatingQueueItem'];
 export type RestoreResponse = components['schemas']['RestoreResponse'];
@@ -2016,6 +2186,7 @@ export type TrackerStatistics = components['schemas']['TrackerStatistics'];
 export type TrendDay = components['schemas']['TrendDay'];
 export type TrendKind = components['schemas']['TrendKind'];
 export type TypeDensity = components['schemas']['TypeDensity'];
+export type UnseenItem = components['schemas']['UnseenItem'];
 export type UpdateMaterialRequest = components['schemas']['UpdateMaterialRequest'];
 export type UpdateNoteRequest = components['schemas']['UpdateNoteRequest'];
 export type Username = components['schemas']['Username'];
@@ -6592,6 +6763,313 @@ export interface operations {
             };
         };
     };
+    get_achievements_api_v1_system_achievements_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GetAchievementsResponse"];
+                };
+            };
+            /** @description The request is refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict with the stored state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A service the server depends on failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    award_achievements_api_v1_system_achievements_award_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GetAchievementsResponse"];
+                };
+            };
+            /** @description The request is refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict with the stored state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A service the server depends on failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    mark_achievements_seen_api_v1_system_achievements_seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkAchievementsSeenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkAchievementsSeenResponse"];
+                };
+            };
+            /** @description The request is refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict with the stored state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A service the server depends on failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_analytics_activity_calendar_api_v1_system_analytics_activity_calendar_get: {
         parameters: {
             query?: never;
@@ -7825,6 +8303,7 @@ type ReadonlyArray<T> = [
 ] extends [
     unknown[]
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
+export const achievementKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["AchievementKind"]> = ["pages_total", "materials_completed", "notes_total", "repeats_total", "outlines_total", "reading_streak", "notes_streak", "repeat_streak", "best_day_pages", "best_day_notes", "week_reading_days", "week_pages", "week_notes", "week_repeats", "month_pages", "month_notes", "month_completed", "month_reading_days"];
 export const materialTypesEnumValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MaterialTypesEnum"]> = ["book", "article", "course", "lecture", "audiobook"];
 export const orderValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Order"]> = ["asc", "desc"];
 export const searchModeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["SearchMode"]> = ["fulltext", "semantic", "hybrid"];

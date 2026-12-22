@@ -42,7 +42,9 @@ const READING_PAGE = {
       duration: 10,
       lost_time: 0,
       total: 1300,
-      percent_completed: 100,
+      percent_completed: 90,
+      remaining_pages: 130,
+      remaining_days: 1,
       notes_count: 0,
       mean: 130,
       max_record: null,
@@ -126,6 +128,16 @@ function clickButton(selector: string) {
 }
 
 describe("ListReadingMaterialsPage complete dialog", () => {
+  it("shows how far the end of the material is", async () => {
+    stubFetch();
+    renderPage();
+
+    expect(await screen.findByText("130 pages left: one sitting at your pace.")).toBeTruthy();
+    const bar = screen.getByRole("progressbar", { name: "Read" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("90");
+    expect(bar.getAttribute("aria-valuetext")).toBe("90% read");
+  });
+
   it("completes without an outline by default", async () => {
     const fetchMock = stubFetch();
     renderPage();

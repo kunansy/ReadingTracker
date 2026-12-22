@@ -52,6 +52,8 @@
     --color-warning-surface: light-dark(#fff3cd, #3b3212);
     --color-warning-border: light-dark(#ffeaa7, #6b5a1e);
     --color-mark-surface: light-dark(#fcf8e3, #57481a);
+    /* The lit streak flame: 3:1 or more to the surface in both themes. */
+    --color-flame: light-dark(#d9480f, #ff922b);
 
     /* Chart series: a fixed order, every colour at 3:1 or more to the surface in both themes. */
     --chart-series-1: light-dark(#257de0, #338ced);
@@ -107,6 +109,7 @@
     --z-fab: 10;
     --z-header: 50;
     --z-menu: 1000;
+    --z-toast: 1100;
 
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
@@ -114,6 +117,16 @@
     --safe-left: env(safe-area-inset-left, 0px);
 
     --duration-fast: 150ms;
+    --duration-normal: 300ms;
+    --duration-slow: 600ms;
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-spring: cubic-bezier(0.3, 1.25, 0.6, 1);
+}
+
+:root[data-motion="playful"] {
+    --duration-normal: 420ms;
+    --duration-slow: 900ms;
+    --ease-spring: cubic-bezier(0.34, 1.8, 0.64, 1);
 }
 
 :root[data-theme="light"] {
