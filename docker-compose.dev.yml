@@ -145,13 +145,6 @@ services:
       timeout: 5s
       retries: 12
 
-  matview-refresher:
-    <<: *app
-    entrypoint: ["/srv/cronn", "-c", "59 * * * * python3 -m tracker.refresh_view"]
-    depends_on:
-      init:
-        condition: service_completed_successfully
-
   frontend:
     image: node:22-alpine
     working_dir: /app

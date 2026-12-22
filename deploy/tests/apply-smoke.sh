@@ -162,13 +162,13 @@ tracker_restore() {
 }
 
 readonly DEPLOY_STEPS=(require_unsealed_secrets install_compose compose secret_id_accessors issue_credentials
-    compose wait_all_healthy docker docker revoke_secret_ids)
+    compose wait_all_healthy docker revoke_secret_ids)
 
 run tracker_deploy
 check "a deploy lists the secret ids before it issues one and revokes them last" steps_are "${DEPLOY_STEPS[@]}"
 check "a deploy revokes the secret ids it listed" called "revoke_secret_ids tracker earlier-accessor"
 check "a deploy recreates the containers of the tracker" \
-    called "compose up --detach --no-build --no-deps --force-recreate tracker-app tracker-matview-refresher"
+    called "compose up --detach --no-build --no-deps --force-recreate tracker-app"
 check "a deploy succeeds" succeeded
 check "the login check fails for an image from before OpenBao" \
     called "docker exec tracker-app python3 -c import tracker.secret_store; from tracker.common import settings"
@@ -191,13 +191,13 @@ check "a stand without a tracker of OpenBao restarts nothing" never_called compo
 run tracker_restore yes yes </dev/null
 check "credentials that are left need no token" succeeded
 check "credentials that are left are not issued again" \
-    steps_are require_unsealed_secrets compose wait_all_healthy docker docker revoke_secret_ids
+    steps_are require_unsealed_secrets compose wait_all_healthy docker revoke_secret_ids
 check "credentials that are left revoke nothing" called "revoke_secret_ids tracker "
 
 run tracker_restore yes no <<<token-of-the-deploy
 check "lost credentials are issued again before the restart" \
     steps_are require_unsealed_secrets secret_id_accessors issue_credentials compose wait_all_healthy \
-    docker docker revoke_secret_ids
+    docker revoke_secret_ids
 check "new credentials revoke the earlier secret ids" called "revoke_secret_ids tracker earlier-accessor"
 
 run tracker_restore yes no </dev/null

@@ -4,8 +4,6 @@ LABEL maintainer="<k@kunansy.ru>"
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONOPTIMIZE=2
 
-COPY --from=umputun/cronn:v1.0.0 /srv/cronn /srv/cronn
-
 COPY poetry.lock pyproject.toml entrypoint.sh /
 
 RUN apt-get update \

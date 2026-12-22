@@ -21,6 +21,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0012,
     REVISION_0013,
     REVISION_0014,
+    REVISION_0015,
     in_rolled_back_migration,
 )
 from tests.link_cases import CANONICAL_LINK_CASES
@@ -261,6 +262,7 @@ async def test_0005_and_0004_downgrade_restore_statuses_from_materials():
 async def test_0004_and_0005_round_trip_keeps_statuses_and_the_matview():
     def check(conn: Connection) -> tuple:
         seeded = _seed_materials(conn)
+        revisions.downgrade_to(REVISION_0014)
         conn.execute(sa.text("REFRESH MATERIALIZED VIEW mvw_repeat_notes"))
         matview_before = _rows(conn, MATVIEW_STATUSES)
 
@@ -1048,5 +1050,52 @@ async def test_0014_downgrade_fails_when_two_materials_share_a_title_and_a_type(
 
         with pytest.raises(sa.exc.IntegrityError, match="uix_material"):
             REVISION_0014.downgrade()
+
+    await in_rolled_back_migration(check)
+
+
+def _insert_note_repeat(conn: Connection) -> None:
+    conn.execute(
+        sa.text(
+            "INSERT INTO note_repeats_history (repeat_id, note_id, user_id, repeated_at) "
+            "VALUES (gen_random_uuid(), gen_random_uuid(), 1, :repeated_at)",
+        ),
+        {"repeated_at": ADDED_AT},
+    )
+
+
+async def test_0015_upgrade_drops_the_matview_and_keeps_the_repeat_history():
+    def check(conn: Connection) -> None:
+        REVISION_0015.downgrade()
+        _insert_note_repeat(conn)
+        assert _has_matview(conn) is True
+
+        REVISION_0015.upgrade()
+
+        assert _has_matview(conn) is False
+        assert conn.scalar(sa.text("SELECT count(*) FROM note_repeats_history")) == 1
+
+    await in_rolled_back_migration(check)
+
+
+async def test_0015_downgrade_restores_a_filled_matview():
+    def check(conn: Connection) -> None:
+        _seed_materials(conn)
+
+        REVISION_0015.downgrade()
+
+        assert _rows(conn, MATVIEW_STATUSES) == [
+            ("completed", 1),
+            ("queue", 1),
+            ("reading", 1),
+        ]
+
+    await in_rolled_back_migration(check)
+
+
+async def test_0015_upgrade_without_the_matview_is_a_no_op():
+    def check(conn: Connection) -> None:
+        REVISION_0015.upgrade()
+        assert _has_matview(conn) is False
 
     await in_rolled_back_migration(check)
