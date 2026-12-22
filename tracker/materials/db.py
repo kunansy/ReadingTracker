@@ -204,28 +204,39 @@ def _token_title_match(continue_from: pagination.TokenMap) -> TitleMatch:
         raise database.InvalidNextTokenException(database.INVALID_NEXT_TOKEN_MSG) from e
 
 
-async def _match_title(
+async def _resolve_title_match(
     stmt: sa.Select,
     title_query: str | None,
     request: pagination.PageRequest,
-) -> tuple[sa.Select, pagination.TokenMap]:
-    """Keep the titles with every word of the query, or the similar ones if none has.
+) -> TitleMatch | None:
+    """Choose the titles with every word of the query, or the similar ones if none has.
 
     The first page makes the choice and the token carries it: a material added
     mid-walk must not switch the next pages to the other set of titles.
     """
     if not title_query:
-        return stmt, {}
-
+        return None
     if request.continue_from is not None:
-        title_match = _token_title_match(request.continue_from)
-    else:
-        title_match = await _find_title_match(stmt, title_query)
+        return _token_title_match(request.continue_from)
+    return await _find_title_match(stmt, title_query)
 
-    continue_from = {_TITLE_MATCH_KEY: title_match.value}
+
+def _filter_title(
+    stmt: sa.Select,
+    title_query: str | None,
+    title_match: TitleMatch | None,
+) -> sa.Select:
+    if not title_query or title_match is None:
+        return stmt
     if title_match is TitleMatch.WORDS:
-        return _title_has_words(stmt, title_query), continue_from
-    return _title_is_similar(stmt, title_query), continue_from
+        return _title_has_words(stmt, title_query)
+    return _title_is_similar(stmt, title_query)
+
+
+def _title_match_token(title_match: TitleMatch | None) -> pagination.TokenMap:
+    if title_match is None:
+        return {}
+    return {_TITLE_MATCH_KEY: title_match.value}
 
 
 def _get_free_materials_stmt(
@@ -498,18 +509,15 @@ async def completed_statistics_page(
         author=author,
     )
 
-    stmt, continue_from = await _match_title(
-        _get_completed_materials_stmt(
-            material_type=material_type,
-            is_outlined=is_outlined,
-            tags=tags,
-            author=author,
-        ),
-        title_query,
-        request,
+    scope = _get_completed_materials_stmt(
+        material_type=material_type,
+        is_outlined=is_outlined,
+        tags=tags,
+        author=author,
     )
+    title_match = await _resolve_title_match(scope, title_query, request)
     page = await pagination.fetch_page(
-        stmt,
+        _filter_title(scope, title_query, title_match),
         key=pagination.Keyset(
             (
                 pagination.datetime_key(models.Materials.c.completed_at),
@@ -518,7 +526,7 @@ async def completed_statistics_page(
         ),
         request=request,
         to_item=lambda row: _to_material(row._asdict()),
-        continue_from=continue_from,
+        token_extras=_title_match_token(title_match),
     )
 
     return page.with_items(await _get_materials_statistics(page.items))
@@ -832,21 +840,18 @@ async def queue_page(
         author=author,
     )
 
-    stmt, continue_from = await _match_title(
-        _get_free_materials_stmt(
-            material_type=material_type,
-            tags=tags,
-            author=author,
-        ),
-        title_query,
-        request,
+    scope = _get_free_materials_stmt(
+        material_type=material_type,
+        tags=tags,
+        author=author,
     )
+    title_match = await _resolve_title_match(scope, title_query, request)
     return await pagination.fetch_page(
-        stmt,
+        _filter_title(scope, title_query, title_match),
         key=pagination.cursor(models.Materials.c.sort_key),
         request=request,
         to_item=lambda row: Material.model_validate(row, from_attributes=True),
-        continue_from=continue_from,
+        token_extras=_title_match_token(title_match),
     )
 
 

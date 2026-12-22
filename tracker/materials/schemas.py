@@ -172,8 +172,8 @@ class MaterialSearchParams(TagsSearchParams):
             (
                 self.get_material_type(),
                 self.tags_query,
-                self.title_query,
-                self.author,
+                self.get_title_query(),
+                self.get_author(),
             ),
         )
 
