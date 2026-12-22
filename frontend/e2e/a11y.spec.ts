@@ -13,7 +13,8 @@ test.describe("colour contrast", () => {
     for (const route of APP_ROUTES) {
       test(`${route.name} ${theme}`, async ({ page }, testInfo) => {
         test.skip(!PROJECTS.includes(testInfo.project.name), "target screens only");
-        await page.emulateMedia({ colorScheme: theme });
+        // An item that is still fading in has less contrast than its colours give.
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
         await mockApi(page);
         await page.goto(route.path);
         await page.waitForLoadState("networkidle");
