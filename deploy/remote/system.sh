@@ -37,7 +37,7 @@ add_apt_repository() {
     echo "deb [arch=$(dpkg --print-architecture) signed-by=$KEYRINGS_DIR/$name.asc] $repository" |
         sudo tee "/etc/apt/sources.list.d/$name.list" >/dev/null
     # A release upgrade disables third-party repositories by renaming them.
-    sudo rm -f "/etc/apt/sources.list.d/$name.list.distUpgrade"
+    sudo rm -f "/etc/apt/sources.list.d/$name.list.distUpgrade" "/etc/apt/sources.list.d/$name.list.disabled"
 }
 
 install_system_files() {
@@ -74,6 +74,8 @@ require_nginx_version() {
 }
 
 configure_repositories() {
+    add_apt_repository docker https://download.docker.com/linux/ubuntu/gpg \
+        "https://download.docker.com/linux/ubuntu $(os_codename) stable"
     add_apt_repository nginx https://nginx.org/keys/nginx_signing.key \
         "https://nginx.org/packages/mainline/ubuntu $(os_codename) nginx"
     install_system_files
