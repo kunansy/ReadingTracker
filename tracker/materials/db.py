@@ -1,5 +1,6 @@
 import asyncio
 import datetime as dt
+import enum
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -28,6 +29,15 @@ lazy from tracker.reading_log import (
 REPEAT_PERIOD_DAYS: Final[int] = 30
 DAYS_IN_MONTH: Final[int] = 30
 _START_DATE_KEY: Final[str] = "start_date"
+# Measured on the real titles: lower lets unrelated titles in, higher loses typos.
+TITLE_SIMILARITY_THRESHOLD: Final[float] = 0.4
+_AUTHORS_SEPARATOR: Final[str] = ","
+_TITLE_MATCH_KEY: Final[str] = "title_match"
+
+
+class TitleMatch(enum.StrEnum):
+    WORDS = enum.auto()
+    SIMILAR = enum.auto()
 
 
 class Material(CustomBaseModel):
@@ -148,11 +158,92 @@ async def get_materials() -> list[Material]:
         ]
 
 
-def _get_free_materials_stmt() -> sa.Select:
-    return (
+def _filter_materials(
+    stmt: sa.Select,
+    *,
+    material_type: enums.MaterialTypesEnum | None = None,
+    is_outlined: bool | None = None,
+    tags: set[str] | None = None,
+    author: str | None = None,
+) -> sa.Select:
+    if material_type:
+        stmt = stmt.where(models.Materials.c.material_type == material_type)
+    if is_outlined is not None:
+        stmt = stmt.where(models.Materials.c.is_outlined == is_outlined)
+    if tags:
+        stmt = stmt.where(models.Materials.c.tags.contains(sorted(tags)))
+    if author:
+        stmt = stmt.where(models.Materials.c.authors.icontains(author, autoescape=True))
+    return stmt
+
+
+def _title_has_words(stmt: sa.Select, title_query: str) -> sa.Select:
+    for word in title_query.split():
+        stmt = stmt.where(models.Materials.c.title.icontains(word, autoescape=True))
+    return stmt
+
+
+def _title_is_similar(stmt: sa.Select, title_query: str) -> sa.Select:
+    similarity = sa.func.word_similarity(title_query, models.Materials.c.title)
+    return stmt.where(similarity >= TITLE_SIMILARITY_THRESHOLD)
+
+
+async def _find_title_match(stmt: sa.Select, title_query: str) -> TitleMatch:
+    with_words = _title_has_words(stmt, title_query).order_by(None)
+    async with database.session() as ses:
+        is_found = await ses.scalar(sa.select(with_words.exists()))
+    if is_found:
+        return TitleMatch.WORDS
+    return TitleMatch.SIMILAR
+
+
+def _token_title_match(continue_from: pagination.TokenMap) -> TitleMatch:
+    try:
+        return TitleMatch(continue_from[_TITLE_MATCH_KEY])
+    except (KeyError, ValueError) as e:
+        raise database.InvalidNextTokenException(database.INVALID_NEXT_TOKEN_MSG) from e
+
+
+async def _match_title(
+    stmt: sa.Select,
+    title_query: str | None,
+    request: pagination.PageRequest,
+) -> tuple[sa.Select, pagination.TokenMap]:
+    """Keep the titles with every word of the query, or the similar ones if none has.
+
+    The first page makes the choice and the token carries it: a material added
+    mid-walk must not switch the next pages to the other set of titles.
+    """
+    if not title_query:
+        return stmt, {}
+
+    if request.continue_from is not None:
+        title_match = _token_title_match(request.continue_from)
+    else:
+        title_match = await _find_title_match(stmt, title_query)
+
+    continue_from = {_TITLE_MATCH_KEY: title_match.value}
+    if title_match is TitleMatch.WORDS:
+        return _title_has_words(stmt, title_query), continue_from
+    return _title_is_similar(stmt, title_query), continue_from
+
+
+def _get_free_materials_stmt(
+    *,
+    material_type: enums.MaterialTypesEnum | None = None,
+    tags: set[str] | None = None,
+    author: str | None = None,
+) -> sa.Select:
+    stmt = (
         sa.select(models.Materials)
         .where(models.MATERIAL_IS_QUEUED)
         .order_by(models.Materials.c.sort_key)
+    )
+    return _filter_materials(
+        stmt,
+        material_type=material_type,
+        tags=tags,
+        author=author,
     )
 
 
@@ -195,19 +286,20 @@ def _get_completed_materials_stmt(
     material_type: enums.MaterialTypesEnum | None = None,
     is_outlined: bool | None = None,
     tags: set[str] | None = None,
+    author: str | None = None,
 ) -> sa.Select:
     stmt = (
         sa.select(models.Materials)
         .where(models.MATERIAL_IS_COMPLETED)
         .order_by(models.Materials.c.completed_at)
     )
-    if material_type:
-        stmt = stmt.where(models.Materials.c.material_type == material_type)
-    if is_outlined is not None:
-        stmt = stmt.where(models.Materials.c.is_outlined == is_outlined)
-    if tags:
-        stmt = stmt.where(models.Materials.c.tags.contains(sorted(tags)))
-    return stmt
+    return _filter_materials(
+        stmt,
+        material_type=material_type,
+        is_outlined=is_outlined,
+        tags=tags,
+        author=author,
+    )
 
 
 def _to_material(row: Mapping[Any, Any]) -> Material:
@@ -391,6 +483,8 @@ async def completed_statistics_page(
     material_type: enums.MaterialTypesEnum | None = None,
     is_outlined: bool | None = None,
     tags: set[str] | None = None,
+    title_query: str | None = None,
+    author: str | None = None,
     params: pagination.PageParams,
 ) -> pagination.Page[MaterialStatistics]:
     logger.info("Calculating completed materials statistics page")
@@ -400,12 +494,19 @@ async def completed_statistics_page(
         material_type=material_type,
         is_outlined=is_outlined,
         tags=tags,
+        title_query=title_query,
+        author=author,
     )
 
-    stmt = _get_completed_materials_stmt(
-        material_type=material_type,
-        is_outlined=is_outlined,
-        tags=tags,
+    stmt, continue_from = await _match_title(
+        _get_completed_materials_stmt(
+            material_type=material_type,
+            is_outlined=is_outlined,
+            tags=tags,
+            author=author,
+        ),
+        title_query,
+        request,
     )
     page = await pagination.fetch_page(
         stmt,
@@ -417,6 +518,7 @@ async def completed_statistics_page(
         ),
         request=request,
         to_item=lambda row: _to_material(row._asdict()),
+        continue_from=continue_from,
     )
 
     return page.with_items(await _get_materials_statistics(page.items))
@@ -481,13 +583,21 @@ async def get_material_tags() -> list[str]:
     return tags
 
 
-async def get_authors() -> tuple[str]:
+async def get_authors() -> list[str]:
+    """Every author once: the authors of a material are stored as one joined string."""
     logger.info("Getting material authors")
 
     stmt = sa.select(models.Materials.c.authors).distinct()
 
     async with database.session() as ses:
-        authors = tuple(await ses.scalars(stmt))
+        joined_authors = list(await ses.scalars(stmt))
+
+    names = {
+        name.strip()
+        for joined in joined_authors
+        for name in joined.split(_AUTHORS_SEPARATOR)
+    }
+    authors = sorted(names - {""}, key=lambda name: (name.casefold(), name))
 
     logger.info("%s authors got", len(authors))
 
@@ -701,6 +811,43 @@ async def repeat_material(*, material_id: UUID) -> None:
 async def _end_of_reading() -> dt.date:
     remaining_days = sum(stat.remaining_days or 0 for stat in await reading_statistics())
     return database.utcnow().date() + dt.timedelta(days=remaining_days)
+
+
+async def queue_page(
+    *,
+    material_type: enums.MaterialTypesEnum | None = None,
+    tags: set[str] | None = None,
+    title_query: str | None = None,
+    author: str | None = None,
+    params: pagination.PageParams,
+) -> pagination.Page[Material]:
+    """Get a page of the searched queue, without the estimates of `estimate_page`."""
+    logger.info("Searching the materials queue")
+    request = pagination.page_request(
+        params,
+        default_order=pagination.Order.DESC,
+        material_type=material_type,
+        tags=tags,
+        title_query=title_query,
+        author=author,
+    )
+
+    stmt, continue_from = await _match_title(
+        _get_free_materials_stmt(
+            material_type=material_type,
+            tags=tags,
+            author=author,
+        ),
+        title_query,
+        request,
+    )
+    return await pagination.fetch_page(
+        stmt,
+        key=pagination.cursor(models.Materials.c.sort_key),
+        request=request,
+        to_item=lambda row: Material.model_validate(row, from_attributes=True),
+        continue_from=continue_from,
+    )
 
 
 async def estimate_page(

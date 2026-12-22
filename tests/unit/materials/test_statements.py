@@ -5,7 +5,7 @@ from sqlalchemy.dialects import postgresql
 
 from tests.unit.helpers import compile_sql, make_material, midnight, uid
 from tests.unit.materials.helpers import fake_session_factory
-from tracker.common import database
+from tracker.common import database, pagination
 from tracker.materials import db
 from tracker.models import enums
 
@@ -111,6 +111,184 @@ def test_completed_materials_all_filters():
     assert params == {"material_type_1": enums.MaterialTypesEnum.book, "tags_1": ["a"]}
 
 
+def test_completed_materials_filter_by_a_part_of_the_authors():
+    sql, params = _compile_params(db._get_completed_materials_stmt(author="50%_x/"))
+
+    assert sql.endswith(
+        "WHERE materials.completed_at IS NOT NULL "
+        "AND (materials.authors ILIKE '%%' || %(authors_1)s::VARCHAR || '%%' ESCAPE '/') "
+        "ORDER BY materials.completed_at",
+    )
+    assert params == {"authors_1": "50/%/_x//"}
+
+
+def test_free_materials_all_filters():
+    sql, params = _compile_params(
+        db._get_free_materials_stmt(
+            material_type=enums.MaterialTypesEnum.book,
+            tags={"b", "a"},
+            author="Knuth",
+        ),
+    )
+
+    assert sql.endswith(
+        "WHERE materials.started_at IS NULL "
+        "AND materials.material_type = %(material_type_1)s::VARCHAR "
+        "AND materials.tags @> %(tags_1)s::JSONB "
+        "AND (materials.authors ILIKE '%%' || %(authors_1)s::VARCHAR || '%%' ESCAPE '/') "
+        "ORDER BY materials.sort_key",
+    )
+    assert params == {
+        "material_type_1": enums.MaterialTypesEnum.book,
+        "tags_1": ["a", "b"],
+        "authors_1": "Knuth",
+    }
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [{"material_type": None}, {"tags": set()}, {"author": None}, {"author": ""}],
+    ids=["no-type", "empty-tags", "no-author", "empty-author"],
+)
+def test_free_materials_empty_filter_is_not_applied(filters):
+    assert compile_sql(db._get_free_materials_stmt(**filters)) == compile_sql(
+        db._get_free_materials_stmt(),
+    )
+
+
+def test_title_has_words_requires_every_word_in_any_order():
+    stmt = db._title_has_words(db._get_free_materials_stmt(), " мир  100%\tвойна ")
+
+    sql, params = _compile_params(stmt)
+
+    assert sql.endswith(
+        "WHERE materials.started_at IS NULL "
+        "AND (materials.title ILIKE '%%' || %(title_1)s::VARCHAR || '%%' ESCAPE '/') "
+        "AND (materials.title ILIKE '%%' || %(title_2)s::VARCHAR || '%%' ESCAPE '/') "
+        "AND (materials.title ILIKE '%%' || %(title_3)s::VARCHAR || '%%' ESCAPE '/') "
+        "ORDER BY materials.sort_key",
+    )
+    assert params == {"title_1": "мир", "title_2": "100/%", "title_3": "война"}
+
+
+def test_title_is_similar_compares_the_whole_query_with_the_threshold():
+    stmt = db._title_is_similar(db._get_free_materials_stmt(), "войан и мир")
+
+    sql, params = _compile_params(stmt)
+
+    assert sql.endswith(
+        "WHERE materials.started_at IS NULL "
+        "AND word_similarity(%(word_similarity_1)s::VARCHAR, materials.title) "
+        ">= %(word_similarity_2)s ORDER BY materials.sort_key",
+    )
+    assert params == {"word_similarity_1": "войан и мир", "word_similarity_2": 0.4}
+
+
+class _ExistsSession:
+    def __init__(self, *, is_found: bool) -> None:
+        self._is_found = is_found
+        self.statements: list = []
+
+    async def scalar(self, stmt):
+        self.statements.append(stmt)
+        return self._is_found
+
+
+def _first_page():
+    return pagination.page_request(
+        pagination.PageParams(), default_order=pagination.Order.DESC
+    )
+
+
+def _next_page(**continue_from):
+    request = _first_page()
+    token = request.next_token("cursor", **continue_from)
+    return pagination.page_request(
+        pagination.PageParams(next_token=token), default_order=pagination.Order.DESC
+    )
+
+
+async def test_match_title_keeps_the_titles_with_every_word(mocker):
+    session = _ExistsSession(is_found=True)
+    mocker.patch.object(database, "session", fake_session_factory(session))
+    scope = db._get_free_materials_stmt()
+
+    stmt, continue_from = await db._match_title(scope, "война мир", _first_page())
+
+    assert compile_sql(stmt) == compile_sql(db._title_has_words(scope, "война мир"))
+    assert continue_from == {"title_match": "words"}
+    [exists_stmt] = session.statements
+    sql, params = _compile_params(exists_stmt)
+    assert sql == (
+        "SELECT EXISTS (SELECT materials.material_id, materials.title, materials.authors, "
+        "materials.pages, materials.material_type, materials.tags, materials.link, "
+        "materials.added_at, materials.is_outlined, materials.started_at, "
+        "materials.completed_at, materials.sort_key FROM materials "
+        "WHERE materials.started_at IS NULL "
+        "AND (materials.title ILIKE '%%' || %(title_1)s::VARCHAR || '%%' ESCAPE '/') "
+        "AND (materials.title ILIKE '%%' || %(title_2)s::VARCHAR || '%%' ESCAPE '/')) "
+        "AS anon_1"
+    )
+    assert params == {"title_1": "война", "title_2": "мир"}
+
+
+async def test_match_title_falls_back_to_similar_titles_when_no_title_has_the_words(mocker):
+    session = _ExistsSession(is_found=False)
+    mocker.patch.object(database, "session", fake_session_factory(session))
+    scope = db._get_completed_materials_stmt()
+
+    stmt, continue_from = await db._match_title(scope, "войан", _first_page())
+
+    assert compile_sql(stmt) == compile_sql(db._title_is_similar(scope, "войан"))
+    assert continue_from == {"title_match": "similar"}
+
+
+@pytest.mark.parametrize(
+    ("title_match", "is_found", "builder"),
+    [("similar", True, db._title_is_similar), ("words", False, db._title_has_words)],
+    ids=["similar-though-words-appeared", "words-though-they-are-gone"],
+)
+async def test_match_title_of_a_next_page_follows_the_token(
+    mocker, title_match, is_found, builder
+):
+    session = _ExistsSession(is_found=is_found)
+    mocker.patch.object(database, "session", fake_session_factory(session))
+    scope = db._get_free_materials_stmt()
+
+    stmt, continue_from = await db._match_title(
+        scope, "война", _next_page(title_match=title_match)
+    )
+
+    assert compile_sql(stmt) == compile_sql(builder(scope, "война"))
+    assert continue_from == {"title_match": title_match}
+    assert session.statements == []
+
+
+@pytest.mark.parametrize(
+    "continue_from", [{}, {"title_match": "fuzzy"}], ids=["no-match", "unknown-match"]
+)
+async def test_match_title_rejects_a_token_without_a_known_match(mocker, continue_from):
+    session = _ExistsSession(is_found=True)
+    mocker.patch.object(database, "session", fake_session_factory(session))
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        await db._match_title(
+            db._get_free_materials_stmt(), "война", _next_page(**continue_from)
+        )
+
+    assert session.statements == []
+
+
+@pytest.mark.parametrize("title_query", [None, ""], ids=["none", "empty"])
+async def test_match_title_without_a_query_asks_nothing(mocker, title_query):
+    session = _ExistsSession(is_found=True)
+    mocker.patch.object(database, "session", fake_session_factory(session))
+    scope = db._get_free_materials_stmt()
+
+    assert await db._match_title(scope, title_query, _first_page()) == (scope, {})
+    assert session.statements == []
+
+
 @pytest.mark.parametrize(
     "filters",
     [
@@ -118,8 +296,9 @@ def test_completed_materials_all_filters():
         {"is_outlined": None},
         {"tags": None},
         {"tags": set()},
+        {"author": None},
     ],
-    ids=["no-type", "no-outlined", "no-tags", "empty-tags"],
+    ids=["no-type", "no-outlined", "no-tags", "empty-tags", "no-author"],
 )
 def test_completed_materials_empty_filter_is_not_applied(filters):
     assert compile_sql(db._get_completed_materials_stmt(**filters)) == compile_sql(

@@ -1688,29 +1688,47 @@
         "additionalProperties": false,
         "properties": {
           "expected_duration": {
-            "exclusiveMinimum": 0.0,
-            "title": "Expected Duration",
-            "type": "integer"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Duration"
           },
           "material": {
             "$ref": "#/components/schemas/GetMaterialItem"
           },
           "will_be_completed": {
-            "format": "date",
-            "title": "Will Be Completed",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Will Be Completed"
           },
           "will_be_started": {
-            "format": "date",
-            "title": "Will Be Started",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Will Be Started"
           }
         },
         "required": [
-          "material",
-          "will_be_started",
-          "will_be_completed",
-          "expected_duration"
+          "material"
         ],
         "title": "MaterialEstimate",
         "type": "object"
@@ -4259,6 +4277,42 @@
           },
           {
             "in": "query",
+            "name": "title_query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Title Query"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author"
+            }
+          },
+          {
+            "in": "query",
             "name": "is_outlined",
             "required": false,
             "schema": {
@@ -4811,6 +4865,79 @@
                 }
               ],
               "title": "Start Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tags_query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tags Query"
+            }
+          },
+          {
+            "in": "query",
+            "name": "material_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MaterialTypesEnum"
+                },
+                {
+                  "const": "",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "title_query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Title Query"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author"
             }
           },
           {

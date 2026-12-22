@@ -1509,18 +1509,12 @@ export interface components {
         /** MaterialEstimate */
         MaterialEstimate: {
             /** Expected Duration */
-            expected_duration: number;
+            expected_duration?: number | null;
             material: components["schemas"]["GetMaterialItem"];
-            /**
-             * Will Be Completed
-             * Format: date
-             */
-            will_be_completed: string;
-            /**
-             * Will Be Started
-             * Format: date
-             */
-            will_be_started: string;
+            /** Will Be Completed */
+            will_be_completed?: string | null;
+            /** Will Be Started */
+            will_be_started?: string | null;
         };
         /** Format: uri */
         MaterialLink: string;
@@ -3025,6 +3019,8 @@ export interface operations {
             query?: {
                 tags_query?: string | null;
                 material_type?: components["schemas"]["MaterialTypesEnum"] | "" | null;
+                title_query?: string | null;
+                author?: string | null;
                 is_outlined?: boolean | null;
                 next_token?: string | null;
                 page_size?: number;
@@ -3445,6 +3441,10 @@ export interface operations {
         parameters: {
             query?: {
                 start_date?: string | null;
+                tags_query?: string | null;
+                material_type?: components["schemas"]["MaterialTypesEnum"] | "" | null;
+                title_query?: string | null;
+                author?: string | null;
                 next_token?: string | null;
                 page_size?: number;
                 order?: components["schemas"]["Order"] | null;

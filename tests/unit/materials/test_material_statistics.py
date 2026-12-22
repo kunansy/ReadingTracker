@@ -466,6 +466,8 @@ async def test_completed_statistics_page_binds_filters_and_replaces_items(mocker
         "material_type": "book",
         "is_outlined": "True",
         "tags": "python,sql",
+        "title_query": "",
+        "author": "",
     }
     assert kwargs["request"].order == pagination.Order.DESC
     expected_stmt = db._get_completed_materials_stmt(
@@ -504,6 +506,8 @@ async def test_completed_statistics_page_without_filters_keeps_requested_order(
         "material_type": "",
         "is_outlined": "",
         "tags": "",
+        "title_query": "",
+        "author": "",
     }
 
 
@@ -515,6 +519,8 @@ async def test_completed_statistics_page_rejects_token_of_other_filters(fetch_pa
             "material_type": "",
             "is_outlined": "",
             "tags": "",
+            "title_query": "",
+            "author": "",
         },
         {"cursor": "c"},
     )

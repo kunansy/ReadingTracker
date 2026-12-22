@@ -283,7 +283,7 @@ async def test_listings_are_empty_on_an_empty_database():
     assert await db._get_completed_materials() == []
     assert await db.get_last_material_started() is None
     assert await db.get_material_tags() == []
-    assert await db.get_authors() == ()
+    assert await db.get_authors() == []
     assert await db.get_titles() == {}
     assert await db.get_read_material_titles() == {}
     assert await db.get_reading_material_titles() == {}
@@ -905,15 +905,113 @@ async def test_material_tags_are_sorted_by_code_point(clock):
     assert await db.get_material_tags() == ["a1", "a_b", "ab", "я", "ё"]
 
 
-async def test_authors_are_distinct_and_not_split(clock):
+async def test_authors_are_split_distinct_and_sorted_without_case(clock):
     await h.queued(clock, authors="Knuth")
-    await h.queued(clock, authors="Knuth")
-    await h.queued(clock, authors="Кнут, Грэхем")
+    await h.queued(clock, authors="Кнут, Грэхем,Knuth")
+    await h.queued(clock, authors="bobuk ,  Грэхем")
 
-    authors = await db.get_authors()
+    assert await db.get_authors() == ["bobuk", "Knuth", "Грэхем", "Кнут"]
 
-    assert isinstance(authors, tuple)
-    assert sorted(authors) == ["Knuth", "Кнут, Грэхем"]
+
+SEARCHED_TITLES = {
+    "memory": {"title": "В поисках памяти", "authors": "Эрик Кандель"},
+    "brain": {"title": "Пластичность мозга", "authors": "Норман Дойдж, Эрик Кандель"},
+    "rust": {"title": "Asynchronous Programming in Rust", "authors": "Carl Fredrik"},
+    "percent": {"title": "100% сети_и протоколы", "authors": "Олифер"},
+}
+MATERIAL_SEARCHES = [
+    pytest.param({"title_query": "памяти"}, ["memory"], id="a word"),
+    pytest.param({"title_query": "ПАМЯТИ ПОИСК"}, ["memory"], id="parts in any case and order"),
+    pytest.param({"title_query": "rust"}, ["rust"], id="a latin word"),
+    pytest.param({"title_query": "памать"}, ["memory"], id="a typo"),
+    pytest.param({"title_query": "мозг"}, ["brain"], id="another word form"),
+    pytest.param({"title_query": "programing asyncronous"}, ["rust"], id="typos in two words"),
+    pytest.param({"title_query": "100%"}, ["percent"], id="a percent sign is not a wildcard"),
+    pytest.param({"title_query": "сети_и"}, ["percent"], id="an underscore is not a wildcard"),
+    pytest.param({"title_query": "сети и"}, ["percent"], id="words apart"),
+    pytest.param({"title_query": "%"}, ["percent"], id="only a percent sign"),
+    pytest.param({"title_query": "вязание"}, [], id="nothing alike"),
+    pytest.param({"author": "кандель"}, ["memory", "brain"], id="one of the authors"),
+    pytest.param({"author": "Дойдж, Эрик"}, ["brain"], id="a part of the joined authors"),
+    pytest.param({"author": "Толстой"}, [], id="an unknown author"),
+    pytest.param(
+        {"author": "Кандель", "title_query": "мозга"},
+        ["brain"],
+        id="an author and a title",
+    ),
+    pytest.param(
+        {"author": "Carl", "title_query": "памяти"},
+        [],
+        id="the title of another author",
+    ),
+]
+
+
+@pytest.mark.parametrize(("search", "expected"), MATERIAL_SEARCHES)
+async def test_completed_statistics_page_search(clock, search, expected):
+    ids = {
+        name: await h.completed(
+            clock, started=helpers.day(-20), finished=helpers.day(-9), **material
+        )
+        for name, material in SEARCHED_TITLES.items()
+    }
+
+    page = await db.completed_statistics_page(**search, params=PageParams(order=Order.ASC))
+
+    assert [stat.material.material_id for stat in page.items] == [
+        ids[name] for name in expected
+    ]
+    assert page.total_count == len(expected)
+
+
+@pytest.mark.parametrize(("search", "expected"), MATERIAL_SEARCHES)
+async def test_queue_page_search(clock, search, expected):
+    ids = {name: await h.queued(clock, **material) for name, material in SEARCHED_TITLES.items()}
+
+    page = await db.queue_page(**search, params=PageParams(order=Order.ASC))
+
+    assert [material.material_id for material in page.items] == [ids[name] for name in expected]
+    assert page.total_count == len(expected)
+
+
+async def test_title_search_prefers_the_titles_with_the_words_to_the_similar_ones(clock):
+    exact = await h.queued(clock, title="Память и мозг")
+    await h.queued(clock, title="Памятник")
+    similar = await h.queued(clock, title="Памяти павших")
+
+    with_word = await db.queue_page(title_query="память", params=PageParams(order=Order.ASC))
+    with_typo = await db.queue_page(title_query="памяьт", params=PageParams(order=Order.ASC))
+
+    assert [material.material_id for material in with_word.items] == [exact]
+    assert similar in [material.material_id for material in with_typo.items]
+
+
+async def test_queue_page_searches_only_the_queue_by_type_and_tags(clock):
+    await h.completed(
+        clock, started=helpers.day(-20), finished=helpers.day(-9), title="SQL done", tags=["sql"]
+    )
+    await h.reading(clock, started=helpers.day(-3), title="SQL now", tags=["sql"])
+    book = await h.queued(clock, title="SQL book", tags=["sql", "db"])
+    article = await h.queued(clock, title="SQL article", material_type=ARTICLE, tags=["sql"])
+    await h.queued(clock, title="Other", tags=["db"])
+
+    by_tag = await db.queue_page(tags={"sql"}, params=PageParams())
+    by_tags = await db.queue_page(tags={"sql", "db"}, params=PageParams())
+    by_type = await db.queue_page(material_type=ARTICLE, params=PageParams())
+    by_title = await db.queue_page(title_query="sql", params=PageParams(order=Order.ASC))
+
+    assert [material.material_id for material in by_tag.items] == [article, book]
+    assert [material.material_id for material in by_tags.items] == [book]
+    assert [material.material_id for material in by_type.items] == [article]
+    assert [material.material_id for material in by_title.items] == [book, article]
+
+
+async def test_completed_search_does_not_see_the_queue(clock):
+    await h.queued(clock, title="В поисках памяти")
+
+    page = await db.completed_statistics_page(title_query="памяти", params=PageParams())
+
+    assert page.items == []
 
 
 async def test_titles_by_material_state(clock):
