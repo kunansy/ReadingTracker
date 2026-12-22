@@ -59,7 +59,9 @@ function goalLabel(overview: GetOverviewResponse): string {
 export function MotivationUnavailable() {
   return (
     <aside className="motivation" aria-label="Today">
-      <p className="motivation__hint">Today's numbers could not be loaded.</p>
+      <p className="motivation__hint">
+        <span className="motivation__step">Today's numbers could not be loaded.</span>
+      </p>
     </aside>
   );
 }
@@ -111,7 +113,9 @@ export function MotivationStrip({ getHour = browserHour }: MotivationStripProps)
         <StreakCounter name="repeat" streak={overview.repeat_streak} />
       </ul>
       <p className={`motivation__hint motivation__hint--${hint.tone}`} title={hint.text}>
-        {hint.to ? <Link to={hint.to}>{hint.text}</Link> : hint.text}
+        <span className="motivation__step">
+          {hint.to ? <Link to={hint.to}>{hint.text}</Link> : hint.text}
+        </span>
       </p>
     </aside>
   );

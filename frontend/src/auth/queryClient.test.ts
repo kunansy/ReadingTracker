@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/client";
-import { systemKeys } from "../system/queries";
-import { createQueryClient, keepsOverview } from "./queryClient";
+import { keepsOverview, systemKeys } from "../system/queries";
+import { createQueryClient } from "./queryClient";
 
 function shouldRetry(failureCount: number, error: Error): boolean {
   const retry = createQueryClient().getDefaultOptions().queries?.retry;

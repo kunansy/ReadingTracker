@@ -286,6 +286,7 @@ async def test_remaining_pages_of_the_materials_being_read():
         (read, "Read", enums.MaterialTypesEnum.book, 45),
         (untouched, "Untouched", enums.MaterialTypesEnum.lecture, 40),
     ]
+    assert [(item.pages_read, item.read_days) for item in remaining] == [(55, 2), (0, 0)]
 
 
 async def test_closest_material_of_equal_ones_is_the_first_in_the_reading_order():

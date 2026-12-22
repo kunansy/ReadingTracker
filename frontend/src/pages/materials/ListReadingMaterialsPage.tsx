@@ -163,7 +163,7 @@ export function ListReadingMaterialsPage() {
             <ProgressBar
               value={ms.percent_completed}
               max={100}
-              label="Read"
+              label={`Read: ${material.title}`}
               valueText={`${ms.percent_completed}% read`}
             />
             {hint ? <p className="page-hint">{hint}</p> : null}

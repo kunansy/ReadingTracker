@@ -12,3 +12,4 @@ export const CARD_TEXT_MAX_LENGTH = 65536;
 export const MATERIAL_PAGES_MIN = 1;
 export const NOTE_PAGE_MIN = 0;
 export const READING_LOG_COUNT_MIN = 1;
+export const ACHIEVEMENTS_SEEN_MAX_ITEMS = 100;

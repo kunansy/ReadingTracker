@@ -275,12 +275,22 @@ class TestSumWeek:
 
 
 class TestFindClosestMaterial:
-    def _remaining(self, material_id, amount, material_type=MaterialTypesEnum.book):
+    def _remaining(
+        self,
+        material_id,
+        amount,
+        material_type=MaterialTypesEnum.book,
+        *,
+        pages_read=0,
+        read_days=0,
+    ):
         return db.ReadingRemaining(
             material_id=material_id,
             title="Title",
             material_type=material_type,
             remaining_pages=amount,
+            pages_read=pages_read,
+            read_days=read_days,
         )
 
     def test_nothing_being_read(self):
@@ -288,7 +298,7 @@ class TestFindClosestMaterial:
 
     def test_fewest_pages_left_wins(self):
         far = self._remaining(MATERIAL_ID, 45)
-        near = self._remaining(OTHER_ID, 25)
+        near = self._remaining(OTHER_ID, 35)
 
         found = analytics.find_closest_material([far, near], means=MEANS)
 
@@ -296,7 +306,7 @@ class TestFindClosestMaterial:
             material_id=OTHER_ID,
             title="Title",
             material_type=MaterialTypesEnum.book,
-            remaining_pages=25,
+            remaining_pages=35,
             remaining_days=2,
         )
 
@@ -331,12 +341,30 @@ class TestFindClosestMaterial:
         assert found is not None
         assert found.material_id == MATERIAL_ID
 
+    def test_own_pace_of_a_material_goes_before_the_pace_of_its_type(self):
+        slow = self._remaining(MATERIAL_ID, 30, pages_read=15, read_days=3)
+
+        found = analytics.find_closest_material([slow], means=MEANS)
+
+        assert found is not None
+        assert found.remaining_days == 6
+
+    def test_own_pace_decides_which_material_is_closest(self):
+        slow = self._remaining(MATERIAL_ID, 30, pages_read=15, read_days=3)
+        fast = self._remaining(OTHER_ID, 90, pages_read=90, read_days=2)
+
+        found = analytics.find_closest_material([slow, fast], means=MEANS)
+
+        assert found is not None
+        assert found.material_id == OTHER_ID
+        assert found.remaining_days == 2
+
     @pytest.mark.parametrize(
         ("amount", "days"),
-        [(1, 1), (20, 1), (21, 2)],
-        ids=["part-of-a-day", "whole-day", "over-a-day"],
+        [(1, 1), (20, 1), (29, 1), (31, 2)],
+        ids=["part-of-a-day", "whole-day", "rounded-down", "rounded-up"],
     )
-    def test_a_started_day_counts_as_a_whole(self, amount, days):
+    def test_days_are_rounded_and_never_less_than_one(self, amount, days):
         found = analytics.find_closest_material(
             [self._remaining(MATERIAL_ID, amount)], means=MEANS
         )
@@ -520,12 +548,16 @@ class TestGetOverview:
                 title="Far",
                 material_type=MaterialTypesEnum.book,
                 remaining_pages=90,
+                pages_read=0,
+                read_days=0,
             ),
             db.ReadingRemaining(
                 material_id=OTHER_ID,
                 title="Near",
                 material_type=MaterialTypesEnum.course,
                 remaining_pages=2,
+                pages_read=0,
+                read_days=0,
             ),
         ]
         tracker(
@@ -568,7 +600,7 @@ class TestGetOverview:
                 "title": "Near",
                 "material_type": "course",
                 "remaining_pages": 2,
-                "remaining_days": 2,
+                "remaining_days": 1,
             },
         }
 

@@ -3,6 +3,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, ApiError, unwrap, unwrapEmpty } from "../api/client";
 import type { LoginRequest, SessionResponse } from "../api/schema";
 import { LINK_REF_CACHE_PREFIX, NOTE_DRAFT_KEY } from "../notes/storage";
+import { keepsOverview } from "../system/queries";
 
 const UNAUTHORIZED = 401;
 
@@ -60,6 +61,8 @@ export function clearLocalNotes(storage: Storage): void {
 export function useLogout() {
   const queryClient = useQueryClient();
   return useMutation({
+    // The strip is still on the page: its refetch would go without a session.
+    meta: keepsOverview,
     mutationFn: () => unwrapEmpty(api.POST("/api/v1/auth/logout")),
     onSuccess: () => {
       queryClient.setQueryData(authKeys.session, null);

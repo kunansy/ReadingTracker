@@ -14,6 +14,10 @@ export const systemKeys = {
     ["system-analytics", "reading-progress", { materialId, lastDays }] as const,
 } as const;
 
+/** The `meta` key of a mutation that changes none of the numbers of the day. */
+export const KEEPS_OVERVIEW = "keepsOverview";
+export const keepsOverview = { [KEEPS_OVERVIEW]: true } as const;
+
 export function overviewOptions() {
   return queryOptions({
     queryKey: systemKeys.overview,
