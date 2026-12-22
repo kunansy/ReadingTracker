@@ -30,6 +30,20 @@ def estimate_page(mocker):
     return _patch(mocker, "estimate_page", return_value=factories.page())
 
 
+NO_QUEUE_FILTERS = {
+    "material_type": None,
+    "tags": set(),
+    "title_query": None,
+    "author": None,
+}
+NO_COMPLETED_FILTERS = {**NO_QUEUE_FILTERS, "is_outlined": None}
+
+
+@pytest.fixture
+def queue_page(mocker):
+    return _patch(mocker, "queue_page", return_value=factories.page())
+
+
 @pytest.fixture
 def get_means(mocker):
     return _patch(mocker, "get_means", return_value={})
@@ -112,14 +126,79 @@ async def test_queue_serializes_estimates_and_means(
 
 
 @pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"material_type": "lecture"}, {"material_type": enums.MaterialTypesEnum.lecture}),
+        ({"tags_query": "b a"}, {"tags": {"a", "b"}}),
+        ({"title_query": " память "}, {"title_query": "память"}),
+        ({"author": " Кандель "}, {"author": "Кандель"}),
+    ],
+    ids=["type", "tags", "title", "author"],
+)
+async def test_queue_with_a_filter_is_searched_and_not_estimated(
+    client, estimate_page, queue_page, get_means, today, params, expected
+):
+    queue_page.return_value = pagination.Page(
+        items=[factories.material()], next_token="next", total_count=4
+    )
+    get_means.return_value = {enums.MaterialTypesEnum.book: Decimal("1.50")}
+
+    response = await client.get(f"{BASE}/queue", params={**params, "page_size": 2})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "estimates": [
+            {
+                "material": factories.material_json(),
+                "will_be_started": None,
+                "will_be_completed": None,
+                "expected_duration": None,
+            },
+        ],
+        "mean": {"book": 1.5},
+        "next_token": "next",
+        "total_count": 4,
+    }
+    queue_page.assert_awaited_once_with(
+        **{**NO_QUEUE_FILTERS, **expected},
+        params=pagination.PageParams(page_size=2),
+    )
+    estimate_page.assert_not_awaited()
+
+
+async def test_queue_with_empty_form_values_is_estimated(
+    client, estimate_page, queue_page, get_means, today
+):
+    response = await client.get(
+        f"{BASE}/queue",
+        params={"material_type": "", "tags_query": " ", "title_query": " ", "author": ""},
+    )
+
+    assert response.status_code == 200
+    estimate_page.assert_awaited_once()
+    queue_page.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
     "params",
     [
         {"page_size": 0},
         {"page_size": 101},
         {"next_token": "a" * (pagination.MAX_TOKEN_LENGTH + 1)},
         {"start_date": "tomorrow"},
+        {"material_type": "podcast"},
+        {"title_query": "a" * 101},
+        {"author": "a\x00b"},
     ],
-    ids=["page-size-zero", "page-size-over-max", "token-too-long", "bad-date"],
+    ids=[
+        "page-size-zero",
+        "page-size-over-max",
+        "token-too-long",
+        "bad-date",
+        "unknown-type",
+        "title-too-long",
+        "author-zero-byte",
+    ],
 )
 async def test_queue_rejects_invalid_query(
     client, estimate_page, get_means, today, params
@@ -220,23 +299,34 @@ async def test_reading_passes_page_params(client, mocker):
 @pytest.mark.parametrize(
     ("params", "expected"),
     [
-        ({}, {"material_type": None, "is_outlined": None, "tags": set()}),
+        ({}, {}),
         (
-            {"material_type": "book", "is_outlined": "true", "tags_query": "a b"},
+            {
+                "material_type": "book",
+                "is_outlined": "true",
+                "tags_query": "a b",
+                "title_query": " Война  и мир ",
+                "author": " Толстой ",
+            },
             {
                 "material_type": enums.MaterialTypesEnum.book,
                 "is_outlined": True,
                 "tags": {"a", "b"},
+                "title_query": "Война  и мир",
+                "author": "Толстой",
             },
         ),
         (
-            {"material_type": "", "is_outlined": "false", "tags_query": "  "},
-            {"material_type": None, "is_outlined": False, "tags": set()},
+            {
+                "material_type": "",
+                "is_outlined": "false",
+                "tags_query": "  ",
+                "title_query": "  ",
+                "author": "",
+            },
+            {"is_outlined": False},
         ),
-        (
-            {"tags_query": " тег  tag\tтег "},
-            {"material_type": None, "is_outlined": None, "tags": {"тег", "tag"}},
-        ),
+        ({"tags_query": " тег  tag\tтег "}, {"tags": {"тег", "tag"}}),
     ],
     ids=["no-filters", "all-filters", "empty-form-values", "duplicate-cyrillic-tags"],
 )
@@ -246,13 +336,32 @@ async def test_completed_passes_filters(client, mocker, params, expected):
     response = await client.get(f"{BASE}/completed", params=params)
 
     assert response.status_code == 200
-    get_page.assert_awaited_once_with(**expected, params=pagination.PageParams())
+    get_page.assert_awaited_once_with(
+        **{**NO_COMPLETED_FILTERS, **expected},
+        params=pagination.PageParams(),
+    )
 
 
 @pytest.mark.parametrize(
     "params",
-    [{"is_outlined": "maybe"}, {"material_type": "podcast"}, {"page_size": 0}],
-    ids=["bad-bool", "unknown-type", "page-size-zero"],
+    [
+        {"is_outlined": "maybe"},
+        {"material_type": "podcast"},
+        {"page_size": 0},
+        {"title_query": "a" * 101},
+        {"title_query": "a\x00b"},
+        {"author": "a" * 101},
+        {"author": "a\x00b"},
+    ],
+    ids=[
+        "bad-bool",
+        "unknown-type",
+        "page-size-zero",
+        "title-too-long",
+        "title-zero-byte",
+        "author-too-long",
+        "author-zero-byte",
+    ],
 )
 async def test_completed_rejects_invalid_query(client, mocker, params):
     get_page = _patch(mocker, "completed_statistics_page", return_value=factories.page())
@@ -390,7 +499,7 @@ async def test_repeat_rejects_bad_bool(client, mocker):
 
 @pytest.mark.parametrize(
     ("authors", "expected"),
-    [((), []), (("Лев Толстой", "Knuth"), ["Лев Толстой", "Knuth"])],
+    [([], []), (["Knuth", "Лев Толстой"], ["Knuth", "Лев Толстой"])],
     ids=["empty", "some"],
 )
 async def test_get_authors(client, mocker, authors, expected):

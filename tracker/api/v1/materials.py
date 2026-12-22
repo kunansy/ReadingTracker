@@ -18,10 +18,14 @@ router = APIRouter(prefix="/materials", tags=["materials-api"])
 
 @router.get("/queue", response_model=schemas.ListMaterialsQueueResponse)
 async def list_materials_queue(
+    search: Annotated[schemas.MaterialSearchParams, Depends()],
     params: Annotated[PageParams, Depends()],
     today: Annotated[dt.date, Depends(database.utc_today)],
     start_date: dt.date | None = None,
 ):
+    if search.has_filters():
+        return await _search_materials_queue(search, params)
+
     async with asyncio.TaskGroup() as tg:
         estimates_task = tg.create_task(
             db.estimate_page(
@@ -35,6 +39,31 @@ async def list_materials_queue(
     page = estimates_task.result()
     return {
         "estimates": page.items,
+        "mean": mean_task.result(),
+        "next_token": page.next_token,
+        "total_count": page.total_count,
+    }
+
+
+async def _search_materials_queue(
+    search: schemas.MaterialSearchParams,
+    params: PageParams,
+) -> dict[str, object]:
+    async with asyncio.TaskGroup() as tg:
+        page_task = tg.create_task(
+            db.queue_page(
+                material_type=search.get_material_type(),
+                tags=search.requested_tags(),
+                title_query=search.get_title_query(),
+                author=search.get_author(),
+                params=params,
+            ),
+        )
+        mean_task = tg.create_task(db.get_means())
+
+    page = page_task.result()
+    return {
+        "estimates": [{"material": material} for material in page.items],
         "mean": mean_task.result(),
         "next_token": page.next_token,
         "total_count": page.total_count,
@@ -60,6 +89,8 @@ async def list_completed_materials(
         material_type=search.get_material_type(),
         is_outlined=search.is_outlined,
         tags=search.requested_tags(),
+        title_query=search.get_title_query(),
+        author=search.get_author(),
         params=params,
     )
 

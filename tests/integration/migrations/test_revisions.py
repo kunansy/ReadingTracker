@@ -24,6 +24,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0014,
     REVISION_0015,
     REVISION_0016,
+    REVISION_0017,
     in_rolled_back_migration,
 )
 from tests.link_cases import CANONICAL_LINK_CASES
@@ -1172,3 +1173,32 @@ async def test_0016_downgrade_without_the_table_is_a_no_op():
         return _rows(conn, ACHIEVEMENTS_COLUMNS)
 
     assert await in_rolled_back_migration(check) == []
+
+
+def _has_pg_trgm(conn: Connection) -> bool:
+    return conn.scalar(
+        sa.text("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm')"),
+    )
+
+
+async def test_0017_downgrade_drops_and_upgrade_creates_pg_trgm():
+    def check(conn: Connection) -> tuple[bool, bool, float]:
+        REVISION_0017.downgrade()
+        dropped = _has_pg_trgm(conn)
+        REVISION_0017.upgrade()
+        similarity = conn.scalar(sa.text("SELECT word_similarity('памяти', 'В поисках памяти')"))
+        return dropped, _has_pg_trgm(conn), similarity
+
+    dropped, created, similarity = await in_rolled_back_migration(check)
+
+    assert dropped is False
+    assert created is True
+    assert similarity == pytest.approx(1.0)
+
+
+async def test_0017_upgrade_over_an_existing_extension_is_a_no_op():
+    def check(conn: Connection) -> bool:
+        REVISION_0017.upgrade()
+        return _has_pg_trgm(conn)
+
+    assert await in_rolled_back_migration(check) is True

@@ -159,6 +159,15 @@ LISTINGS = {
         get_id=lambda estimate: estimate.material.material_id,
         default_order=Order.DESC,
     ),
+    "searched queue": Listing(
+        fetch=lambda params: materials_db.queue_page(
+            material_type=enums.MaterialTypesEnum.book, params=params
+        ),
+        seed=seed_queue,
+        add_last=add_last_queued,
+        get_id=lambda material: material.material_id,
+        default_order=Order.DESC,
+    ),
 }
 
 every_listing = pytest.mark.parametrize("listing", LISTINGS.values(), ids=LISTINGS.keys())
@@ -323,7 +332,13 @@ def repeat_cursor(row: dict[str, Any]) -> str:
             "completed materials",
             models.Materials,
             completed_cursor,
-            {"material_type": "", "is_outlined": "", "tags": ""},
+            {
+                "material_type": "",
+                "is_outlined": "",
+                "tags": "",
+                "title_query": "",
+                "author": "",
+            },
         ),
         ("reading materials", models.Materials, started_cursor, {}),
         ("repeating queue", models.Materials, repeat_cursor, {"is_outlined": "False"}),
@@ -672,6 +687,8 @@ async def test_completed_page_walks_only_the_filtered_materials(clock):
         "material_type": "book",
         "is_outlined": "True",
         "tags": "keyset,paging",
+        "title_query": "",
+        "author": "",
     }
 
 
@@ -682,8 +699,10 @@ async def test_completed_page_walks_only_the_filtered_materials(clock):
         {"is_outlined": True},
         {"is_outlined": False},
         {"tags": {"keyset"}},
+        {"title_query": "title"},
+        {"author": "author"},
     ],
-    ids=["material type", "outlined", "not outlined", "tags"],
+    ids=["material type", "outlined", "not outlined", "tags", "title", "author"],
 )
 async def test_completed_token_is_rejected_with_a_changed_filter(clock, changed):
     await seed_completed(clock, 2)
@@ -826,7 +845,11 @@ async def test_estimate_token_without_a_valid_start_date_is_rejected(
 
 @pytest.mark.parametrize(
     ("name", "index"),
-    [("cards", "cards_sort_key_key"), ("estimate", "materials_sort_key_key")],
+    [
+        ("cards", "cards_sort_key_key"),
+        ("estimate", "materials_sort_key_key"),
+        ("searched queue", "materials_sort_key_key"),
+    ],
 )
 @both_orders
 async def test_page_is_read_from_the_sort_key_index_without_sorting(
@@ -901,3 +924,111 @@ async def test_repeating_queue_page_sorts_the_whole_listing_current_behaviour(cl
 
     assert "Sort Key" in plan
     assert "sort_key_key" not in plan
+
+
+async def test_searched_queue_walks_only_the_matching_materials(clock):
+    matching = []
+    for number in range(4):
+        await h.queued(clock, title=f"Other {number}")
+        matching.append(await h.queued(clock, title=f"Keyset paging {number}", tags=["sql"]))
+
+    pages = await helpers.walk_pages(
+        lambda params: materials_db.queue_page(
+            tags={"sql"}, title_query="paging keyset", params=params
+        ),
+        page_size=PAGE_SIZE,
+        order=Order.ASC,
+    )
+
+    assert [[material.material_id for material in page.items] for page in pages] == [
+        matching[:3],
+        matching[3:],
+    ]
+    assert [page.total_count for page in pages] == [4, 4]
+    assert helpers.decode_token(pages[0].next_token)["params"] == {
+        "order": "asc",
+        "max_items": "3",
+        "material_type": "",
+        "tags": "sql",
+        "title_query": "paging keyset",
+        "author": "",
+    }
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"material_type": enums.MaterialTypesEnum.article},
+        {"tags": {"keyset"}},
+        {"title_query": "title"},
+        {"author": "author"},
+    ],
+    ids=["material type", "tags", "title", "author"],
+)
+async def test_searched_queue_token_is_rejected_with_a_changed_filter(clock, changed):
+    await seed_queue(clock, 2)
+    book = enums.MaterialTypesEnum.book
+    first = await materials_db.queue_page(material_type=book, params=PageParams(page_size=1))
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        await materials_db.queue_page(
+            **{"material_type": book, **changed},
+            params=PageParams(page_size=1, next_token=first.next_token),
+        )
+
+
+async def test_estimate_token_is_rejected_by_the_searched_queue(clock):
+    await seed_queue(clock, 2)
+    first = await materials_db.estimate_page(start_date=ago(0), params=PageParams(page_size=1))
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        await materials_db.queue_page(
+            params=PageParams(page_size=1, next_token=first.next_token),
+        )
+
+
+async def test_similar_titles_walk_is_not_switched_by_a_title_with_the_words(clock):
+    similar = [await h.queued(clock, title=f"Памяти павших {number}") for number in range(3)]
+
+    first = await materials_db.queue_page(
+        title_query="памяьт", params=PageParams(page_size=2, order=Order.ASC)
+    )
+    await h.queued(clock, title="памяьт")
+    second = await materials_db.queue_page(
+        title_query="памяьт",
+        params=PageParams(page_size=2, order=Order.ASC, next_token=first.next_token),
+    )
+
+    assert helpers.decode_token(first.next_token)["continue_from"]["title_match"] == "similar"
+    assert [material.material_id for material in first.items] == similar[:2]
+    assert similar[2] in [material.material_id for material in second.items]
+
+
+async def test_completed_search_token_carries_the_title_match(clock):
+    for number in range(2):
+        await h.completed(
+            clock, started=ago(300), finished=ago(200 - number), title=f"Keyset {number}"
+        )
+
+    page = await materials_db.completed_statistics_page(
+        title_query="keyset", params=PageParams(page_size=1)
+    )
+
+    assert helpers.decode_token(page.next_token)["continue_from"]["title_match"] == "words"
+
+
+async def test_search_token_of_the_longest_cyrillic_query_fits_the_token_limit(clock):
+    text = "я" * 100
+    for number in range(2):
+        await h.queued(clock, title=text, authors=f"{text}, {number}", tags=["sql"])
+
+    page = await materials_db.queue_page(
+        material_type=enums.MaterialTypesEnum.book,
+        tags={"sql"},
+        title_query=text,
+        author=text,
+        params=PageParams(page_size=1),
+    )
+
+    assert page.next_token is not None
+    assert len(page.next_token) <= pagination.MAX_TOKEN_LENGTH

@@ -42,9 +42,10 @@ class GetMaterialItem(CustomBaseModel):
 
 class MaterialEstimate(CustomBaseModel):
     material: GetMaterialItem
-    will_be_started: dt.date
-    will_be_completed: dt.date
-    expected_duration: PositiveInt
+    # The estimate chains the whole queue, so a searched queue carries none.
+    will_be_started: dt.date | None = None
+    will_be_completed: dt.date | None = None
+    expected_duration: PositiveInt | None = None
 
 
 class MaterialStatistics(CustomBaseModel):
@@ -138,14 +139,47 @@ class ParsedMaterialResponse(CustomBaseModel):
     duration: int | None = None
 
 
-class SearchParams(TagsSearchParams):
+# The token of the next page repeats the search, and its length is limited.
+MAX_SEARCH_TEXT_LENGTH: typing.Final[int] = 100
+# Postgres refuses a zero byte in a text value.
+_NO_ZERO_BYTE: typing.Final[str] = r"^[^\x00]*$"
+
+
+class MaterialSearchParams(TagsSearchParams):
     material_type: enums.MaterialTypesEnum | Literal[""] | None = None
-    is_outlined: bool | None = None
+    title_query: Annotated[
+        str | None,
+        Field(max_length=MAX_SEARCH_TEXT_LENGTH, pattern=_NO_ZERO_BYTE),
+    ] = None
+    author: Annotated[
+        str | None,
+        Field(max_length=MAX_SEARCH_TEXT_LENGTH, pattern=_NO_ZERO_BYTE),
+    ] = None
 
     def get_material_type(self) -> enums.MaterialTypesEnum | None:
         if isinstance(self.material_type, enums.MaterialTypesEnum):
             return self.material_type
         return None
+
+    def get_title_query(self) -> str | None:
+        return self.title_query or None
+
+    def get_author(self) -> str | None:
+        return self.author or None
+
+    def has_filters(self) -> bool:
+        return any(
+            (
+                self.get_material_type(),
+                self.tags_query,
+                self.title_query,
+                self.author,
+            ),
+        )
+
+
+class SearchParams(MaterialSearchParams):
+    is_outlined: bool | None = None
 
 
 class GetMaterialTagsResponse(CustomBaseModel):
