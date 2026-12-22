@@ -6,12 +6,11 @@ import { test } from "@playwright/test";
 import { mockApi } from "./support/mockApi";
 import { APP_ROUTES } from "./support/routes";
 
-const outputDir = process.env.SCREENSHOT_DIR;
+// playwright.config.ts leaves this file out unless SCREENSHOT_DIR is set.
+const outputDir = process.env.SCREENSHOT_DIR ?? "";
 const THEMES = ["light", "dark"] as const;
 
 test.describe("screenshots", () => {
-  test.skip(!outputDir, "set SCREENSHOT_DIR to capture full-page screenshots");
-
   for (const theme of THEMES) {
     for (const route of APP_ROUTES) {
       test(`${route.name} ${theme}`, async ({ page }, testInfo) => {
@@ -20,7 +19,7 @@ test.describe("screenshots", () => {
         await page.goto(route.path);
         await page.waitForLoadState("networkidle");
 
-        const dir = join(outputDir ?? "", testInfo.project.name, theme);
+        const dir = join(outputDir, testInfo.project.name, theme);
         mkdirSync(dir, { recursive: true });
         await page.screenshot({ path: join(dir, `${route.name}.png`), fullPage: true });
       });

@@ -1,4 +1,4 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices, type Project } from "@playwright/test";
 
 const PORT = 4173;
 const IPHONE_UA = devices["iPhone 15 Pro Max"].userAgent;
@@ -13,6 +13,65 @@ const phone = {
   hasTouch: true,
   userAgent: IPHONE_UA,
 };
+
+const SCREENSHOTS_SPEC = "**/screenshots.spec.ts";
+const CONTRAST_SPEC = "**/a11y.spec.ts";
+// One desktop and one phone: contrast depends on the theme, not on the viewport width.
+const CONTRAST_PROJECTS = ["mac-4k-default", "iphone-portrait"];
+
+/**
+ * Specs a project never runs. They are left out instead of skipped at run time, because --shard
+ * counts skipped tests too and the shards come out uneven.
+ */
+function ignoredSpecs(projectName = ""): string[] {
+  const contrast = CONTRAST_PROJECTS.includes(projectName) ? [] : [CONTRAST_SPEC];
+  const screenshots = process.env.SCREENSHOT_DIR ? [] : [SCREENSHOTS_SPEC];
+  return [...contrast, ...screenshots];
+}
+
+const PROJECTS: Project[] = [
+  { name: "iphone-portrait", use: { ...phone, viewport: IPHONE_PRO_MAX } },
+  {
+    name: "iphone-landscape",
+    use: { ...phone, viewport: { width: IPHONE_PRO_MAX.height, height: IPHONE_PRO_MAX.width } },
+  },
+  {
+    name: "mac-4k-default",
+    use: {
+      browserName: "chromium",
+      viewport: { width: 1920, height: 1080 },
+      deviceScaleFactor: 2,
+    },
+  },
+  {
+    name: "mac-4k-default-safari",
+    use: { browserName: "webkit", viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 },
+  },
+  {
+    name: "mac-4k-more-space",
+    use: { browserName: "chromium", viewport: { width: 2560, height: 1440 } },
+  },
+  {
+    name: "mac-4k-native",
+    use: { browserName: "chromium", viewport: { width: 3840, height: 2160 } },
+  },
+  {
+    name: "guard-phone-320",
+    use: { ...phone, deviceScaleFactor: 2, viewport: { width: 320, height: 568 } },
+  },
+  {
+    name: "guard-tablet-768",
+    use: { browserName: "chromium", viewport: { width: 768, height: 1024 }, hasTouch: true },
+  },
+  {
+    name: "guard-1024",
+    use: { browserName: "chromium", viewport: { width: 1024, height: 768 } },
+  },
+  {
+    name: "guard-1440",
+    use: { browserName: "chromium", viewport: { width: 1440, height: 900 } },
+  },
+];
 
 export default defineConfig({
   testDir: "e2e",
@@ -30,47 +89,5 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },
-  projects: [
-    { name: "iphone-portrait", use: { ...phone, viewport: IPHONE_PRO_MAX } },
-    {
-      name: "iphone-landscape",
-      use: { ...phone, viewport: { width: IPHONE_PRO_MAX.height, height: IPHONE_PRO_MAX.width } },
-    },
-    {
-      name: "mac-4k-default",
-      use: {
-        browserName: "chromium",
-        viewport: { width: 1920, height: 1080 },
-        deviceScaleFactor: 2,
-      },
-    },
-    {
-      name: "mac-4k-default-safari",
-      use: { browserName: "webkit", viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 },
-    },
-    {
-      name: "mac-4k-more-space",
-      use: { browserName: "chromium", viewport: { width: 2560, height: 1440 } },
-    },
-    {
-      name: "mac-4k-native",
-      use: { browserName: "chromium", viewport: { width: 3840, height: 2160 } },
-    },
-    {
-      name: "guard-phone-320",
-      use: { ...phone, deviceScaleFactor: 2, viewport: { width: 320, height: 568 } },
-    },
-    {
-      name: "guard-tablet-768",
-      use: { browserName: "chromium", viewport: { width: 768, height: 1024 }, hasTouch: true },
-    },
-    {
-      name: "guard-1024",
-      use: { browserName: "chromium", viewport: { width: 1024, height: 768 } },
-    },
-    {
-      name: "guard-1440",
-      use: { browserName: "chromium", viewport: { width: 1440, height: 900 } },
-    },
-  ],
+  projects: PROJECTS.map((project) => ({ ...project, testIgnore: ignoredSpecs(project.name) })),
 });
