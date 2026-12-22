@@ -72,7 +72,7 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 
 | Command | Deploys |
 |---|---|
-| `make deploy-tracker` | the tracker image: `tracker-app` and `tracker-matview-refresher` |
+| `make deploy-tracker` | the tracker image: `tracker-app` |
 | `make deploy-frontend` | the frontend bundle, switched atomically |
 | `make deploy-backup` | the fastbackup image, pinned as `BACKUP_VERSION` |
 | `make deploy-search` | the official Manticore image, pinned as `SEARCH_VERSION` |
@@ -146,8 +146,7 @@ fastbackup does not use OpenBao: `tracker-backup` reads `DB_PASSWORD` and `DRIVE
 OpenBao starts sealed after every restart of its container: a reboot of the VM, or a `make deploy-secrets`
 that brings a new version or a new `config.hcl`.
 A tracker process that is running keeps working, it holds its secrets in memory; but none can start,
-so after a reboot the site is down, and after `make deploy-secrets` `tracker-matview-refresher`,
-which logs in every hour, stops refreshing the view. `make deploy-status` and `make deploy-verify` show the seal.
+so after a reboot the site is down. `make deploy-status` and `make deploy-verify` show the seal.
 
 `make secrets-unseal` opens it and restarts the tracker. After a reboot the credentials of the tracker
 are gone with the tmpfs, so the command also issues new ones.
@@ -204,7 +203,7 @@ its credentials to also gets its paths in `deployer.hcl`.
 8. Remove `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` from `~/tracker/.env`.
 
 A stand whose `tracker-secrets-net` was created before it had a fixed subnet needs the network made anew,
-once: stop `tracker-app`, `tracker-matview-refresher` and `tracker-secrets`, `docker network rm tracker-secrets-net`,
+once: stop `tracker-app` and `tracker-secrets`, `docker network rm tracker-secrets-net`,
 then `make deploy-secrets`, `make secrets-unseal`, `make secrets-configure` and `make deploy-tracker`.
 
 Steps 1-6 do not touch a running tracker, but for the new `DB_PASSWORD`. A volume of OpenBao that is lost
@@ -325,8 +324,6 @@ The code style rules:
   on its own line before the constructor call.
 
 `tracker/common/database.py` and `tracker/common/pagination.py` are the database infrastructure.
-The modules that still break the rules are listed in the test and tracked in
-[#200](https://github.com/kunansy/ReadingTracker/issues/200).
 
 ## Structure
 ### Queue

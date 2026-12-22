@@ -309,12 +309,6 @@ def test_drop_table_cascades_on_postgresql():
     assert ddl.strip() == "DROP TABLE notes CASCADE"
 
 
-async def _is_matview_populated() -> bool:
-    return await helpers.scalar(
-        "SELECT ispopulated FROM pg_matviews WHERE matviewname = 'mvw_repeat_notes'",
-    )
-
-
 async def test_reset_schema_to_head_restores_the_migrated_database():
     schema_before = await migration_helpers.schema_snapshot()
 
@@ -322,7 +316,6 @@ async def test_reset_schema_to_head_restores_the_migrated_database():
 
     assert await migration_helpers.schema_snapshot() == schema_before
     assert await migration_helpers.current_revision() == migration_helpers.HEAD_REVISION
-    assert await _is_matview_populated() is True
 
 
 async def test_is_unversioned_db_is_false_for_a_migrated_database():

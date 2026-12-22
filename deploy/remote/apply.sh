@@ -53,7 +53,7 @@ readonly KEEP_RELEASES=5
 readonly HEALTH_TIMEOUT_SECONDS=120
 # How long a container without a healthcheck must keep running without a restart.
 readonly STABLE_SECONDS=${STABLE_SECONDS:-15}
-readonly TRACKER_SERVICES=(tracker-app tracker-matview-refresher)
+readonly TRACKER_SERVICES=(tracker-app)
 readonly BACKING_SERVICES=(tracker-db tracker-search tracker-backup)
 # Without tracker-secrets: it is healthy only when unsealed, which takes an operator.
 readonly ALL_SERVICES=("${BACKING_SERVICES[@]}" "${TRACKER_SERVICES[@]}")
@@ -286,8 +286,7 @@ revoke_secret_ids() {
     done <<<"$2"
 }
 
-# cronn starts the refresher only at its minute, so a running container proves no login:
-# this reads the secrets with the credentials the container was given.
+# Reads the secrets with the credentials the container was given.
 # An image from before OpenBao has no tracker.secret_store and takes its secrets from .env:
 # without that import it would pass.
 check_secrets_login() {
@@ -779,9 +778,6 @@ show_status() {
         printf "$format" COMPONENT PINNED RUNNING STATE
         printf "$format" tracker-app "$TRACKER_VERSION" \
             "$(running_version tracker-app)" "$(container_state tracker-app 2>/dev/null || echo absent)"
-        printf "$format" tracker-matview-refresher "$TRACKER_VERSION" \
-            "$(running_version tracker-matview-refresher)" \
-            "$(container_state tracker-matview-refresher 2>/dev/null || echo absent)"
         printf "$format" tracker-backup "$BACKUP_VERSION" \
             "$(running_version tracker-backup)" "$(container_state tracker-backup 2>/dev/null || echo absent)"
         printf "$format" tracker-search "$SEARCH_VERSION" \
@@ -831,7 +827,7 @@ verify_stand() {
         problems+=("$SECRETS_CONTAINER publishes a port: OpenBao must be reachable from its docker network alone")
     state=$(secrets_state)
     [[ $state == unsealed ]] ||
-        problems+=("OpenBao is $state: the tracker cannot restart and the view is not refreshed; run: make secrets-unseal")
+        problems+=("OpenBao is $state: the tracker cannot restart; run: make secrets-unseal")
 
     [[ $(active_frontend_version) == "$FRONTEND_VERSION" ]] || problems+=("frontend $FRONTEND_VERSION is not active")
     systemctl is-active --quiet nginx || problems+=("nginx is not active")

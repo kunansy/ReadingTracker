@@ -174,25 +174,6 @@ services:
         max-file: "3"
         compress: "true"
 
-  tracker-matview-refresher:
-    <<: *tracker-img
-    container_name: tracker-matview-refresher
-    env_file: .env
-    environment: *tracker-secrets-env
-    restart: always
-    entrypoint: ["/srv/cronn", "-c", "59 * * * * python3 -m tracker.refresh_view"]
-    networks:
-      - tracker-net
-      - tracker-secrets-net
-    volumes:
-      - *tracker-credentials-mount
-    logging:
-      driver: json-file
-      options:
-        max-size: "1m"
-        max-file: "3"
-        compress: "true"
-
 volumes:
   database-volume:
   manticore-data:

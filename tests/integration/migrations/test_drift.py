@@ -94,13 +94,8 @@ def _normalize_lines(sql: str) -> list[str]:
     return [_normalize(line) for line in sql.splitlines() if line.strip()]
 
 
-async def test_migrated_matview_is_populated_and_empty_on_a_new_database():
-    populated = await helpers.scalar(
-        "SELECT ispopulated FROM pg_matviews WHERE matviewname = 'mvw_repeat_notes'",
-    )
-
-    assert populated is True
-    assert await helpers.fetch_all("SELECT * FROM mvw_repeat_notes") == []
+async def test_migrated_schema_has_no_materialized_views():
+    assert await helpers.fetch_all("SELECT matviewname FROM pg_matviews") == []
 
 
 async def test_sort_key_columns_use_the_c_collation_and_are_unique():

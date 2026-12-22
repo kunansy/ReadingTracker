@@ -903,7 +903,6 @@ async def test_get_tables_analytics_counts_only_the_model_tables():
 
     assert analytics.keys() == {f"{name}_count" for name in models.metadata.tables}
     assert "alembic_version_count" not in analytics
-    assert "mvw_repeat_notes_count" not in analytics
 
 
 async def test_get_tables_analytics_validates_as_the_backup_responses():

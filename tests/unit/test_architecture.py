@@ -16,8 +16,6 @@ INFRASTRUCTURE = frozenset(
         "tracker/common/pagination.py",
     }
 )
-# https://github.com/kunansy/ReadingTracker/issues/200: a fix removes its entry.
-KNOWN_OFFENDERS = frozenset({"tracker/refresh_view.py"})
 SESSION_FACTORIES = frozenset({"session", "transaction"})
 
 
@@ -160,8 +158,7 @@ def test_only_db_modules_touch_the_tables():
         and _touches_tables(tree)
     }
 
-    # Both ways: a new offender fails, and so does an entry that is fixed.
-    assert offenders == KNOWN_OFFENDERS
+    assert offenders == set()
 
 
 @pytest.mark.parametrize(
