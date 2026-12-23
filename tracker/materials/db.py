@@ -59,13 +59,12 @@ class Material(CustomBaseModel):
     completed_at: dt.datetime | None = None
 
 
-class QueueItem(CustomBaseModel):
+class QueueItem(Material):
     """A queued material and its reading as if it started today.
 
     Nothing is expected of a material whose type has no mean.
     """
 
-    material: Material
     expected_mean: Decimal | None = None
     expected_duration: int | None = None
     expected_completion_date: dt.date | None = None
@@ -869,14 +868,15 @@ def _to_queue_item(
     mean: Decimal | None,
     today: dt.date,
 ) -> QueueItem:
+    fields = material.model_dump()
     if not mean or (days := pace.days_to_read(material.pages, mean)) is None:
-        return QueueItem(material=material)
+        return QueueItem(**fields)
 
     duration = max(1, days)
     completion_date = pace.last_day(duration, today=today)
 
     return QueueItem(
-        material=material,
+        **fields,
         expected_mean=mean,
         expected_duration=duration,
         expected_completion_date=completion_date,

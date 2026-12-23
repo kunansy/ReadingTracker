@@ -77,7 +77,7 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         )["material_id"]
         assert (await tools("list_material_titles"))["items"] == {material_id: "The Book"}
         queue = await tools("list_queue")
-        assert [e["material"]["material_id"] for e in queue["items"]] == [material_id]
+        assert [e["material_id"] for e in queue["items"]] == [material_id]
 
         updated = await tools("update_material", material_id=material_id, pages=20)
         assert updated["pages"] == 20
@@ -224,7 +224,7 @@ async def test_pages_of_a_listing_are_walked_with_the_next_token(user):
         first = await tools("list_queue", page_size=2)
         second = await tools("list_queue", page_size=2, next_token=first["next_token"])
 
-        titles = [e["material"]["title"] for e in first["items"] + second["items"]]
+        titles = [e["title"] for e in first["items"] + second["items"]]
         assert sorted(titles) == ["Book 0", "Book 1", "Book 2"]
         assert second["next_token"] is None
         assert "HTTP 400: Invalid nextToken" in await tools.error(
@@ -298,7 +298,7 @@ async def test_the_tracker_refuses_the_writes_of_a_read_only_user(user, mocker):
         await tools("start_material", material_id=material_id)
 
     assert all("HTTP 403: Read-only user" in refusal for refusal in refusals)
-    assert [e["material"]["pages"] for e in queue["items"]] == [10]
+    assert [e["pages"] for e in queue["items"]] == [10]
     # The parser has run and refused the page: the request was not stopped as a write.
     get_html.assert_awaited_once_with("https://habr.com/ru/articles/1/")
     assert "HTTP 400" in parsed

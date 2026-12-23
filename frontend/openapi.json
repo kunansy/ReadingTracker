@@ -641,18 +641,6 @@
             "title": "Pages",
             "type": "integer"
           },
-          "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
           "tags": {
             "items": {
               "type": "string"
@@ -1529,7 +1517,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/GetMaterialItem"
+              "$ref": "#/components/schemas/ReadingItem"
             },
             "title": "Items",
             "type": "array"
@@ -2268,6 +2256,19 @@
       "QueueItem": {
         "additionalProperties": false,
         "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "authors": {
+            "title": "Authors",
+            "type": "string"
+          },
+          "completed_at": {
+            "title": "Completed At",
+            "type": "null"
+          },
           "expected_completion_date": {
             "anyOf": [
               {
@@ -2304,14 +2305,145 @@
             ],
             "title": "Expected Mean"
           },
-          "material": {
-            "$ref": "#/components/schemas/GetMaterialItem"
+          "is_outlined": {
+            "title": "Is Outlined",
+            "type": "boolean"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "material_type": {
+            "$ref": "#/components/schemas/MaterialTypesEnum"
+          },
+          "pages": {
+            "minimum": 0.0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "null"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [
-          "material"
+          "material_id",
+          "title",
+          "authors",
+          "pages",
+          "material_type",
+          "tags",
+          "added_at",
+          "is_outlined",
+          "started_at",
+          "completed_at"
         ],
         "title": "QueueItem",
+        "type": "object"
+      },
+      "ReadingItem": {
+        "additionalProperties": false,
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "authors": {
+            "title": "Authors",
+            "type": "string"
+          },
+          "completed_at": {
+            "title": "Completed At",
+            "type": "null"
+          },
+          "is_outlined": {
+            "title": "Is Outlined",
+            "type": "boolean"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "material_type": {
+            "$ref": "#/components/schemas/MaterialTypesEnum"
+          },
+          "pages": {
+            "minimum": 0.0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_id",
+          "title",
+          "authors",
+          "pages",
+          "material_type",
+          "tags",
+          "added_at",
+          "is_outlined",
+          "started_at",
+          "completed_at"
+        ],
+        "title": "ReadingItem",
         "type": "object"
       },
       "ReadingProgressItem": {

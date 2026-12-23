@@ -50,13 +50,13 @@ async def test_every_material_is_expected_as_if_started_today(fetch_rows, means)
     assert page == db.MaterialsPage(
         items=[
             db.QueueItem(
-                material=book,
+                **book.model_dump(),
                 expected_mean=Decimal(20),
                 expected_duration=5,
                 expected_completion_date=datetime.date(2024, 3, 14),
             ),
             db.QueueItem(
-                material=article,
+                **article.model_dump(),
                 expected_mean=Decimal("2.5"),
                 expected_duration=4,
                 expected_completion_date=datetime.date(2024, 3, 13),
@@ -134,7 +134,7 @@ def test_nothing_is_expected_without_a_mean(mean):
     item = db._to_queue_item(material, mean=mean, today=TODAY)
 
     assert item == db.QueueItem(
-        material=material,
+        **material.model_dump(),
         expected_mean=None,
         expected_duration=None,
         expected_completion_date=None,

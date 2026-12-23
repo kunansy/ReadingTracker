@@ -1232,8 +1232,6 @@ export interface components {
             material_type: components["schemas"]["MaterialTypesEnum"];
             /** Pages */
             pages: number;
-            /** Started At */
-            started_at?: string | null;
             /** Tags */
             tags: string[];
             /** Title */
@@ -1489,7 +1487,7 @@ export interface components {
         /** ListReadingMaterialsResponse */
         ListReadingMaterialsResponse: {
             /** Items */
-            items: components["schemas"]["GetMaterialItem"][];
+            items: components["schemas"]["ReadingItem"][];
             /** Next Token */
             next_token: string | null;
             /** Total Count */
@@ -1743,13 +1741,72 @@ export interface components {
         };
         /** QueueItem */
         QueueItem: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            /** Authors */
+            authors: string;
+            /** Completed At */
+            completed_at: null;
             /** Expected Completion Date */
             expected_completion_date?: string | null;
             /** Expected Duration */
             expected_duration?: number | null;
             /** Expected Mean */
             expected_mean?: number | null;
-            material: components["schemas"]["GetMaterialItem"];
+            /** Is Outlined */
+            is_outlined: boolean;
+            /** Link */
+            link?: string | null;
+            /**
+             * Material Id
+             * Format: uuid
+             */
+            material_id: string;
+            material_type: components["schemas"]["MaterialTypesEnum"];
+            /** Pages */
+            pages: number;
+            /** Started At */
+            started_at: null;
+            /** Tags */
+            tags: string[];
+            /** Title */
+            title: string;
+        };
+        /** ReadingItem */
+        ReadingItem: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            /** Authors */
+            authors: string;
+            /** Completed At */
+            completed_at: null;
+            /** Is Outlined */
+            is_outlined: boolean;
+            /** Link */
+            link?: string | null;
+            /**
+             * Material Id
+             * Format: uuid
+             */
+            material_id: string;
+            material_type: components["schemas"]["MaterialTypesEnum"];
+            /** Pages */
+            pages: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Tags */
+            tags: string[];
+            /** Title */
+            title: string;
         };
         /** ReadingProgressItem */
         ReadingProgressItem: {
@@ -2230,6 +2287,7 @@ export type PeriodItem = components['schemas']['PeriodItem'];
 export type PeriodThresholdItem = components['schemas']['PeriodThresholdItem'];
 export type ProgressDay = components['schemas']['ProgressDay'];
 export type QueueItem = components['schemas']['QueueItem'];
+export type ReadingItem = components['schemas']['ReadingItem'];
 export type ReadingProgressItem = components['schemas']['ReadingProgressItem'];
 export type RepeatingQueueItem = components['schemas']['RepeatingQueueItem'];
 export type RestoreResponse = components['schemas']['RestoreResponse'];

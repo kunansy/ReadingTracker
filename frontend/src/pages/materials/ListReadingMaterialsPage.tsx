@@ -194,9 +194,7 @@ export function ListReadingMaterialsPage() {
             <p> Type: {material.material_type} </p>
             {material.tags.length > 0 ? <p> Tags: {material.tags.join(", ")} </p> : null}
             {material.link ? <p> Link: {material.link} </p> : null}
-            {material.started_at ? (
-              <p> Started at: {formatDate(material.started_at, "UTC")} </p>
-            ) : null}
+            <p> Started at: {formatDate(material.started_at, "UTC")} </p>
             <ReadingAnalytics materialId={material.material_id} />
             <div
               className="complete form"
