@@ -335,7 +335,7 @@ describe("Combobox", () => {
       render(<MaterialField />);
       const input = typeFruit("ap");
 
-      fireEvent.mouseEnter(screen.getByRole("option", { name: "apricot" }));
+      fireEvent.mouseMove(screen.getByRole("option", { name: "apricot" }));
       expect(scrollIntoView).not.toHaveBeenCalled();
 
       fireEvent.keyDown(input, { key: "ArrowUp" });
@@ -438,7 +438,7 @@ describe("Combobox", () => {
       expect(typed()).toBe("мут");
     });
 
-    it("does not highlight an option under the pointer, so that Enter keeps the text", () => {
+    it("does not highlight an option that opens under a resting pointer", () => {
       render(<AuthorField />);
       const input = typeAuthor("мут");
 
@@ -446,6 +446,18 @@ describe("Combobox", () => {
       fireEvent.keyDown(input, { key: "Enter" });
 
       expect(typed()).toBe("мут");
+    });
+
+    it("highlights the option the pointer moves over and selects it on Enter", () => {
+      render(<AuthorField />);
+      const input = typeAuthor("мут");
+      const option = screen.getByRole("option");
+
+      fireEvent.mouseMove(option);
+      expect(option.getAttribute("data-highlighted")).toBe("true");
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(typed()).toBe("Илья Мутовин");
     });
 
     it("closes the list on Escape and keeps the text", () => {

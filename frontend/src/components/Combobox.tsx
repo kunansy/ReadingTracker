@@ -402,8 +402,7 @@ function OptionLabel({ label, query }: { label: string; query: string }) {
 }
 
 export function ComboboxList() {
-  const { open, input, items, highlight, setHighlight, freeText, select, listId } =
-    useComboboxCtx();
+  const { open, input, items, highlight, setHighlight, select, listId } = useComboboxCtx();
 
   if (!open || items.length === 0) return null;
 
@@ -430,10 +429,8 @@ export function ComboboxList() {
           // Focus stays in the input: the keyboard reaches an option through aria-activedescendant.
           tabIndex={-1}
           data-highlighted={i === highlight}
-          onMouseEnter={() => {
-            // The list may open under a resting pointer, and Enter must still submit the free text.
-            if (!freeText) setHighlight(i);
-          }}
+          // Not onMouseEnter: it also fires when the list opens under a resting pointer.
+          onMouseMove={() => setHighlight(i)}
           onClick={() => select(item.value)}
         >
           {item.isCreate ? item.label : <OptionLabel label={item.label} query={input} />}

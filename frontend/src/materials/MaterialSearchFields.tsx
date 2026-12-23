@@ -52,7 +52,11 @@ export function MaterialSearchFields({ value, onChange, tags, authors, suggestio
         options={materialTypesEnumValues}
         clearOnErase
       >
-        <ComboboxInput aria-label="Material type" placeholder="Enter a material type" />
+        <ComboboxInput
+          type="search"
+          aria-label="Material type"
+          placeholder="Enter a material type"
+        />
         <ComboboxList />
       </ComboboxRoot>
 
