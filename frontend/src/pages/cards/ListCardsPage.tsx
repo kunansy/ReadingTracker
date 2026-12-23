@@ -83,6 +83,7 @@ export function ListCardsPage() {
             getOptionLabel={(id) => materialsTitles[id] ?? ""}
           >
             <ComboboxInput
+              type="search"
               aria-label="Material"
               className="input"
               placeholder="Choose a material"
