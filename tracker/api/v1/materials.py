@@ -80,18 +80,6 @@ async def list_completed_materials(
     }
 
 
-@router.get(
-    "/completed/{material_id}",
-    response_model=schemas.GetCompletedMaterialResponse,
-)
-async def get_completed_material(material_id: UUID):
-    material = await db.get_completed_material(material_id=material_id)
-
-    return {
-        "material": material,
-    }
-
-
 @router.get("/repeat", response_model=schemas.ListRepeatingQueueResponse)
 async def list_repeating_queue(
     params: Annotated[PageParams, Depends()],

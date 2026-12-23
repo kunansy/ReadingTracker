@@ -576,6 +576,20 @@ async def test_get_all_notes_count_groups_live_notes_by_material(material_id):
     assert empty_material_id not in counts
 
 
+async def test_notes_count_of_a_material_counts_its_live_notes_only(material_id):
+    other_id = await factories.insert_material()
+    empty_id = await factories.insert_material()
+    await factories.insert_note(material_id=material_id)
+    await factories.insert_note(material_id=material_id, page=2)
+    deleted_id = await factories.insert_note(material_id=material_id, page=3)
+    await factories.set_columns(models.Notes, deleted_id, is_deleted=True)
+    await factories.insert_note(material_id=other_id)
+
+    assert await notes_db.get_notes_count(material_id=material_id) == 2
+    assert await notes_db.get_notes_count(material_id=other_id) == 1
+    assert await notes_db.get_notes_count(material_id=empty_id) == 0
+
+
 async def test_get_all_notes_count_on_an_empty_database_is_empty():
     assert await notes_db.get_all_notes_count() == {}
 

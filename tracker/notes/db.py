@@ -166,6 +166,19 @@ async def get_all_notes_count() -> dict[UUID, int]:
         return dict((await ses.execute(stmt)).all())  # type: ignore[arg-type]
 
 
+async def get_notes_count(*, material_id: UUID) -> int:
+    logger.debug("Getting notes count for material=%s", material_id)
+
+    stmt = (
+        sa.select(sa.func.count(models.Notes.c.note_id))
+        .where(models.Notes.c.material_id == material_id)
+        .where(~models.Notes.c.is_deleted)
+    )
+
+    async with database.session() as ses:
+        return (await ses.execute(stmt)).scalar_one()
+
+
 async def insert_note(
     *,
     material_id: UUID,

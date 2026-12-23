@@ -431,34 +431,6 @@ async def test_listing_maps_invalid_token_to_400(client, mocker, path, db_functi
     assert response.json() == {"detail": "Invalid nextToken"}
 
 
-async def test_get_completed_material(client, mocker):
-    get_material = _patch(
-        mocker, "get_completed_material", return_value=factories.material(**COMPLETED_DATES)
-    )
-
-    response = await client.get(f"{BASE}/completed/{factories.MATERIAL_ID}")
-
-    assert response.status_code == 200
-    assert response.json() == {"material": factories.material_json(**COMPLETED_DATES_JSON)}
-    get_material.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
-
-
-async def test_get_completed_material_that_is_missing_is_404(client, mocker):
-    _patch(mocker, "get_completed_material", side_effect=NOT_FOUND)
-
-    response = await client.get(f"{BASE}/completed/{factories.MATERIAL_ID}")
-
-    assert response.status_code == 404
-    assert response.json() == NOT_FOUND_BODY
-
-
-async def test_get_completed_material_rejects_bad_uuid(client):
-    response = await client.get(f"{BASE}/completed/42")
-
-    assert response.status_code == 422
-    assert response.json()["detail"].startswith("path.material_id: ")
-
-
 @pytest.mark.parametrize(
     ("params", "is_outlined"),
     [({}, False), ({"only_outlined": "true"}, True), ({"only_outlined": "0"}, False)],

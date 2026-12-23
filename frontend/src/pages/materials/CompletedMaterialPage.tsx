@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 
-import { api, ApiError, unwrap } from "../../api/client";
-import { materialKeys, useMaterialAnalytics } from "../../materials/queries";
+import { ApiError } from "../../api/client";
+import type { CompletedItem, GetMaterialItem } from "../../api/schema";
+import { useMaterial, useMaterialAnalytics } from "../../materials/queries";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { isUuid } from "../../utils/isUuid";
@@ -10,29 +10,20 @@ import { CompletedMaterialCard } from "./CompletedMaterialCard";
 
 const HTTP_NOT_FOUND = 404;
 
+function isCompleted(material: GetMaterialItem): material is CompletedItem {
+  return material.started_at != null && material.completed_at != null;
+}
+
 export function CompletedMaterialPage() {
   const { materialId = "" } = useParams();
   const isValidId = isUuid(materialId);
 
-  const q = useQuery({
-    queryKey: materialKeys.completedItem(materialId),
-    enabled: isValidId,
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/materials/completed/{material_id}", {
-          params: { path: { material_id: materialId } },
-        }),
-      ),
-  });
-
+  const q = useMaterial(isValidId ? materialId : null);
   // Asked for here as well, so that the strip of the card does not wait for the material.
   useMaterialAnalytics(isValidId ? materialId : null);
 
   if (!isValidId) {
     return <p className="error">Invalid material id</p>;
-  }
-  if (q.isLoading) {
-    return <p>Loading…</p>;
   }
   if (q.error) {
     if (q.error instanceof ApiError && q.error.status === HTTP_NOT_FOUND) {
@@ -40,13 +31,16 @@ export function CompletedMaterialPage() {
     }
     return <p className="error">{q.error.message}</p>;
   }
-  if (!q.data) {
-    return <NotFoundMaterials kind="completed material" />;
+  const material = q.data?.material;
+  // The notes link here for every material, not only for the completed ones.
+  if (!material || !isCompleted(material)) {
+    // The cache may still hold the material as it was before the completion.
+    return q.isFetching ? <p>Loading…</p> : <NotFoundMaterials kind="completed material" />;
   }
 
   return (
     <>
-      <CompletedMaterialCard material={q.data.material} isAnalyticsOpen />
+      <CompletedMaterialCard material={material} isAnalyticsOpen />
       <ScrollArrows />
     </>
   );

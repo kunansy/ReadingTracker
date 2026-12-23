@@ -494,51 +494,25 @@ async def get_completed_page(
     )
 
 
-async def _get_material_in_state(
-    *,
-    material_id: UUID,
-    state: str,
-    condition: sa.ColumnElement[bool],
-) -> Material:
-    stmt = (
-        sa.select(models.Materials)
-        .where(condition)
-        .where(models.Materials.c.material_id == str(material_id))
-    )
-    if not (materials := await _parse_materials_response(stmt=stmt)):
-        msg = f"{state} material id={material_id!r} not found"
-        logger.info(msg)
-        raise database.NotFoundException(msg)
-
-    return materials[0]
-
-
-async def get_completed_material(*, material_id: UUID) -> Material:
-    logger.info("Getting completed material id=%s", material_id)
-
-    return await _get_material_in_state(
-        material_id=material_id,
-        state="Completed",
-        condition=models.MATERIAL_IS_COMPLETED,
-    )
-
-
 async def get_material_statistics(*, material_id: UUID) -> MaterialStatistics:
     """Statistics of a material being read or completed; a queued one has none."""
     logger.info("Calculating material statistics, id=%s", material_id)
     start = time.perf_counter()
 
-    material = await _get_material_in_state(
-        material_id=material_id,
-        state="Started",
-        condition=models.MATERIAL_IS_STARTED,
-    )
+    material = await get_material(material_id=material_id)
+    if material.started_at is None:
+        msg = f"Material id={material_id!r} is not started"
+        logger.info(msg)
+        raise database.NotFoundException(msg)
+
     async with asyncio.TaskGroup() as tg:
         means_task = tg.create_task(get_means())
-        notes_counts_task = tg.create_task(notes_db.get_all_notes_count())
+        notes_count_task = tg.create_task(
+            notes_db.get_notes_count(material_id=material_id),
+        )
 
     log_stats = await logs_statistics.calculate_materials_stat({material_id})
-    notes_count = notes_counts_task.result().get(material_id, 0)
+    notes_count = notes_count_task.result()
     mean_total = means_task.result().get(material.material_type, Decimal(1))
     statistics = _get_material_statistics(
         material=material,
