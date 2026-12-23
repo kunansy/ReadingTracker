@@ -425,14 +425,6 @@ footer {
     min-height: calc(clamp(6rem, 20vw, 20rem) + var(--safe-bottom));
 }
 
-div.repeat-btns {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-sm);
-    justify-content: center;
-    margin: auto;
-}
-
 div.material,
 div.repeat,
 div.record,

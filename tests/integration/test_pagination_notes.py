@@ -1,6 +1,7 @@
 """Keyset pagination of the notes search (Manticore) and of the links of a note."""
 
 import base64
+import dataclasses
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
@@ -29,7 +30,7 @@ def _search(*, tags: Iterable[str] = (), **filters: Any) -> Fetch:
         # the tests write to the database only; the search reads the index
         await notes_search.reconcile()
         page = await listing.search_notes_page(filters=notes_filter, params=params)
-        return page.with_items([hit.note for hit in page.items])
+        return dataclasses.replace(page, items=[hit.note for hit in page.items])
 
     return fetch
 

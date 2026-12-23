@@ -20,9 +20,7 @@ LAST_LOG_DATE = (
     "WHERE reading_log.material_id = materials.material_id)"
 )
 READING_MATERIALS = (
-    f"{MATERIAL_COLUMNS}, "
-    f"coalesce({LAST_LOG_DATE}, date(materials.started_at)) AS last_read_at "
-    "FROM materials "
+    f"{MATERIAL_COLUMNS} FROM materials "
     "WHERE materials.started_at IS NOT NULL AND materials.completed_at IS NULL"
 )
 
@@ -426,27 +424,22 @@ async def test_material_tags_are_unnested_deduplicated_and_sorted_by_code_point_
     )
 
 
-@pytest.fixture
-def parse_response(mocker):
-    return mocker.patch.object(
-        db,
-        "_parse_materials_response",
-        mocker.AsyncMock(return_value=[make_material(started_at=midnight(-1))]),
-    )
+async def test_reading_materials_are_parsed_from_the_reading_statement(mocker):
+    material = make_material(started_at=midnight(-1))
+    result = SimpleNamespace(all=lambda: [SimpleNamespace(**material.model_dump())])
+    session = mocker.Mock(execute=mocker.AsyncMock(return_value=result))
+    mocker.patch.object(database, "session", fake_session_factory(session))
 
-
-async def test_reading_materials_are_parsed_from_the_reading_statement(parse_response):
     materials = await db.get_reading_materials()
 
-    assert materials == parse_response.return_value
-    assert compile_sql(parse_response.await_args.kwargs["stmt"]) == compile_sql(
-        db._get_reading_materials_stmt(),
-    )
+    assert materials == [material]
+    [stmt] = session.execute.await_args.args
+    assert compile_sql(stmt) == compile_sql(db._get_reading_materials_stmt())
 
 
 def test_to_material_ignores_computed_columns_and_keeps_strings_as_stored():
     stored = make_material(title="  Title  ")
-    row = SimpleNamespace(**stored.model_dump(), last_read_at=None)
+    row = SimpleNamespace(**stored.model_dump(), cursor=None)
 
     material = db._to_material(row)
 

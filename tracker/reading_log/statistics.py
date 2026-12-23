@@ -11,7 +11,6 @@ from tracker.reading_log import db
 
 
 class LogStatistics(CustomBaseModel):
-    material_id: UUID
     # total spent time including empty days
     total: int
     lost_time: int
@@ -42,31 +41,21 @@ class TrackerStatistics(CustomBaseModel):
         return sum(self.pages_read.values())
 
 
-async def calculate_materials_stat(material_ids: set[UUID]) -> dict[UUID, LogStatistics]:
-    """Get materials statistic from logs.
+async def calculate_material_stat(*, material_id: UUID) -> LogStatistics | None:
+    """Statistics of the material from the log, None when nothing of it is logged.
 
-    Calculating several stats should reduce iteration over logs.data().
+    Walks the whole log: a day without records is lost by the last material read.
     """
-    stat: dict[UUID, LogStatistics] = {}
+    counts = [
+        info.count async for _, info in db.data() if info.material_id == material_id
+    ]
+    if not counts:
+        return None
 
-    async for _, info in db.data():
-        if (material_id := info.material_id) not in material_ids:
-            continue
-        if material_id not in stat:
-            stat[material_id] = LogStatistics(
-                material_id=material_id,
-                total=0,
-                lost_time=0,
-                duration=0,
-            )
-        count = info.count
-        row = stat[material_id]
-
-        row.duration += count != 0
-        row.lost_time += count == 0
-        row.total += count
-
-    return stat
+    total = sum(counts)
+    lost_time = counts.count(0)
+    duration = len(counts) - lost_time
+    return LogStatistics(total=total, lost_time=lost_time, duration=duration)
 
 
 def _calc_log_duration(started_at: dt.date, finished_at: dt.date) -> int:

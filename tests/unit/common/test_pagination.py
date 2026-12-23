@@ -665,21 +665,6 @@ def test_request_next_token_carries_extra_continue_from():
     }
 
 
-def test_page_with_items_keeps_token_and_total():
-    page = Page(items=[1, 2], next_token="token", total_count=7)
-
-    result = page.with_items(["a"])
-
-    assert result == Page(items=["a"], next_token="token", total_count=7)
-    assert page.items == [1, 2]
-
-
-def test_page_with_items_keeps_absent_token():
-    page = Page(items=[1], next_token=None, total_count=0)
-
-    assert page.with_items([]) == Page(items=[], next_token=None, total_count=0)
-
-
 @pytest.mark.parametrize(
     ("rows_count", "expected_cursors", "expected_next"),
     [
@@ -866,7 +851,7 @@ async def test_count_is_zero_when_database_returns_nothing(total):
     ],
     ids=["empty", "page-size-minus-1", "exactly-page-size", "page-size-plus-1"],
 )
-async def test_fetch_rows_splits_page_and_maps_items(
+async def test_fetch_page_splits_page_and_maps_items(
     fake_session,
     rows_count,
     expected_items,
@@ -874,24 +859,27 @@ async def test_fetch_rows_splits_page_and_maps_items(
 ):
     ses = fake_session([_Row(str(i)) for i in range(rows_count)], total=9)
 
-    result = await pagination.fetch_rows(
+    result = await pagination.fetch_page(
         STMT,
         key=CURSOR_EXPR,
-        request=_request(page_size=2),
+        request=_request(page_size=2, params=PARAMS),
         to_item=lambda row: f"item-{row.cursor}",
     )
 
-    assert result == (expected_items, expected_next, 9)
+    expected_token = None
+    if expected_next is not None:
+        expected_token = pagination.encode_next_token(PARAMS, {"cursor": expected_next})
+    assert result == Page(items=expected_items, next_token=expected_token, total_count=9)
     assert len(ses.executed) == 1
     assert len(ses.scalars) == 1
 
 
-async def test_fetch_rows_executes_paginated_statement_and_counts_the_original(
+async def test_fetch_page_executes_paginated_statement_and_counts_the_original(
     fake_session,
 ):
     ses = fake_session([], total=0)
 
-    await pagination.fetch_rows(
+    await pagination.fetch_page(
         STMT,
         key=CURSOR_EXPR,
         request=_request(order=Order.DESC, cursor="k", page_size=2),

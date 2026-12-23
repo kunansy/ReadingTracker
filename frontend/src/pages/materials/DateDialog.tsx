@@ -13,7 +13,6 @@ interface DateDialogProps {
   error: unknown;
   isPending: boolean;
   onConfirm: () => void;
-  onCancel: () => void;
   onClose: () => void;
   /** Fields below the date. */
   children?: ReactNode;
@@ -30,7 +29,6 @@ export function DateDialog({
   error,
   isPending,
   onConfirm,
-  onCancel,
   onClose,
   children,
 }: DateDialogProps) {
@@ -68,7 +66,9 @@ export function DateDialog({
           type="button"
           id={`${idPrefix}-cancel`}
           className="submit-button"
-          onClick={onCancel}
+          onClick={(e) => {
+            e.currentTarget.closest("dialog")?.close();
+          }}
         >
           Cancel
         </button>
