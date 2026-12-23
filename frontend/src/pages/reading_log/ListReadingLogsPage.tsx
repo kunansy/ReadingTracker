@@ -97,6 +97,7 @@ export function ListReadingLogsPage() {
             }}
           >
             <ComboboxInput
+              type="search"
               aria-label="Material"
               placeholder="Choose a material"
               className="input"

@@ -77,6 +77,13 @@ describe.each([
     expect(screen.getByTestId("search").textContent).toBe(`?material_id=${MATERIAL_ID}`);
   });
 
+  it("gives the material the native clear button of a search input", async () => {
+    stubApi(routes);
+    renderWithProbe(page, `/?material_id=${MATERIAL_ID}`);
+
+    expect((await screen.findByDisplayValue<HTMLInputElement>("Dune")).type).toBe("search");
+  });
+
   it("drops the filter when the material is erased", async () => {
     stubApi(routes);
     renderWithProbe(page, `/?material_id=${MATERIAL_ID}`);
