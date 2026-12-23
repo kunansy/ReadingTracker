@@ -10,6 +10,7 @@ import {
   stubGetRoutes,
 } from "../../test/tagInput";
 import { noteKeys } from "../../notes/queries";
+import { materialKeys } from "../../materials/queries";
 import { requestsTo, stubApi } from "../../test/api";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { UpdateNotePage } from "./UpdateNotePage";
@@ -159,20 +160,26 @@ describe("UpdateNotePage note strips", () => {
 });
 
 describe("UpdateNotePage form", () => {
-  it("reports the update and stores what it has earned", async () => {
+  it("reports the update, stores what it has earned and expires the analytics", async () => {
     const fetchMock = stubApi({
       [`/api/v1/notes/${NOTE_ID}`]: { body: { note: NOTE } },
       [`PATCH /api/v1/notes/${NOTE_ID}`]: { status: 204 },
       "/api/v1/notes/tags": { body: { tags: [] } },
       "/api/v1/materials/titles": { body: { items: { [MATERIAL_ID]: "Title" } } },
     });
-    renderPage(withToaster(<UpdateNotePage />), `/notes/update?note_id=${NOTE_ID}`);
+    const queryClient = renderPage(
+      withToaster(<UpdateNotePage />),
+      `/notes/update?note_id=${NOTE_ID}`,
+    );
+    const analyticsKey = materialKeys.analytics(MATERIAL_ID);
+    queryClient.setQueryData(analyticsKey, {});
     const content = await screen.findByDisplayValue(NOTE.content);
 
     fireEvent.submit(content.closest("form")!);
 
     await waitFor(() => expect(requestsTo(fetchMock, AWARD_PATH)).toHaveLength(1));
     expect(toastLines()).toEqual(["Note updated."]);
+    expect(queryClient.getQueryState(analyticsKey)?.isInvalidated).toBe(true);
   });
 
   it("names every form field", async () => {

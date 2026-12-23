@@ -372,8 +372,8 @@ def test_item_promises_its_dates_in_the_json_schema(schema, accepted):
 
 @pytest.mark.parametrize(
     "expectation",
-    [{"expected_duration": 0}, {"expected_duration": -1}, {"expected_mean": -0.1}],
-    ids=["zero-duration", "negative-duration", "negative-mean"],
+    [{"expected_duration": 0}, {"expected_duration": -1}, {"expected_mean": 0}, {"expected_mean": 1.5}],
+    ids=["zero-duration", "negative-duration", "zero-mean", "fractional-mean"],
 )
 def test_queue_item_rejects_impossible_expectations(expectation):
     with pytest.raises(ValidationError):
@@ -423,7 +423,7 @@ def test_material_requires_every_column_and_no_others(model, optional):
             model(**{name: value for name, value in payload.items() if name != column})
         assert exc_info.value.errors()[0]["loc"] == (column,)
     with pytest.raises(ValidationError):
-        model(**payload, last_read_at=None)
+        model(**payload, cursor=None)
 
 
 def test_material_statistics_accepts_boundary_zeroes():

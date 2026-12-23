@@ -76,14 +76,14 @@ async def test_every_material_is_expected_as_if_started_today(queue, means):
         items=[
             _queue_item(
                 book,
-                expected_mean=Decimal(20),
+                expected_mean=20,
                 expected_duration=5,
                 expected_completion_date=datetime.date(2024, 3, 14),
             ),
             _queue_item(
                 article,
-                expected_mean=Decimal("2.5"),
                 # 2.5 a day rounds to 2
+                expected_mean=2,
                 expected_duration=5,
                 expected_completion_date=datetime.date(2024, 3, 14),
             ),
@@ -111,18 +111,19 @@ async def test_empty_queue_gives_empty_page_without_token(queue, means):
 
 
 @pytest.mark.parametrize(
-    ("pages", "mean", "expected_end", "expected_duration"),
+    ("pages", "mean", "expected_mean", "expected_end", "expected_duration"),
     [
-        (0, Decimal(20), TODAY, 1),
-        (1, Decimal(20), TODAY, 1),
-        (20, Decimal(20), TODAY, 1),
-        (21, Decimal(20), datetime.date(2024, 3, 11), 2),
-        (40, Decimal(20), datetime.date(2024, 3, 11), 2),
-        (105, Decimal(39), datetime.date(2024, 3, 12), 3),
-        (100, Decimal("33.33"), datetime.date(2024, 3, 13), 4),
-        (78, Decimal("38.6"), datetime.date(2024, 3, 11), 2),
-        (79, Decimal("39.4"), datetime.date(2024, 3, 12), 3),
-        (366, Decimal(1), datetime.date(2025, 3, 10), 366),
+        (0, Decimal(20), 20, TODAY, 1),
+        (1, Decimal(20), 20, TODAY, 1),
+        (20, Decimal(20), 20, TODAY, 1),
+        (21, Decimal(20), 20, datetime.date(2024, 3, 11), 2),
+        (40, Decimal(20), 20, datetime.date(2024, 3, 11), 2),
+        (105, Decimal(39), 39, datetime.date(2024, 3, 12), 3),
+        (100, Decimal("33.33"), 33, datetime.date(2024, 3, 13), 4),
+        (78, Decimal("38.6"), 39, datetime.date(2024, 3, 11), 2),
+        (79, Decimal("39.4"), 39, datetime.date(2024, 3, 12), 3),
+        (410, Decimal("40.4"), 40, datetime.date(2024, 3, 20), 11),
+        (366, Decimal(1), 1, datetime.date(2025, 3, 10), 366),
     ],
     ids=[
         "zero-pages",
@@ -134,18 +135,20 @@ async def test_empty_queue_gives_empty_page_without_token(queue, means):
         "fractional-mean",
         "mean-rounds-up",
         "mean-rounds-down",
+        "rounded-up-mean-would-take-a-day-less",
         "crosses-year",
     ],
 )
 def test_expected_duration_is_the_fewest_days_with_the_start_day(
     pages,
     mean,
+    expected_mean,
     expected_end,
     expected_duration,
 ):
     item = db._to_queue_item(make_material(pages=pages), mean=mean, today=TODAY)
 
-    assert item.expected_mean == mean
+    assert item.expected_mean == expected_mean
     assert item.expected_duration == expected_duration
     assert item.expected_completion_date == expected_end
 

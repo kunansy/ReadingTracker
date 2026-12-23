@@ -44,8 +44,9 @@ class GetMaterialItem(CustomBaseModel):
 class QueueItem(GetMaterialItem):
     started_at: None
     completed_at: None
-    # The reading as if it started today; null when the type of the material has no mean.
-    expected_mean: NonNegativeFloat | None = None
+    # The reading as if it started today; null when the type has no mean
+    # or one that rounds to zero.
+    expected_mean: PositiveInt | None = None
     expected_duration: PositiveInt | None = None
     expected_completion_date: dt.date | None = None
 
