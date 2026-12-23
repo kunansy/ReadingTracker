@@ -25,8 +25,10 @@ type ComboboxContextType = {
 
   highlight: number;
   setHighlight: React.Dispatch<React.SetStateAction<number>>;
+  firstHighlight: number;
 
   multiple: boolean;
+  freeText: boolean;
 
   selected: string[];
   select: (v: string) => void;
@@ -38,6 +40,8 @@ type ComboboxItem = {
   label: string;
   isCreate: boolean;
 };
+
+const NO_HIGHLIGHT = -1;
 
 const keepInput = (raw: string): SanitizedInput => ({ value: raw, notice: null });
 const trimInput = (input: string) => input.trim();
@@ -66,6 +70,8 @@ type SingleProps = BaseProps & {
   onChange: (v: string) => void;
   /** Erasing the text calls `onChange("")`: for filters, where no choice is a valid state. */
   clearOnErase?: boolean;
+  /** Every edit calls `onChange` with the text; the options are only hints to complete it. */
+  freeText?: boolean;
 };
 
 type MultiProps = BaseProps & {
@@ -89,6 +95,8 @@ export function ComboboxRoot(props: RootProps) {
   } = props;
 
   const multiple = props.multiple === true;
+  const freeText = props.multiple !== true && props.freeText === true;
+  const firstHighlight = freeText ? NO_HIGHLIGHT : 0;
   const maxSelected = props.multiple === true ? props.maxSelected : undefined;
 
   const [open, setOpen] = useState(false);
@@ -101,6 +109,10 @@ export function ComboboxRoot(props: RootProps) {
     const sanitized = sanitizeInput(raw);
     setInput(sanitized.value);
     setNotice(sanitized.notice);
+    if (props.multiple !== true && freeText) {
+      props.onChange(sanitized.value);
+      return;
+    }
     if (
       props.multiple !== true &&
       props.clearOnErase === true &&
@@ -110,7 +122,7 @@ export function ComboboxRoot(props: RootProps) {
       props.onChange("");
     }
   };
-  const [highlight, setHighlight] = useState(0);
+  const [highlight, setHighlight] = useState(firstHighlight);
 
   const ref = useRef<HTMLDivElement>(null);
 
@@ -172,6 +184,9 @@ export function ComboboxRoot(props: RootProps) {
     props.onChange(v);
     setInput(optionLabel(v));
     setOpen(false);
+    if (freeText) {
+      setHighlight(firstHighlight);
+    }
   };
 
   const remove = (v: string) => {
@@ -211,7 +226,9 @@ export function ComboboxRoot(props: RootProps) {
         items,
         highlight,
         setHighlight,
+        firstHighlight,
         multiple,
+        freeText,
         selected,
         select,
         remove,
@@ -230,7 +247,14 @@ function optionId(listId: string, index: number): string {
 
 type ComboboxInputProps = Pick<
   React.InputHTMLAttributes<HTMLInputElement>,
-  "placeholder" | "id" | "title" | "className" | "aria-label" | "aria-labelledby"
+  | "placeholder"
+  | "id"
+  | "title"
+  | "className"
+  | "type"
+  | "maxLength"
+  | "aria-label"
+  | "aria-labelledby"
 >;
 
 export function ComboboxInput({
@@ -238,6 +262,8 @@ export function ComboboxInput({
   id,
   title,
   className,
+  type,
+  maxLength,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
 }: ComboboxInputProps) {
@@ -251,14 +277,22 @@ export function ComboboxInput({
     setOpen,
     highlight,
     setHighlight,
+    firstHighlight,
     items,
     select,
     multiple,
+    freeText,
     selected,
     remove,
   } = useComboboxCtx();
 
   const isExpanded = open && items.length > 0;
+  const isHighlighted = isExpanded && highlight >= 0 && highlight < items.length;
+
+  const moveHighlight = (index: number) => {
+    setHighlight(index);
+    document.getElementById(optionId(listId, index))?.scrollIntoView({ block: "nearest" });
+  };
 
   return (
     <div className={`${className ?? "input"} combobox__field`}>
@@ -278,6 +312,8 @@ export function ComboboxInput({
       <input
         id={id}
         title={title}
+        type={type}
+        maxLength={maxLength}
         className="combobox__input"
         value={input}
         placeholder={placeholder}
@@ -288,16 +324,18 @@ export function ComboboxInput({
         aria-autocomplete="list"
         aria-expanded={isExpanded}
         aria-controls={isExpanded ? listId : undefined}
-        aria-activedescendant={
-          isExpanded && highlight < items.length ? optionId(listId, highlight) : undefined
-        }
+        aria-activedescendant={isHighlighted ? optionId(listId, highlight) : undefined}
         autoComplete="off"
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          setOpen(true);
+          setHighlight(firstHighlight);
+        }}
+        onClick={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onChange={(e) => {
           changeInput(e.target.value);
           setOpen(true);
-          setHighlight(0);
+          setHighlight(firstHighlight);
         }}
         onKeyDown={(e) => {
           const lastSelected = selected.at(-1);
@@ -308,20 +346,26 @@ export function ComboboxInput({
           if (!open) return;
 
           if (e.key === "Escape") {
+            // Escape clears a search input: with the list open it only closes the list.
+            if (isExpanded) e.preventDefault();
             setOpen(false);
           }
 
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setHighlight((h) => Math.max(Math.min(h + 1, items.length - 1), 0));
+            moveHighlight(Math.max(Math.min(highlight + 1, items.length - 1), firstHighlight));
           }
 
           if (e.key === "ArrowUp") {
             e.preventDefault();
-            setHighlight((h) => Math.max(h - 1, 0));
+            moveHighlight(Math.max(highlight - 1, firstHighlight));
           }
 
           if (e.key === "Enter") {
+            if (freeText && !isHighlighted) {
+              setOpen(false);
+              return;
+            }
             e.preventDefault();
 
             const item = items[highlight];
@@ -338,8 +382,28 @@ export function ComboboxInput({
   );
 }
 
+/** The label with the part that matches the typed text marked. */
+function OptionLabel({ label, query }: { label: string; query: string }) {
+  const lowered = label.toLowerCase();
+  const start = lowered.indexOf(query.toLowerCase());
+  // Lowering the case may change the length ("İ"), and then the indexes do not fit the label.
+  if (!query || start === -1 || lowered.length !== label.length) {
+    return label;
+  }
+
+  const end = start + query.length;
+  return (
+    <span>
+      {label.slice(0, start)}
+      <mark>{label.slice(start, end)}</mark>
+      {label.slice(end)}
+    </span>
+  );
+}
+
 export function ComboboxList() {
-  const { open, items, highlight, setHighlight, select, listId } = useComboboxCtx();
+  const { open, input, items, highlight, setHighlight, freeText, select, listId } =
+    useComboboxCtx();
 
   if (!open || items.length === 0) return null;
 
@@ -366,10 +430,13 @@ export function ComboboxList() {
           // Focus stays in the input: the keyboard reaches an option through aria-activedescendant.
           tabIndex={-1}
           data-highlighted={i === highlight}
-          onMouseEnter={() => setHighlight(i)}
+          onMouseEnter={() => {
+            // The list may open under a resting pointer, and Enter must still submit the free text.
+            if (!freeText) setHighlight(i);
+          }}
           onClick={() => select(item.value)}
         >
-          {item.label}
+          {item.isCreate ? item.label : <OptionLabel label={item.label} query={input} />}
         </div>
       ))}
     </div>
