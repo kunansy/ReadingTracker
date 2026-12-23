@@ -1,4 +1,4 @@
-/* A material in a list: the frame of div.material, with a hierarchy of its own inside. */
+/* A card of a material list: replaces the border, padding and shadow of div.material and div.repeat. */
 div.material-card {
     display: flex;
     flex-direction: column;
@@ -127,7 +127,7 @@ div.material-card:focus-within::after {
     font-weight: 500;
     font-variant-numeric: tabular-nums;
 }
-.material-link {
+.material-card__link {
     display: inline-flex;
     align-items: center;
     min-width: var(--tap-min);
@@ -136,7 +136,7 @@ div.material-card:focus-within::after {
     margin-block: calc((1lh - var(--tap-min)) / 2);
     text-underline-offset: 0.2em;
 }
-.material-link:focus-visible {
+.material-card__link:focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
 }

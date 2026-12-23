@@ -24,7 +24,7 @@ export function MaterialLink({ link }: MaterialLinkProps) {
     return <>{link}</>;
   }
   return (
-    <a className="material-link" href={url.href} target="_blank" rel="noopener noreferrer">
+    <a className="material-card__link" href={url.href} target="_blank" rel="noopener noreferrer">
       {url.hostname.replace(/^www\./, "")}
     </a>
   );
