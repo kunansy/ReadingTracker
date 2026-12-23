@@ -39,8 +39,6 @@ const STATISTICS: MaterialStatistics = {
   duration: 40,
   lost_time: 5,
   total: 1200,
-  min_record: null,
-  max_record: null,
   mean: 30,
   notes_count: 12,
   remaining_pages: null,

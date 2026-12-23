@@ -1587,10 +1587,8 @@ export interface components {
             /** Lost Time */
             lost_time: number;
             material: components["schemas"]["GetMaterialItem"];
-            max_record: components["schemas"]["tracker__common__schemas__MinMax"] | null;
             /** Mean */
             mean: number;
-            min_record: components["schemas"]["tracker__common__schemas__MinMax"] | null;
             /** Notes Count */
             notes_count: number;
             /** Percent Completed */
@@ -1616,6 +1614,31 @@ export interface components {
          * @enum {string}
          */
         MaterialTypesEnum: "book" | "article" | "course" | "lecture" | "audiobook";
+        /** MaxRecord */
+        MaxRecord: {
+            /** Count */
+            count: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Log Id
+             * @default
+             */
+            log_id: string;
+            /**
+             * Material Id
+             * @default
+             */
+            material_id: string;
+            /**
+             * Material Title
+             * @default
+             */
+            material_title: string;
+        };
         /** MonthDensity */
         MonthDensity: {
             /**
@@ -2015,7 +2038,7 @@ export interface components {
             materials_completed: {
                 [key: string]: number;
             };
-            max_log_record: components["schemas"]["tracker__system__schemas__MinMax"] | null;
+            max_log_record: components["schemas"]["MaxRecord"] | null;
             /** Mean */
             mean: number;
             /** Median */
@@ -2187,53 +2210,6 @@ export interface components {
              */
             material_id: string;
         };
-        /** MinMax */
-        tracker__common__schemas__MinMax: {
-            /** Count */
-            count: number;
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /**
-             * Log Id
-             * Format: uuid
-             */
-            log_id: string;
-            /**
-             * Material Id
-             * Format: uuid
-             */
-            material_id: string;
-            /** Material Title */
-            material_title: string;
-        };
-        /** MinMax */
-        tracker__system__schemas__MinMax: {
-            /** Count */
-            count: number;
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /**
-             * Log Id
-             * @default
-             */
-            log_id: string;
-            /**
-             * Material Id
-             * @default
-             */
-            material_id: string;
-            /**
-             * Material Title
-             * @default
-             */
-            material_title: string;
-        };
     };
     responses: never;
     parameters: never;
@@ -2301,6 +2277,7 @@ export type MarkAchievementsSeenResponse = components['schemas']['MarkAchievemen
 export type MaterialLink = components['schemas']['MaterialLink'];
 export type MaterialStatistics = components['schemas']['MaterialStatistics'];
 export type MaterialTypesEnum = components['schemas']['MaterialTypesEnum'];
+export type MaxRecord = components['schemas']['MaxRecord'];
 export type MonthDensity = components['schemas']['MonthDensity'];
 export type MonthRecord = components['schemas']['MonthRecord'];
 export type NoteContent = components['schemas']['NoteContent'];
@@ -2343,8 +2320,6 @@ export type Username = components['schemas']['Username'];
 export type DayRecord = components['schemas']['_DayRecord'];
 export type ListCardsItem = components['schemas']['_ListCardsItem'];
 export type ListLogRecordItem = components['schemas']['_ListLogRecordItem'];
-export type TrackerCommonSchemasMinMax = components['schemas']['tracker__common__schemas__MinMax'];
-export type TrackerSystemSchemasMinMax = components['schemas']['tracker__system__schemas__MinMax'];
 export type $defs = Record<string, never>;
 export interface operations {
     login_api_v1_auth_login_post: {

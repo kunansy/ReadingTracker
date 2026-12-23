@@ -4,7 +4,6 @@ from uuid import UUID
 
 from pydantic import computed_field
 
-from tracker.common import database
 from tracker.common.schemas import CustomBaseModel
 from tracker.materials.db import _convert_duration_to_period
 from tracker.models import enums
@@ -18,8 +17,6 @@ class LogStatistics(CustomBaseModel):
     lost_time: int
     # days the material was being reading
     duration: int
-    min_record: database.MinMax | None = None
-    max_record: database.MinMax | None = None
 
     @computed_field
     def mean(self) -> int:
@@ -38,7 +35,7 @@ class TrackerStatistics(CustomBaseModel):
     pages_read: dict[enums.MaterialTypesEnum, int]
     materials_completed: dict[enums.MaterialTypesEnum, int]
     total_materials_completed: int
-    max_log_record: database.MinMax | None
+    max_log_record: db.MaxRecord | None
 
     @computed_field
     def duration_period(self) -> str:
@@ -56,7 +53,7 @@ async def calculate_materials_stat(material_ids: set[UUID]) -> dict[UUID, LogSta
     """
     stat: dict[UUID, LogStatistics] = {}
 
-    async for date, info in db.data():
+    async for _, info in db.data():
         if (material_id := info.material_id) not in material_ids:
             continue
         if material_id not in stat:
@@ -72,20 +69,6 @@ async def calculate_materials_stat(material_ids: set[UUID]) -> dict[UUID, LogSta
         row.duration += count != 0
         row.lost_time += count == 0
         row.total += count
-        if not (min_r := row.min_record) or min_r.count > count != 0:
-            row.min_record = database.MinMax(
-                log_id=info.log_id,  # type: ignore[arg-type]
-                material_id=material_id,
-                date=date,
-                count=count,
-            )
-        if not (max_r := row.max_record) or max_r.count < count:
-            row.max_record = database.MinMax(
-                log_id=info.log_id,  # type: ignore[arg-type]
-                material_id=material_id,
-                date=date,
-                count=count,
-            )
 
     return stat
 

@@ -4,7 +4,6 @@ from collections.abc import AsyncGenerator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from enum import StrEnum
 from typing import Any, Final, cast
-from uuid import UUID
 
 import orjson
 import sqlalchemy.sql as sa
@@ -24,7 +23,6 @@ lazy from alembic.config import Config
 
 from tracker.common import settings
 from tracker.common.logger import logger
-from tracker.common.schemas import CustomBaseModel
 from tracker.models import models
 
 
@@ -54,14 +52,6 @@ INVALID_NEXT_TOKEN_MSG: Final[str] = "Invalid nextToken"  # noqa: S105
 
 class InvalidNextTokenException(DatabaseException):
     pass
-
-
-class MinMax(CustomBaseModel):
-    log_id: UUID | str = ""
-    material_id: UUID | str = ""
-    material_title: str = ""
-    count: int
-    date: dt.date
 
 
 def _json_serializer(value: Any) -> str:

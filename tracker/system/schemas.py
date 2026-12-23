@@ -54,7 +54,7 @@ class SpanStatsResponse(CustomBaseModel):
     best_day: _DayRecord | None
 
 
-class MinMax(CustomBaseModel):
+class MaxRecord(CustomBaseModel):
     log_id: UUID | str = ""
     material_id: UUID | str = ""
     material_title: str = ""
@@ -72,7 +72,7 @@ class TrackerStatistics(CustomBaseModel):
     pages_read: dict[enums.MaterialTypesEnum, int]
     materials_completed: dict[enums.MaterialTypesEnum, int]
     total_materials_completed: int
-    max_log_record: MinMax | None
+    max_log_record: MaxRecord | None
     duration_period: str
     total_pages_read: int
 

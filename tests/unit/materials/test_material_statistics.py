@@ -21,8 +21,6 @@ def _log_stat(material_id=None, **overrides) -> statistics.LogStatistics:
         "total": 40,
         "lost_time": 1,
         "duration": 2,
-        "min_record": database.MinMax(count=15, date=day(-3)),
-        "max_record": database.MinMax(count=25, date=day(-1)),
     }
     return statistics.LogStatistics(**(fields | overrides))
 
@@ -34,8 +32,6 @@ def _statistics(**overrides) -> db.MaterialStatistics:
         "duration": 2,
         "lost_time": 1,
         "total": 40,
-        "min_record": None,
-        "max_record": None,
         "mean": 20,
         "notes_count": 0,
     }
@@ -100,8 +96,6 @@ def test_statistics_of_reading_material_without_log_uses_overall_mean(frozen_now
         duration=0,
         lost_time=0,
         total=0,
-        min_record=None,
-        max_record=None,
         mean=33,
         notes_count=10,
         remaining_pages=100,
@@ -129,21 +123,18 @@ def test_statistics_ignore_log_of_another_material(frozen_now):
 
 def test_statistics_of_reading_material_with_log(frozen_now):
     material = make_material(pages=100, started_at=midnight(-3))
-    log_stat = _log_stat()
 
     result = db._get_material_statistics(
         material=material,
         notes_count=4,
         mean_total=Decimal(999),
-        log_stats={material.material_id: log_stat},
+        log_stats={material.material_id: _log_stat()},
     )
 
     assert result.mean == 20
     assert result.total == 40
     assert result.duration == 2
     assert result.lost_time == 1
-    assert result.min_record == log_stat.min_record
-    assert result.max_record == log_stat.max_record
     assert result.remaining_pages == 60
     assert result.remaining_days == 3
     assert result.would_be_completed == day(2)

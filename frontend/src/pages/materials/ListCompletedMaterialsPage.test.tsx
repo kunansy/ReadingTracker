@@ -59,8 +59,6 @@ const STATISTICS = {
   lost_time: 3,
   total: 30,
   total_reading_duration: "11 days",
-  min_record: null,
-  max_record: null,
   mean: 3,
   notes_count: 2,
   remaining_pages: null,

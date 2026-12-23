@@ -1858,30 +1858,10 @@
           "material": {
             "$ref": "#/components/schemas/GetMaterialItem"
           },
-          "max_record": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/tracker__common__schemas__MinMax"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "mean": {
             "minimum": 0.0,
             "title": "Mean",
             "type": "integer"
-          },
-          "min_record": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/tracker__common__schemas__MinMax"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "notes_count": {
             "minimum": 0.0,
@@ -1955,8 +1935,6 @@
           "duration",
           "lost_time",
           "total",
-          "min_record",
-          "max_record",
           "mean",
           "notes_count",
           "percent_completed"
@@ -1974,6 +1952,57 @@
         ],
         "title": "MaterialTypesEnum",
         "type": "string"
+      },
+      "MaxRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "log_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Log Id"
+          },
+          "material_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Material Id"
+          },
+          "material_title": {
+            "default": "",
+            "title": "Material Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "date"
+        ],
+        "title": "MaxRecord",
+        "type": "object"
       },
       "MonthDensity": {
         "additionalProperties": false,
@@ -3061,7 +3090,7 @@
           "max_log_record": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/tracker__system__schemas__MinMax"
+                "$ref": "#/components/schemas/MaxRecord"
               },
               {
                 "type": "null"
@@ -3486,95 +3515,6 @@
           "date"
         ],
         "title": "_ListLogRecordItem",
-        "type": "object"
-      },
-      "tracker__common__schemas__MinMax": {
-        "additionalProperties": false,
-        "properties": {
-          "count": {
-            "minimum": 0.0,
-            "title": "Count",
-            "type": "integer"
-          },
-          "date": {
-            "format": "date",
-            "title": "Date",
-            "type": "string"
-          },
-          "log_id": {
-            "format": "uuid",
-            "title": "Log Id",
-            "type": "string"
-          },
-          "material_id": {
-            "format": "uuid",
-            "title": "Material Id",
-            "type": "string"
-          },
-          "material_title": {
-            "title": "Material Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "log_id",
-          "material_id",
-          "material_title",
-          "count",
-          "date"
-        ],
-        "title": "MinMax",
-        "type": "object"
-      },
-      "tracker__system__schemas__MinMax": {
-        "additionalProperties": false,
-        "properties": {
-          "count": {
-            "title": "Count",
-            "type": "integer"
-          },
-          "date": {
-            "format": "date",
-            "title": "Date",
-            "type": "string"
-          },
-          "log_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "default": "",
-            "title": "Log Id"
-          },
-          "material_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "default": "",
-            "title": "Material Id"
-          },
-          "material_title": {
-            "default": "",
-            "title": "Material Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "count",
-          "date"
-        ],
-        "title": "MinMax",
         "type": "object"
       }
     }

@@ -15,7 +15,6 @@ from pydantic import (
 from tracker.common.pagination import PageResponse
 from tracker.common.schemas import (
     CustomBaseModel,
-    MinMax,
     Tags,
     TagsSearchParams,
     UtcDatetime,
@@ -76,8 +75,6 @@ class MaterialStatistics(CustomBaseModel):
     duration: int
     lost_time: NonNegativeInt
     total: int
-    min_record: MinMax | None
-    max_record: MinMax | None
     mean: NonNegativeInt
     notes_count: NonNegativeInt
     remaining_pages: NonNegativeInt | None = None

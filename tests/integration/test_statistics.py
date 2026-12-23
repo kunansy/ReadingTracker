@@ -3,7 +3,6 @@ from decimal import Decimal
 import pytest
 
 from tests.integration import helpers, helpers_materials as h
-from tracker.common import database
 from tracker.models import enums
 from tracker.reading_log import db as logs_db, statistics
 
@@ -24,18 +23,6 @@ def book_log_statistics(history: h.ReadingHistory) -> statistics.LogStatistics:
         total=102,
         lost_time=0,
         duration=3,
-        min_record=database.MinMax(
-            log_id=history.book_last,
-            material_id=history.book,
-            date=helpers.day(-7),
-            count=22,
-        ),
-        max_record=database.MinMax(
-            log_id=history.book_max,
-            material_id=history.book,
-            date=helpers.day(-9),
-            count=50,
-        ),
     )
 
 
@@ -46,18 +33,6 @@ def article_log_statistics(history: h.ReadingHistory) -> statistics.LogStatistic
         # day(8) and the six days after the last log
         lost_time=7,
         duration=2,
-        min_record=database.MinMax(
-            log_id=history.article_min,
-            material_id=history.article,
-            date=helpers.day(-6),
-            count=5,
-        ),
-        max_record=database.MinMax(
-            log_id=history.article_max,
-            material_id=history.article,
-            date=helpers.day(-9),
-            count=10,
-        ),
     )
 
 
@@ -114,12 +89,7 @@ async def test_materials_stat_skips_a_material_without_logs(clock):
 
 async def test_materials_stat_of_a_single_log_today(clock):
     material_id = await h.reading(clock, started=helpers.day(0))
-    log_id = await logs_db.insert_log_record(
-        material_id=material_id, count=9, date=helpers.day(0)
-    )
-    record = database.MinMax(
-        log_id=log_id, material_id=material_id, date=helpers.TODAY, count=9
-    )
+    await logs_db.insert_log_record(material_id=material_id, count=9, date=helpers.day(0))
 
     stat = await statistics.calculate_materials_stat({material_id})
 
@@ -129,8 +99,6 @@ async def test_materials_stat_of_a_single_log_today(clock):
             total=9,
             lost_time=0,
             duration=1,
-            min_record=record,
-            max_record=record,
         ),
     }
     assert stat[material_id].mean == 9
@@ -239,7 +207,7 @@ async def test_contains_is_true_only_for_a_material_with_logs(clock):
 async def test_max_record_of_the_whole_log_and_of_a_material(clock):
     history = await h.reading_history(clock)
 
-    assert await logs_db.get_max_record() == database.MinMax(
+    assert await logs_db.get_max_record() == logs_db.MaxRecord(
         log_id=history.book_max,
         material_id=history.book,
         material_title="Book",
@@ -248,7 +216,7 @@ async def test_max_record_of_the_whole_log_and_of_a_material(clock):
     )
     assert await logs_db.get_max_record(
         material_id=history.article
-    ) == database.MinMax(
+    ) == logs_db.MaxRecord(
         log_id=history.article_max,
         material_id=history.article,
         material_title="Article",
@@ -306,7 +274,7 @@ async def test_tracker_statistics_of_a_reading_history(clock):
         pages_read={BOOK: 102, ARTICLE: 15},
         materials_completed={BOOK: 1},
         total_materials_completed=1,
-        max_log_record=database.MinMax(
+        max_log_record=logs_db.MaxRecord(
             log_id=history.book_max,
             material_id=history.book,
             material_title="Book",
@@ -323,7 +291,7 @@ async def test_tracker_statistics_of_a_single_log(clock):
     log_id = await logs_db.insert_log_record(
         material_id=material_id, count=7, date=helpers.day(-1)
     )
-    record = database.MinMax(
+    record = logs_db.MaxRecord(
         log_id=log_id,
         material_id=material_id,
         material_title="Only",
