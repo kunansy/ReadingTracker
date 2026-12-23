@@ -6,9 +6,9 @@
 |--------------------------- | -------: | -------: | -------: | -------: | ---------: | --------: |
 | tracker/main.py            |      125 |        1 |       24 |        1 |     98.66% |       220 |
 | tracker/reading\_log/db.py |      191 |        1 |       58 |        1 |     99.20% |       217 |
-| **TOTAL**                  | **4987** |    **2** |  **778** |    **2** | **99.93%** |           |
+| **TOTAL**                  | **5086** |    **2** |  **796** |    **2** | **99.93%** |           |
 
-96 files skipped due to complete coverage.
+97 files skipped due to complete coverage.
 
 
 ## Setup coverage badge
