@@ -58,17 +58,6 @@ async def list_reading_progress():
     }
 
 
-@router.get(
-    "/reading/{material_id}/analytics",
-    response_model=schemas.GetReadingAnalyticsResponse,
-)
-async def get_reading_analytics(material_id: UUID):
-    statistics = await db.get_reading_statistics(material_id=material_id)
-    return {
-        "statistics": statistics,
-    }
-
-
 @router.get("/completed", response_model=schemas.ListCompletedMaterialsResponse)
 async def list_completed_materials(
     search: Annotated[schemas.SearchParams, Depends()],
@@ -261,6 +250,18 @@ async def get_material(material_id: UUID):
     material = await db.get_material(material_id=material_id)
 
     return {"material": material}
+
+
+@router.get(
+    "/{material_id}/analytics",
+    response_model=schemas.GetMaterialAnalyticsResponse,
+    description="Statistics of a material being read or completed",
+)
+async def get_material_analytics(material_id: UUID):
+    statistics = await db.get_material_statistics(material_id=material_id)
+    return {
+        "statistics": statistics,
+    }
 
 
 @router.patch("/{material_id}", status_code=204)

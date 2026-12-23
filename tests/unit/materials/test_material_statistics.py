@@ -360,9 +360,9 @@ async def test_get_means_are_the_daily_means_of_the_reading_log(mocker):
     ("get_statistics", "name", "where"),
     [
         (db.get_completed_statistics, "Completed", "materials.completed_at IS NOT NULL"),
-        (db.get_reading_statistics, "Reading", "materials.completed_at IS NULL"),
+        (db.get_material_statistics, "Started", "materials.started_at IS NOT NULL"),
     ],
-    ids=["completed", "reading"],
+    ids=["completed", "started"],
 )
 async def test_statistics_of_missing_material_raises_not_found(
     mocker, get_statistics, name, where
@@ -385,8 +385,8 @@ async def test_statistics_of_missing_material_raises_not_found(
 
 @pytest.mark.parametrize(
     "get_statistics",
-    [db.get_completed_statistics, db.get_reading_statistics],
-    ids=["completed", "reading"],
+    [db.get_completed_statistics, db.get_material_statistics],
+    ids=["completed", "started"],
 )
 async def test_statistics_of_found_material(mocker, get_statistics):
     material = make_material(started_at=midnight(-5))

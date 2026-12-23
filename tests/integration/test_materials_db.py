@@ -1371,19 +1371,26 @@ async def test_reading_statistics_of_a_material_with_logs(clock):
     await factories.insert_note(material_id=history.article)
     await factories.insert_note(material_id=history.article, page=2)
 
-    statistics = await db.get_reading_statistics(material_id=history.article)
+    statistics = await db.get_material_statistics(material_id=history.article)
 
     assert statistics == article_statistics(history, notes_count=2)
     assert statistics.percent_completed == 37.5
 
 
-async def test_reading_statistics_of_a_material_not_being_read_are_not_found(clock):
+async def test_statistics_of_a_completed_material_with_logs(clock):
     history = await h.reading_history(clock)
+
+    statistics = await db.get_material_statistics(material_id=history.book)
+
+    assert statistics == book_statistics(history)
+
+
+async def test_statistics_of_a_material_not_started_are_not_found(clock):
     queued = await h.queued(clock)
 
-    for material_id in (history.book, queued, h.MISSING_ID):
-        with pytest.raises(database.NotFoundException):
-            await db.get_reading_statistics(material_id=material_id)
+    for material_id in (queued, h.MISSING_ID):
+        with pytest.raises(database.NotFoundException, match="Started material"):
+            await db.get_material_statistics(material_id=material_id)
 
 
 async def test_reading_page_lists_the_materials_being_read(clock):
@@ -1413,7 +1420,7 @@ async def test_progress_agrees_with_the_statistics_of_every_material(clock):
         history.article, unread, lecture, slow, over,
     }
     for item in items:
-        stat = await db.get_reading_statistics(material_id=item.material_id)
+        stat = await db.get_material_statistics(material_id=item.material_id)
         assert item == db.ReadingProgress(
             material_id=stat.material.material_id,
             percent_completed=stat.percent_completed,
@@ -1454,14 +1461,14 @@ async def test_reading_statistics_of_unread_materials_use_the_mean_of_their_type
         material_type=LECTURE,
     )
 
-    book = await db.get_reading_statistics(material_id=book_id)
+    book = await db.get_material_statistics(material_id=book_id)
     # the mean of books is 34.00
     assert (book.mean, book.total, book.duration, book.lost_time) == (34, 0, 0, 0)
     assert (book.min_record, book.max_record) == (None, None)
     assert (book.remaining_pages, book.remaining_days) == (100, 3)
     assert book.would_be_completed == helpers.day(2)
     assert book.total_reading_duration == "3 days"
-    lecture = await db.get_reading_statistics(material_id=lecture_id)
+    lecture = await db.get_material_statistics(material_id=lecture_id)
     # no lecture was ever logged: the default mean of 1
     assert (lecture.mean, lecture.remaining_pages, lecture.remaining_days) == (1, 7, 7)
     assert lecture.would_be_completed == helpers.day(6)
@@ -1480,7 +1487,7 @@ async def test_reading_statistics_have_no_forecast_when_the_mean_is_zero(clock):
     material_id = await h.reading(clock, started=helpers.day(0))
     await logs_db.insert_log_record(material_id=material_id, count=0, date=helpers.day(0))
 
-    stat = await db.get_reading_statistics(material_id=material_id)
+    stat = await db.get_material_statistics(material_id=material_id)
 
     assert (stat.mean, stat.remaining_days, stat.would_be_completed) == (0, None, None)
 

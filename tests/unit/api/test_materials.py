@@ -289,31 +289,39 @@ async def test_reading_progress_serializes_every_material(client, mocker):
     assert response.json() == {"items": [expected, expected | {"remaining_days": None}]}
 
 
-async def test_reading_analytics_serializes_the_statistics(client, mocker):
+@pytest.mark.parametrize(
+    "completed_at", [None, datetime.date(2026, 1, 30)], ids=["reading", "completed"]
+)
+async def test_analytics_serializes_the_statistics(client, mocker, completed_at):
     get_statistics = _patch(
-        mocker, "get_reading_statistics", return_value=factories.material_statistics()
+        mocker,
+        "get_material_statistics",
+        return_value=factories.material_statistics(completed_at=completed_at),
     )
 
-    response = await client.get(f"{BASE}/reading/{factories.MATERIAL_ID}/analytics")
+    response = await client.get(f"{BASE}/{factories.MATERIAL_ID}/analytics")
 
+    expected = completed_at and completed_at.isoformat()
     assert response.status_code == 200
-    assert response.json() == {"statistics": factories.material_statistics_json()}
+    assert response.json() == {
+        "statistics": factories.material_statistics_json(completed_at=expected),
+    }
     get_statistics.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
 
 
-async def test_reading_analytics_of_a_material_not_being_read_is_404(client, mocker):
-    _patch(mocker, "get_reading_statistics", side_effect=NOT_FOUND)
+async def test_analytics_of_a_material_not_started_is_404(client, mocker):
+    _patch(mocker, "get_material_statistics", side_effect=NOT_FOUND)
 
-    response = await client.get(f"{BASE}/reading/{factories.MATERIAL_ID}/analytics")
+    response = await client.get(f"{BASE}/{factories.MATERIAL_ID}/analytics")
 
     assert response.status_code == 404
     assert response.json() == NOT_FOUND_BODY
 
 
-async def test_reading_analytics_rejects_a_malformed_id(client, mocker):
-    get_statistics = _patch(mocker, "get_reading_statistics")
+async def test_analytics_rejects_a_malformed_id(client, mocker):
+    get_statistics = _patch(mocker, "get_material_statistics")
 
-    response = await client.get(f"{BASE}/reading/not-an-id/analytics")
+    response = await client.get(f"{BASE}/not-an-id/analytics")
 
     assert response.status_code == 422
     get_statistics.assert_not_awaited()

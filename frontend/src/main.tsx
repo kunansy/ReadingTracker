@@ -9,6 +9,7 @@ import "./styles/style.css";
 import "./styles/motion.css";
 import "./styles/motivation.css";
 import "./styles/materials/reading.css";
+import "./styles/materials/analytics.css";
 import "./styles/materials/completed.css";
 import "./styles/materials/add_material.css";
 import "./styles/notes/notes.css";

@@ -27,8 +27,7 @@ export const materialKeys = {
   readingList: (nextToken: string | undefined, order: string) =>
     ["materials", "reading", "list", nextToken, order] as const,
   readingProgress: ["materials", "reading", "progress"],
-  readingAnalytics: (materialId: string) =>
-    ["materials", "reading", "analytics", materialId] as const,
+  analytics: (materialId: string) => ["materials", "analytics", materialId] as const,
   byId: (materialId: string) => ["materials", materialId] as const,
   completionInfo: (materialId: string) => ["materials", materialId, "completion-info"] as const,
   repeat: (query: object) => ["materials", "repeat", query] as const,
@@ -120,14 +119,14 @@ function byMaterialId(
   return new Map(response.items.map((item) => [item.material_id, item]));
 }
 
-/** The statistics of a material being read; nothing is requested without an id. */
-export function useReadingAnalytics(materialId: string | null) {
+/** The statistics of a material being read or completed; nothing is requested without an id. */
+export function useMaterialAnalytics(materialId: string | null) {
   return useQuery({
-    queryKey: materialKeys.readingAnalytics(materialId ?? ""),
+    queryKey: materialKeys.analytics(materialId ?? ""),
     queryFn: materialId
       ? () =>
           unwrap(
-            api.GET("/api/v1/materials/reading/{material_id}/analytics", {
+            api.GET("/api/v1/materials/{material_id}/analytics", {
               params: { path: { material_id: materialId } },
             }),
           )

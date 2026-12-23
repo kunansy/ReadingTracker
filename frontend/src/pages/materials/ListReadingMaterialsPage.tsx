@@ -1,10 +1,4 @@
-import {
-  hashKey,
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -19,11 +13,11 @@ import { formatDate } from "../../utils/formatDate";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
-import { materialKeys, useReadingAnalytics, useReadingProgress } from "../../materials/queries";
+import { materialKeys, useMaterialAnalytics, useReadingProgress } from "../../materials/queries";
 import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
 import { completeAction } from "../../motivation/describeEffect";
-import { ReadingAnalytics } from "./ReadingAnalytics";
+import { MaterialAnalytics } from "./MaterialAnalytics";
 import { ReadingProgress } from "./ReadingProgress";
 
 interface CompleteRequest {
@@ -64,7 +58,7 @@ export function ListReadingMaterialsPage() {
 
   // The list never waits for the progress: it fills its place in the cards when it arrives.
   const progressQ = useReadingProgress();
-  const completingQ = useReadingAnalytics(completeId);
+  const completingQ = useMaterialAnalytics(completeId);
 
   const celebrate = useCelebration();
   const completeMut = useMutation({
@@ -75,13 +69,8 @@ export function ListReadingMaterialsPage() {
           body: { completed_at: p.completedAt, is_outlined: p.isOutlined },
         }),
       ),
-    onSuccess: (_, { materialId, notesCount, isOutlined }) => {
-      // The material is not being read any more: its analytics would answer 404.
-      const goneKey = hashKey(materialKeys.readingAnalytics(materialId));
-      void qc.invalidateQueries({
-        queryKey: materialKeys.all,
-        predicate: ({ queryKey }) => hashKey(queryKey) !== goneKey,
-      });
+    onSuccess: (_, { notesCount, isOutlined }) => {
+      void qc.invalidateQueries({ queryKey: materialKeys.all });
       void celebrate(completeAction(notesCount, isOutlined));
     },
   });
@@ -195,7 +184,7 @@ export function ListReadingMaterialsPage() {
             {material.tags.length > 0 ? <p> Tags: {material.tags.join(", ")} </p> : null}
             {material.link ? <p> Link: {material.link} </p> : null}
             <p> Started at: {formatDate(material.started_at, "UTC")} </p>
-            <ReadingAnalytics materialId={material.material_id} />
+            <MaterialAnalytics materialId={material.material_id} />
             <div
               className="complete form"
               title={`Complete the material id=${material.material_id}`}

@@ -106,7 +106,7 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
                 "remaining_days": 1,
             },
         ]
-        analytics = await tools("get_reading_analytics", material_id=material_id)
+        analytics = await tools("get_material_analytics", material_id=material_id)
         assert analytics["statistics"]["remaining_pages"] == 8
         log = await tools("list_reading_log", material_id=material_id)
         assert [(r["count"], r["date"]) for r in log["items"]] == [(12, started_at)]
@@ -193,6 +193,9 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         assert [s["material"]["material_id"] for s in completed["statistics"]] == [
             material_id,
         ]
+        analytics = await tools("get_material_analytics", material_id=material_id)
+        assert analytics["statistics"]["total"] == 20
+        assert analytics["statistics"]["remaining_pages"] is None
         assert (await tools("list_queue"))["items"] == []
 
         await tools("repeat_material", material_id=material_id)

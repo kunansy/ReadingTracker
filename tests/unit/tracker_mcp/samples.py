@@ -62,7 +62,7 @@ SAMPLES: dict[str, Sample] = {
     ),
     "list_reading": Sample(_PAGE),
     "list_reading_progress": Sample({}),
-    "get_reading_analytics": Sample({"material_id": MATERIAL_ID}),
+    "get_material_analytics": Sample({"material_id": MATERIAL_ID}),
     "list_completed": Sample(
         {
             "material_type": "book",

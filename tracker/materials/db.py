@@ -564,14 +564,17 @@ async def get_completed_statistics(*, material_id: UUID) -> MaterialStatistics:
     return statistics
 
 
-async def get_reading_statistics(*, material_id: UUID) -> MaterialStatistics:
-    logger.info("Calculating reading material statistics, id=%s", material_id)
+async def get_material_statistics(*, material_id: UUID) -> MaterialStatistics:
+    """Statistics of a material being read or completed; a queued one has none."""
+    logger.info("Calculating material statistics, id=%s", material_id)
 
-    stmt = _get_reading_materials_stmt().where(
-        models.Materials.c.material_id == str(material_id),
+    stmt = (
+        sa.select(models.Materials)
+        .where(models.MATERIAL_IS_STARTED)
+        .where(models.Materials.c.material_id == str(material_id))
     )
     if not (materials := await _parse_materials_response(stmt=stmt)):
-        msg = f"Reading material id={material_id!r} not found"
+        msg = f"Started material id={material_id!r} not found"
         logger.info(msg)
         raise database.NotFoundException(msg)
 
