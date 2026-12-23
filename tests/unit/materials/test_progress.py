@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 
 from tests.unit.helpers import uid
-from tracker.materials import db, progress
+from tracker.materials import db
 from tracker.models import enums
 
 
@@ -74,8 +74,8 @@ async def test_progress_of_a_material(mocker, material, expected):
         db, "get_means", mocker.AsyncMock(return_value={BOOK: Decimal("20.4")})
     )
 
-    assert await progress.list_reading_progress() == [
-        progress.ReadingProgress(material_id=uid(1), **expected),
+    assert await db.list_reading_progress() == [
+        db.ReadingProgress(material_id=uid(1), **expected),
     ]
 
 
@@ -85,4 +85,4 @@ async def test_progress_of_no_materials(mocker):
     )
     mocker.patch.object(db, "get_means", mocker.AsyncMock(return_value={}))
 
-    assert await progress.list_reading_progress() == []
+    assert await db.list_reading_progress() == []

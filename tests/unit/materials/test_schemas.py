@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from tests.unit.helpers import uid
-from tracker.materials import db, progress, schemas
+from tracker.materials import db, schemas
 from tracker.models import enums
 
 
@@ -393,7 +393,7 @@ def test_queue_item_accepts_one_day():
         (schemas.QueueItem, db.QueueItem),
         (schemas.ReadingItem, db.Material),
         (schemas.CompletedItem, db.Material),
-        (schemas.ReadingProgressItem, progress.ReadingProgress),
+        (schemas.ReadingProgressItem, db.ReadingProgress),
     ],
     ids=["queue", "reading", "completed", "reading-progress"],
 )
