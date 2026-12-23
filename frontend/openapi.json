@@ -641,6 +641,18 @@
             "title": "Pages",
             "type": "integer"
           },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -1089,6 +1101,19 @@
         "title": "GetOverviewResponse",
         "type": "object"
       },
+      "GetReadingAnalyticsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "statistics": {
+            "$ref": "#/components/schemas/MaterialStatistics"
+          }
+        },
+        "required": [
+          "statistics"
+        ],
+        "title": "GetReadingAnalyticsResponse",
+        "type": "object"
+      },
       "GetReadingProgressResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1502,6 +1527,13 @@
       "ListReadingMaterialsResponse": {
         "additionalProperties": false,
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GetMaterialItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
           "next_token": {
             "anyOf": [
               {
@@ -1513,13 +1545,6 @@
             ],
             "title": "Next Token"
           },
-          "statistics": {
-            "items": {
-              "$ref": "#/components/schemas/MaterialStatistics"
-            },
-            "title": "Statistics",
-            "type": "array"
-          },
           "total_count": {
             "title": "Total Count",
             "type": "integer"
@@ -1528,9 +1553,26 @@
         "required": [
           "next_token",
           "total_count",
-          "statistics"
+          "items"
         ],
         "title": "ListReadingMaterialsResponse",
+        "type": "object"
+      },
+      "ListReadingProgressResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReadingProgressItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ListReadingProgressResponse",
         "type": "object"
       },
       "ListRepeatingQueueResponse": {
@@ -2270,6 +2312,46 @@
           "material"
         ],
         "title": "QueueItem",
+        "type": "object"
+      },
+      "ReadingProgressItem": {
+        "additionalProperties": false,
+        "properties": {
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "percent_completed": {
+            "minimum": 0.0,
+            "title": "Percent Completed",
+            "type": "number"
+          },
+          "remaining_days": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Days"
+          },
+          "remaining_pages": {
+            "minimum": 0.0,
+            "title": "Remaining Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "material_id",
+          "percent_completed",
+          "remaining_pages",
+          "remaining_days"
+        ],
+        "title": "ReadingProgressItem",
         "type": "object"
       },
       "RepeatingQueueItem": {
@@ -5471,6 +5553,241 @@
           }
         },
         "summary": "List Reading Materials Titles",
+        "tags": [
+          "materials-api"
+        ]
+      }
+    },
+    "/api/v1/materials/reading/progress": {
+      "get": {
+        "description": "Progress of every material being read now",
+        "operationId": "list_reading_progress_api_v1_materials_reading_progress_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListReadingProgressResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "List Reading Progress",
+        "tags": [
+          "materials-api"
+        ]
+      }
+    },
+    "/api/v1/materials/reading/{material_id}/analytics": {
+      "get": {
+        "operationId": "get_reading_analytics_api_v1_materials_reading__material_id__analytics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetReadingAnalyticsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Reading Analytics",
         "tags": [
           "materials-api"
         ]

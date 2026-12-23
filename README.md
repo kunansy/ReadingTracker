@@ -344,7 +344,8 @@ as `https://habr.com/<language>/articles/<id>/`, whatever its original form.
 ![Queue](docs/queue.png)
 
 ## Reading
-This page contains materials you are currently reading.
+This page contains materials you are currently reading. The progress loads next to the list, which does not wait
+for it. The `Analytics` strip of a material loads its statistics when it is opened.
 ![Reading](docs/reading.png)
 
 ## Completed

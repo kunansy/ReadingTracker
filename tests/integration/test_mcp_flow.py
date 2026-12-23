@@ -94,7 +94,20 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         assert material["progress"]["pages_read"] == 12
         assert material["progress"]["read_days"] == 1
         reading = await tools("list_reading")
-        assert reading["statistics"][0]["remaining_pages"] == 8
+        assert [
+            (item["material_id"], item["started_at"]) for item in reading["items"]
+        ] == [(material_id, f"{started_at}T00:00:00Z")]
+        progress = await tools("list_reading_progress")
+        assert progress["items"] == [
+            {
+                "material_id": material_id,
+                "percent_completed": 60.0,
+                "remaining_pages": 8,
+                "remaining_days": 1,
+            },
+        ]
+        analytics = await tools("get_reading_analytics", material_id=material_id)
+        assert analytics["statistics"]["remaining_pages"] == 8
         log = await tools("list_reading_log", material_id=material_id)
         assert [(r["count"], r["date"]) for r in log["items"]] == [(12, started_at)]
         assert log["titles"] == {material_id: "The Book"}

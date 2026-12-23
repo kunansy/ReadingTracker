@@ -22,6 +22,8 @@ READ_TOOLS = {
     "list_material_titles",
     "list_queue",
     "list_reading",
+    "list_reading_progress",
+    "get_reading_analytics",
     "list_completed",
     "list_repeat_queue",
     "get_material",
@@ -384,6 +386,28 @@ async def test_listing_refuses_a_page_size_out_of_range(tracker, api, page_size)
 
     assert result.is_error
     assert tracker.requests == []
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "path"),
+    [
+        ("list_reading_progress", {}, "/api/v1/materials/reading/progress"),
+        (
+            "get_reading_analytics",
+            {"material_id": MATERIAL_ID},
+            f"/api/v1/materials/reading/{MATERIAL_ID}/analytics",
+        ),
+    ],
+)
+async def test_reading_numbers_are_read_from_their_own_routes(
+    tracker, api, name, arguments, path
+):
+    tracker.respond("GET", path, json={"items": []})
+
+    result = await call_tool(api, name, arguments)
+
+    assert result.structured_content == {"items": []}
+    assert _query(tracker.calls[0]) == {}
 
 
 async def test_get_material_joins_the_material_and_its_progress(tracker, api):

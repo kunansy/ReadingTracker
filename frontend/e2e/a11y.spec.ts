@@ -1,10 +1,17 @@
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { mockApi } from "./support/mockApi";
 import { APP_ROUTES } from "./support/routes";
 
 const THEMES = ["light", "dark"] as const;
+
+async function contrastFailures(page: Page): Promise<string[]> {
+  const results = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
+  return results.violations
+    .flatMap((violation) => violation.nodes)
+    .map((node) => `${node.target.join(" ")}: ${node.failureSummary ?? ""}`);
+}
 
 test.describe("colour contrast", () => {
   for (const theme of THEMES) {
@@ -16,13 +23,19 @@ test.describe("colour contrast", () => {
         await page.goto(route.path);
         await page.waitForLoadState("networkidle");
 
-        const results = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
-
-        const failures = results.violations
-          .flatMap((violation) => violation.nodes)
-          .map((node) => `${node.target.join(" ")}: ${node.failureSummary ?? ""}`);
-        expect(failures).toEqual([]);
+        expect(await contrastFailures(page)).toEqual([]);
       });
     }
+
+    test(`materials-reading with open analytics ${theme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await mockApi(page);
+      await page.goto("/materials/reading");
+      const card = page.locator(".material.reading").first();
+      await card.locator("summary").click();
+      await expect(card.getByText(/^\s*Would be completed/)).toBeVisible();
+
+      expect(await contrastFailures(page)).toEqual([]);
+    });
   }
 });

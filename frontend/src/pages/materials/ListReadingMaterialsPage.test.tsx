@@ -24,36 +24,71 @@ vi.mock("../../api/client", async (importOriginal) => {
 const MATERIAL_ID = "5c8a1f8e-3f2b-4c9a-9d6e-1a2b3c4d5e6f";
 const COMPLETE_PATH = `/api/v1/materials/${MATERIAL_ID}/complete`;
 
-const READING_PAGE = {
-  next_token: null,
-  total_count: 1,
-  statistics: [
-    {
-      material: {
-        material_id: MATERIAL_ID,
-        title: "War and Peace",
-        authors: "Tolstoy",
-        pages: 1300,
-        material_type: "book",
-        tags: [],
-        link: null,
-        added_at: "2026-01-01T00:00:00",
-        is_outlined: false,
-      },
-      started_at: "2026-01-02",
-      duration: 10,
-      lost_time: 0,
-      total: 1300,
-      percent_completed: 90,
-      remaining_pages: 130,
-      remaining_days: 1,
-      notes_count: 0,
-      mean: 130,
-      max_record: null,
-      min_record: null,
-    },
+const OTHER_ID = "6d9b2f9f-4a3c-4d0b-8e7f-2b3c4d5e6f70";
+const LIST_PATH = "/api/v1/materials/reading";
+const PROGRESS_PATH = `${LIST_PATH}/progress`;
+
+function analyticsPath(materialId: string): string {
+  return `${LIST_PATH}/${materialId}/analytics`;
+}
+
+const MATERIAL = {
+  material_id: MATERIAL_ID,
+  title: "War and Peace",
+  authors: "Tolstoy",
+  pages: 1300,
+  material_type: "book",
+  tags: [],
+  link: null,
+  added_at: "2026-01-01T00:00:00",
+  is_outlined: false,
+  started_at: "2026-01-02T00:00:00Z",
+};
+const READING_ITEMS = [
+  MATERIAL,
+  {
+    ...MATERIAL,
+    material_id: OTHER_ID,
+    title: "Dead Souls",
+    started_at: "2026-01-03T00:00:00Z",
+  },
+];
+
+const PROGRESS = {
+  items: [
+    { material_id: OTHER_ID, percent_completed: 20, remaining_pages: 800, remaining_days: null },
+    { material_id: MATERIAL_ID, percent_completed: 90, remaining_pages: 130, remaining_days: 1 },
   ],
 };
+
+const STATISTICS = {
+  material: MATERIAL,
+  started_at: "2026-01-02",
+  duration: 10,
+  lost_time: 4,
+  total: 1170,
+  total_reading_duration: "10 days",
+  percent_completed: 90,
+  remaining_pages: 130,
+  remaining_days: 1,
+  would_be_completed: "2026-01-12",
+  completed_at: null,
+  notes_count: 0,
+  mean: 130,
+  max_record: { count: 200, date: "2026-01-05" },
+  min_record: { count: 50, date: "2026-01-04" },
+};
+
+type Reply = () => Promise<Response>;
+
+const never: Reply = () => new Promise(() => undefined);
+const failing: Reply = () =>
+  Promise.resolve(
+    new Response(JSON.stringify({ detail: "broken" }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
 
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -62,30 +97,46 @@ function json(body: unknown): Response {
   });
 }
 
-function stubFetch(notesCount = 0, statistics = READING_PAGE.statistics) {
+interface Replies {
+  items?: typeof READING_ITEMS;
+  progress?: Reply;
+  analytics?: Reply;
+}
+
+function stubFetch({
+  items = READING_ITEMS,
+  progress = () => Promise.resolve(json(PROGRESS)),
+  analytics = () => Promise.resolve(json({ statistics: STATISTICS })),
+}: Replies = {}) {
+  const replies: Record<string, Reply> = {
+    [LIST_PATH]: () =>
+      Promise.resolve(json({ items, next_token: null, total_count: items.length })),
+    [PROGRESS_PATH]: progress,
+    [analyticsPath(MATERIAL_ID)]: analytics,
+    [analyticsPath(OTHER_ID)]: analytics,
+    "/api/v1/system/analytics/overview": () => Promise.resolve(json(overview())),
+    [AWARD_PATH]: () => Promise.resolve(json(achievements())),
+    [COMPLETE_PATH]: () => Promise.resolve(new Response(null, { status: 204 })),
+  };
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
-    if (path === "/api/v1/materials/reading") {
-      return Promise.resolve(
-        json({
-          ...READING_PAGE,
-          statistics: statistics.map((item) => ({ ...item, notes_count: notesCount })),
-        }),
-      );
-    }
-    if (path === "/api/v1/system/analytics/overview") {
-      return Promise.resolve(json(overview()));
-    }
-    if (path === AWARD_PATH) {
-      return Promise.resolve(json(achievements()));
-    }
-    if (path === COMPLETE_PATH) {
-      return Promise.resolve(new Response(null, { status: 204 }));
-    }
-    return Promise.reject(new Error(`unexpected request: ${path}`));
+    return replies[path]?.() ?? Promise.reject(new Error(`unexpected request: ${path}`));
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
+}
+
+function requestsTo(fetchMock: ReturnType<typeof stubFetch>, path: string): number {
+  return fetchMock.mock.calls.filter(([request]) => new URL(request.url).pathname === path).length;
+}
+
+function openAnalytics(materialId: string): void {
+  const details = document.getElementById(materialId)?.querySelector("details");
+  if (!details) {
+    throw new Error(`no analytics strip of ${materialId}`);
+  }
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
 }
 
 async function completeBodies(fetchMock: ReturnType<typeof stubFetch>): Promise<unknown[]> {
@@ -108,6 +159,8 @@ function renderPage() {
   );
 }
 
+const showModal = vi.fn();
+
 class NoopResizeObserver {
   observe() {}
   unobserve() {}
@@ -116,7 +169,8 @@ class NoopResizeObserver {
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
-  HTMLDialogElement.prototype.showModal = vi.fn();
+  showModal.mockClear();
+  HTMLDialogElement.prototype.showModal = showModal;
   HTMLDialogElement.prototype.close = vi.fn();
 });
 
@@ -144,7 +198,7 @@ function clickButton(selector: string) {
 
 describe("ListReadingMaterialsPage", () => {
   it("points an empty list at the queue", async () => {
-    stubFetch(0, []);
+    stubFetch({ items: [] });
     renderPage();
 
     const link = await screen.findByRole("link", { name: "Pick the next one from the queue" });
@@ -153,17 +207,121 @@ describe("ListReadingMaterialsPage", () => {
   });
 });
 
-describe("ListReadingMaterialsPage complete dialog", () => {
-  it("shows how far the end of the material is", async () => {
+describe("ListReadingMaterialsPage list", () => {
+  it("shows the day every material was started", async () => {
+    stubFetch();
+    renderPage();
+
+    expect(await screen.findByText("Started at: 2026-01-02")).toBeTruthy();
+    expect(screen.getByText("Started at: 2026-01-03")).toBeTruthy();
+  });
+});
+
+describe("ListReadingMaterialsPage progress", () => {
+  it("shows how far the end of every material is", async () => {
     stubFetch();
     renderPage();
 
     expect(await screen.findByText("130 pages left: one sitting at your pace.")).toBeTruthy();
+    expect(screen.getByText("800 pages left.")).toBeTruthy();
     const bar = screen.getByRole("progressbar", { name: "Read: War and Peace" });
     expect(bar.getAttribute("aria-valuenow")).toBe("90");
     expect(bar.getAttribute("aria-valuetext")).toBe("90% read");
   });
 
+  it("shows a working list while the progress is on its way", async () => {
+    let arrive: (response: Response) => void = () => undefined;
+    stubFetch({
+      progress: () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        }),
+    });
+    renderPage();
+
+    await openDialog();
+
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Dead Souls/)).toBeTruthy();
+    expect(screen.queryByText("Loading…")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+
+    arrive(json(PROGRESS));
+
+    expect(await screen.findAllByRole("progressbar")).toHaveLength(2);
+  });
+
+  it("asks for the progress without waiting for the list", async () => {
+    const fetchMock = stubFetch();
+    renderPage();
+
+    await waitFor(() => expect(requestsTo(fetchMock, PROGRESS_PATH)).toBe(1));
+    expect(screen.getByText("Loading…")).toBeTruthy();
+  });
+
+  it("keeps the list when the progress fails", async () => {
+    stubFetch({ progress: failing });
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Could not load the progress");
+    expect(screen.getByText(/War and Peace/)).toBeTruthy();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+});
+
+describe("ListReadingMaterialsPage analytics", () => {
+  it("asks for the analytics of the opened material only", async () => {
+    const fetchMock = stubFetch();
+    renderPage();
+    await screen.findByText(/War and Peace/);
+    expect(requestsTo(fetchMock, analyticsPath(MATERIAL_ID))).toBe(0);
+
+    openAnalytics(MATERIAL_ID);
+
+    expect(await screen.findByText("Would be completed: 2026-01-12")).toBeTruthy();
+    expect(screen.getByText("Lost time: 4 days")).toBeTruthy();
+    expect(screen.getByText("Max: 200 pages, 2026-01-05")).toBeTruthy();
+    expect(requestsTo(fetchMock, analyticsPath(MATERIAL_ID))).toBe(1);
+    expect(requestsTo(fetchMock, analyticsPath(OTHER_ID))).toBe(0);
+  });
+
+  it("says when the end is unknown", async () => {
+    const statistics = { ...STATISTICS, remaining_days: null, would_be_completed: null };
+    stubFetch({ analytics: () => Promise.resolve(json({ statistics })) });
+    renderPage();
+    await screen.findByText(/War and Peace/);
+
+    openAnalytics(MATERIAL_ID);
+
+    expect(await screen.findByText("Remaining days: n/a")).toBeTruthy();
+    expect(screen.getByText("Would be completed: n/a")).toBeTruthy();
+  });
+
+  it("shows that the analytics are loading", async () => {
+    stubFetch({ analytics: never });
+    renderPage();
+    await screen.findByText(/War and Peace/);
+
+    openAnalytics(MATERIAL_ID);
+
+    expect(await screen.findByText("Loading the analytics…")).toBeTruthy();
+  });
+
+  it("keeps the list when the analytics fail", async () => {
+    stubFetch({ analytics: failing });
+    renderPage();
+    await screen.findByText(/War and Peace/);
+
+    openAnalytics(MATERIAL_ID);
+
+    expect(await screen.findByText(/Could not load the analytics/)).toBeTruthy();
+    expect(screen.getByText(/Dead Souls/)).toBeTruthy();
+  });
+});
+
+describe("ListReadingMaterialsPage complete dialog", () => {
   it("completes without an outline by default", async () => {
     const fetchMock = stubFetch();
     renderPage();
@@ -200,10 +358,13 @@ describe("ListReadingMaterialsPage complete dialog", () => {
   ])(
     "reports the end of a material with $notesCount notes, outlined: $isOutlined",
     async ({ notesCount, isOutlined, detail }) => {
-      const fetchMock = stubFetch(notesCount);
+      const statistics = { ...STATISTICS, notes_count: notesCount };
+      const fetchMock = stubFetch({ analytics: () => Promise.resolve(json({ statistics })) });
       renderPage();
 
       await openDialog();
+      openAnalytics(MATERIAL_ID);
+      await screen.findByText(`Notes count: ${notesCount} notes`);
       if (isOutlined) {
         fireEvent.click(screen.getByLabelText("With outline"));
       }
@@ -214,4 +375,29 @@ describe("ListReadingMaterialsPage complete dialog", () => {
       expect(paths.filter((path) => path === AWARD_PATH)).toHaveLength(1);
     },
   );
+
+  it.each([
+    { name: "hang", analytics: never },
+    { name: "fail", analytics: failing },
+  ])("completes when the analytics $name", async ({ analytics }) => {
+    stubFetch({ analytics });
+    renderPage();
+
+    await openDialog();
+    confirm();
+
+    await waitFor(() => expect(toastLines()).toEqual(["Material completed."]));
+  });
+
+  it("does not ask for the analytics of a completed material again", async () => {
+    const fetchMock = stubFetch();
+    renderPage();
+
+    await openDialog();
+    await waitFor(() => expect(requestsTo(fetchMock, analyticsPath(MATERIAL_ID))).toBe(1));
+    confirm();
+
+    await waitFor(() => expect(requestsTo(fetchMock, LIST_PATH)).toBe(2));
+    expect(requestsTo(fetchMock, analyticsPath(MATERIAL_ID))).toBe(1);
+  });
 });

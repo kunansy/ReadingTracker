@@ -284,7 +284,7 @@ class TestFindClosestMaterial:
         pages_read=0,
         read_days=0,
     ):
-        return db.ReadingRemaining(
+        return materials_db.ReadingRemaining(
             material_id=material_id,
             title="Title",
             material_type=material_type,
@@ -418,7 +418,6 @@ def tracker(mocker):
             "get_notes_by_day": notes or {},
             "get_repeated_materials_by_day": repeats or {},
             "count_outline_ready": outline_ready,
-            "list_reading_remaining": list(remaining),
         }
         mocks = {
             name: mocker.patch.object(db, name, mocker.AsyncMock(return_value=result))
@@ -428,6 +427,11 @@ def tracker(mocker):
             materials_db,
             "count_repeating_queue",
             mocker.AsyncMock(return_value=repeat_due),
+        )
+        mocks["list_reading_remaining"] = mocker.patch.object(
+            materials_db,
+            "list_reading_remaining",
+            mocker.AsyncMock(return_value=list(remaining)),
         )
         mocks["get_means"] = mocker.patch.object(
             materials_db, "get_means", mocker.AsyncMock(return_value=means or {})
@@ -545,7 +549,7 @@ class TestGetOverview:
         }
         repeats = {D(2024, 3, 14): 2, D(2024, 3, 15): 1}
         remaining = [
-            db.ReadingRemaining(
+            materials_db.ReadingRemaining(
                 material_id=MATERIAL_ID,
                 title="Far",
                 material_type=MaterialTypesEnum.book,
@@ -553,7 +557,7 @@ class TestGetOverview:
                 pages_read=0,
                 read_days=0,
             ),
-            db.ReadingRemaining(
+            materials_db.ReadingRemaining(
                 material_id=OTHER_ID,
                 title="Near",
                 material_type=MaterialTypesEnum.course,

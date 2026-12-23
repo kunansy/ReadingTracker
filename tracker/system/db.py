@@ -18,16 +18,6 @@ OUTLINE_CANDIDATES_LIMIT = 10
 ONE_DAY = dt.timedelta(days=1)
 
 
-class ReadingRemaining(CustomBaseModel):
-    material_id: UUID
-    title: str
-    material_type: enums.MaterialTypesEnum
-    # Negative when more pages are logged than the material has.
-    remaining_pages: int
-    pages_read: NonNegativeInt
-    read_days: NonNegativeInt
-
-
 class ProgressDay(CustomBaseModel):
     date: dt.date
     total: NonNegativeInt
@@ -283,38 +273,6 @@ async def get_repeated_materials_by_day(
         from_date=from_date,
         to_date=to_date,
     )
-
-
-async def list_reading_remaining() -> list[ReadingRemaining]:
-    """Pages left and read, and the days of reading of every material being read."""
-    pages_read = sa.func.coalesce(sa.func.sum(models.ReadingLog.c.count), 0)
-    read_days = sa.func.count(models.ReadingLog.c.log_id).filter(
-        models.ReadingLog.c.count != 0,
-    )
-    stmt = (
-        sa.select(
-            models.Materials.c.material_id,
-            models.Materials.c.title,
-            models.Materials.c.material_type,
-            (models.Materials.c.pages - pages_read).label("remaining_pages"),
-            pages_read.label("pages_read"),
-            read_days.label("read_days"),
-        )
-        .join(
-            models.ReadingLog,
-            models.ReadingLog.c.material_id == models.Materials.c.material_id,
-            isouter=True,
-        )
-        .where(models.MATERIAL_IS_READING)
-        .group_by(models.Materials.c.material_id)
-        .order_by(models.Materials.c.sort_key)
-    )
-
-    async with database.session() as ses:
-        return [
-            ReadingRemaining.model_validate(row, from_attributes=True)
-            for row in (await ses.execute(stmt)).all()
-        ]
 
 
 async def get_outlined_materials_by_day(

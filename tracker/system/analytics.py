@@ -361,7 +361,7 @@ def sum_week(by_day: Mapping[dt.date, int], *, last_day: dt.date) -> int:
     return sum(by_day.get(last_day - ONE_DAY * shift, 0) for shift in range(WEEK_DAYS))
 
 
-def _daily_pace(material: db.ReadingRemaining, *, means: enums.MEANS) -> int:
+def _daily_pace(material: materials_db.ReadingRemaining, *, means: enums.MEANS) -> int:
     return pace.daily_pace(
         pages_read=material.pages_read,
         read_days=material.read_days,
@@ -369,12 +369,12 @@ def _daily_pace(material: db.ReadingRemaining, *, means: enums.MEANS) -> int:
     )
 
 
-def _days_left(material: db.ReadingRemaining, *, means: enums.MEANS) -> float:
+def _days_left(material: materials_db.ReadingRemaining, *, means: enums.MEANS) -> float:
     return material.remaining_pages / _daily_pace(material, means=means)
 
 
 def find_closest_material(
-    materials: Collection[db.ReadingRemaining],
+    materials: Collection[materials_db.ReadingRemaining],
     *,
     means: enums.MEANS,
 ) -> ClosestMaterial | None:
@@ -411,7 +411,7 @@ async def get_overview(*, today: dt.date) -> Overview:
         )
         outline_ready_task = tg.create_task(db.count_outline_ready())
         repeat_due_task = tg.create_task(materials_db.count_repeating_queue())
-        remaining_task = tg.create_task(db.list_reading_remaining())
+        remaining_task = tg.create_task(materials_db.list_reading_remaining())
         means_task = tg.create_task(materials_db.get_means())
     pages = until(pages_task.result(), today=today)
     notes = until(notes_task.result(), today=today)

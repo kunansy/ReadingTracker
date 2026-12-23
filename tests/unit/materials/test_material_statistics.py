@@ -356,26 +356,17 @@ async def test_get_means_are_the_daily_means_of_the_reading_log(mocker):
     get_type_totals.assert_awaited_once_with()
 
 
-async def test_reading_statistics_are_calculated_for_reading_materials(mocker):
-    materials = [make_material(started_at=midnight(-1))]
-    stats = [_statistics()]
-    get_reading = mocker.patch.object(
-        db,
-        "get_reading_materials",
-        mocker.AsyncMock(return_value=materials),
-    )
-    calculate = mocker.patch.object(
-        db,
-        "_get_materials_statistics",
-        mocker.AsyncMock(return_value=stats),
-    )
-
-    assert await db.reading_statistics() == stats
-    get_reading.assert_awaited_once_with()
-    calculate.assert_awaited_once_with(materials)
-
-
-async def test_completed_statistics_of_missing_material_raises_not_found(mocker):
+@pytest.mark.parametrize(
+    ("get_statistics", "name", "where"),
+    [
+        (db.get_completed_statistics, "Completed", "materials.completed_at IS NOT NULL"),
+        (db.get_reading_statistics, "Reading", "materials.completed_at IS NULL"),
+    ],
+    ids=["completed", "reading"],
+)
+async def test_statistics_of_missing_material_raises_not_found(
+    mocker, get_statistics, name, where
+):
     parse = mocker.patch.object(
         db,
         "_parse_materials_response",
@@ -383,17 +374,22 @@ async def test_completed_statistics_of_missing_material_raises_not_found(mocker)
     )
     calculate = mocker.patch.object(db, "_get_materials_statistics", mocker.AsyncMock())
 
-    with pytest.raises(database.NotFoundException, match="Completed material id=.* not found"):
-        await db.get_completed_statistics(material_id=uid(9))
+    with pytest.raises(database.NotFoundException, match=f"{name} material id=.* not found"):
+        await get_statistics(material_id=uid(9))
 
     sql = compile_sql(parse.await_args.kwargs["stmt"])
-    assert "materials.completed_at IS NOT NULL" in sql
+    assert where in sql
     assert f"materials.material_id = '{uid(9)}'" in sql
     calculate.assert_not_awaited()
 
 
-async def test_completed_statistics_of_found_material(mocker):
-    material = make_material(started_at=midnight(-5), completed_at=midnight(-1))
+@pytest.mark.parametrize(
+    "get_statistics",
+    [db.get_completed_statistics, db.get_reading_statistics],
+    ids=["completed", "reading"],
+)
+async def test_statistics_of_found_material(mocker, get_statistics):
+    material = make_material(started_at=midnight(-5))
     stat = _statistics(material=material)
     mocker.patch.object(
         db,
@@ -406,16 +402,12 @@ async def test_completed_statistics_of_found_material(mocker):
         mocker.AsyncMock(return_value=[stat]),
     )
 
-    assert await db.get_completed_statistics(material_id=material.material_id) is stat
+    assert await get_statistics(material_id=material.material_id) is stat
     calculate.assert_awaited_once_with([material])
 
 
-class _Row:
-    def __init__(self, material: db.Material, **extra) -> None:
-        self._fields = material.model_dump() | extra
-
-    def _asdict(self) -> dict:
-        return self._fields
+def _row(material: db.Material, **extra) -> SimpleNamespace:
+    return SimpleNamespace(**material.model_dump(), **extra)
 
 
 @pytest.fixture
@@ -473,7 +465,7 @@ async def test_completed_statistics_page_binds_filters_and_replaces_items(mocker
     )
     assert [part.column.name for part in key.parts] == ["completed_at", "sort_key"]
     # the extra pagination columns of the row must not break the model
-    assert kwargs["to_item"](_Row(material, sort_key="k", cursor="c")) == material
+    assert kwargs["to_item"](_row(material, sort_key="k", cursor="c")) == material
 
 
 async def test_completed_statistics_page_without_filters_keeps_requested_order(
@@ -522,27 +514,29 @@ async def test_completed_statistics_page_rejects_token_of_other_filters(fetch_pa
     fetch_page.assert_not_awaited()
 
 
-async def test_reading_statistics_page_orders_by_the_start_date(mocker, fetch_page):
-    material = make_material(started_at=midnight(-5))
-    stat = _statistics(material=material)
+async def test_reading_page_is_read_from_the_materials_only(mocker, fetch_page):
+    material = make_material(started_at=midnight(-5).replace(hour=9))
     fetch_page.return_value = pagination.Page(
         items=[material],
         next_token=None,
         total_count=1,
     )
-    calculate = mocker.patch.object(
-        db,
-        "_get_materials_statistics",
-        mocker.AsyncMock(return_value=[stat]),
-    )
+    calculate = mocker.patch.object(db, "_get_materials_statistics", mocker.AsyncMock())
+    get_means = mocker.patch.object(db, "get_means", mocker.AsyncMock())
 
-    page = await db.reading_statistics_page(params=pagination.PageParams())
+    page = await db.get_reading_page(params=pagination.PageParams())
 
-    assert page == pagination.Page(items=[stat], next_token=None, total_count=1)
-    calculate.assert_awaited_once_with([material])
+    assert page is fetch_page.return_value
+    calculate.assert_not_awaited()
+    get_means.assert_not_awaited()
     stmt = fetch_page.await_args.args[0]
     kwargs = fetch_page.await_args.kwargs
-    assert compile_sql(stmt) == compile_sql(db._get_reading_materials_stmt())
+    sql = compile_sql(stmt)
+    assert sql.endswith(
+        "FROM materials "
+        "WHERE materials.started_at IS NOT NULL AND materials.completed_at IS NULL",
+    )
+    assert "reading_log" not in sql
     assert kwargs["request"].params == {"order": "desc", "max_items": "20"}
     key = kwargs["key"]
     assert compile_sql(key.text) == (
@@ -550,8 +544,7 @@ async def test_reading_statistics_page_orders_by_the_start_date(mocker, fetch_pa
         f"|| '{SEPARATOR}' || materials.sort_key COLLATE \"C\""
     )
     assert [part.column.name for part in key.parts] == ["started_at", "sort_key"]
-    row = _Row(material, last_read_at=datetime.date(2024, 3, 9), sort_key="k")
-    assert kwargs["to_item"](row) == material
+    assert kwargs["to_item"](_row(material, sort_key="k")) == material
 
 
 async def test_repeating_queue_page_is_fetched_in_repeat_date_order(fetch_page):

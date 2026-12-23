@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from tracker.common import database
 from tracker.common.logger import logger
 from tracker.common.pagination import PageParams
-from tracker.materials import db, links, schemas
+from tracker.materials import db, links, progress, schemas
 from tracker.models import enums
 lazy from tracker.reading_log import db as logs_db
 
@@ -38,11 +38,34 @@ async def list_materials_queue(
 
 @router.get("/reading", response_model=schemas.ListReadingMaterialsResponse)
 async def list_reading_materials(params: Annotated[PageParams, Depends()]):
-    page = await db.reading_statistics_page(params=params)
+    page = await db.get_reading_page(params=params)
     return {
-        "statistics": page.items,
+        "items": page.items,
         "next_token": page.next_token,
         "total_count": page.total_count,
+    }
+
+
+@router.get(
+    "/reading/progress",
+    response_model=schemas.ListReadingProgressResponse,
+    description="Progress of every material being read now",
+)
+async def list_reading_progress():
+    items = await progress.list_reading_progress()
+    return {
+        "items": items,
+    }
+
+
+@router.get(
+    "/reading/{material_id}/analytics",
+    response_model=schemas.GetReadingAnalyticsResponse,
+)
+async def get_reading_analytics(material_id: UUID):
+    statistics = await db.get_reading_statistics(material_id=material_id)
+    return {
+        "statistics": statistics,
     }
 
 

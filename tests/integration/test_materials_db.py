@@ -10,7 +10,7 @@ import sqlalchemy.sql as sa
 from tests.integration import factories, helpers, helpers_materials as h
 from tracker.common import database, sort_keys
 from tracker.common.pagination import Order, PageParams
-from tracker.materials import db
+from tracker.materials import db, progress
 from tracker.models import enums, models
 from tracker.reading_log import db as logs_db
 
@@ -292,7 +292,7 @@ async def test_listings_are_empty_on_an_empty_database():
 async def test_aggregates_are_empty_on_an_empty_database():
     assert await db.get_means() == {}
     assert await db.get_repeats_analytics() == {}
-    assert await db.reading_statistics() == []
+    assert await progress.list_reading_progress() == []
     assert await db._get_materials_statistics([]) == []
 
 
@@ -1368,20 +1368,55 @@ async def test_reading_statistics_of_a_material_with_logs(clock):
     await factories.insert_note(material_id=history.article)
     await factories.insert_note(material_id=history.article, page=2)
 
-    statistics = await db.reading_statistics()
+    statistics = await db.get_reading_statistics(material_id=history.article)
 
-    assert statistics == [article_statistics(history, notes_count=2)]
-    assert statistics[0].percent_completed == 37.5
+    assert statistics == article_statistics(history, notes_count=2)
+    assert statistics.percent_completed == 37.5
 
 
-async def test_reading_statistics_page_matches_the_full_listing(clock):
+async def test_reading_statistics_of_a_material_not_being_read_are_not_found(clock):
+    history = await h.reading_history(clock)
+    queued = await h.queued(clock)
+
+    for material_id in (history.book, queued, h.MISSING_ID):
+        with pytest.raises(database.NotFoundException):
+            await db.get_reading_statistics(material_id=material_id)
+
+
+async def test_reading_page_lists_the_materials_being_read(clock):
     history = await h.reading_history(clock)
 
-    page = await db.reading_statistics_page(params=PageParams())
+    page = await db.get_reading_page(params=PageParams())
 
-    assert page.items == [article_statistics(history)]
+    assert page.items == [article_material(history)]
     assert page.total_count == 1
     assert page.next_token is None
+
+
+async def test_progress_agrees_with_the_statistics_of_every_material(clock):
+    history = await h.reading_history(clock)
+    unread = await h.reading(clock, started=helpers.day(-2), pages=100)
+    lecture = await h.reading(
+        clock, started=helpers.day(-1), pages=7, material_type=LECTURE
+    )
+    slow = await h.reading(clock, started=helpers.day(-1), pages=50)
+    await factories.insert_log(material_id=slow, date=helpers.day(-4), count=0)
+    over = await h.reading(clock, started=helpers.day(-5), pages=5)
+    await factories.insert_log(material_id=over, date=helpers.day(-5), count=8)
+
+    items = await progress.list_reading_progress()
+
+    assert {item.material_id for item in items} == {
+        history.article, unread, lecture, slow, over,
+    }
+    for item in items:
+        stat = await db.get_reading_statistics(material_id=item.material_id)
+        assert item == progress.ReadingProgress(
+            material_id=stat.material.material_id,
+            percent_completed=stat.percent_completed,
+            remaining_pages=stat.remaining_pages,
+            remaining_days=stat.remaining_days,
+        )
 
 
 async def test_reading_page_orders_by_start_while_the_full_listing_orders_by_last_read(
@@ -1392,10 +1427,10 @@ async def test_reading_page_orders_by_start_while_the_full_listing_orders_by_las
     await factories.insert_log(material_id=started_first, date=helpers.day(-1))
     await factories.insert_log(material_id=started_last, date=helpers.day(-5))
 
-    page = await db.reading_statistics_page(params=PageParams())
+    page = await db.get_reading_page(params=PageParams())
     listing = await db.get_reading_materials()
 
-    assert [stat.material.material_id for stat in page.items] == [
+    assert [material.material_id for material in page.items] == [
         started_last,
         started_first,
     ]
@@ -1416,18 +1451,14 @@ async def test_reading_statistics_of_unread_materials_use_the_mean_of_their_type
         material_type=LECTURE,
     )
 
-    statistics = {
-        stat.material.material_id: stat for stat in await db.reading_statistics()
-    }
-
-    book = statistics[book_id]
+    book = await db.get_reading_statistics(material_id=book_id)
     # the mean of books is 34.00
     assert (book.mean, book.total, book.duration, book.lost_time) == (34, 0, 0, 0)
     assert (book.min_record, book.max_record) == (None, None)
     assert (book.remaining_pages, book.remaining_days) == (100, 3)
     assert book.would_be_completed == helpers.day(2)
     assert book.total_reading_duration == "3 days"
-    lecture = statistics[lecture_id]
+    lecture = await db.get_reading_statistics(material_id=lecture_id)
     # no lecture was ever logged: the default mean of 1
     assert (lecture.mean, lecture.remaining_pages, lecture.remaining_days) == (1, 7, 7)
     assert lecture.would_be_completed == helpers.day(6)
@@ -1446,7 +1477,7 @@ async def test_reading_statistics_have_no_forecast_when_the_mean_is_zero(clock):
     material_id = await h.reading(clock, started=helpers.day(0))
     await logs_db.insert_log_record(material_id=material_id, count=0, date=helpers.day(0))
 
-    [stat] = await db.reading_statistics()
+    stat = await db.get_reading_statistics(material_id=material_id)
 
     assert (stat.mean, stat.remaining_days, stat.would_be_completed) == (0, None, None)
 
