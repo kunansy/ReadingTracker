@@ -155,11 +155,13 @@ describe("ListCompletedMaterialsPage search", () => {
 
   it("suggests every author", async () => {
     stubFetch();
-    const { container } = renderPage();
+    renderPage();
+
+    fireEvent.focus(await screen.findByLabelText("Author"));
 
     await waitFor(() => {
-      const options = [...container.querySelectorAll("datalist option")];
-      expect(options.map((option) => option.getAttribute("value"))).toEqual(["Knuth", "Кандель"]);
+      const options = screen.getAllByRole("option");
+      expect(options.map((option) => option.textContent)).toEqual(["Knuth", "Кандель"]);
     });
   });
 

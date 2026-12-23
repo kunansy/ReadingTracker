@@ -1,5 +1,3 @@
-import { useId } from "react";
-
 import { materialTypesEnumValues } from "../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../components/Combobox";
 import { sanitizeTagInput, toTag } from "../tags";
@@ -15,8 +13,6 @@ type Props = {
 };
 
 export function MaterialSearchFields({ value, onChange, tags, authors, suggestionsError }: Props) {
-  const authorsListId = useId();
-
   return (
     <>
       <input
@@ -31,23 +27,22 @@ export function MaterialSearchFields({ value, onChange, tags, authors, suggestio
         }}
       />
 
-      <input
-        type="search"
-        className="input"
-        aria-label="Author"
-        placeholder="Enter an author"
-        list={authorsListId}
-        maxLength={MATERIAL_SEARCH_MAX_LENGTH}
+      <ComboboxRoot
         value={value.author}
-        onChange={(e) => {
-          onChange({ ...value, author: e.target.value });
+        onChange={(v) => {
+          onChange({ ...value, author: v });
         }}
-      />
-      <datalist id={authorsListId}>
-        {authors.map((author) => (
-          <option key={author} value={author} />
-        ))}
-      </datalist>
+        options={authors}
+        freeText
+      >
+        <ComboboxInput
+          type="search"
+          aria-label="Author"
+          placeholder="Enter an author"
+          maxLength={MATERIAL_SEARCH_MAX_LENGTH}
+        />
+        <ComboboxList />
+      </ComboboxRoot>
 
       <ComboboxRoot
         value={value.material_type}

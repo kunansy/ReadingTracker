@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SanitizedInput } from "../tags";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "./Combobox";
 
+const scrollIntoView = vi.fn();
+
+beforeEach(() => {
+  // jsdom has no layout, hence no scrollIntoView.
+  Element.prototype.scrollIntoView = scrollIntoView;
+});
+
 afterEach(() => {
   cleanup();
+  scrollIntoView.mockReset();
 });
 
 function TagsField({
@@ -310,7 +318,164 @@ describe("Combobox", () => {
 
       fireEvent.keyDown(input, { key: "Escape" });
 
-      expect(screen.queryByText("apple")).toBeNull();
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("opens the list again on a click into the focused input", () => {
+      render(<MaterialField />);
+      const input = typeFruit("ap");
+      fireEvent.keyDown(input, { key: "Escape" });
+
+      fireEvent.click(input);
+
+      expect(screen.getByRole("listbox")).toBeTruthy();
+    });
+
+    it("scrolls to the option reached by the keyboard, not by the pointer", () => {
+      render(<MaterialField />);
+      const input = typeFruit("ap");
+
+      fireEvent.mouseEnter(screen.getByRole("option", { name: "apricot" }));
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(scrollIntoView.mock.contexts).toEqual([screen.getByRole("option", { name: "apple" })]);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    });
+  });
+
+  describe("free text", () => {
+    function AuthorField() {
+      const [value, setValue] = useState("");
+      return (
+        <>
+          <ComboboxRoot
+            value={value}
+            onChange={setValue}
+            options={["Илья Мутовин", "İlhan Mutlu", "Эрик Кандель"]}
+            freeText
+          >
+            <ComboboxInput type="search" aria-label="Author" maxLength={100} />
+            <ComboboxList />
+          </ComboboxRoot>
+          <output>{value}</output>
+        </>
+      );
+    }
+
+    function typeAuthor(value: string) {
+      const input = screen.getByLabelText<HTMLInputElement>("Author");
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value } });
+      return input;
+    }
+
+    const typed = () => screen.getByRole("status").textContent;
+
+    it("reports every edit, the erasing included", () => {
+      render(<AuthorField />);
+
+      const input = typeAuthor("мут");
+      expect(typed()).toBe("мут");
+      expect(input.value).toBe("мут");
+
+      typeAuthor("");
+      expect(typed()).toBe("");
+    });
+
+    it("suggests an author in any case and marks the matching part", () => {
+      render(<AuthorField />);
+
+      typeAuthor("мутовин");
+
+      const option = screen.getByRole("option");
+      expect(option.textContent).toBe("Илья Мутовин");
+      expect(option.querySelector("mark")?.textContent).toBe("Мутовин");
+    });
+
+    it("marks nothing when lowering the case shifts the letters", () => {
+      render(<AuthorField />);
+
+      typeAuthor("mutlu");
+
+      const option = screen.getByRole("option");
+      expect(option.textContent).toBe("İlhan Mutlu");
+      expect(option.querySelector("mark")).toBeNull();
+    });
+
+    it("leaves Enter to the form until an option is highlighted", () => {
+      render(<AuthorField />);
+      const input = typeAuthor("мут");
+
+      expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+      const isDefaultKept = fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(isDefaultKept).toBe(true);
+      expect(typed()).toBe("мут");
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("selects the option reached with ArrowDown", () => {
+      render(<AuthorField />);
+      const input = typeAuthor("мут");
+
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      const isDefaultKept = fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(isDefaultKept).toBe(false);
+      expect(typed()).toBe("Илья Мутовин");
+      expect(input.value).toBe("Илья Мутовин");
+    });
+
+    it("drops the highlight with ArrowUp from the first option", () => {
+      render(<AuthorField />);
+      const input = typeAuthor("мут");
+
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(typed()).toBe("мут");
+    });
+
+    it("does not highlight an option under the pointer, so that Enter keeps the text", () => {
+      render(<AuthorField />);
+      const input = typeAuthor("мут");
+
+      fireEvent.mouseEnter(screen.getByRole("option"));
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(typed()).toBe("мут");
+    });
+
+    it("closes the list on Escape and keeps the text", () => {
+      render(<AuthorField />);
+      const input = typeAuthor("мут");
+
+      const isDefaultKept = fireEvent.keyDown(input, { key: "Escape" });
+
+      expect(isDefaultKept).toBe(false);
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(typed()).toBe("мут");
+    });
+
+    it("forgets the highlight once the choice is made", () => {
+      render(<AuthorField />);
+      const input = typeAuthor("мут");
+      fireEvent.click(screen.getByRole("option"));
+
+      fireEvent.click(input);
+
+      expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+    });
+
+    it("passes the type and the length limit to the input", () => {
+      render(<AuthorField />);
+
+      const input = screen.getByLabelText<HTMLInputElement>("Author");
+
+      expect(input.type).toBe("search");
+      expect(input.maxLength).toBe(100);
     });
   });
 });

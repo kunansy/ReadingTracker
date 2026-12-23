@@ -95,4 +95,38 @@ test.describe("materials search", () => {
     await page.getByRole("button", { name: "Search" }).click();
     await expect(page).toHaveURL(/title_query=.+&author=/);
   });
+
+  test("an author is suggested in any case and completes the search", async ({ page }) => {
+    await mockApi(page);
+    await page.route("**/api/v1/materials/authors", (route) =>
+      route.fulfill({ json: { authors: ["Илья Мутовин", "Эрик Кандель"] } }),
+    );
+    await page.goto("/materials/completed");
+
+    const author = page.getByRole("combobox", { name: "Author" });
+    await author.click();
+    await author.fill("мутовин");
+    await expect(page.getByRole("option")).toHaveText(["Илья Мутовин"]);
+
+    const chosen = page.waitForRequest(
+      (request) => new URL(request.url()).searchParams.get("author") === "Илья Мутовин",
+    );
+    await page.getByRole("option", { name: "Илья Мутовин" }).click();
+    await chosen;
+
+    await expect(author).toHaveValue("Илья Мутовин");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+  });
+
+  test("Enter searches by the typed part of an author", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/materials/completed");
+
+    const author = page.getByRole("combobox", { name: "Author" });
+    await author.fill("мутовин");
+    await author.press("Enter");
+
+    await expect(page).toHaveURL(/author=/);
+    expect(new URL(page.url()).searchParams.get("author")).toBe("мутовин");
+  });
 });
