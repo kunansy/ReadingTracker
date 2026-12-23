@@ -1087,6 +1087,44 @@ export interface components {
              */
             is_outlined: boolean;
         };
+        /** CompletedItem */
+        CompletedItem: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            /** Authors */
+            authors: string;
+            /**
+             * Completed At
+             * Format: date-time
+             */
+            completed_at: string;
+            /** Is Outlined */
+            is_outlined: boolean;
+            /** Link */
+            link?: string | null;
+            /**
+             * Material Id
+             * Format: uuid
+             */
+            material_id: string;
+            material_type: components["schemas"]["MaterialTypesEnum"];
+            /** Pages */
+            pages: number;
+            /** Sort Key */
+            sort_key: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Tags */
+            tags: string[];
+            /** Title */
+            title: string;
+        };
         /** CreateCardRequest */
         CreateCardRequest: {
             /** Answer */
@@ -1191,7 +1229,7 @@ export interface components {
         };
         /** GetCompletedMaterialResponse */
         GetCompletedMaterialResponse: {
-            statistics: components["schemas"]["MaterialStatistics"];
+            material: components["schemas"]["CompletedItem"];
         };
         /** GetKnowledgeGrowthResponse */
         GetKnowledgeGrowthResponse: {
@@ -1430,10 +1468,10 @@ export interface components {
         };
         /** ListCompletedMaterialsResponse */
         ListCompletedMaterialsResponse: {
+            /** Items */
+            items: components["schemas"]["CompletedItem"][];
             /** Next Token */
             next_token: string | null;
-            /** Statistics */
-            statistics: components["schemas"]["MaterialStatistics"][];
             title_match?: components["schemas"]["TitleMatch"] | null;
             /** Total Count */
             total_count: number;
@@ -2233,6 +2271,7 @@ export type BackupResponse = components['schemas']['BackupResponse'];
 export type Chapter = components['schemas']['Chapter'];
 export type ClosestMaterial = components['schemas']['ClosestMaterial'];
 export type CompleteMaterialRequest = components['schemas']['CompleteMaterialRequest'];
+export type CompletedItem = components['schemas']['CompletedItem'];
 export type CreateCardRequest = components['schemas']['CreateCardRequest'];
 export type CreateCardResponse = components['schemas']['CreateCardResponse'];
 export type CreateMaterialRequest = components['schemas']['CreateMaterialRequest'];

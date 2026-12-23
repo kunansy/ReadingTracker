@@ -129,10 +129,10 @@ LISTINGS = {
         default_order=Order.DESC,
     ),
     "completed materials": Listing(
-        fetch=lambda params: materials_db.completed_statistics_page(params=params),
+        fetch=lambda params: materials_db.get_completed_page(params=params),
         seed=seed_completed,
         add_last=add_last_completed,
-        get_id=lambda stat: stat.material.material_id,
+        get_id=lambda item: item.material_id,
         default_order=Order.DESC,
     ),
     "reading materials": Listing(
@@ -660,7 +660,7 @@ async def test_completed_page_walks_only_the_filtered_materials(clock):
         matching.append(material_id)
 
     pages = await helpers.walk_pages(
-        lambda params: materials_db.completed_statistics_page(
+        lambda params: materials_db.get_completed_page(
             material_type=book,
             is_outlined=True,
             tags={"paging", "keyset"},
@@ -670,7 +670,7 @@ async def test_completed_page_walks_only_the_filtered_materials(clock):
         order=Order.ASC,
     )
 
-    assert [[stat.material.material_id for stat in page.items] for page in pages] == [
+    assert [[item.material_id for item in page.items] for page in pages] == [
         matching[:3],
         matching[3:],
     ]
@@ -700,10 +700,10 @@ async def test_completed_page_walks_only_the_filtered_materials(clock):
 )
 async def test_completed_token_is_rejected_with_a_changed_filter(clock, changed):
     await seed_completed(clock, 2)
-    first = await materials_db.completed_statistics_page(params=PageParams(page_size=1))
+    first = await materials_db.get_completed_page(params=PageParams(page_size=1))
 
     with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
-        await materials_db.completed_statistics_page(
+        await materials_db.get_completed_page(
             **changed,
             params=PageParams(page_size=1, next_token=first.next_token),
         )
@@ -930,7 +930,7 @@ async def test_completed_search_token_carries_the_title_match(clock):
             clock, started=ago(300), finished=ago(200 - number), title=f"Keyset {number}"
         )
 
-    page = await materials_db.completed_statistics_page(
+    page = await materials_db.get_completed_page(
         title_query="keyset", params=PageParams(page_size=1)
     )
 

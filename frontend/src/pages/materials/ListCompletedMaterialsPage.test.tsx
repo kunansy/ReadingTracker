@@ -30,42 +30,51 @@ function json(body: unknown, status = 200): Promise<Response> {
   );
 }
 
-const NOTHING_FOUND = { statistics: [], next_token: null, total_count: 0 };
+const NOTHING_FOUND = { items: [], next_token: null, total_count: 0 };
 
-const FOUND = {
-  statistics: [
-    {
-      material: {
-        material_id: "11111111-1111-1111-1111-111111111111",
-        title: "Схема-терапия Джеффри Янга",
-        authors: "Мария Знание",
-        pages: 30,
-        material_type: "lecture",
-        tags: [],
-        link: null,
-        added_at: "2026-01-01T00:00:00Z",
-        is_outlined: true,
-        started_at: "2026-01-02T00:00:00Z",
-        completed_at: "2026-01-12T00:00:00Z",
-        sort_key: "2026-01-01T00:00:00.000000$$1",
-      },
-      started_at: "2026-01-02",
-      completed_at: "2026-01-02",
-      duration: 1,
-      lost_time: 0,
-      total: 30,
-      min_record: null,
-      max_record: null,
-      mean: 30,
-      notes_count: 1,
-      percent_completed: 100,
-    },
-  ],
-  next_token: null,
-  total_count: 1,
+const MATERIAL_ID = "11111111-1111-1111-1111-111111111111";
+const ANALYTICS_PATH = `/api/v1/materials/${MATERIAL_ID}/analytics`;
+
+const MATERIAL = {
+  material_id: MATERIAL_ID,
+  title: "Схема-терапия Джеффри Янга",
+  authors: "Мария Знание",
+  pages: 30,
+  material_type: "lecture",
+  tags: [],
+  link: null,
+  added_at: "2026-01-01T00:00:00Z",
+  is_outlined: false,
+  started_at: "2026-01-02T00:00:00Z",
+  completed_at: "2026-01-12T00:00:00Z",
+  sort_key: "2026-01-01T00:00:00.000000$$1",
 };
+const FOUND = { items: [MATERIAL], next_token: null, total_count: 1 };
 
-function stubFetch(failingPath?: string, completed: object = NOTHING_FOUND) {
+const STATISTICS = {
+  material: MATERIAL,
+  started_at: "2026-01-02",
+  completed_at: "2026-01-12",
+  duration: 10,
+  lost_time: 3,
+  total: 30,
+  total_reading_duration: "11 days",
+  min_record: null,
+  max_record: null,
+  mean: 3,
+  notes_count: 2,
+  remaining_pages: null,
+  remaining_days: null,
+  would_be_completed: null,
+  percent_completed: 100,
+};
+const NUDGE = "2 notes written: the outline is one step away.";
+
+function stubFetch(
+  failingPath?: string,
+  completed: object = NOTHING_FOUND,
+  statistics: object = STATISTICS,
+) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === failingPath) {
@@ -79,6 +88,9 @@ function stubFetch(failingPath?: string, completed: object = NOTHING_FOUND) {
     }
     if (path === COMPLETED_PATH) {
       return json(completed);
+    }
+    if (path === ANALYTICS_PATH) {
+      return json({ statistics });
     }
     return Promise.reject(new Error(`unexpected request: ${path}`));
   });
@@ -119,6 +131,70 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+function analyticsRequests(fetchMock: ReturnType<typeof stubFetch>): number {
+  return fetchMock.mock.calls.filter(
+    ([request]) => new URL(request.url).pathname === ANALYTICS_PATH,
+  ).length;
+}
+
+async function openAnalytics(): Promise<void> {
+  const details = (await screen.findByText("Analytics")).closest("details");
+  if (!details) {
+    throw new Error("no analytics strip");
+  }
+  details.open = true;
+}
+
+describe("ListCompletedMaterialsPage analytics", () => {
+  it("lists the materials without asking for their analytics", async () => {
+    const fetchMock = stubFetch(undefined, FOUND);
+    renderPage();
+
+    expect(await screen.findByText("Started at: 2026-01-02")).toBeTruthy();
+    expect(screen.getByText("Completed at: 2026-01-12")).toBeTruthy();
+    expect(screen.getByText("Is outlined: No")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Outline" })).toBeTruthy();
+    expect(analyticsRequests(fetchMock)).toBe(0);
+  });
+
+  it("loads the statistics and the outline reminder once the strip is opened", async () => {
+    const fetchMock = stubFetch(undefined, FOUND);
+    renderPage();
+
+    await openAnalytics();
+
+    expect(await screen.findByText(NUDGE)).toBeTruthy();
+    expect(screen.getByText("Was being reading: 10 days")).toBeTruthy();
+    expect(screen.queryByText(/Remaining/)).toBeNull();
+    expect(screen.queryByText(/Would be completed/)).toBeNull();
+    expect(analyticsRequests(fetchMock)).toBe(1);
+  });
+
+  it("does not remind of the outline of an outlined material", async () => {
+    const material = { ...MATERIAL, is_outlined: true };
+    stubFetch(undefined, { ...FOUND, items: [material] }, { ...STATISTICS, material });
+    renderPage();
+
+    await openAnalytics();
+
+    expect(await screen.findByText("Was being reading: 10 days")).toBeTruthy();
+    expect(screen.queryByText(NUDGE)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Outline" })).toBeNull();
+  });
+
+  it("keeps the material when its analytics fail", async () => {
+    stubFetch(ANALYTICS_PATH, FOUND);
+    renderPage();
+
+    await openAnalytics();
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not load the analytics: The lookup is down",
+    );
+    expect(screen.getByText("Completed at: 2026-01-12")).toBeTruthy();
+  });
 });
 
 describe("ListCompletedMaterialsPage outlined filter", () => {

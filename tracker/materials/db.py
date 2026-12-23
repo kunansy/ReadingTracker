@@ -342,27 +342,6 @@ async def get_reading_materials() -> list[Material]:
     return reading_materials
 
 
-async def _get_completed_materials(
-    *,
-    material_type: enums.MaterialTypesEnum | None = None,
-    is_outlined: bool | None = None,
-    tags: set[str] | None = None,
-) -> list[Material]:
-    logger.info("Getting completed materials")
-
-    completed_materials_stmt = _get_completed_materials_stmt(
-        material_type=material_type,
-        is_outlined=is_outlined,
-        tags=tags,
-    )
-    completed_materials = await _parse_materials_response(
-        stmt=completed_materials_stmt,
-    )
-
-    logger.info("%s completed materials found", len(completed_materials))
-    return completed_materials
-
-
 async def get_last_material_started() -> UUID | None:
     """Get last started and not completed material."""
     logger.info("Getting the last material started")
@@ -467,40 +446,7 @@ def _get_material_statistics(
     )
 
 
-async def _get_materials_statistics(
-    materials: list[Material],
-) -> list[MaterialStatistics]:
-    start = time.perf_counter()
-
-    async with asyncio.TaskGroup() as tg:
-        mean_read_pages_task = tg.create_task(get_means())
-        all_notes_count_task = tg.create_task(notes_db.get_all_notes_count())
-
-    ids = {material.material_id for material in materials}
-    log_stats = await logs_statistics.calculate_materials_stat(ids)
-    all_notes_count = all_notes_count_task.result()
-    mean_read_pages = mean_read_pages_task.result()
-
-    result = [
-        _get_material_statistics(
-            material=material,
-            notes_count=all_notes_count.get(material.material_id, 0),
-            mean_total=mean_read_pages.get(
-                material.material_type,
-                Decimal(1),
-            ),
-            log_stats=log_stats,
-        )
-        for material in materials
-    ]
-
-    exec_time = round(time.perf_counter() - start, 2)
-    logger.info("%s materials statistics calculated for %ss", len(result), exec_time)
-
-    return result
-
-
-async def completed_statistics_page(
+async def get_completed_page(
     *,
     material_type: enums.MaterialTypesEnum | None = None,
     is_outlined: bool | None = None,
@@ -508,8 +454,8 @@ async def completed_statistics_page(
     title_query: str | None = None,
     author: str | None = None,
     params: pagination.PageParams,
-) -> MaterialsPage[MaterialStatistics]:
-    logger.info("Calculating completed materials statistics page")
+) -> MaterialsPage[Material]:
+    logger.info("Getting the completed materials page")
     request = pagination.page_request(
         params,
         default_order=pagination.Order.DESC,
@@ -539,46 +485,71 @@ async def completed_statistics_page(
         to_item=_to_material,
         token_extras=_title_match_token(title_match),
     )
-    statistics = await _get_materials_statistics(page.items)
 
     return MaterialsPage(
-        items=statistics,
+        items=page.items,
         next_token=page.next_token,
         total_count=page.total_count,
         title_match=title_match,
     )
 
 
-async def get_completed_statistics(*, material_id: UUID) -> MaterialStatistics:
-    logger.info("Calculating completed material statistics, id=%s", material_id)
-
-    stmt = _get_completed_materials_stmt().where(
-        models.Materials.c.material_id == str(material_id),
+async def _get_material_in_state(
+    *,
+    material_id: UUID,
+    state: str,
+    condition: sa.ColumnElement[bool],
+) -> Material:
+    stmt = (
+        sa.select(models.Materials)
+        .where(condition)
+        .where(models.Materials.c.material_id == str(material_id))
     )
     if not (materials := await _parse_materials_response(stmt=stmt)):
-        msg = f"Completed material id={material_id!r} not found"
+        msg = f"{state} material id={material_id!r} not found"
         logger.info(msg)
         raise database.NotFoundException(msg)
 
-    [statistics] = await _get_materials_statistics(materials)
-    return statistics
+    return materials[0]
+
+
+async def get_completed_material(*, material_id: UUID) -> Material:
+    logger.info("Getting completed material id=%s", material_id)
+
+    return await _get_material_in_state(
+        material_id=material_id,
+        state="Completed",
+        condition=models.MATERIAL_IS_COMPLETED,
+    )
 
 
 async def get_material_statistics(*, material_id: UUID) -> MaterialStatistics:
     """Statistics of a material being read or completed; a queued one has none."""
     logger.info("Calculating material statistics, id=%s", material_id)
+    start = time.perf_counter()
 
-    stmt = (
-        sa.select(models.Materials)
-        .where(models.MATERIAL_IS_STARTED)
-        .where(models.Materials.c.material_id == str(material_id))
+    material = await _get_material_in_state(
+        material_id=material_id,
+        state="Started",
+        condition=models.MATERIAL_IS_STARTED,
     )
-    if not (materials := await _parse_materials_response(stmt=stmt)):
-        msg = f"Started material id={material_id!r} not found"
-        logger.info(msg)
-        raise database.NotFoundException(msg)
+    async with asyncio.TaskGroup() as tg:
+        means_task = tg.create_task(get_means())
+        notes_counts_task = tg.create_task(notes_db.get_all_notes_count())
 
-    [statistics] = await _get_materials_statistics(materials)
+    log_stats = await logs_statistics.calculate_materials_stat({material_id})
+    notes_count = notes_counts_task.result().get(material_id, 0)
+    mean_total = means_task.result().get(material.material_type, Decimal(1))
+    statistics = _get_material_statistics(
+        material=material,
+        notes_count=notes_count,
+        mean_total=mean_total,
+        log_stats=log_stats,
+    )
+
+    exec_time = round(time.perf_counter() - start, 2)
+    logger.info("Material statistics calculated for %ss", exec_time)
+
     return statistics
 
 

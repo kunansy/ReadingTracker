@@ -190,7 +190,7 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         await tools("log_reading", material_id=material_id, count=8, date=today.isoformat())
         await tools("complete_material", material_id=material_id, is_outlined=True)
         completed = await tools("list_completed", tags=["python"], is_outlined=True)
-        assert [s["material"]["material_id"] for s in completed["statistics"]] == [
+        assert [item["material_id"] for item in completed["items"]] == [
             material_id,
         ]
         analytics = await tools("get_material_analytics", material_id=material_id)
