@@ -456,7 +456,7 @@ async def test_completed_statistics_page_binds_filters_and_replaces_items(mocker
         params=pagination.PageParams(page_size=5),
     )
 
-    assert page == pagination.Page(items=[stat], next_token="next", total_count=7)
+    assert page == db.MaterialsPage(items=[stat], next_token="next", total_count=7)
     calculate.assert_awaited_once_with([material])
     stmt = fetch_page.await_args.args[0]
     kwargs = fetch_page.await_args.kwargs
@@ -499,7 +499,7 @@ async def test_completed_statistics_page_without_filters_keeps_requested_order(
         params=pagination.PageParams(order=pagination.Order.ASC),
     )
 
-    assert page == pagination.Page(items=[], next_token=None, total_count=0)
+    assert page == db.MaterialsPage(items=[], next_token=None, total_count=0)
     assert fetch_page.await_args.kwargs["request"].params == {
         "order": "asc",
         "max_items": "20",

@@ -49,6 +49,7 @@ type QueuePageBody = {
   total_count: number;
   mean: Record<string, number>;
   estimates: object[];
+  title_match?: string | null;
 };
 
 const QUEUE_PAGE = {
@@ -305,6 +306,41 @@ describe("ListMaterialsQueuePage search", () => {
     expect(screen.queryByText(/Expected duration/)).toBeNull();
     expect(screen.getByText(/Expected mean: 10 pages per day/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+  });
+
+  const marked = () => [...document.querySelectorAll("mark")].map((mark) => mark.textContent);
+
+  it("marks the words of the title and the author as a whole", async () => {
+    stubFetch(204, { ...QUEUE_PAGE, title_match: "words" });
+    renderPage("?title_query=st+FIR&author=auth");
+    await screen.findByText(/Second/);
+
+    expect(marked()).toEqual(["First", "Auth", "Auth"]);
+    expect(screen.queryByText(/showing similar titles/)).toBeNull();
+  });
+
+  it("says that the titles are only similar and marks the words alike", async () => {
+    stubFetch(204, { ...QUEUE_PAGE, title_match: "similar" });
+    renderPage("?title_query=secand");
+
+    expect(await screen.findByText("No exact matches, showing similar titles")).toBeTruthy();
+    expect(marked()).toEqual(["Second"]);
+  });
+
+  it("marks nothing without a search", async () => {
+    stubFetch(204, { ...QUEUE_PAGE, title_match: null });
+    renderPage("");
+    await screen.findByText(/Second/);
+
+    expect(marked()).toEqual([]);
+  });
+
+  it("does not promise similar titles when nothing is found", async () => {
+    stubFetch(204, { ...EMPTY_PAGE, title_match: "similar" });
+    renderPage("?title_query=nothing");
+    await screen.findByText(/No materials found/);
+
+    expect(screen.queryByText(/showing similar titles/)).toBeNull();
   });
 
   it("keeps the form when the search finds nothing", async () => {

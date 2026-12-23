@@ -996,6 +996,32 @@ async def test_completed_search_ignores_the_words_in_a_title_of_another_author(c
     assert [stat.material.material_id for stat in page.items] == [similar]
 
 
+@pytest.mark.parametrize(
+    ("title_query", "expected"),
+    [
+        (None, None),
+        ("памяти", enums.TitleMatch.words),
+        ("памяьт", enums.TitleMatch.similar),
+    ],
+    ids=["no query", "a word", "a typo"],
+)
+async def test_completed_search_reports_how_the_titles_match(clock, title_query, expected):
+    await h.completed(
+        clock,
+        title="Памяти павших",
+        authors="Кандель",
+        started=helpers.day(-20),
+        finished=helpers.day(-9),
+    )
+
+    page = await db.completed_statistics_page(
+        title_query=title_query, author="Кандель", params=PageParams()
+    )
+
+    assert page.title_match is expected
+    assert page.total_count == 1
+
+
 async def test_title_search_prefers_the_titles_with_the_words_to_the_similar_ones(clock):
     exact = await h.queued(clock, title="Память и мозг")
     await h.queued(clock, title="Памятник")
@@ -1004,6 +1030,8 @@ async def test_title_search_prefers_the_titles_with_the_words_to_the_similar_one
     with_word = await db.queue_page(title_query="память", params=PageParams(order=Order.ASC))
     with_typo = await db.queue_page(title_query="памяьт", params=PageParams(order=Order.ASC))
 
+    assert with_word.title_match is enums.TitleMatch.words
+    assert with_typo.title_match is enums.TitleMatch.similar
     assert [material.material_id for material in with_word.items] == [exact]
     assert similar in [material.material_id for material in with_typo.items]
 

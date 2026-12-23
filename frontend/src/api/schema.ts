@@ -1384,6 +1384,7 @@ export interface components {
             next_token: string | null;
             /** Statistics */
             statistics: components["schemas"]["MaterialStatistics"][];
+            title_match?: components["schemas"]["TitleMatch"] | null;
             /** Total Count */
             total_count: number;
         };
@@ -1404,6 +1405,7 @@ export interface components {
             };
             /** Next Token */
             next_token: string | null;
+            title_match?: components["schemas"]["TitleMatch"] | null;
             /** Total Count */
             total_count: number;
         };
@@ -1845,6 +1847,12 @@ export interface components {
          * @enum {string}
          */
         Theme: "light" | "dark";
+        /**
+         * TitleMatch
+         * @description How the titles answer a search: with every word of it, or only alike.
+         * @enum {string}
+         */
+        TitleMatch: "words" | "similar";
         /** TrackerStatistics */
         TrackerStatistics: {
             /** Active Days */
@@ -2174,6 +2182,7 @@ export type Streak = components['schemas']['Streak'];
 export type Tag = components['schemas']['Tag'];
 export type Tags = components['schemas']['Tags'];
 export type Theme = components['schemas']['Theme'];
+export type TitleMatch = components['schemas']['TitleMatch'];
 export type TrackerStatistics = components['schemas']['TrackerStatistics'];
 export type TrendDay = components['schemas']['TrendDay'];
 export type TrendKind = components['schemas']['TrendKind'];
@@ -8306,4 +8315,5 @@ export const materialTypesEnumValues: ReadonlyArray<FlattenedDeepRequired<compon
 export const orderValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Order"]> = ["asc", "desc"];
 export const searchModeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["SearchMode"]> = ["fulltext", "semantic", "hybrid"];
 export const themeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Theme"]> = ["light", "dark"];
+export const titleMatchValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TitleMatch"]> = ["words", "similar"];
 export const trendKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TrendKind"]> = ["reading", "notes", "completed_materials", "repeated_materials", "outlined_materials"];

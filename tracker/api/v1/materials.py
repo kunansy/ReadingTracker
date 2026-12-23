@@ -67,6 +67,7 @@ async def _search_materials_queue(
         "mean": mean_task.result(),
         "next_token": page.next_token,
         "total_count": page.total_count,
+        "title_match": page.title_match,
     }
 
 
@@ -98,6 +99,7 @@ async def list_completed_materials(
         "statistics": page.items,
         "next_token": page.next_token,
         "total_count": page.total_count,
+        "title_match": page.title_match,
     }
 
 

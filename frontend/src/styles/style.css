@@ -40,6 +40,10 @@ mark {
     background-color: var(--color-mark-surface);
     color: var(--color-text);
 }
+/* A search marks parts of words: a padding would tear them apart. */
+.material mark {
+    padding-inline: 0;
+}
 caption {
     color: var(--color-muted-text);
 }

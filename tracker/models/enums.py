@@ -10,6 +10,13 @@ class MaterialTypesEnum(StrEnum):
     audiobook = auto()
 
 
+class TitleMatch(StrEnum):
+    """How the titles answer a search: with every word of it, or only alike."""
+
+    words = auto()
+    similar = auto()
+
+
 type MEANS = dict[MaterialTypesEnum, Decimal]
 
 
