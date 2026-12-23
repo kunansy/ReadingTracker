@@ -1,5 +1,6 @@
 import asyncio
 import datetime as dt
+import math
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -822,10 +823,9 @@ def _to_queue_item(
     if not mean:
         return QueueItem(material=material)
 
-    days_after_start = round(material.pages / mean)
-    completion_date = today + dt.timedelta(days=days_after_start)
-    # [start; stop]
-    duration = days_after_start + 1
+    duration = max(1, math.ceil(material.pages / mean))
+    # the start day is the first day of the reading
+    completion_date = today + dt.timedelta(days=duration - 1)
 
     return QueueItem(
         material=material,

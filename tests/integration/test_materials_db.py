@@ -1501,11 +1501,11 @@ async def test_queue_page_expects_every_material_from_today(clock):
     page = await db.get_queue_page(today=today, params=PageParams(order=Order.ASC))
     searched = await db.get_queue_page(today=today, material_type=ARTICLE, params=PageParams())
 
-    article = (article_id, Decimal("7.50"), 5, datetime.date(2024, 4, 5))
+    article = (article_id, Decimal("7.50"), 4, datetime.date(2024, 4, 4))
     assert expectations(page) == [
-        # round(100 / 34.00) = 3 days and the start day
-        (book_id, Decimal("34.00"), 4, datetime.date(2024, 4, 4)),
-        # round(30 / 7.50) = 4 days and the start day
+        # 34 + 34 + 32 pages
+        (book_id, Decimal("34.00"), 3, datetime.date(2024, 4, 3)),
+        # 30 / 7.50 = 4 days, the start day is the first one
         article,
         # lectures have never been read
         (lecture_id, None, None, None),
