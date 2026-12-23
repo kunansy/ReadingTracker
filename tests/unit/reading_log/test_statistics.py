@@ -45,36 +45,6 @@ def _tracker_statistics(**overrides) -> st.TrackerStatistics:
     return st.TrackerStatistics(**(fields | overrides))
 
 
-@pytest.mark.parametrize(
-    ("total", "duration", "expected"),
-    [
-        (0, 0, 0),
-        (10, 0, 10),
-        (0, 5, 0),
-        (10, 3, 3),
-        (11, 3, 4),
-        (5, 2, 2),
-        (7, 2, 4),
-        (100, 1, 100),
-    ],
-    ids=[
-        "nothing-read",
-        "zero-duration-is-one-day",
-        "zero-total",
-        "rounds-down",
-        "rounds-up",
-        "half-to-even-down",
-        "half-to-even-up",
-        "single-day",
-    ],
-)
-def test_log_statistics_mean(total, duration, expected):
-    stat = st.LogStatistics(material_id=A, total=total, lost_time=0, duration=duration)
-
-    assert stat.mean == expected
-    assert stat.model_dump()["mean"] == expected
-
-
 def test_tracker_statistics_period_and_total():
     stat = _tracker_statistics(duration=706)
 
@@ -168,7 +138,6 @@ async def test_materials_stat_counts_reading_and_lost_days(mocker):
             duration=3,
         ),
     }
-    assert stat[A].mean == 12
 
 
 async def test_materials_stat_of_a_single_record(mocker):
@@ -176,7 +145,7 @@ async def test_materials_stat_of_a_single_record(mocker):
 
     stat = await st.calculate_materials_stat({A})
 
-    assert (stat[A].total, stat[A].duration, stat[A].lost_time, stat[A].mean) == (3, 1, 0, 3)
+    assert (stat[A].total, stat[A].duration, stat[A].lost_time) == (3, 1, 0)
 
 
 async def test_materials_stat_separates_materials_and_skips_unrequested_ones(mocker):

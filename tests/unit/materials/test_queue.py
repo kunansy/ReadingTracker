@@ -21,6 +21,11 @@ def _decode(token: str) -> dict:
     return orjson.loads(base64.urlsafe_b64decode(token.partition(".")[0]))
 
 
+def _queue_item(material, **expectations) -> db.QueueItem:
+    item = db.QueueItem.model_validate(material, from_attributes=True)
+    return item.model_copy(update=expectations)
+
+
 @pytest.fixture
 def fetch_rows(mocker):
     return mocker.patch.object(
@@ -49,17 +54,18 @@ async def test_every_material_is_expected_as_if_started_today(fetch_rows, means)
 
     assert page == db.MaterialsPage(
         items=[
-            db.QueueItem(
-                **book.model_dump(),
+            _queue_item(
+                book,
                 expected_mean=Decimal(20),
                 expected_duration=5,
                 expected_completion_date=datetime.date(2024, 3, 14),
             ),
-            db.QueueItem(
-                **article.model_dump(),
+            _queue_item(
+                article,
                 expected_mean=Decimal("2.5"),
-                expected_duration=4,
-                expected_completion_date=datetime.date(2024, 3, 13),
+                # 2.5 a day rounds to 2
+                expected_duration=5,
+                expected_completion_date=datetime.date(2024, 3, 14),
             ),
         ],
         next_token=None,
@@ -101,6 +107,8 @@ async def test_empty_queue_gives_empty_page_without_token(fetch_rows, means):
         (40, Decimal(20), datetime.date(2024, 3, 11), 2),
         (105, Decimal(39), datetime.date(2024, 3, 12), 3),
         (100, Decimal("33.33"), datetime.date(2024, 3, 13), 4),
+        (78, Decimal("38.6"), datetime.date(2024, 3, 11), 2),
+        (79, Decimal("39.4"), datetime.date(2024, 3, 12), 3),
         (366, Decimal(1), datetime.date(2025, 3, 10), 366),
     ],
     ids=[
@@ -111,6 +119,8 @@ async def test_empty_queue_gives_empty_page_without_token(fetch_rows, means):
         "exactly-two-days",
         "a-part-of-the-last-day",
         "fractional-mean",
+        "mean-rounds-up",
+        "mean-rounds-down",
         "crosses-year",
     ],
 )
@@ -127,18 +137,15 @@ def test_expected_duration_is_the_fewest_days_with_the_start_day(
     assert item.expected_completion_date == expected_end
 
 
-@pytest.mark.parametrize("mean", [None, Decimal(0), Decimal("0.00")])
-def test_nothing_is_expected_without_a_mean(mean):
+@pytest.mark.parametrize("mean", [None, Decimal(0), Decimal("0.00"), Decimal("0.4")])
+def test_nothing_is_expected_without_a_whole_amount_a_day(mean):
     material = make_material(pages=100)
 
     item = db._to_queue_item(material, mean=mean, today=TODAY)
 
-    assert item == db.QueueItem(
-        **material.model_dump(),
-        expected_mean=None,
-        expected_duration=None,
-        expected_completion_date=None,
-    )
+    assert item == _queue_item(material)
+    assert (item.expected_mean, item.expected_duration) == (None, None)
+    assert item.expected_completion_date is None
 
 
 async def test_material_of_a_type_never_read_has_no_expectations(fetch_rows, means):

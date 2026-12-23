@@ -16,6 +16,7 @@ def _remaining(number, *, remaining_pages, pages_read=0, read_days=0, material_t
         material_id=uid(number),
         title="Title",
         material_type=material_type,
+        pages=remaining_pages + pages_read,
         remaining_pages=remaining_pages,
         pages_read=pages_read,
         read_days=read_days,

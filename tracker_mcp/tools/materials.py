@@ -79,10 +79,11 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
 
         Every item carries what to expect of the material if it is started today: the
         mean amount per day of its type, the duration in days and the completion date.
-        They are null when nothing of the type has been read. The materials do not
-        affect each other. A material must carry every given tag to match. title_match
-        is similar when no title has every word of title_query, and the titles alike
-        are listed instead.
+        The days are counted with the mean rounded to a whole amount. They are null
+        when nothing of the type has been read or the mean rounds to zero. The
+        materials do not affect each other. A material must carry every given tag to
+        match. title_match is similar when no title has every word of title_query, and
+        the titles alike are listed instead.
         """
         return await api.get(
             "/materials/queue",

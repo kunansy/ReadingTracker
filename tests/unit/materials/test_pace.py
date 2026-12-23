@@ -45,6 +45,8 @@ def test_today_is_the_first_day_of_the_reading(days, expected):
     ("pages_read", "read_days", "type_mean", "expected"),
     [
         (15, 2, Decimal(50), 8),
+        (5, 2, None, 2),
+        (1, 2, None, 0),
         (1, 3, Decimal(50), 0),
         (0, 0, Decimal("20.4"), 20),
         (0, 0, Decimal("0.4"), 0),
@@ -52,6 +54,8 @@ def test_today_is_the_first_day_of_the_reading(days, expected):
     ],
     ids=[
         "own-pace",
+        "half-rounds-to-even-down",
+        "half-of-a-page-rounds-to-zero",
         "own-pace-rounds-to-zero",
         "pace-of-the-type",
         "pace-of-the-type-rounds-to-zero",

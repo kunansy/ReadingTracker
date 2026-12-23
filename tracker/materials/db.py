@@ -75,6 +75,7 @@ class ReadingRemaining(CustomBaseModel):
     material_id: UUID
     title: str
     material_type: enums.MaterialTypesEnum
+    pages: int
     # Negative when more pages are logged than the material has.
     remaining_pages: int
     pages_read: NonNegativeInt
@@ -392,22 +393,21 @@ def _get_material_statistics(
     *,
     material: Material,
     notes_count: int,
-    mean_total: Decimal,
-    log_stats: dict[UUID, Any],
+    type_mean: Decimal | None,
+    log_stat: logs_statistics.LogStatistics | None,
+    today: dt.date,
 ) -> MaterialStatistics:
     """Calculate statistics for reading or completed material."""
-    material_id = material.material_id
     if (started_at := material.started_at) is None:
-        msg = f"Material id={material_id!r} is not started"
+        msg = f"Material id={material.material_id!r} is not started"
         raise ValueError(msg)
 
-    if log_st := log_stats.get(material_id):
-        total = log_st.total
-        duration, lost_time = log_st.duration, log_st.lost_time
-    else:
-        total = duration = lost_time = 0
+    total = duration = lost_time = 0
+    if log_stat is not None:
+        total = log_stat.total
+        duration, lost_time = log_stat.duration, log_stat.lost_time
 
-    mean = pace.daily_pace(pages_read=total, read_days=duration, type_mean=mean_total)
+    mean = pace.daily_pace(pages_read=total, read_days=duration, type_mean=type_mean)
     remaining_pages: int | None = None
     remaining_days: int | None = None
     would_be_completed: dt.date | None = None
@@ -415,7 +415,6 @@ def _get_material_statistics(
         remaining_pages = max(0, material.pages - total)
         remaining_days = pace.days_to_read(remaining_pages, mean)
         if remaining_days is not None:
-            today = database.utcnow().date()
             would_be_completed = pace.last_day(remaining_days, today=today)
 
     total_reading_duration = _get_total_reading_duration(
@@ -487,7 +486,11 @@ async def get_completed_page(
     )
 
 
-async def get_material_statistics(*, material_id: UUID) -> MaterialStatistics:
+async def get_material_statistics(
+    *,
+    material_id: UUID,
+    today: dt.date,
+) -> MaterialStatistics:
     """Statistics of a material being read or completed; a queued one has none."""
     logger.info("Calculating material statistics, id=%s", material_id)
     start = time.perf_counter()
@@ -503,15 +506,19 @@ async def get_material_statistics(*, material_id: UUID) -> MaterialStatistics:
         notes_count_task = tg.create_task(
             notes_db.get_notes_count(material_id=material_id),
         )
+        log_stats_task = tg.create_task(
+            logs_statistics.calculate_materials_stat({material_id}),
+        )
 
-    log_stats = await logs_statistics.calculate_materials_stat({material_id})
     notes_count = notes_count_task.result()
-    mean_total = means_task.result().get(material.material_type, Decimal(1))
+    type_mean = means_task.result().get(material.material_type)
+    log_stat = log_stats_task.result().get(material_id)
     statistics = _get_material_statistics(
         material=material,
         notes_count=notes_count,
-        mean_total=mean_total,
-        log_stats=log_stats,
+        type_mean=type_mean,
+        log_stat=log_stat,
+        today=today,
     )
 
     exec_time = round(time.perf_counter() - start, 2)
@@ -552,6 +559,7 @@ async def list_reading_remaining() -> list[ReadingRemaining]:
             models.Materials.c.material_id,
             models.Materials.c.title,
             models.Materials.c.material_type,
+            models.Materials.c.pages,
             (models.Materials.c.pages - pages_read).label("remaining_pages"),
             pages_read.label("pages_read"),
             read_days.label("read_days"),
@@ -574,10 +582,9 @@ async def list_reading_remaining() -> list[ReadingRemaining]:
 
 
 def _percent_completed(material: ReadingRemaining) -> float:
-    pages = material.remaining_pages + material.pages_read
-    if pages == 0:
+    if material.pages == 0:
         return 0.0
-    return round(material.pages_read / pages * 100, 2)
+    return round(material.pages_read / material.pages * 100, 2)
 
 
 def _to_progress(
@@ -856,19 +863,23 @@ def _to_queue_item(
     mean: Decimal | None,
     today: dt.date,
 ) -> QueueItem:
-    fields = material.model_dump()
-    if not mean or (days := pace.days_to_read(material.pages, mean)) is None:
-        return QueueItem(**fields)
+    item = QueueItem.model_validate(material, from_attributes=True)
+    if not mean:
+        return item
+
+    per_day = pace.daily_pace(pages_read=0, read_days=0, type_mean=mean)
+    days = pace.days_to_read(material.pages, per_day)
+    if days is None:
+        return item
 
     duration = max(1, days)
     completion_date = pace.last_day(duration, today=today)
-
-    return QueueItem(
-        **fields,
-        expected_mean=mean,
-        expected_duration=duration,
-        expected_completion_date=completion_date,
-    )
+    expectations = {
+        "expected_mean": mean,
+        "expected_duration": duration,
+        "expected_completion_date": completion_date,
+    }
+    return item.model_copy(update=expectations)
 
 
 async def get_queue_page(
@@ -896,15 +907,20 @@ async def get_queue_page(
         author=author,
     )
     title_match = await _resolve_title_match(scope, title_query, request)
-    page = await pagination.fetch_page(
-        _filter_title(scope, title_query, title_match),
-        key=pagination.cursor(models.Materials.c.sort_key),
-        request=request,
-        to_item=lambda row: Material.model_validate(row, from_attributes=True),
-        token_extras=_title_match_token(title_match),
-    )
+    async with asyncio.TaskGroup() as tg:
+        page_task = tg.create_task(
+            pagination.fetch_page(
+                _filter_title(scope, title_query, title_match),
+                key=pagination.cursor(models.Materials.c.sort_key),
+                request=request,
+                to_item=lambda row: Material.model_validate(row, from_attributes=True),
+                token_extras=_title_match_token(title_match),
+            ),
+        )
+        means_task = tg.create_task(get_means())
 
-    means = await get_means()
+    page = page_task.result()
+    means = means_task.result()
     items = [
         _to_queue_item(material, mean=means.get(material.material_type), today=today)
         for material in page.items

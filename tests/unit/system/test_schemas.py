@@ -220,7 +220,13 @@ class TestSchemaSources:
 
 def test_summary_is_serialized_from_the_tracker_statistics():
     book = enums.MaterialTypesEnum.book
-    record = logs_db.MaxRecord(count=50, date=datetime.date(2024, 1, 2))
+    record = logs_db.MaxRecord(
+        log_id=UUID(int=1),
+        material_id=UUID(int=2),
+        material_title="Title",
+        count=50,
+        date=datetime.date(2024, 1, 2),
+    )
     tracker_statistics = statistics.TrackerStatistics(
         started_at=datetime.date(2024, 1, 1),
         finished_at=datetime.date(2024, 1, 10),

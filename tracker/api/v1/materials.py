@@ -1,3 +1,4 @@
+import datetime as dt
 from typing import Annotated
 from uuid import UUID
 
@@ -18,13 +19,14 @@ router = APIRouter(prefix="/materials", tags=["materials-api"])
 async def list_materials_queue(
     search: Annotated[schemas.MaterialSearchParams, Depends()],
     params: Annotated[PageParams, Depends()],
+    today: Annotated[dt.date, Depends(database.utc_today)],
 ):
     page = await db.get_queue_page(
         material_type=search.get_material_type(),
         tags=search.requested_tags(),
         title_query=search.get_title_query(),
         author=search.get_author(),
-        today=database.utc_today(),
+        today=today,
         params=params,
     )
 
@@ -245,8 +247,11 @@ async def get_material(material_id: UUID):
     response_model=schemas.GetMaterialAnalyticsResponse,
     description="Statistics of a material being read or completed",
 )
-async def get_material_analytics(material_id: UUID):
-    statistics = await db.get_material_statistics(material_id=material_id)
+async def get_material_analytics(
+    material_id: UUID,
+    today: Annotated[dt.date, Depends(database.utc_today)],
+):
+    statistics = await db.get_material_statistics(material_id=material_id, today=today)
     return {
         "statistics": statistics,
     }

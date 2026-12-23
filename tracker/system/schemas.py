@@ -55,9 +55,9 @@ class SpanStatsResponse(CustomBaseModel):
 
 
 class MaxRecord(CustomBaseModel):
-    log_id: UUID | str = ""
-    material_id: UUID | str = ""
-    material_title: str = ""
+    log_id: UUID
+    material_id: UUID
+    material_title: str
     count: int
     date: dt.date
 
