@@ -30,7 +30,7 @@ function findSmallTargets(page: Page): Promise<SmallTarget[]> {
         "textarea",
         "input:not([type=hidden])",
         "nav a",
-        ".material-link",
+        ".material-card__link",
         ".combobox__option",
       ].join(",");
       const small: SmallTarget[] = [];
@@ -138,3 +138,22 @@ for (const path of MATERIAL_LISTS) {
     }
   });
 }
+
+test("the chapter groups of the notes menu stand one under another", async ({ page }) => {
+  await openRoute(page, "/notes");
+  await page.locator("summary", { hasText: "Menu" }).click();
+
+  const groups = await page.locator(".menu-items > div").evaluateAll((elements) =>
+    elements.map((element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return { top, bottom };
+    }),
+  );
+
+  expect(groups.length).toBeGreaterThan(1);
+  for (const [index, group] of groups.slice(1).entries()) {
+    expect
+      .soft(group.top, "top of a group, px")
+      .toBeGreaterThanOrEqual((groups[index]?.bottom ?? 0) - SUBPIXEL_TOLERANCE_PX);
+  }
+});

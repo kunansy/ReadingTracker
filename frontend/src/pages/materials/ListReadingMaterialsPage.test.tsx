@@ -23,11 +23,14 @@ vi.mock("../../api/client", async (importOriginal) => {
 });
 
 const MATERIAL_ID = "5c8a1f8e-3f2b-4c9a-9d6e-1a2b3c4d5e6f";
-const COMPLETE_PATH = `/api/v1/materials/${MATERIAL_ID}/complete`;
-
 const OTHER_ID = "6d9b2f9f-4a3c-4d0b-8e7f-2b3c4d5e6f70";
+const COMPLETE_PATH = completePath(MATERIAL_ID);
 const LIST_PATH = "/api/v1/materials/reading";
 const PROGRESS_PATH = `${LIST_PATH}/progress`;
+
+function completePath(materialId: string): string {
+  return `/api/v1/materials/${materialId}/complete`;
+}
 
 function analyticsPath(materialId: string): string {
   return `/api/v1/materials/${materialId}/analytics`;
@@ -103,6 +106,7 @@ interface Replies {
   list?: Reply;
   progress?: Reply;
   analytics?: Reply;
+  otherAnalytics?: Reply;
 }
 
 function stubFetch({
@@ -110,15 +114,17 @@ function stubFetch({
   list = () => Promise.resolve(json({ items, next_token: null, total_count: items.length })),
   progress = () => Promise.resolve(json(PROGRESS)),
   analytics = () => Promise.resolve(json({ statistics: STATISTICS })),
+  otherAnalytics = analytics,
 }: Replies = {}) {
   const replies: Record<string, Reply> = {
     [LIST_PATH]: list,
     [PROGRESS_PATH]: progress,
     [analyticsPath(MATERIAL_ID)]: analytics,
-    [analyticsPath(OTHER_ID)]: analytics,
+    [analyticsPath(OTHER_ID)]: otherAnalytics,
     "/api/v1/system/analytics/overview": () => Promise.resolve(json(overview())),
     [AWARD_PATH]: () => Promise.resolve(json(achievements())),
     [COMPLETE_PATH]: () => Promise.resolve(new Response(null, { status: 204 })),
+    [completePath(OTHER_ID)]: () => Promise.resolve(new Response(null, { status: 204 })),
   };
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
@@ -185,9 +191,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function openDialog() {
+async function openDialog(materialId = MATERIAL_ID) {
   await screen.findByText(/War and Peace/);
-  fireEvent.click(within(card(MATERIAL_ID)).getByRole("button", { name: "Complete" }));
+  fireEvent.click(within(card(materialId)).getByRole("button", { name: "Complete" }));
 }
 
 function confirm() {
@@ -461,6 +467,28 @@ describe("ListReadingMaterialsPage complete dialog", () => {
         "Its notes are one step away from an outline.",
       ]),
     );
+  });
+
+  it("completes the chosen material and counts its own notes", async () => {
+    const statistics = { ...STATISTICS, notes_count: 3 };
+    const fetchMock = stubFetch({
+      otherAnalytics: () => Promise.resolve(json({ statistics })),
+    });
+    renderPage();
+
+    await openDialog(OTHER_ID);
+    openAnalytics(OTHER_ID);
+    await waitFor(() => expect(factValues("Notes")).toEqual(["3"]));
+    confirm();
+
+    await waitFor(() =>
+      expect(toastLines()).toEqual([
+        "Material completed.",
+        "Its notes are one step away from an outline.",
+      ]),
+    );
+    expect(requestsTo(fetchMock, completePath(OTHER_ID))).toBe(1);
+    expect(requestsTo(fetchMock, COMPLETE_PATH)).toBe(0);
   });
 
   it.each([
