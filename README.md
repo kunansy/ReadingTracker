@@ -319,6 +319,8 @@ The backend keeps every store behind one module. `tests/unit/test_architecture.p
   no scalar subqueries, no CTE built on another CTE. A calculation over the rows (a streak, a pace)
   is a pure function of a service module.
 - The clock is read in the controller: a read or a calculation of "the last days" takes `today` as an argument.
+- `GET /materials/reading/progress` is not paginated on purpose. It returns the progress of every material being
+  read in one answer: only a few are read at a time, and the page joins the progress to its cards by `material_id`.
 - Imports are absolute: the rules above are checked by the dotted names of the imports.
 
 The code style rules:
