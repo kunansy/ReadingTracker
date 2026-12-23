@@ -136,10 +136,10 @@ LISTINGS = {
         default_order=Order.DESC,
     ),
     "reading materials": Listing(
-        fetch=lambda params: materials_db.reading_statistics_page(params=params),
+        fetch=lambda params: materials_db.get_reading_page(params=params),
         seed=seed_reading,
         add_last=add_last_reading,
-        get_id=lambda stat: stat.material.material_id,
+        get_id=lambda material: material.material_id,
         default_order=Order.DESC,
     ),
     "repeating queue": Listing(

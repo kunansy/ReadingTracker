@@ -2,14 +2,14 @@ import asyncio
 import datetime as dt
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Final, cast
 from uuid import UUID
 
 import sqlalchemy.sql as sa
-from pydantic import ConfigDict, computed_field, field_validator
+from pydantic import ConfigDict, NonNegativeInt, computed_field, field_validator
 from sqlalchemy import Date, Integer
 from sqlalchemy.engine import Row
 lazy import aiohttp
@@ -69,6 +69,16 @@ class QueueItem(CustomBaseModel):
     expected_mean: Decimal | None = None
     expected_duration: int | None = None
     expected_completion_date: dt.date | None = None
+
+
+class ReadingRemaining(CustomBaseModel):
+    material_id: UUID
+    title: str
+    material_type: enums.MaterialTypesEnum
+    # Negative when more pages are logged than the material has.
+    remaining_pages: int
+    pages_read: NonNegativeInt
+    read_days: NonNegativeInt
 
 
 class MaterialStatistics(CustomBaseModel):
@@ -305,13 +315,13 @@ def _get_completed_materials_stmt(
     )
 
 
-def _to_material(row: Mapping[Any, Any]) -> Material:
+def _to_material(row: Row) -> Material:
     return Material.model_validate(row, from_attributes=True)
 
 
 async def _parse_materials_response(*, stmt: sa.Select) -> list[Material]:
     async with database.session() as ses:
-        return [_to_material(row) for row in (await ses.execute(stmt)).mappings().all()]
+        return [_to_material(row) for row in (await ses.execute(stmt)).all()]
 
 
 async def get_reading_materials() -> list[Material]:
@@ -518,7 +528,7 @@ async def completed_statistics_page(
             ),
         ),
         request=request,
-        to_item=lambda row: _to_material(row._asdict()),
+        to_item=_to_material,
         token_extras=_title_match_token(title_match),
     )
     statistics = await _get_materials_statistics(page.items)
@@ -546,23 +556,31 @@ async def get_completed_statistics(*, material_id: UUID) -> MaterialStatistics:
     return statistics
 
 
-async def reading_statistics() -> list[MaterialStatistics]:
-    logger.info("Calculating reading materials statistics")
+async def get_reading_statistics(*, material_id: UUID) -> MaterialStatistics:
+    logger.info("Calculating reading material statistics, id=%s", material_id)
 
-    materials = await get_reading_materials()
-    return await _get_materials_statistics(materials)
+    stmt = _get_reading_materials_stmt().where(
+        models.Materials.c.material_id == str(material_id),
+    )
+    if not (materials := await _parse_materials_response(stmt=stmt)):
+        msg = f"Reading material id={material_id!r} not found"
+        logger.info(msg)
+        raise database.NotFoundException(msg)
+
+    [statistics] = await _get_materials_statistics(materials)
+    return statistics
 
 
-async def reading_statistics_page(
+async def get_reading_page(
     *,
     params: pagination.PageParams,
-) -> pagination.Page[MaterialStatistics]:
-    logger.info("Calculating reading materials statistics page")
+) -> pagination.Page[Material]:
+    logger.info("Getting the reading materials page")
 
     # Ordered by started_at, not by the last log like `get_reading_materials`: the date
     # of the last log changes while a client walks the pages, started_at never does
-    page = await pagination.fetch_page(
-        _get_reading_materials_stmt(),
+    return await pagination.fetch_page(
+        sa.select(models.Materials).where(models.MATERIAL_IS_READING),
         key=pagination.Keyset(
             (
                 pagination.datetime_key(models.Materials.c.started_at),
@@ -570,10 +588,40 @@ async def reading_statistics_page(
             ),
         ),
         request=pagination.page_request(params, default_order=pagination.Order.DESC),
-        to_item=lambda row: _to_material(row._asdict()),
+        to_item=_to_material,
     )
 
-    return page.with_items(await _get_materials_statistics(page.items))
+
+async def list_reading_remaining() -> list[ReadingRemaining]:
+    """Pages left and read, and the days of reading of every material being read."""
+    pages_read = sa.func.coalesce(sa.func.sum(models.ReadingLog.c.count), 0)
+    read_days = sa.func.count(models.ReadingLog.c.log_id).filter(
+        models.ReadingLog.c.count != 0,
+    )
+    stmt = (
+        sa.select(
+            models.Materials.c.material_id,
+            models.Materials.c.title,
+            models.Materials.c.material_type,
+            (models.Materials.c.pages - pages_read).label("remaining_pages"),
+            pages_read.label("pages_read"),
+            read_days.label("read_days"),
+        )
+        .join(
+            models.ReadingLog,
+            models.ReadingLog.c.material_id == models.Materials.c.material_id,
+            isouter=True,
+        )
+        .where(models.MATERIAL_IS_READING)
+        .group_by(models.Materials.c.material_id)
+        .order_by(models.Materials.c.sort_key)
+    )
+
+    async with database.session() as ses:
+        return [
+            ReadingRemaining.model_validate(row, from_attributes=True)
+            for row in (await ses.execute(stmt)).all()
+        ]
 
 
 async def get_material_tags() -> list[str]:

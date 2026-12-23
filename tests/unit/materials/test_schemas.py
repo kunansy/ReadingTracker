@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from tests.unit.helpers import uid
-from tracker.materials import db, schemas
+from tracker.materials import db, progress, schemas
 from tracker.models import enums
 
 
@@ -290,6 +290,7 @@ def test_get_material_item_optional_fields():
     assert item.material_id == uid(1)
     assert item.tags == []
     assert item.link is None
+    assert item.started_at is None
 
 
 @pytest.mark.parametrize(
@@ -300,6 +301,7 @@ def test_get_material_item_optional_fields():
         ("material_type", "x"),
         ("link", "nope"),
         ("added_at", "yesterday"),
+        ("started_at", "yesterday"),
         ("is_outlined", None),
     ],
     ids=lambda value: f"{value!r}",
@@ -336,8 +338,16 @@ def test_queue_item_accepts_one_day():
     assert item.expected_duration == 1
 
 
-def test_queue_item_has_the_fields_of_its_source():
-    assert set(schemas.QueueItem.model_fields) == set(db.QueueItem.model_fields)
+@pytest.mark.parametrize(
+    ("schema", "source"),
+    [
+        (schemas.QueueItem, db.QueueItem),
+        (schemas.ReadingProgressItem, progress.ReadingProgress),
+    ],
+    ids=["queue", "reading-progress"],
+)
+def test_item_has_the_fields_of_its_source(schema, source):
+    assert set(schema.model_fields) == set(source.model_fields)
 
 
 def test_material_statistics_accepts_boundary_zeroes():
@@ -408,7 +418,7 @@ def test_repeating_queue_item_rejects_negative_counter(field):
 @pytest.mark.parametrize(
     ("model", "field"),
     [
-        (schemas.ListReadingMaterialsResponse, "statistics"),
+        (schemas.ListReadingMaterialsResponse, "items"),
         (schemas.ListCompletedMaterialsResponse, "statistics"),
         (schemas.ListMaterialsQueueResponse, "items"),
         (schemas.ListRepeatingQueueResponse, "repeating_queue"),

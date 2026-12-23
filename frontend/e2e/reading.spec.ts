@@ -1,0 +1,86 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import type { ReadingProgressItem } from "../src/api/schema";
+import { mockApi, mockUuid } from "./support/mockApi";
+
+const FINISHED: ReadingProgressItem = {
+  material_id: mockUuid("material", 0),
+  percent_completed: 100,
+  remaining_pages: 0,
+  remaining_days: 0,
+};
+const PROGRESS_URL = "**/api/v1/materials/reading/progress";
+
+/** Holds the progress, the generated one by default, until the returned function is called. */
+async function holdProgress(page: Page, progress?: ReadingProgressItem): Promise<() => void> {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(PROGRESS_URL, async (route) => {
+    await released;
+    await (progress ? route.fulfill({ json: { items: [progress] } }) : route.fallback());
+  });
+  return () => {
+    release();
+  };
+}
+
+async function heightOf(card: Locator): Promise<number> {
+  return card.evaluate((element) => (element as HTMLElement).offsetHeight);
+}
+
+test.describe("reading list", () => {
+  test.beforeEach(async ({ page }) => {
+    await mockApi(page);
+  });
+
+  for (const { name, progress } of [
+    { name: "a material in the middle", progress: undefined },
+    { name: "a finished material", progress: FINISHED },
+  ]) {
+    test(`the card of ${name} does not wait for the progress and does not jump`, async ({
+      page,
+    }) => {
+      const release = await holdProgress(page, progress);
+      await page.goto("/materials/reading");
+      const card = page.locator(".material.reading").first();
+      await expect(card.getByRole("button", { name: "Complete" })).toBeVisible();
+      await expect(card.getByRole("progressbar")).toHaveCount(0);
+      const before = await heightOf(card);
+
+      release();
+
+      await expect(card.getByRole("progressbar")).toBeVisible();
+      expect(await heightOf(card)).toBe(before);
+    });
+  }
+
+  test("the strip of a card opens its analytics", async ({ page }) => {
+    await page.goto("/materials/reading");
+    const card = page.locator(".material.reading").first();
+    const strip = card.locator("summary");
+    const box = await strip.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+
+    await strip.click();
+    await expect(card.getByText(/^\s*Would be completed/)).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await strip.click();
+    await expect(card.getByText(/^\s*Would be completed/)).toBeHidden();
+  });
+
+  test("the strip opens from the keyboard", async ({ page }) => {
+    await page.goto("/materials/reading");
+    const card = page.locator(".material.reading").first();
+
+    await card.locator("summary").focus();
+    await page.keyboard.press("Enter");
+
+    await expect(card.getByText(/^\s*Would be completed/)).toBeVisible();
+  });
+});

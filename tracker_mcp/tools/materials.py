@@ -102,15 +102,33 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         next_token: NextToken = None,
         order: Order = None,
     ) -> dict[str, Any]:
-        """List the materials being read now with their reading statistics.
+        """List the materials being read now, the last started first.
 
-        The statistics hold pages read, mean per day, lost days, remaining pages and
-        days, and the expected completion date.
+        How far each of them is: list_reading_progress. The reading statistics of one
+        of them: get_reading_analytics.
         """
         return await api.get(
             "/materials/reading",
             params=page_params(page_size=page_size, next_token=next_token, order=order),
         )
+
+    @tools.tool(annotations=READ_ONLY)
+    async def list_reading_progress() -> dict[str, Any]:
+        """List how far every material being read is: percent, remaining pages and days.
+
+        The remaining days are null when the pace of a material rounds to zero.
+        """
+        return await api.get("/materials/reading/progress")
+
+    @tools.tool(annotations=READ_ONLY)
+    async def get_reading_analytics(material_id: UUID) -> dict[str, Any]:
+        """Get the reading statistics of a material being read now.
+
+        The statistics hold pages read, mean per day, lost days, the best and the worst
+        day, the count of notes, remaining pages and days, and the expected completion
+        date.
+        """
+        return await api.get(f"/materials/reading/{material_id}/analytics")
 
     @tools.tool(annotations=READ_ONLY)
     async def list_completed(

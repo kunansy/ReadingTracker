@@ -1,6 +1,7 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 
 import { api, unwrap } from "../api/client";
+import type { ListReadingProgressResponse, ReadingProgressItem } from "../api/schema";
 import type { MaterialFilters } from "./search";
 
 const LOOKUP_STALE_TIME_MS = 5 * 60 * 1000;
@@ -24,7 +25,10 @@ export const materialKeys = {
     ["materials", "queue", filters, nextToken, order] as const,
   reading: ["materials", "reading"],
   readingList: (nextToken: string | undefined, order: string) =>
-    ["materials", "reading", nextToken, order] as const,
+    ["materials", "reading", "list", nextToken, order] as const,
+  readingProgress: ["materials", "reading", "progress"],
+  readingAnalytics: (materialId: string) =>
+    ["materials", "reading", "analytics", materialId] as const,
   byId: (materialId: string) => ["materials", materialId] as const,
   completionInfo: (materialId: string) => ["materials", materialId, "completion-info"] as const,
   repeat: (query: object) => ["materials", "repeat", query] as const,
@@ -94,6 +98,36 @@ export function useMaterial(materialId: string | null | undefined) {
       ? () =>
           unwrap(
             api.GET("/api/v1/materials/{material_id}", {
+              params: { path: { material_id: materialId } },
+            }),
+          )
+      : skipToken,
+  });
+}
+
+/** How far the materials being read are, by material id. */
+export function useReadingProgress() {
+  return useQuery({
+    queryKey: materialKeys.readingProgress,
+    queryFn: () => unwrap(api.GET("/api/v1/materials/reading/progress")),
+    select: byMaterialId,
+  });
+}
+
+function byMaterialId(
+  response: ListReadingProgressResponse,
+): ReadonlyMap<string, ReadingProgressItem> {
+  return new Map(response.items.map((item) => [item.material_id, item]));
+}
+
+/** The statistics of a material being read; nothing is requested without an id. */
+export function useReadingAnalytics(materialId: string | null) {
+  return useQuery({
+    queryKey: materialKeys.readingAnalytics(materialId ?? ""),
+    queryFn: materialId
+      ? () =>
+          unwrap(
+            api.GET("/api/v1/materials/reading/{material_id}/analytics", {
               params: { path: { material_id: materialId } },
             }),
           )

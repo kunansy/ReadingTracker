@@ -10,10 +10,7 @@ from tracker.common import database
 from tracker.materials import db as materials_db
 from tracker.models import enums, models
 from tracker.models.enums import AchievementKind as K
-from tracker.system import (
-    analytics,
-    db as system_db,
-)
+from tracker.system import analytics
 
 
 pytestmark = pytest.mark.usefixtures("frozen_clock")
@@ -277,7 +274,7 @@ async def test_remaining_pages_of_the_materials_being_read():
     await factories.insert_material(title="Queued")
     await factories.complete_material(title="Completed")
 
-    remaining = await system_db.list_reading_remaining()
+    remaining = await materials_db.list_reading_remaining()
 
     assert [
         (item.material_id, item.title, item.material_type, item.remaining_pages)
@@ -293,7 +290,7 @@ async def test_closest_material_of_equal_ones_is_the_first_in_the_reading_order(
     first = await factories.start_material(title="First", pages=40)
     await factories.start_material(title="Second", pages=40)
 
-    remaining = await system_db.list_reading_remaining()
+    remaining = await materials_db.list_reading_remaining()
 
     closest = analytics.find_closest_material(remaining, means={})
     assert closest is not None
@@ -301,7 +298,7 @@ async def test_closest_material_of_equal_ones_is_the_first_in_the_reading_order(
 
 
 async def test_no_materials_being_read_have_no_remaining_pages():
-    assert await system_db.list_reading_remaining() == []
+    assert await materials_db.list_reading_remaining() == []
 
 
 async def test_repeating_queue_is_counted():

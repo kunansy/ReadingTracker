@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from tests.unit.api import factories
 from tracker.api.v1 import materials as materials_api
 from tracker.common import database, pagination
-from tracker.materials import db as materials_db, schemas
+from tracker.materials import db as materials_db, progress, schemas
 from tracker.models import enums
 from tracker.reading_log import db as reading_log_db
 
@@ -192,21 +192,7 @@ async def test_queue_maps_invalid_token_to_400(
     assert response.json() == {"detail": "Invalid nextToken"}
 
 
-@pytest.mark.parametrize(
-    ("path", "db_function", "page_type", "extras"),
-    [
-        ("reading", "reading_statistics_page", pagination.Page, {}),
-        (
-            "completed",
-            "completed_statistics_page",
-            materials_db.MaterialsPage,
-            {"title_match": None},
-        ),
-    ],
-)
-async def test_statistics_listing_serializes_the_page(
-    client, mocker, path, db_function, page_type, extras
-):
+async def test_completed_serializes_the_page(client, mocker):
     completed = factories.material_statistics(
         material=factories.material(pages=0),
         min_record=database.MinMax(
@@ -223,15 +209,15 @@ async def test_statistics_listing_serializes_the_page(
     )
     _patch(
         mocker,
-        db_function,
-        return_value=page_type(
+        "completed_statistics_page",
+        return_value=materials_db.MaterialsPage(
             items=[factories.material_statistics(), completed],
             next_token="next",
             total_count=2,
         ),
     )
 
-    response = await client.get(f"{BASE}/{path}")
+    response = await client.get(f"{BASE}/completed")
 
     assert response.status_code == 200
     assert response.json() == {
@@ -256,19 +242,92 @@ async def test_statistics_listing_serializes_the_page(
         ],
         "next_token": "next",
         "total_count": 2,
-        **extras,
+        "title_match": None,
     }
 
 
+async def test_reading_serializes_the_page_without_statistics(client, mocker):
+    started_at = datetime.datetime(2026, 1, 10, tzinfo=datetime.UTC)
+    item = factories.material(started_at=started_at)
+    _patch(
+        mocker,
+        "get_reading_page",
+        return_value=pagination.Page(items=[item], next_token="next", total_count=2),
+    )
+
+    response = await client.get(f"{BASE}/reading")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [factories.material_json(started_at="2026-01-10T00:00:00Z")],
+        "next_token": "next",
+        "total_count": 2,
+    }
+
+
+async def test_reading_progress_serializes_every_material(client, mocker):
+    known = progress.ReadingProgress(
+        material_id=factories.MATERIAL_ID,
+        percent_completed=46.43,
+        remaining_pages=90,
+        remaining_days=3,
+    )
+    unknown = known.model_copy(update={"remaining_days": None})
+    mocker.patch.object(
+        progress, "list_reading_progress", mocker.AsyncMock(return_value=[known, unknown])
+    )
+
+    response = await client.get(f"{BASE}/reading/progress")
+
+    expected = {
+        "material_id": str(factories.MATERIAL_ID),
+        "percent_completed": 46.43,
+        "remaining_pages": 90,
+        "remaining_days": 3,
+    }
+    assert response.status_code == 200
+    assert response.json() == {"items": [expected, expected | {"remaining_days": None}]}
+
+
+async def test_reading_analytics_serializes_the_statistics(client, mocker):
+    get_statistics = _patch(
+        mocker, "get_reading_statistics", return_value=factories.material_statistics()
+    )
+
+    response = await client.get(f"{BASE}/reading/{factories.MATERIAL_ID}/analytics")
+
+    assert response.status_code == 200
+    assert response.json() == {"statistics": factories.material_statistics_json()}
+    get_statistics.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
+
+
+async def test_reading_analytics_of_a_material_not_being_read_is_404(client, mocker):
+    _patch(mocker, "get_reading_statistics", side_effect=NOT_FOUND)
+
+    response = await client.get(f"{BASE}/reading/{factories.MATERIAL_ID}/analytics")
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND_BODY
+
+
+async def test_reading_analytics_rejects_a_malformed_id(client, mocker):
+    get_statistics = _patch(mocker, "get_reading_statistics")
+
+    response = await client.get(f"{BASE}/reading/not-an-id/analytics")
+
+    assert response.status_code == 422
+    get_statistics.assert_not_awaited()
+
+
 async def test_reading_passes_page_params(client, mocker):
-    get_page = _patch(mocker, "reading_statistics_page", return_value=factories.page())
+    get_page = _patch(mocker, "get_reading_page", return_value=factories.page())
 
     response = await client.get(
         f"{BASE}/reading", params={"page_size": 1, "order": "desc"}
     )
 
     assert response.status_code == 200
-    assert response.json() == {"statistics": [], "next_token": None, "total_count": 0}
+    assert response.json() == {"items": [], "next_token": None, "total_count": 0}
     get_page.assert_awaited_once_with(
         params=pagination.PageParams(page_size=1, order=pagination.Order.DESC)
     )
@@ -353,7 +412,7 @@ async def test_completed_rejects_invalid_query(client, mocker, params):
 @pytest.mark.parametrize(
     ("path", "db_function"),
     [
-        ("reading", "reading_statistics_page"),
+        ("reading", "get_reading_page"),
         ("completed", "completed_statistics_page"),
         ("repeat", "get_repeating_queue_page"),
     ],
@@ -1005,7 +1064,9 @@ async def test_get_material(client, get_material):
 
     assert response.status_code == 200
     assert response.json() == {
-        "material": factories.material_json(link="https://example.com/book"),
+        "material": factories.material_json(
+            link="https://example.com/book", started_at="2026-01-10T00:00:00Z"
+        ),
     }
     get_material.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
 

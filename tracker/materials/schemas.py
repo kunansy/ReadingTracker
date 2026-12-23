@@ -37,6 +37,8 @@ class GetMaterialItem(CustomBaseModel):
     link: HttpUrl | None = None
     added_at: UtcDatetime
     is_outlined: bool
+    # Null while the material is in the queue.
+    started_at: UtcDatetime | None = None
 
 
 class QueueItem(CustomBaseModel):
@@ -45,6 +47,15 @@ class QueueItem(CustomBaseModel):
     expected_mean: NonNegativeFloat | None = None
     expected_duration: PositiveInt | None = None
     expected_completion_date: dt.date | None = None
+
+
+class ReadingProgressItem(CustomBaseModel):
+    material_id: UUID
+    # Over 100 when more pages are logged than the material has.
+    percent_completed: NonNegativeFloat
+    remaining_pages: NonNegativeInt
+    # Null when the pace is zero.
+    remaining_days: NonNegativeInt | None
 
 
 class MaterialStatistics(CustomBaseModel):
@@ -88,7 +99,15 @@ class ListMaterialsQueueResponse(PageResponse):
 
 
 class ListReadingMaterialsResponse(PageResponse):
-    statistics: list[MaterialStatistics]
+    items: list[GetMaterialItem]
+
+
+class ListReadingProgressResponse(CustomBaseModel):
+    items: list[ReadingProgressItem]
+
+
+class GetReadingAnalyticsResponse(CustomBaseModel):
+    statistics: MaterialStatistics
 
 
 class ListCompletedMaterialsResponse(PageResponse):

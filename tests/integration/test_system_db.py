@@ -5,7 +5,7 @@ import pytest
 
 from tests.integration import factories, helpers
 from tracker.common import database
-from tracker.materials import db as materials_db
+from tracker.materials import db as materials_db, progress
 from tracker.models import enums, models
 from tracker.notes import db as notes_db
 from tracker.system import (
@@ -623,8 +623,8 @@ async def test_closest_material_has_the_days_left_of_the_reading_page():
     overview = await analytics.get_overview(today=helpers.TODAY)
 
     page = {
-        stat.material.material_id: stat.remaining_days
-        for stat in await materials_db.reading_statistics()
+        item.material_id: item.remaining_days
+        for item in await progress.list_reading_progress()
     }
     assert page == {slow_id: 4, fast_id: 4}
     assert overview.closest_material is not None

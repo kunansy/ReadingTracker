@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  hashKey,
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -9,15 +15,16 @@ import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { dateInputValue } from "../../utils/dateInputValue";
+import { formatDate } from "../../utils/formatDate";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
-import { materialKeys } from "../../materials/queries";
+import { materialKeys, useReadingAnalytics, useReadingProgress } from "../../materials/queries";
 import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
 import { completeAction } from "../../motivation/describeEffect";
-import { readingHint } from "../../motivation/pageHints";
-import { ProgressBar } from "../../motivation/ProgressBar";
+import { ReadingAnalytics } from "./ReadingAnalytics";
+import { ReadingProgress } from "./ReadingProgress";
 
 interface CompleteRequest {
   materialId: string;
@@ -55,6 +62,10 @@ export function ListReadingMaterialsPage() {
       ),
   });
 
+  // The list never waits for the progress: it fills its place in the cards when it arrives.
+  const progressQ = useReadingProgress();
+  const completingQ = useReadingAnalytics(completeId);
+
   const celebrate = useCelebration();
   const completeMut = useMutation({
     mutationFn: (p: CompleteRequest) =>
@@ -64,8 +75,13 @@ export function ListReadingMaterialsPage() {
           body: { completed_at: p.completedAt, is_outlined: p.isOutlined },
         }),
       ),
-    onSuccess: (_, { notesCount, isOutlined }) => {
-      void qc.invalidateQueries({ queryKey: materialKeys.all });
+    onSuccess: (_, { materialId, notesCount, isOutlined }) => {
+      // The material is not being read any more: its analytics would answer 404.
+      const goneKey = hashKey(materialKeys.readingAnalytics(materialId));
+      void qc.invalidateQueries({
+        queryKey: materialKeys.all,
+        predicate: ({ queryKey }) => hashKey(queryKey) !== goneKey,
+      });
       void celebrate(completeAction(notesCount, isOutlined));
     },
   });
@@ -128,8 +144,8 @@ export function ListReadingMaterialsPage() {
   if (q.error) {
     return <PageLoadError pagination={pagination} error={q.error} />;
   }
-  const stats = q.data?.statistics;
-  if (!stats?.length) {
+  const items = q.data?.items;
+  if (!items?.length) {
     return (
       <NotFoundMaterials
         kind="reading materials"
@@ -145,11 +161,14 @@ export function ListReadingMaterialsPage() {
         nextToken={q.data?.next_token}
         isBusy={q.isPlaceholderData}
       />
-      {stats.map((ms, idx) => {
-        const material = ms.material;
+      {progressQ.error ? (
+        <p className="error" role="alert">
+          Could not load the progress: {errorMessage(progressQ.error)}
+        </p>
+      ) : null}
+      {items.map((material, idx) => {
         const il = itemsLabel(material.material_type);
         const ill = itemsLabelLower(material.material_type);
-        const hint = readingHint(ms.remaining_pages, ms.remaining_days, ill);
         return (
           <div
             key={material.material_id}
@@ -160,13 +179,13 @@ export function ListReadingMaterialsPage() {
           >
             <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
             <p> Title: «{material.title}» </p>
-            <ProgressBar
-              value={ms.percent_completed}
-              max={100}
-              label={`Read: ${material.title}`}
-              valueText={`${ms.percent_completed}% read`}
-            />
-            {hint ? <p className="page-hint">{hint}</p> : null}
+            {progressQ.error && !progressQ.data ? null : (
+              <ReadingProgress
+                title={material.title}
+                unit={ill}
+                progress={progressQ.data?.get(material.material_id)}
+              />
+            )}
             <p> Author: {material.authors} </p>
             <p>
               {" "}
@@ -175,40 +194,10 @@ export function ListReadingMaterialsPage() {
             <p> Type: {material.material_type} </p>
             {material.tags.length > 0 ? <p> Tags: {material.tags.join(", ")} </p> : null}
             {material.link ? <p> Link: {material.link} </p> : null}
-            <hr title="Analytics" />
-            <p> Started at: {ms.started_at} </p>
-            <p> Is being reading: {ms.duration} days </p>
-            <p> Total duration: {ms.total_reading_duration} </p>
-            <p>
-              {" "}
-              Total {ill} completed: {ms.total}, {ms.percent_completed}%{" "}
-            </p>
-            <p> Notes count: {ms.notes_count} notes </p>
-            <p>
-              {" "}
-              Mean: {ms.mean} {ill} per day{" "}
-            </p>
-            <p> Lost time: {ms.lost_time} days </p>
-            <hr title="Remains" />
-            <p>
-              {" "}
-              Remaining {ill}: {ms.remaining_pages}{" "}
-            </p>
-            <p> Remaining days: {ms.remaining_days ?? "n/a"} </p>
-            <p> Would be completed: {ms.would_be_completed ?? "n/a"} </p>
-            {ms.max_record && ms.min_record ? (
-              <>
-                <hr title="Min/max" />
-                <p>
-                  {" "}
-                  Max: {ms.max_record.count} {ill}, {ms.max_record.date}{" "}
-                </p>
-                <p>
-                  {" "}
-                  Min: {ms.min_record.count} {ill}, {ms.min_record.date}{" "}
-                </p>
-              </>
+            {material.started_at ? (
+              <p> Started at: {formatDate(material.started_at, "UTC")} </p>
             ) : null}
+            <ReadingAnalytics materialId={material.material_id} />
             <div
               className="complete form"
               title={`Complete the material id=${material.material_id}`}
@@ -294,13 +283,12 @@ export function ListReadingMaterialsPage() {
               if (!completeId || !dateStr) {
                 return;
               }
-              const completed = stats.find((ms) => ms.material.material_id === completeId);
               completeMut.mutate(
                 {
                   materialId: completeId,
                   completedAt: dateStr,
                   isOutlined: withOutline,
-                  notesCount: completed?.notes_count ?? 0,
+                  notesCount: completingQ.data?.statistics.notes_count ?? 0,
                 },
                 {
                   onSuccess: () => {
