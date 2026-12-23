@@ -37,6 +37,9 @@ const MATERIAL = {
   link: null,
   added_at: "2026-01-01T00:00:00",
   is_outlined: false,
+  started_at: null,
+  completed_at: null,
+  sort_key: "2026-01-01T00:00:00.000000$$1",
 };
 
 function stubFetch(patchReply: () => Promise<Response>, material: typeof MATERIAL = MATERIAL) {

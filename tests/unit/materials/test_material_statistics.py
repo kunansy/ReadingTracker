@@ -465,7 +465,7 @@ async def test_completed_statistics_page_binds_filters_and_replaces_items(mocker
     )
     assert [part.column.name for part in key.parts] == ["completed_at", "sort_key"]
     # the extra pagination columns of the row must not break the model
-    assert kwargs["to_item"](_row(material, sort_key="k", cursor="c")) == material
+    assert kwargs["to_item"](_row(material, cursor="c")) == material
 
 
 async def test_completed_statistics_page_without_filters_keeps_requested_order(
@@ -544,7 +544,7 @@ async def test_reading_page_is_read_from_the_materials_only(mocker, fetch_page):
         f"|| '{SEPARATOR}' || materials.sort_key COLLATE \"C\""
     )
     assert [part.column.name for part in key.parts] == ["started_at", "sort_key"]
-    assert kwargs["to_item"](_row(material, sort_key="k")) == material
+    assert kwargs["to_item"](_row(material)) == material
 
 
 async def test_repeating_queue_page_is_fetched_in_repeat_date_order(fetch_page):

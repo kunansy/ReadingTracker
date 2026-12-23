@@ -44,7 +44,7 @@ class MaterialsPage[T](pagination.Page[T]):
 
 class Material(CustomBaseModel):
     # Values are trimmed on write and by migration 0009; read them as stored.
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=False)
+    model_config = ConfigDict(str_strip_whitespace=False)
 
     material_id: UUID
     title: str
@@ -55,8 +55,9 @@ class Material(CustomBaseModel):
     link: str | None
     added_at: dt.datetime
     is_outlined: bool
-    started_at: dt.datetime | None = None
-    completed_at: dt.datetime | None = None
+    started_at: dt.datetime | None
+    completed_at: dt.datetime | None
+    sort_key: str
 
 
 class QueueItem(Material):

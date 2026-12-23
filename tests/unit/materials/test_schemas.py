@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from tests.unit.helpers import uid
 from tracker.materials import db, schemas
-from tracker.models import enums
+from tracker.models import enums, models
 
 
 def _create_payload(**overrides):
@@ -28,6 +28,9 @@ def _item_payload(**overrides):
         "tags": [],
         "added_at": "2024-03-10T12:00:00",
         "is_outlined": False,
+        "started_at": None,
+        "completed_at": None,
+        "sort_key": "key",
     } | overrides
 
 
@@ -301,6 +304,9 @@ def test_get_material_item_optional_fields():
         ("link", "nope"),
         ("added_at", "yesterday"),
         ("is_outlined", None),
+        ("started_at", "yesterday"),
+        ("completed_at", "yesterday"),
+        ("sort_key", None),
     ],
     ids=lambda value: f"{value!r}",
 )
@@ -390,15 +396,36 @@ def test_queue_item_accepts_one_day():
 @pytest.mark.parametrize(
     ("schema", "source"),
     [
+        (schemas.GetMaterialItem, db.Material),
         (schemas.QueueItem, db.QueueItem),
         (schemas.ReadingItem, db.Material),
         (schemas.CompletedItem, db.Material),
         (schemas.ReadingProgressItem, db.ReadingProgress),
     ],
-    ids=["queue", "reading", "completed", "reading-progress"],
+    ids=["material", "queue", "reading", "completed", "reading-progress"],
 )
 def test_item_has_the_fields_of_its_source(schema, source):
     assert set(schema.model_fields) == set(source.model_fields)
+
+
+def test_material_has_every_column_of_its_table():
+    assert set(db.Material.model_fields) == set(models.Materials.c.keys())
+
+
+@pytest.mark.parametrize(
+    ("model", "optional"),
+    [(db.Material, set()), (schemas.GetMaterialItem, {"link"})],
+    ids=["storage", "api"],
+)
+def test_material_requires_every_column_and_no_others(model, optional):
+    payload = _item_payload(link=None)
+
+    for column in payload.keys() - optional:
+        with pytest.raises(ValidationError) as exc_info:
+            model(**{name: value for name, value in payload.items() if name != column})
+        assert exc_info.value.errors()[0]["loc"] == (column,)
+    with pytest.raises(ValidationError):
+        model(**payload, last_read_at=None)
 
 
 def test_material_statistics_accepts_boundary_zeroes():

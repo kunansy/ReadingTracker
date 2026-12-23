@@ -36,6 +36,7 @@ function queueItem(materialId: string, title: string) {
     is_outlined: false,
     started_at: null,
     completed_at: null,
+    sort_key: "2026-01-01T00:00:00.000000$$1",
     expected_mean: 9.5,
     expected_duration: 11,
     expected_completion_date: "2026-02-11",

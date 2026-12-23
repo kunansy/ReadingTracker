@@ -52,6 +52,9 @@ def expected_material(material_id: UUID, *, added_at: datetime.datetime, **value
             "is_outlined": False,
             "started_at": None,
             "completed_at": None,
+            "sort_key": sort_keys.material_sort_key(
+                added_at=added_at, material_id=material_id
+            ),
         }
         | values,
     )
@@ -1507,7 +1510,7 @@ async def test_completed_statistics_survive_days_after_the_last_completion(clock
 
 
 def as_material(item: db.QueueItem) -> db.Material:
-    return db.Material.model_validate(item.model_dump())
+    return db.Material(**item.model_dump(include=set(db.Material.model_fields)))
 
 
 def expectations(page: db.MaterialsPage[db.QueueItem]) -> list[tuple]:

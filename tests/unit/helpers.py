@@ -69,6 +69,7 @@ def make_material(**overrides: Any) -> materials_db.Material:
         "is_outlined": False,
         "started_at": None,
         "completed_at": None,
+        "sort_key": "material-sort-key",
     }
     return materials_db.Material(**(fields | overrides))
 
