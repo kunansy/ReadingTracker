@@ -194,35 +194,6 @@ def test_get_priority_days(value, expected):
     assert db._get_priority_days(value) == expected
 
 
-@pytest.mark.parametrize(
-    "start_date",
-    [datetime.date(2024, 2, 29), datetime.date(1999, 12, 31)],
-    ids=["leap-day", "old-date"],
-)
-def test_token_start_date_parses_iso_date(start_date):
-    assert db._token_start_date({"start_date": start_date.isoformat()}) == start_date
-
-
-@pytest.mark.parametrize(
-    "continue_from",
-    [
-        {},
-        {"cursor": "abc"},
-        {"start_date": ""},
-        {"start_date": "2023-02-29"},
-        {"start_date": "10.03.2024"},
-        {"start_date": "tomorrow"},
-    ],
-    ids=["empty", "missing-key", "empty-date", "not-a-leap-year", "wrong-format", "garbage"],
-)
-def test_token_start_date_rejects_invalid_token(continue_from):
-    with pytest.raises(
-        database.InvalidNextTokenException,
-        match="^Invalid nextToken$",
-    ):
-        db._token_start_date(continue_from)
-
-
 def _queue_row(**overrides):
     fields = {
         "material_id": uid(7),

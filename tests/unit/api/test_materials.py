@@ -25,11 +25,6 @@ def _patch(mocker, name: str, **kwargs):
     return mocker.patch.object(materials_db, name, mocker.AsyncMock(**kwargs))
 
 
-@pytest.fixture
-def estimate_page(mocker):
-    return _patch(mocker, "estimate_page", return_value=factories.page())
-
-
 NO_QUEUE_FILTERS = {
     "material_type": None,
     "tags": set(),
@@ -44,88 +39,62 @@ NO_COMPLETED = materials_db.MaterialsPage(items=[], next_token=None, total_count
 def queue_page(mocker):
     return _patch(
         mocker,
-        "queue_page",
+        "get_queue_page",
         return_value=materials_db.MaterialsPage(items=[], next_token=None, total_count=0),
     )
 
 
 @pytest.fixture
-def get_means(mocker):
-    return _patch(mocker, "get_means", return_value={})
-
-
-@pytest.fixture
-def today(dependency_overrides):
-    dependency_overrides[database.utc_today] = lambda: factories.TODAY
+def today(mocker):
+    mocker.patch.object(database, "utc_today", return_value=factories.TODAY)
     return factories.TODAY
 
 
-async def test_queue_defaults_start_date_to_today(
-    client, estimate_page, get_means, today
-):
+async def test_queue_is_listed_without_filters(client, queue_page, today):
     response = await client.get(f"{BASE}/queue")
 
     assert response.status_code == 200
     assert response.json() == {
-        "estimates": [],
-        "mean": {},
+        "items": [],
         "next_token": None,
         "total_count": 0,
         "title_match": None,
     }
-    estimate_page.assert_awaited_once_with(
-        start_date=today,
-        requested_start_date=None,
-        params=pagination.PageParams(),
-    )
-    get_means.assert_awaited_once_with()
-
-
-async def test_queue_uses_the_requested_start_date(
-    client, estimate_page, get_means, today
-):
-    response = await client.get(
-        f"{BASE}/queue", params={"start_date": "2026-12-31", "page_size": 3}
-    )
-
-    assert response.status_code == 200
-    estimate_page.assert_awaited_once_with(
-        start_date=datetime.date(2026, 12, 31),
-        requested_start_date=datetime.date(2026, 12, 31),
-        params=pagination.PageParams(page_size=3),
+    queue_page.assert_awaited_once_with(
+        **NO_QUEUE_FILTERS, today=today, params=pagination.PageParams()
     )
 
 
-async def test_queue_serializes_estimates_and_means(
-    client, estimate_page, get_means, today
-):
-    estimate = materials_db.MaterialEstimate(
+async def test_queue_serializes_the_expectations(client, queue_page, today):
+    expected = materials_db.QueueItem(
         material=factories.material(link="https://example.com/book"),
-        will_be_started=datetime.date(2026, 3, 10),
-        will_be_completed=datetime.date(2026, 4, 1),
+        expected_mean=Decimal("1.50"),
         expected_duration=22,
+        expected_completion_date=datetime.date(2026, 4, 1),
     )
-    estimate_page.return_value = pagination.Page(
-        items=[estimate], next_token="next", total_count=9
+    unknown = materials_db.QueueItem(material=factories.material())
+    queue_page.return_value = materials_db.MaterialsPage(
+        items=[expected, unknown], next_token="next", total_count=9
     )
-    get_means.return_value = {
-        enums.MaterialTypesEnum.book: Decimal("1.50"),
-        enums.MaterialTypesEnum.article: Decimal(0),
-    }
 
     response = await client.get(f"{BASE}/queue")
 
     assert response.status_code == 200
     assert response.json() == {
-        "estimates": [
+        "items": [
             {
                 "material": factories.material_json(link="https://example.com/book"),
-                "will_be_started": "2026-03-10",
-                "will_be_completed": "2026-04-01",
+                "expected_mean": 1.5,
                 "expected_duration": 22,
+                "expected_completion_date": "2026-04-01",
+            },
+            {
+                "material": factories.material_json(),
+                "expected_mean": None,
+                "expected_duration": None,
+                "expected_completion_date": None,
             },
         ],
-        "mean": {"book": 1.5, "article": 0.0},
         "next_token": "next",
         "total_count": 9,
         "title_match": None,
@@ -142,45 +111,24 @@ async def test_queue_serializes_estimates_and_means(
     ],
     ids=["type", "tags", "title", "author"],
 )
-async def test_queue_with_a_filter_is_searched_and_not_estimated(
-    client, estimate_page, queue_page, get_means, today, params, expected
-):
-    queue_page.return_value = materials_db.MaterialsPage(
-        items=[factories.material()], next_token="next", total_count=4
-    )
-    get_means.return_value = {enums.MaterialTypesEnum.book: Decimal("1.50")}
-
+async def test_queue_passes_the_filters(client, queue_page, today, params, expected):
     response = await client.get(f"{BASE}/queue", params={**params, "page_size": 2})
 
     assert response.status_code == 200
-    assert response.json() == {
-        "estimates": [
-            {
-                "material": factories.material_json(),
-                "will_be_started": None,
-                "will_be_completed": None,
-                "expected_duration": None,
-            },
-        ],
-        "mean": {"book": 1.5},
-        "next_token": "next",
-        "total_count": 4,
-        "title_match": None,
-    }
     queue_page.assert_awaited_once_with(
         **{**NO_QUEUE_FILTERS, **expected},
+        today=today,
         params=pagination.PageParams(page_size=2),
     )
-    estimate_page.assert_not_awaited()
 
 
 @pytest.mark.parametrize("title_match", list(enums.TitleMatch))
 @pytest.mark.parametrize(
     ("path", "db_function"),
-    [("queue", "queue_page"), ("completed", "completed_statistics_page")],
+    [("queue", "get_queue_page"), ("completed", "completed_statistics_page")],
 )
 async def test_search_reports_how_the_titles_match(
-    client, mocker, get_means, path, db_function, title_match
+    client, mocker, path, db_function, title_match
 ):
     page = materials_db.MaterialsPage(
         items=[], next_token=None, total_count=0, title_match=title_match
@@ -193,17 +141,16 @@ async def test_search_reports_how_the_titles_match(
     assert response.json()["title_match"] == title_match.value
 
 
-async def test_queue_with_empty_form_values_is_estimated(
-    client, estimate_page, queue_page, get_means, today
-):
+async def test_queue_takes_empty_form_values_for_no_filters(client, queue_page, today):
     response = await client.get(
         f"{BASE}/queue",
         params={"material_type": "", "tags_query": " ", "title_query": " ", "author": ""},
     )
 
     assert response.status_code == 200
-    estimate_page.assert_awaited_once()
-    queue_page.assert_not_awaited()
+    queue_page.assert_awaited_once_with(
+        **NO_QUEUE_FILTERS, today=today, params=pagination.PageParams()
+    )
 
 
 @pytest.mark.parametrize(
@@ -212,7 +159,6 @@ async def test_queue_with_empty_form_values_is_estimated(
         {"page_size": 0},
         {"page_size": 101},
         {"next_token": "a" * (pagination.MAX_TOKEN_LENGTH + 1)},
-        {"start_date": "tomorrow"},
         {"material_type": "podcast"},
         {"title_query": "a" * 101},
         {"author": "a\x00b"},
@@ -221,25 +167,24 @@ async def test_queue_with_empty_form_values_is_estimated(
         "page-size-zero",
         "page-size-over-max",
         "token-too-long",
-        "bad-date",
         "unknown-type",
         "title-too-long",
         "author-zero-byte",
     ],
 )
 async def test_queue_rejects_invalid_query(
-    client, estimate_page, get_means, today, params
+    client, queue_page, today, params
 ):
     response = await client.get(f"{BASE}/queue", params=params)
 
     assert response.status_code == 422
-    estimate_page.assert_not_awaited()
+    queue_page.assert_not_awaited()
 
 
 async def test_queue_maps_invalid_token_to_400(
-    lenient_client, estimate_page, get_means, today
+    lenient_client, queue_page, today
 ):
-    estimate_page.side_effect = database.InvalidNextTokenException("Invalid nextToken")
+    queue_page.side_effect = database.InvalidNextTokenException("Invalid nextToken")
 
     response = await lenient_client.get(f"{BASE}/queue", params={"next_token": "garbage"})
 

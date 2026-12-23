@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from tests.unit.helpers import uid
-from tracker.materials import schemas
+from tracker.materials import db, schemas
 from tracker.models import enums
 
 
@@ -315,26 +315,29 @@ def test_get_material_item_accepts_zero_pages():
     assert schemas.GetMaterialItem(**_item_payload(pages=0)).pages == 0
 
 
-@pytest.mark.parametrize("expected_duration", [0, -1])
-def test_material_estimate_rejects_non_positive_duration(expected_duration):
+@pytest.mark.parametrize(
+    "expectation",
+    [{"expected_duration": 0}, {"expected_duration": -1}, {"expected_mean": -0.1}],
+    ids=["zero-duration", "negative-duration", "negative-mean"],
+)
+def test_queue_item_rejects_impossible_expectations(expectation):
     with pytest.raises(ValidationError):
-        schemas.MaterialEstimate(
-            material=_item_payload(),
-            will_be_started="2024-03-10",
-            will_be_completed="2024-03-10",
-            expected_duration=expected_duration,
-        )
+        schemas.QueueItem(material=_item_payload(), **expectation)
 
 
-def test_material_estimate_accepts_one_day():
-    estimate = schemas.MaterialEstimate(
+def test_queue_item_accepts_one_day():
+    item = schemas.QueueItem(
         material=_item_payload(),
-        will_be_started="2024-03-10",
-        will_be_completed="2024-03-10",
+        expected_mean=20,
         expected_duration=1,
+        expected_completion_date="2024-03-10",
     )
 
-    assert estimate.expected_duration == 1
+    assert item.expected_duration == 1
+
+
+def test_queue_item_has_the_fields_of_its_source():
+    assert set(schemas.QueueItem.model_fields) == set(db.QueueItem.model_fields)
 
 
 def test_material_statistics_accepts_boundary_zeroes():
@@ -402,35 +405,12 @@ def test_repeating_queue_item_rejects_negative_counter(field):
         schemas.RepeatingQueueItem(**_queue_item_payload(**{field: -1}))
 
 
-def test_list_queue_response_rejects_negative_mean():
-    assert schemas.ListMaterialsQueueResponse(
-        next_token=None,
-        total_count=0,
-        estimates=[],
-        mean={"book": 0},
-    ).mean == {enums.MaterialTypesEnum.book: 0}
-
-    with pytest.raises(ValidationError):
-        schemas.ListMaterialsQueueResponse(
-            next_token=None,
-            total_count=0,
-            estimates=[],
-            mean={"book": -0.1},
-        )
-    with pytest.raises(ValidationError):
-        schemas.ListMaterialsQueueResponse(
-            next_token=None,
-            total_count=0,
-            estimates=[],
-            mean={"podcast": 1},
-        )
-
-
 @pytest.mark.parametrize(
     ("model", "field"),
     [
         (schemas.ListReadingMaterialsResponse, "statistics"),
         (schemas.ListCompletedMaterialsResponse, "statistics"),
+        (schemas.ListMaterialsQueueResponse, "items"),
         (schemas.ListRepeatingQueueResponse, "repeating_queue"),
     ],
 )

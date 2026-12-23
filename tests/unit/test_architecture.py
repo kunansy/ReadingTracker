@@ -436,7 +436,7 @@ KNOWN_TERNARIES = {
     "tracker_mcp/client.py": 1,
     "tracker_mcp/server.py": 1,
     "tracker_mcp/tools/cards.py": 1,
-    "tracker_mcp/tools/materials.py": 4,
+    "tracker_mcp/tools/materials.py": 3,
     "tracker_mcp/tools/notes.py": 6,
     "tracker_mcp/tools/params.py": 1,
     "tracker_mcp/tools/reading_log.py": 3,

@@ -166,12 +166,6 @@ async def test_list_material_titles_defaults_to_all(tracker, api):
         (
             "list_queue",
             "/api/v1/materials/queue",
-            {"start_date": "2026-12-01"},
-            {"start_date": "2026-12-01"},
-        ),
-        (
-            "list_queue",
-            "/api/v1/materials/queue",
             {
                 "material_type": "lecture",
                 "tags": ["a", "b"],

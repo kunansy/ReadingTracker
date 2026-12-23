@@ -1,4 +1,4 @@
-"""Keyset pagination of materials, reading logs, cards, the repeating queue and the estimate."""
+"""Keyset pagination of materials, reading logs, cards and the queues."""
 
 import datetime
 import re
@@ -152,20 +152,21 @@ LISTINGS = {
         get_id=lambda item: item.material_id,
         default_order=Order.ASC,
     ),
-    "estimate": Listing(
-        fetch=lambda params: materials_db.estimate_page(start_date=ago(0), params=params),
+    "queue": Listing(
+        fetch=lambda params: materials_db.get_queue_page(today=ago(0), params=params),
         seed=seed_queue,
         add_last=add_last_queued,
-        get_id=lambda estimate: estimate.material.material_id,
+        get_id=lambda item: item.material.material_id,
         default_order=Order.DESC,
     ),
     "searched queue": Listing(
-        fetch=lambda params: materials_db.queue_page(
+        fetch=lambda params: materials_db.get_queue_page(
+            today=ago(0),
             material_type=enums.MaterialTypesEnum.book, params=params
         ),
         seed=seed_queue,
         add_last=add_last_queued,
-        get_id=lambda material: material.material_id,
+        get_id=lambda item: item.material.material_id,
         default_order=Order.DESC,
     ),
 }
@@ -314,6 +315,10 @@ def started_cursor(row: dict[str, Any]) -> str:
     return f"{row['started_at'].isoformat()}.000000$${row['sort_key']}"
 
 
+def queue_cursor(row: dict[str, Any]) -> str:
+    return row["sort_key"]
+
+
 def repeat_cursor(row: dict[str, Any]) -> str:
     return f"{row['completed_at'].date().isoformat()}$${row['sort_key']}"
 
@@ -342,6 +347,12 @@ def repeat_cursor(row: dict[str, Any]) -> str:
         ),
         ("reading materials", models.Materials, started_cursor, {}),
         ("repeating queue", models.Materials, repeat_cursor, {"is_outlined": "False"}),
+        (
+            "queue",
+            models.Materials,
+            queue_cursor,
+            {"material_type": "", "tags": "", "title_query": "", "author": ""},
+        ),
     ],
     ids=lambda value: value if isinstance(value, str) else "",
 )
@@ -363,23 +374,6 @@ async def test_token_holds_the_request_and_the_first_row_of_the_next_page(
         "v": 1,
         "params": {"order": "asc", "max_items": "2"} | params,
         "continue_from": {"cursor": cursor_of(rows[ids[2]])},
-    }
-
-
-async def test_estimate_token_also_holds_the_start_date_of_the_next_page(clock):
-    ids = await seed_queue(clock, 3)
-    third = await factories.fetch_row(models.Materials, ids[2])
-
-    page = await materials_db.estimate_page(
-        start_date=datetime.date(2024, 4, 1),
-        params=PageParams(page_size=2, order=Order.ASC),
-    )
-
-    # 1 and 2 pages at one page a day: 2024-04-01..02 and 2024-04-03..05
-    assert helpers.decode_token(page.next_token) == {
-        "v": 1,
-        "params": {"order": "asc", "max_items": "2", "start_date": ""},
-        "continue_from": {"cursor": third["sort_key"], "start_date": "2024-04-06"},
     }
 
 
@@ -774,80 +768,11 @@ async def test_repeating_queue_follows_the_repeat_date_not_the_completion_date(c
     ]
 
 
-def estimates(page: Page[materials_db.MaterialEstimate]) -> list[tuple[Any, ...]]:
-    return [
-        (
-            e.material.material_id,
-            e.will_be_started,
-            e.will_be_completed,
-            e.expected_duration,
-        )
-        for e in page.items
-    ]
-
-
-@both_orders
-async def test_estimate_pages_continue_the_dates_of_the_previous_page(clock, order):
-    await seed_queue(clock, 5)
-    start = datetime.date(2024, 4, 1)
-
-    async def fetch(params: PageParams) -> Page[materials_db.MaterialEstimate]:
-        return await materials_db.estimate_page(start_date=start, params=params)
-
-    whole = await fetch(PageParams(page_size=100, order=order))
-    pages = await helpers.walk_pages(fetch, page_size=2, order=order)
-
-    assert [item for page in pages for item in estimates(page)] == estimates(whole)
-    assert whole.items[0].will_be_started == start
-    # 1..5 pages at one page a day, both ends included: 2 + 3 + 4 + 5 + 6 days
-    assert whole.items[-1].will_be_completed == datetime.date(2024, 4, 20)
-
-
-async def test_estimate_ignores_the_start_date_of_a_later_request_current_behaviour(
-    clock,
-):
-    await seed_queue(clock, 2)
-    first = await materials_db.estimate_page(
-        start_date=datetime.date(2024, 4, 1),
-        params=PageParams(page_size=1, order=Order.ASC),
-    )
-
-    second = await materials_db.estimate_page(
-        start_date=datetime.date(2030, 1, 1),
-        params=PageParams(page_size=1, order=Order.ASC, next_token=first.next_token),
-    )
-
-    assert second.items[0].will_be_started == datetime.date(2024, 4, 3)
-
-
-@pytest.mark.parametrize(
-    "continue_from",
-    [{}, {"start_date": "not-a-date"}, {"start_date": ""}, {"start_date": "2024-02-30"}],
-    ids=["missing", "not a date", "empty", "impossible date"],
-)
-async def test_estimate_token_without_a_valid_start_date_is_rejected(
-    clock, continue_from
-):
-    await seed_queue(clock, 2)
-    first = await materials_db.estimate_page(
-        start_date=ago(0), params=PageParams(page_size=1)
-    )
-    payload = helpers.decode_token(first.next_token)
-    cursor = {"cursor": payload["continue_from"]["cursor"]}
-    token = helpers.encode_token(payload | {"continue_from": cursor | continue_from})
-
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
-        await materials_db.estimate_page(
-            start_date=ago(0),
-            params=PageParams(page_size=1, next_token=token),
-        )
-
-
 @pytest.mark.parametrize(
     ("name", "index"),
     [
         ("cards", "cards_sort_key_key"),
-        ("estimate", "materials_sort_key_key"),
+        ("queue", "materials_sort_key_key"),
         ("searched queue", "materials_sort_key_key"),
     ],
 )
@@ -933,14 +858,15 @@ async def test_searched_queue_walks_only_the_matching_materials(clock):
         matching.append(await h.queued(clock, title=f"Keyset paging {number}", tags=["sql"]))
 
     pages = await helpers.walk_pages(
-        lambda params: materials_db.queue_page(
+        lambda params: materials_db.get_queue_page(
+            today=ago(0),
             tags={"sql"}, title_query="paging keyset", params=params
         ),
         page_size=PAGE_SIZE,
         order=Order.ASC,
     )
 
-    assert [[material.material_id for material in page.items] for page in pages] == [
+    assert [[item.material.material_id for item in page.items] for page in pages] == [
         matching[:3],
         matching[3:],
     ]
@@ -968,21 +894,12 @@ async def test_searched_queue_walks_only_the_matching_materials(clock):
 async def test_searched_queue_token_is_rejected_with_a_changed_filter(clock, changed):
     await seed_queue(clock, 2)
     book = enums.MaterialTypesEnum.book
-    first = await materials_db.queue_page(material_type=book, params=PageParams(page_size=1))
+    first = await materials_db.get_queue_page(today=ago(0), material_type=book, params=PageParams(page_size=1))
 
     with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
-        await materials_db.queue_page(
+        await materials_db.get_queue_page(
+            today=ago(0),
             **{"material_type": book, **changed},
-            params=PageParams(page_size=1, next_token=first.next_token),
-        )
-
-
-async def test_estimate_token_is_rejected_by_the_searched_queue(clock):
-    await seed_queue(clock, 2)
-    first = await materials_db.estimate_page(start_date=ago(0), params=PageParams(page_size=1))
-
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
-        await materials_db.queue_page(
             params=PageParams(page_size=1, next_token=first.next_token),
         )
 
@@ -990,18 +907,20 @@ async def test_estimate_token_is_rejected_by_the_searched_queue(clock):
 async def test_similar_titles_walk_is_not_switched_by_a_title_with_the_words(clock):
     similar = [await h.queued(clock, title=f"Памяти павших {number}") for number in range(3)]
 
-    first = await materials_db.queue_page(
+    first = await materials_db.get_queue_page(
+        today=ago(0),
         title_query="памяьт", params=PageParams(page_size=2, order=Order.ASC)
     )
     await h.queued(clock, title="памяьт")
-    second = await materials_db.queue_page(
+    second = await materials_db.get_queue_page(
+        today=ago(0),
         title_query="памяьт",
         params=PageParams(page_size=2, order=Order.ASC, next_token=first.next_token),
     )
 
     assert helpers.decode_token(first.next_token)["continue_from"]["title_match"] == "similar"
-    assert [material.material_id for material in first.items] == similar[:2]
-    assert similar[2] in [material.material_id for material in second.items]
+    assert [item.material.material_id for item in first.items] == similar[:2]
+    assert similar[2] in [item.material.material_id for item in second.items]
     assert second.title_match is enums.TitleMatch.similar
 
 
@@ -1033,13 +952,15 @@ async def test_search_token_of_the_longest_cyrillic_query_leads_to_the_next_page
         "author": text,
     }
 
-    first = await materials_db.queue_page(
+    first = await materials_db.get_queue_page(
+        today=ago(0),
         **search, params=PageParams(page_size=1, order=Order.ASC)
     )
-    second = await materials_db.queue_page(
+    second = await materials_db.get_queue_page(
+        today=ago(0),
         **search,
         params=PageParams(page_size=1, order=Order.ASC, next_token=first.next_token),
     )
 
-    assert [material.material_id for material in first.items + second.items] == ids
+    assert [item.material.material_id for item in first.items + second.items] == ids
     assert second.next_token is None

@@ -53,7 +53,6 @@ SAMPLES: dict[str, Sample] = {
     "list_material_titles": Sample({"scope": "reading"}),
     "list_queue": Sample(
         {
-            "start_date": "2026-12-01",
             "material_type": "book",
             "tags": ["a", "b"],
             "title_query": "title",

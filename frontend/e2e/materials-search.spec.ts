@@ -7,7 +7,7 @@ const QUEUE_PATH = "/api/v1/materials/queue";
 const COMPLETED_PATH = "/api/v1/materials/completed";
 
 const FOUND = {
-  estimates: [
+  items: [
     {
       material: {
         material_id: mockUuid("material", 0),
@@ -20,12 +20,11 @@ const FOUND = {
         added_at: "2026-01-02T03:04:05Z",
         is_outlined: false,
       },
-      will_be_started: null,
-      will_be_completed: null,
-      expected_duration: null,
+      expected_mean: 40,
+      expected_duration: 17,
+      expected_completion_date: "2026-01-18",
     },
   ],
-  mean: { book: 40 },
   next_token: null,
   total_count: 1,
 };
@@ -46,7 +45,7 @@ async function searched(
 }
 
 test.describe("materials search", () => {
-  test("the queue is searched by title and shows no estimates of the found", async ({ page }) => {
+  test("the queue is searched by title and shows what to expect of the found", async ({ page }) => {
     await mockApi(page);
     await page.route(`**${QUEUE_PATH}?*`, (route) =>
       new URL(route.request().url()).searchParams.has("title_query")
@@ -54,7 +53,7 @@ test.describe("materials search", () => {
         : route.fallback(),
     );
     await page.goto("/materials/queue");
-    await expect(page.getByText(/Will be started/).first()).toBeVisible();
+    await expect(page.getByText(/Expected completion/).first()).toBeVisible();
 
     const query = await searched(page, QUEUE_PATH, "title_query", () =>
       page.getByLabel("Title").fill("sicp"),
@@ -62,7 +61,7 @@ test.describe("materials search", () => {
 
     expect(query.get("title_query")).toBe("sicp");
     await expect(page.getByText("Title: «SICP»")).toBeVisible();
-    await expect(page.getByText(/Will be started/)).toHaveCount(0);
+    await expect(page.getByText("Expected completion: 2026-01-18")).toBeVisible();
 
     await page.getByRole("button", { name: "Search" }).click();
     await expect(page).toHaveURL(/\/materials\/queue\?title_query=sicp$/);
@@ -73,12 +72,12 @@ test.describe("materials search", () => {
       // An item that is still fading in has less contrast than its colours give.
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await mockApi(page);
-      const [found] = FOUND.estimates;
-      const estimates = [
+      const [found] = FOUND.items;
+      const items = [
         { ...found, material: { ...found!.material, title: "Схема-терапия Джеффри Янга" } },
       ];
       await page.route(`**${QUEUE_PATH}?*`, (route) =>
-        route.fulfill({ json: { ...FOUND, estimates, title_match: "similar" } }),
+        route.fulfill({ json: { ...FOUND, items, title_match: "similar" } }),
       );
 
       await page.goto("/materials/queue?title_query=тирапия&author=sussman");

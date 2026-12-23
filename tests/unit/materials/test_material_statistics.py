@@ -364,29 +364,6 @@ async def test_reading_statistics_are_calculated_for_reading_materials(mocker):
     calculate.assert_awaited_once_with(materials)
 
 
-@pytest.mark.parametrize(
-    ("remaining_days", "expected"),
-    [
-        ([], TODAY),
-        ([3], day(3)),
-        ([3, 0, 10], day(13)),
-        ([None, 4], day(4)),
-        ([None], TODAY),
-    ],
-    ids=["nothing-is-read", "single", "sum", "none-is-skipped", "only-none"],
-)
-async def test_end_of_reading_adds_remaining_days_of_every_material(
-    mocker,
-    frozen_now,
-    remaining_days,
-    expected,
-):
-    stats = [_statistics(remaining_days=days) for days in remaining_days]
-    mocker.patch.object(db, "reading_statistics", mocker.AsyncMock(return_value=stats))
-
-    assert await db._end_of_reading() == expected
-
-
 async def test_completed_statistics_of_missing_material_raises_not_found(mocker):
     parse = mocker.patch.object(
         db,
