@@ -79,8 +79,7 @@ async def get_material_types() -> dict[UUID, enums.MaterialTypesEnum]:
 
     async with database.session() as ses:
         types = {
-            row.material_id: row.material_type
-            for row in (await ses.execute(stmt)).mappings().all()
+            row.material_id: row.material_type for row in (await ses.execute(stmt)).all()
         }
 
     logger.debug("Material types got")
@@ -93,10 +92,7 @@ async def get_material_titles() -> dict[UUID, str]:
     stmt = sa.select(models.Materials.c.material_id, models.Materials.c.title)
 
     async with database.session() as ses:
-        titles = {
-            row.material_id: row.title
-            for row in (await ses.execute(stmt)).mappings().all()
-        }
+        titles = {row.material_id: row.title for row in (await ses.execute(stmt)).all()}
 
     logger.debug("Titles got")
     return titles
