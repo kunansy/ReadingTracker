@@ -105,7 +105,7 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         """List the materials being read now, the last started first.
 
         How far each of them is: list_reading_progress. The reading statistics of one
-        of them: get_reading_analytics.
+        of them: get_material_analytics.
         """
         return await api.get(
             "/materials/reading",
@@ -119,16 +119,6 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         The remaining days are null when the pace of a material rounds to zero.
         """
         return await api.get("/materials/reading/progress")
-
-    @tools.tool(annotations=READ_ONLY)
-    async def get_reading_analytics(material_id: UUID) -> dict[str, Any]:
-        """Get the reading statistics of a material being read now.
-
-        The statistics hold pages read, mean per day, lost days, the best and the worst
-        day, the count of notes, remaining pages and days, and the expected completion
-        date.
-        """
-        return await api.get(f"/materials/reading/{material_id}/analytics")
 
     @tools.tool(annotations=READ_ONLY)
     async def list_completed(
@@ -188,6 +178,16 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
             api.get(f"/materials/{material_id}/completion-info"),
         )
         return {**material, "progress": progress}
+
+    @tools.tool(annotations=READ_ONLY)
+    async def get_material_analytics(material_id: UUID) -> dict[str, Any]:
+        """Get the reading statistics of a material being read or completed.
+
+        The statistics hold pages read, mean per day, lost days, the best and the worst
+        day and the count of notes. The remaining pages and days and the expected
+        completion date are null for a completed material.
+        """
+        return await api.get(f"/materials/{material_id}/analytics")
 
     @tools.tool(annotations=READ_ONLY_OPEN_WORLD)
     async def parse_material_link(link: str) -> dict[str, Any]:

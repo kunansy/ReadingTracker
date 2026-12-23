@@ -118,7 +118,7 @@ class ListReadingProgressResponse(CustomBaseModel):
     items: list[ReadingProgressItem]
 
 
-class GetReadingAnalyticsResponse(CustomBaseModel):
+class GetMaterialAnalyticsResponse(CustomBaseModel):
     statistics: MaterialStatistics
 
 

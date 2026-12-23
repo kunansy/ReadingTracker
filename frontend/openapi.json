@@ -567,6 +567,19 @@
         "title": "GetKnowledgeGrowthResponse",
         "type": "object"
       },
+      "GetMaterialAnalyticsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "statistics": {
+            "$ref": "#/components/schemas/MaterialStatistics"
+          }
+        },
+        "required": [
+          "statistics"
+        ],
+        "title": "GetMaterialAnalyticsResponse",
+        "type": "object"
+      },
       "GetMaterialCompletionInfoResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1118,19 +1131,6 @@
           "closest_material"
         ],
         "title": "GetOverviewResponse",
-        "type": "object"
-      },
-      "GetReadingAnalyticsResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "statistics": {
-            "$ref": "#/components/schemas/MaterialStatistics"
-          }
-        },
-        "required": [
-          "statistics"
-        ],
-        "title": "GetReadingAnalyticsResponse",
         "type": "object"
       },
       "GetReadingProgressResponse": {
@@ -5843,129 +5843,6 @@
         ]
       }
     },
-    "/api/v1/materials/reading/{material_id}/analytics": {
-      "get": {
-        "operationId": "get_reading_analytics_api_v1_materials_reading__material_id__analytics_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "material_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Material Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetReadingAnalyticsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is refused"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No valid session"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict with the stored state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is invalid"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many requests"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Server failure"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A service the server depends on failed"
-          }
-        },
-        "summary": "Get Reading Analytics",
-        "tags": [
-          "materials-api"
-        ]
-      }
-    },
     "/api/v1/materials/repeat": {
       "get": {
         "operationId": "list_repeating_queue_api_v1_materials_repeat_get",
@@ -6736,6 +6613,130 @@
           }
         },
         "summary": "Update Material",
+        "tags": [
+          "materials-api"
+        ]
+      }
+    },
+    "/api/v1/materials/{material_id}/analytics": {
+      "get": {
+        "description": "Statistics of a material being read or completed",
+        "operationId": "get_material_analytics_api_v1_materials__material_id__analytics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetMaterialAnalyticsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Get Material Analytics",
         "tags": [
           "materials-api"
         ]

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { errorMessage } from "../../api/client";
 import type { MaterialStatistics } from "../../api/schema";
 import { itemsLabelLower } from "../../materials/format";
-import { useReadingAnalytics } from "../../materials/queries";
+import { useMaterialAnalytics } from "../../materials/queries";
 
 function Statistics({ statistics: ms }: { statistics: MaterialStatistics }) {
   const ill = itemsLabelLower(ms.material.material_type);
@@ -46,19 +46,19 @@ function Statistics({ statistics: ms }: { statistics: MaterialStatistics }) {
 }
 
 /** The strip that divides a card: opened, it loads the statistics of the material. */
-export function ReadingAnalytics({ materialId }: { materialId: string }) {
+export function MaterialAnalytics({ materialId }: { materialId: string }) {
   const [isOpen, setIsOpen] = useState(false);
-  const query = useReadingAnalytics(isOpen ? materialId : null);
+  const query = useMaterialAnalytics(isOpen ? materialId : null);
 
   return (
     <details
-      className="reading-analytics"
+      className="material-analytics"
       onToggle={(event) => {
         setIsOpen(event.currentTarget.open);
       }}
     >
       <summary>
-        <span className="reading-analytics__label">Analytics</span>
+        <span className="material-analytics__label">Analytics</span>
       </summary>
       {query.isLoading ? <p role="status">Loading the analytics…</p> : null}
       {query.error ? (

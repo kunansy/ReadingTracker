@@ -29,7 +29,7 @@ const LIST_PATH = "/api/v1/materials/reading";
 const PROGRESS_PATH = `${LIST_PATH}/progress`;
 
 function analyticsPath(materialId: string): string {
-  return `${LIST_PATH}/${materialId}/analytics`;
+  return `/api/v1/materials/${materialId}/analytics`;
 }
 
 const MATERIAL = {
@@ -389,17 +389,5 @@ describe("ListReadingMaterialsPage complete dialog", () => {
     confirm();
 
     await waitFor(() => expect(toastLines()).toEqual(["Material completed."]));
-  });
-
-  it("does not ask for the analytics of a completed material again", async () => {
-    const fetchMock = stubFetch();
-    renderPage();
-
-    await openDialog();
-    await waitFor(() => expect(requestsTo(fetchMock, analyticsPath(MATERIAL_ID))).toBe(1));
-    confirm();
-
-    await waitFor(() => expect(requestsTo(fetchMock, LIST_PATH)).toBe(2));
-    expect(requestsTo(fetchMock, analyticsPath(MATERIAL_ID))).toBe(1);
   });
 });

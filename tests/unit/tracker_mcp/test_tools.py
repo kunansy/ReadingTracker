@@ -23,7 +23,7 @@ READ_TOOLS = {
     "list_queue",
     "list_reading",
     "list_reading_progress",
-    "get_reading_analytics",
+    "get_material_analytics",
     "list_completed",
     "list_repeat_queue",
     "get_material",
@@ -393,9 +393,9 @@ async def test_listing_refuses_a_page_size_out_of_range(tracker, api, page_size)
     [
         ("list_reading_progress", {}, "/api/v1/materials/reading/progress"),
         (
-            "get_reading_analytics",
+            "get_material_analytics",
             {"material_id": MATERIAL_ID},
-            f"/api/v1/materials/reading/{MATERIAL_ID}/analytics",
+            f"/api/v1/materials/{MATERIAL_ID}/analytics",
         ),
     ],
 )
