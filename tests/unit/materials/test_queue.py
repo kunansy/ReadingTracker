@@ -1,11 +1,13 @@
 import base64
 import datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import orjson
 import pytest
 
 from tests.unit.helpers import compile_sql, make_material, uid
+from tests.unit.materials.helpers import fake_session_factory
 from tracker.common import database, pagination
 from tracker.materials import db
 from tracker.models import enums
@@ -26,13 +28,31 @@ def _queue_item(material, **expectations) -> db.QueueItem:
     return item.model_copy(update=expectations)
 
 
+def _row(material, *, cursor="cursor") -> SimpleNamespace:
+    return SimpleNamespace(**material.model_dump(), cursor=cursor)
+
+
+class _QueueSession:
+    """Answers the statement of the page with `rows` and the count with `total`."""
+
+    def __init__(self) -> None:
+        self.rows: list[SimpleNamespace] = []
+        self.total = 0
+        self.executed: list[str] = []
+
+    async def execute(self, stmt):
+        self.executed.append(compile_sql(stmt))
+        return SimpleNamespace(all=lambda: self.rows)
+
+    async def scalar(self, _stmt):
+        return self.total
+
+
 @pytest.fixture
-def fetch_rows(mocker):
-    return mocker.patch.object(
-        pagination,
-        "fetch_rows",
-        mocker.AsyncMock(return_value=([], None, 0)),
-    )
+def queue(mocker):
+    session = _QueueSession()
+    mocker.patch.object(database, "session", fake_session_factory(session))
+    return session
 
 
 @pytest.fixture
@@ -44,11 +64,11 @@ def means(mocker):
     )
 
 
-async def test_every_material_is_expected_as_if_started_today(fetch_rows, means):
+async def test_every_material_is_expected_as_if_started_today(queue, means):
     means.return_value = {BOOK: Decimal(20), ARTICLE: Decimal("2.5")}
     book = make_material(material_id=uid(1), pages=100, material_type=BOOK)
     article = make_material(material_id=uid(2), pages=10, material_type=ARTICLE)
-    fetch_rows.return_value = ([book, article], None, 2)
+    queue.rows, queue.total = [_row(book), _row(article)], 2
 
     page = await db.get_queue_page(today=TODAY, params=pagination.PageParams())
 
@@ -74,24 +94,17 @@ async def test_every_material_is_expected_as_if_started_today(fetch_rows, means)
     )
 
 
-async def test_queue_is_read_in_sort_key_order_by_default_desc(fetch_rows, means):
-    material = make_material()
-
+async def test_queue_is_read_in_sort_key_order_by_default_desc(queue, means):
     await db.get_queue_page(today=TODAY, params=pagination.PageParams(page_size=7))
 
-    stmt = fetch_rows.await_args.args[0]
-    kwargs = fetch_rows.await_args.kwargs
-    assert compile_sql(stmt).endswith(
-        "FROM materials WHERE materials.started_at IS NULL ORDER BY materials.sort_key",
+    [sql] = queue.executed
+    assert sql.endswith(
+        "FROM materials WHERE materials.started_at IS NULL "
+        'ORDER BY materials.sort_key COLLATE "C" DESC LIMIT 8',
     )
-    assert compile_sql(kwargs["key"]) == 'materials.sort_key COLLATE "C"'
-    assert kwargs["request"].order == pagination.Order.DESC
-    assert kwargs["request"].params == {"order": "desc", "max_items": "7", **NO_FILTERS}
-    assert kwargs["request"].cursor is None
-    assert kwargs["to_item"](material) == material
 
 
-async def test_empty_queue_gives_empty_page_without_token(fetch_rows, means):
+async def test_empty_queue_gives_empty_page_without_token(queue, means):
     page = await db.get_queue_page(today=TODAY, params=pagination.PageParams())
 
     assert page == db.MaterialsPage(items=[], next_token=None, total_count=0)
@@ -148,8 +161,8 @@ def test_nothing_is_expected_without_a_whole_amount_a_day(mean):
     assert item.expected_completion_date is None
 
 
-async def test_material_of_a_type_never_read_has_no_expectations(fetch_rows, means):
-    fetch_rows.return_value = ([make_material(material_type=ARTICLE)], None, 1)
+async def test_material_of_a_type_never_read_has_no_expectations(queue, means):
+    queue.rows, queue.total = [_row(make_material(material_type=ARTICLE))], 1
 
     page = await db.get_queue_page(today=TODAY, params=pagination.PageParams())
 
@@ -157,8 +170,10 @@ async def test_material_of_a_type_never_read_has_no_expectations(fetch_rows, mea
     assert item.expected_mean is None
 
 
-async def test_next_token_carries_only_the_cursor(fetch_rows, means):
-    fetch_rows.return_value = ([make_material(pages=100)], "next-cursor", 5)
+async def test_next_token_carries_only_the_cursor(queue, means):
+    material = make_material(pages=100)
+    queue.rows = [_row(material), _row(material, cursor="next-cursor")]
+    queue.total = 5
 
     page = await db.get_queue_page(today=TODAY, params=pagination.PageParams(page_size=1))
 
@@ -170,7 +185,7 @@ async def test_next_token_carries_only_the_cursor(fetch_rows, means):
     }
 
 
-async def test_next_page_continues_from_the_cursor_of_the_token(fetch_rows, means):
+async def test_next_page_continues_from_the_cursor_of_the_token(queue, means):
     token = pagination.encode_next_token(
         {"order": "desc", "max_items": "20", **NO_FILTERS},
         {"cursor": "next-cursor"},
@@ -178,7 +193,8 @@ async def test_next_page_continues_from_the_cursor_of_the_token(fetch_rows, mean
 
     await db.get_queue_page(today=TODAY, params=pagination.PageParams(next_token=token))
 
-    assert fetch_rows.await_args.kwargs["request"].cursor == "next-cursor"
+    [sql] = queue.executed
+    assert """(materials.sort_key COLLATE "C") <= 'next-cursor'""" in sql
 
 
 @pytest.mark.parametrize(
@@ -190,7 +206,7 @@ async def test_next_page_continues_from_the_cursor_of_the_token(fetch_rows, mean
     ],
     ids=["another-page-size", "former-listing"],
 )
-async def test_token_of_another_request_is_rejected(fetch_rows, means, token_params):
+async def test_token_of_another_request_is_rejected(queue, means, token_params):
     token = pagination.encode_next_token(token_params, {"cursor": "c"})
 
     with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
@@ -198,4 +214,4 @@ async def test_token_of_another_request_is_rejected(fetch_rows, means, token_par
             today=TODAY, params=pagination.PageParams(next_token=token)
         )
 
-    fetch_rows.assert_not_awaited()
+    assert queue.executed == []

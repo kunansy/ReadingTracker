@@ -115,7 +115,7 @@ def _data_of(*records: db.LogRecord):
     return _data
 
 
-async def test_materials_stat_counts_reading_and_lost_days(mocker):
+async def test_material_stat_counts_reading_and_lost_days(mocker):
     mocker.patch.object(
         db,
         "data",
@@ -128,27 +128,20 @@ async def test_materials_stat_counts_reading_and_lost_days(mocker):
         ),
     )
 
-    stat = await st.calculate_materials_stat({A})
+    stat = await st.calculate_material_stat(material_id=A)
 
-    assert stat == {
-        A: st.LogStatistics(
-            material_id=A,
-            total=35,
-            lost_time=2,
-            duration=3,
-        ),
-    }
+    assert stat == st.LogStatistics(total=35, lost_time=2, duration=3)
 
 
-async def test_materials_stat_of_a_single_record(mocker):
+async def test_material_stat_of_a_single_record(mocker):
     mocker.patch.object(db, "data", _data_of(_log(A, 0, 3, log_id=1)))
 
-    stat = await st.calculate_materials_stat({A})
+    stat = await st.calculate_material_stat(material_id=A)
 
-    assert (stat[A].total, stat[A].duration, stat[A].lost_time) == (3, 1, 0)
+    assert (stat.total, stat.duration, stat.lost_time) == (3, 1, 0)
 
 
-async def test_materials_stat_separates_materials_and_skips_unrequested_ones(mocker):
+async def test_material_stat_is_of_the_requested_material_only(mocker):
     mocker.patch.object(
         db,
         "data",
@@ -161,24 +154,23 @@ async def test_materials_stat_separates_materials_and_skips_unrequested_ones(moc
         ),
     )
 
-    stat = await st.calculate_materials_stat({A, B, uid(0xD)})
+    stat_a = await st.calculate_material_stat(material_id=A)
+    stat_b = await st.calculate_material_stat(material_id=B)
 
-    assert stat.keys() == {A, B}
-    assert (stat[A].total, stat[A].duration, stat[A].lost_time) == (40, 2, 0)
-    assert (stat[B].total, stat[B].duration, stat[B].lost_time) == (4, 1, 1)
+    assert stat_a == st.LogStatistics(total=40, lost_time=0, duration=2)
+    assert stat_b == st.LogStatistics(total=4, lost_time=1, duration=1)
 
 
-@pytest.mark.parametrize("material_ids", [set(), {uid(0xD)}], ids=["no-ids", "unknown-id"])
-async def test_materials_stat_of_unknown_materials_is_empty(mocker, material_ids):
+async def test_material_stat_of_an_unknown_material_is_none(mocker):
     mocker.patch.object(db, "data", _data_of(_log(A, 0)))
 
-    assert await st.calculate_materials_stat(material_ids) == {}
+    assert await st.calculate_material_stat(material_id=uid(0xD)) is None
 
 
-async def test_materials_stat_of_empty_log_is_empty(mocker):
+async def test_material_stat_of_empty_log_is_none(mocker):
     mocker.patch.object(db, "data", _data_of())
 
-    assert await st.calculate_materials_stat({A}) == {}
+    assert await st.calculate_material_stat(material_id=A) is None
 
 
 async def test_zero_count_record_is_a_lost_day(mocker):
@@ -188,9 +180,9 @@ async def test_zero_count_record_is_a_lost_day(mocker):
         _data_of(_log(A, -1, 0, log_id=1), _log(A, 0, 5, log_id=2)),
     )
 
-    stat = await st.calculate_materials_stat({A})
+    stat = await st.calculate_material_stat(material_id=A)
 
-    assert (stat[A].duration, stat[A].lost_time) == (1, 1)
+    assert (stat.duration, stat.lost_time) == (1, 1)
 
 
 async def test_filler_days_of_the_real_log_are_lost_days_of_the_last_material(
@@ -213,10 +205,11 @@ async def test_filler_days_of_the_real_log_are_lost_days_of_the_last_material(
         mocker.AsyncMock(return_value={B: midnight(-3)}),
     )
 
-    stat = await st.calculate_materials_stat({A, B})
+    stat_a = await st.calculate_material_stat(material_id=A)
+    stat_b = await st.calculate_material_stat(material_id=B)
 
-    assert (stat[A].total, stat[A].duration, stat[A].lost_time) == (12, 2, 3)
-    assert (stat[B].total, stat[B].duration, stat[B].lost_time) == (4, 1, 1)
+    assert stat_a == st.LogStatistics(total=12, lost_time=3, duration=2)
+    assert stat_b == st.LogStatistics(total=4, lost_time=1, duration=1)
 
 
 MAX_RECORD = db.MaxRecord(

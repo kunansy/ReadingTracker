@@ -76,10 +76,13 @@ class ReadingRemaining(CustomBaseModel):
     title: str
     material_type: enums.MaterialTypesEnum
     pages: int
-    # Negative when more pages are logged than the material has.
-    remaining_pages: int
     pages_read: NonNegativeInt
     read_days: NonNegativeInt
+
+    @property
+    def remaining_pages(self) -> int:
+        """Negative when more pages are logged than the material has."""
+        return self.pages - self.pages_read
 
 
 class ReadingProgress(CustomBaseModel):
@@ -109,10 +112,7 @@ class MaterialStatistics(CustomBaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def percent_completed(self) -> float:
-        try:
-            return round(self.total / self.material.pages * 100, 2)
-        except ZeroDivisionError:
-            return 0.0
+        return pace.percent_read(pages_read=self.total, pages=self.material.pages)
 
 
 class RepeatAnalytics(CustomBaseModel):
@@ -283,19 +283,13 @@ def _get_queue_stmt(
 
 
 def _get_reading_materials_stmt() -> sa.Select:
-    # A correlated subquery, not a join with the grouped log: the page is then read
-    # in the order of the materials index instead of being sorted.
     last_log_date = (
         sa.select(sa.func.max(models.ReadingLog.c.date))
         .where(models.ReadingLog.c.material_id == models.Materials.c.material_id)
         .scalar_subquery()
     )
-    last_read_at = sa.func.coalesce(
-        last_log_date,
-        sa.func.date(models.Materials.c.started_at),
-    )
     return (
-        sa.select(models.Materials, last_read_at.label("last_read_at"))
+        sa.select(models.Materials)
         .where(models.MATERIAL_IS_READING)
         .order_by(last_log_date.desc())
     )
@@ -326,16 +320,12 @@ def _to_material(row: Row) -> Material:
     return Material.model_validate(row, from_attributes=True)
 
 
-async def _parse_materials_response(*, stmt: sa.Select) -> list[Material]:
-    async with database.session() as ses:
-        return [_to_material(row) for row in (await ses.execute(stmt)).all()]
-
-
 async def get_reading_materials() -> list[Material]:
     logger.info("Getting reading materials")
 
-    reading_materials_stmt = _get_reading_materials_stmt()
-    reading_materials = await _parse_materials_response(stmt=reading_materials_stmt)
+    stmt = _get_reading_materials_stmt()
+    async with database.session() as ses:
+        reading_materials = [_to_material(row) for row in (await ses.execute(stmt)).all()]
 
     logger.info("%s reading materials found", len(reading_materials))
     return reading_materials
@@ -507,12 +497,12 @@ async def get_material_statistics(
             notes_db.get_notes_count(material_id=material_id),
         )
         log_stats_task = tg.create_task(
-            logs_statistics.calculate_materials_stat({material_id}),
+            logs_statistics.calculate_material_stat(material_id=material_id),
         )
 
     notes_count = notes_count_task.result()
     type_mean = means_task.result().get(material.material_type)
-    log_stat = log_stats_task.result().get(material_id)
+    log_stat = log_stats_task.result()
     statistics = _get_material_statistics(
         material=material,
         notes_count=notes_count,
@@ -549,7 +539,7 @@ async def get_reading_page(
 
 
 async def list_reading_remaining() -> list[ReadingRemaining]:
-    """Pages left and read, and the days of reading of every material being read."""
+    """Pages read and the days of reading of every material being read."""
     pages_read = sa.func.coalesce(sa.func.sum(models.ReadingLog.c.count), 0)
     read_days = sa.func.count(models.ReadingLog.c.log_id).filter(
         models.ReadingLog.c.count != 0,
@@ -560,7 +550,6 @@ async def list_reading_remaining() -> list[ReadingRemaining]:
             models.Materials.c.title,
             models.Materials.c.material_type,
             models.Materials.c.pages,
-            (models.Materials.c.pages - pages_read).label("remaining_pages"),
             pages_read.label("pages_read"),
             read_days.label("read_days"),
         )
@@ -581,13 +570,7 @@ async def list_reading_remaining() -> list[ReadingRemaining]:
         ]
 
 
-def _percent_completed(material: ReadingRemaining) -> float:
-    if material.pages == 0:
-        return 0.0
-    return round(material.pages_read / material.pages * 100, 2)
-
-
-def _to_progress(
+def to_progress(
     material: ReadingRemaining,
     *,
     means: enums.MEANS,
@@ -597,7 +580,10 @@ def _to_progress(
         read_days=material.read_days,
         type_mean=means.get(material.material_type),
     )
-    percent_completed = _percent_completed(material)
+    percent_completed = pace.percent_read(
+        pages_read=material.pages_read,
+        pages=material.pages,
+    )
     remaining_pages = max(0, material.remaining_pages)
     remaining_days = pace.days_to_read(remaining_pages, per_day)
 
@@ -615,7 +601,7 @@ async def list_reading_progress() -> list[ReadingProgress]:
         means_task = tg.create_task(get_means())
 
     means = means_task.result()
-    return [_to_progress(material, means=means) for material in materials_task.result()]
+    return [to_progress(material, means=means) for material in materials_task.result()]
 
 
 async def get_material_tags() -> list[str]:
@@ -913,7 +899,7 @@ async def get_queue_page(
                 _filter_title(scope, title_query, title_match),
                 key=pagination.cursor(models.Materials.c.sort_key),
                 request=request,
-                to_item=lambda row: Material.model_validate(row, from_attributes=True),
+                to_item=_to_material,
                 token_extras=_title_match_token(title_match),
             ),
         )

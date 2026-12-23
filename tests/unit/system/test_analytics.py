@@ -289,7 +289,6 @@ class TestFindClosestMaterial:
             title="Title",
             material_type=material_type,
             pages=amount + pages_read,
-            remaining_pages=amount,
             pages_read=pages_read,
             read_days=read_days,
         )
@@ -555,7 +554,6 @@ class TestGetOverview:
                 title="Far",
                 material_type=MaterialTypesEnum.book,
                 pages=90,
-                remaining_pages=90,
                 pages_read=0,
                 read_days=0,
             ),
@@ -564,7 +562,6 @@ class TestGetOverview:
                 title="Near",
                 material_type=MaterialTypesEnum.course,
                 pages=2,
-                remaining_pages=2,
                 pages_read=0,
                 read_days=0,
             ),

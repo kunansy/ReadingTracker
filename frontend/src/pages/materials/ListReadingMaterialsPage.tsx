@@ -211,9 +211,6 @@ export function ListReadingMaterialsPage() {
         onDateChange={setDateStr}
         error={completeMut.error}
         isPending={completeMut.isPending}
-        onCancel={() => {
-          dialogRef.current?.close();
-        }}
         onClose={() => {
           setCompleteId(null);
         }}

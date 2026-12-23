@@ -13,10 +13,7 @@ from pydantic import NonNegativeInt, PositiveInt, computed_field, model_validato
 
 from tracker.common import database
 from tracker.common.schemas import CustomBaseModel
-from tracker.materials import (
-    db as materials_db,
-    pace,
-)
+from tracker.materials import db as materials_db
 from tracker.models import enums
 from tracker.reading_log import db as logs_db
 from tracker.system import db
@@ -360,19 +357,6 @@ def sum_week(by_day: Mapping[dt.date, int], *, last_day: dt.date) -> int:
     return sum(by_day.get(last_day - ONE_DAY * shift, 0) for shift in range(WEEK_DAYS))
 
 
-def _days_left(
-    material: materials_db.ReadingRemaining,
-    *,
-    means: enums.MEANS,
-) -> int | None:
-    per_day = pace.daily_pace(
-        pages_read=material.pages_read,
-        read_days=material.read_days,
-        type_mean=means.get(material.material_type),
-    )
-    return pace.days_to_read(material.remaining_pages, per_day)
-
-
 def find_closest_material(
     materials: Collection[materials_db.ReadingRemaining],
     *,
@@ -384,7 +368,7 @@ def find_closest_material(
     A material whose pace is zero is skipped: nobody knows when it ends.
     """
     days_left = [
-        (_days_left(material, means=means), material)
+        (materials_db.to_progress(material, means=means).remaining_days, material)
         for material in materials
         if material.remaining_pages > 0
     ]

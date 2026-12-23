@@ -17,18 +17,16 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> h.Clock:
     return h.freeze_clock(monkeypatch)
 
 
-def book_log_statistics(history: h.ReadingHistory) -> statistics.LogStatistics:
+def book_log_statistics() -> statistics.LogStatistics:
     return statistics.LogStatistics(
-        material_id=history.book,
         total=102,
         lost_time=0,
         duration=3,
     )
 
 
-def article_log_statistics(history: h.ReadingHistory) -> statistics.LogStatistics:
+def article_log_statistics() -> statistics.LogStatistics:
     return statistics.LogStatistics(
-        material_id=history.article,
         total=15,
         # day(8) and the six days after the last log
         lost_time=7,
@@ -37,7 +35,7 @@ def article_log_statistics(history: h.ReadingHistory) -> statistics.LogStatistic
 
 
 async def test_statistics_parts_are_empty_on_an_empty_database():
-    assert await statistics.calculate_materials_stat({h.MISSING_ID}) == {}
+    assert await statistics.calculate_material_stat(material_id=h.MISSING_ID) is None
     assert await logs_db.contains(material_id=h.MISSING_ID) is False
     assert await logs_db.get_max_record() is None
     assert await logs_db.get_log_totals() is None
@@ -49,55 +47,33 @@ async def test_tracker_statistics_on_an_empty_database():
     assert await statistics.get_tracker_statistics() is None
 
 
-# calculate_materials_stat
+# calculate_material_stat
 
 
-async def test_materials_stat_of_every_material(clock):
+async def test_material_stat_is_of_the_requested_material(clock):
     history = await h.reading_history(clock)
 
-    stat = await statistics.calculate_materials_stat({history.book, history.article})
+    book = await statistics.calculate_material_stat(material_id=history.book)
+    article = await statistics.calculate_material_stat(material_id=history.article)
 
-    assert stat == {
-        history.book: book_log_statistics(history),
-        history.article: article_log_statistics(history),
-    }
-
-
-async def test_materials_stat_only_of_the_requested_materials(clock):
-    history = await h.reading_history(clock)
-
-    stat = await statistics.calculate_materials_stat({history.book, h.MISSING_ID})
-
-    assert stat == {history.book: book_log_statistics(history)}
+    assert book == book_log_statistics()
+    assert article == article_log_statistics()
 
 
-async def test_materials_stat_is_empty_for_no_materials(clock):
-    await h.reading_history(clock)
-
-    assert await statistics.calculate_materials_stat(set()) == {}
-
-
-async def test_materials_stat_skips_a_material_without_logs(clock):
+async def test_material_stat_of_a_material_without_logs_is_none(clock):
     await h.reading_history(clock)
     unread = await h.reading(clock, started=helpers.day(-3))
 
-    assert await statistics.calculate_materials_stat({unread}) == {}
+    assert await statistics.calculate_material_stat(material_id=unread) is None
 
 
-async def test_materials_stat_of_a_single_log_today(clock):
+async def test_material_stat_of_a_single_log_today(clock):
     material_id = await h.reading(clock, started=helpers.day(0))
     await logs_db.insert_log_record(material_id=material_id, count=9, date=helpers.day(0))
 
-    stat = await statistics.calculate_materials_stat({material_id})
+    stat = await statistics.calculate_material_stat(material_id=material_id)
 
-    assert stat == {
-        material_id: statistics.LogStatistics(
-            material_id=material_id,
-            total=9,
-            lost_time=0,
-            duration=1,
-        ),
-    }
+    assert stat == statistics.LogStatistics(total=9, lost_time=0, duration=1)
 
 
 # get_log_totals, get_type_totals

@@ -69,3 +69,11 @@ def test_daily_pace_is_of_the_material_else_of_its_type(
         pace.daily_pace(pages_read=pages_read, read_days=read_days, type_mean=type_mean)
         == expected
     )
+
+
+@pytest.mark.parametrize(
+    ("pages_read", "pages", "expected"),
+    [(0, 100, 0.0), (1, 3, 33.33), (2, 3, 66.67), (3, 3, 100.0), (4, 3, 133.33), (5, 0, 0.0)],
+)
+def test_percent_read_is_rounded_and_zero_without_pages(pages_read, pages, expected):
+    assert pace.percent_read(pages_read=pages_read, pages=pages) == expected

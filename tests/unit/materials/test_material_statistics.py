@@ -15,9 +15,8 @@ from tracker.notes import db as notes_db
 from tracker.reading_log import db as logs_db, statistics
 
 
-def _log_stat(material_id=None, **overrides) -> statistics.LogStatistics:
+def _log_stat(**overrides) -> statistics.LogStatistics:
     fields = {
-        "material_id": material_id or uid(1),
         "total": 40,
         "lost_time": 1,
         "duration": 2,
@@ -272,10 +271,10 @@ def statistics_sources(mocker):
             "get_notes_count",
             mocker.AsyncMock(return_value=3),
         ),
-        materials_stat=mocker.patch.object(
+        material_stat=mocker.patch.object(
             statistics,
-            "calculate_materials_stat",
-            mocker.AsyncMock(return_value={uid(1): _log_stat(uid(1))}),
+            "calculate_material_stat",
+            mocker.AsyncMock(return_value=_log_stat()),
         ),
     )
 
@@ -296,7 +295,7 @@ async def test_material_statistics_combine_log_notes_and_means(
     assert stat.material == book
     assert (stat.total, stat.mean, stat.notes_count) == (40, 20, 3)
     assert (stat.remaining_pages, stat.remaining_days) == (60, 3)
-    statistics_sources.materials_stat.assert_awaited_once_with({uid(1)})
+    statistics_sources.material_stat.assert_awaited_once_with(material_id=uid(1))
     statistics_sources.get_means.assert_awaited_once_with()
     statistics_sources.notes_count.assert_awaited_once_with(material_id=uid(1))
     stored.assert_awaited_once_with(material_id=uid(1))
@@ -312,6 +311,8 @@ async def test_material_statistics_assume_a_page_a_day_without_a_type_mean(
         started_at=midnight(0),
     )
 
+    statistics_sources.material_stat.return_value = None
+
     stat = await db.get_material_statistics(material_id=uid(2), today=TODAY)
 
     assert (stat.total, stat.mean) == (0, 1)
@@ -326,10 +327,25 @@ async def test_material_statistics_use_the_type_mean_without_a_log(
         material_id=uid(5), pages=100, started_at=midnight(0)
     )
 
+    statistics_sources.material_stat.return_value = None
+
     stat = await db.get_material_statistics(material_id=uid(5), today=TODAY)
 
     assert stat.mean == 20
     assert stat.remaining_days == 5
+
+
+async def test_expected_completion_is_counted_from_the_given_day(
+    frozen_now, statistics_sources, stored
+):
+    stored.return_value = make_material(
+        material_id=uid(1), pages=100, started_at=midnight(-3)
+    )
+
+    stat = await db.get_material_statistics(material_id=uid(1), today=day(30))
+
+    # 60 pages left at 20 a day
+    assert stat.would_be_completed == day(32)
 
 
 async def test_get_means_are_the_daily_means_of_the_reading_log(mocker):
@@ -355,7 +371,7 @@ async def test_statistics_of_a_queued_material_are_not_found(statistics_sources,
     with pytest.raises(database.NotFoundException, match=r"Material id=.* is not started"):
         await db.get_material_statistics(material_id=uid(9), today=TODAY)
 
-    statistics_sources.materials_stat.assert_not_awaited()
+    statistics_sources.material_stat.assert_not_awaited()
     statistics_sources.notes_count.assert_not_awaited()
 
 
@@ -365,7 +381,7 @@ async def test_statistics_of_a_missing_material_are_not_found(statistics_sources
     with pytest.raises(database.NotFoundException, match="Material not found"):
         await db.get_material_statistics(material_id=uid(9), today=TODAY)
 
-    statistics_sources.materials_stat.assert_not_awaited()
+    statistics_sources.material_stat.assert_not_awaited()
     statistics_sources.notes_count.assert_not_awaited()
 
 
@@ -395,7 +411,7 @@ async def test_completed_page_binds_filters_and_reads_no_statistics(
     )
 
     assert page == db.MaterialsPage(items=[material], next_token="next", total_count=7)
-    statistics_sources.materials_stat.assert_not_awaited()
+    statistics_sources.material_stat.assert_not_awaited()
     statistics_sources.get_means.assert_not_awaited()
     statistics_sources.notes_count.assert_not_awaited()
     stmt = fetch_page.await_args.args[0]
@@ -481,7 +497,7 @@ async def test_reading_page_is_read_from_the_materials_only(statistics_sources, 
     page = await db.get_reading_page(params=pagination.PageParams())
 
     assert page is fetch_page.return_value
-    statistics_sources.materials_stat.assert_not_awaited()
+    statistics_sources.material_stat.assert_not_awaited()
     statistics_sources.get_means.assert_not_awaited()
     stmt = fetch_page.await_args.args[0]
     kwargs = fetch_page.await_args.kwargs

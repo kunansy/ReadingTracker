@@ -192,13 +192,6 @@ class Page[T]:
     next_token: str | None
     total_count: int
 
-    def with_items[U](self, items: list[U]) -> Page[U]:
-        return Page(
-            items=items,
-            next_token=self.next_token,
-            total_count=self.total_count,
-        )
-
 
 class PageResponse(CustomBaseModel):
     next_token: str | None
@@ -373,24 +366,6 @@ async def count(ses: AsyncSession, stmt: sa.Select) -> int:
     return await ses.scalar(count_stmt) or 0
 
 
-async def fetch_rows[T](
-    stmt: sa.Select,
-    *,
-    key: sa.ColumnElement[str] | Keyset,
-    request: PageRequest,
-    to_item: Callable[[Row], T],
-) -> tuple[list[T], str | None, int]:
-    """Items of the page, the cursor of the next page and the total count."""
-    page_stmt = paginate(stmt, key=key, request=request)
-
-    async with database.session() as ses:
-        rows = (await ses.execute(page_stmt)).all()
-        total_count = await count(ses, stmt)
-
-    page_rows, next_cursor = split_page(rows, request.page_size)
-    return [to_item(row) for row in page_rows], next_cursor, total_count
-
-
 async def fetch_page[T](
     stmt: sa.Select,
     *,
@@ -400,12 +375,14 @@ async def fetch_page[T](
     token_extras: TokenMap | None = None,
 ) -> Page[T]:
     """`token_extras` go into the next token next to the cursor."""
-    items, next_cursor, total_count = await fetch_rows(
-        stmt,
-        key=key,
-        request=request,
-        to_item=to_item,
-    )
+    page_stmt = paginate(stmt, key=key, request=request)
+
+    async with database.session() as ses:
+        rows = (await ses.execute(page_stmt)).all()
+        total_count = await count(ses, stmt)
+
+    page_rows, next_cursor = split_page(rows, request.page_size)
+    items = [to_item(row) for row in page_rows]
     return Page(
         items=items,
         next_token=request.next_token(next_cursor, **(token_extras or {})),

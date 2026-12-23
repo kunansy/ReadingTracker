@@ -215,9 +215,6 @@ export function ListMaterialsQueuePage() {
           onDateChange={setDateStr}
           error={startMut.error}
           isPending={startMut.isPending}
-          onCancel={() => {
-            dialogRef.current?.close();
-          }}
           onClose={() => {
             setStartId(null);
           }}
