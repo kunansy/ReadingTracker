@@ -93,3 +93,48 @@ for (const route of APP_ROUTES) {
     }
   });
 }
+
+const MATERIAL_LISTS = [
+  "/materials/queue",
+  "/materials/reading",
+  "/materials/completed",
+  "/materials/repeat",
+];
+
+interface ActionGap {
+  gap: number;
+  padding: number;
+}
+
+/** The space under the last button of every card that has one, next to the card's own padding. */
+function findActionGaps(page: Page): Promise<ActionGap[]> {
+  return page.evaluate(() => {
+    const gaps: ActionGap[] = [];
+    for (const card of document.querySelectorAll<HTMLElement>("main .material, main div.repeat")) {
+      const action = Array.from(card.querySelectorAll<HTMLElement>(".submit-button")).at(-1);
+      if (!action) {
+        continue;
+      }
+      const style = getComputedStyle(card);
+      const inner = card.getBoundingClientRect().bottom - parseFloat(style.borderBottomWidth);
+      gaps.push({
+        gap: inner - action.getBoundingClientRect().bottom,
+        padding: parseFloat(style.paddingBottom),
+      });
+    }
+    return gaps;
+  });
+}
+
+for (const path of MATERIAL_LISTS) {
+  test(`${path} leaves only the card padding under the action`, async ({ page }) => {
+    await openRoute(page, path);
+
+    const gaps = await findActionGaps(page);
+
+    expect(gaps.length).toBeGreaterThan(0);
+    for (const { gap, padding } of gaps) {
+      expect.soft(gap, "space under the action, px").toBeLessThanOrEqual(padding + 1);
+    }
+  });
+}

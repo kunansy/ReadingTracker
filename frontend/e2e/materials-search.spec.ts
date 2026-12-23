@@ -54,15 +54,15 @@ test.describe("materials search", () => {
         : route.fallback(),
     );
     await page.goto("/materials/queue");
-    await expect(page.getByText(/Expected completion/).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Forecast" }).first()).toBeVisible();
 
     const query = await searched(page, QUEUE_PATH, "title_query", () =>
       page.getByLabel("Title").fill("sicp"),
     );
 
     expect(query.get("title_query")).toBe("sicp");
-    await expect(page.getByText("Title: «SICP»")).toBeVisible();
-    await expect(page.getByText("Expected completion: 2026-01-18")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "SICP" })).toBeVisible();
+    await expect(page.getByText("2026-01-18")).toBeVisible();
 
     await page.getByRole("button", { name: "Search" }).click();
     await expect(page).toHaveURL(/\/materials\/queue\?title_query=sicp$/);

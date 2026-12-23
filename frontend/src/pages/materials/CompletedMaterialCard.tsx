@@ -17,6 +17,10 @@ import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
 import { formatDate } from "../../utils/formatDate";
 import { MaterialAnalytics } from "./MaterialAnalytics";
+import { MaterialCardHeader } from "./card/MaterialCardHeader";
+import { MaterialFacts } from "./card/MaterialFacts";
+import { linkFacts } from "./card/MaterialLink";
+import { MaterialTags } from "./card/MaterialTags";
 
 interface CompletedMaterialCardProps {
   material: CompletedItem;
@@ -76,54 +80,50 @@ export function CompletedMaterialCard({
     [navigate, location.pathname, location.search],
   );
 
-  const il = itemsLabel(material.material_type);
+  let badge: string | undefined;
+  if (material.is_outlined) {
+    badge = "Outlined";
+  }
 
   return (
     <div
       id={material.material_id}
-      className="material hover motion-rise-in"
+      className="material material-card hover motion-rise-in"
       style={staggerStyle(staggerIndex)}
       {...triggers(() => materialMenuItems(material.material_id))}
     >
       <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
-      {position && (
-        <p className="little-text">
-          {position.index} / {position.total}
-        </p>
-      )}
-      <p>
-        Title: «<MatchedTitle text={material.title} match={match} />»
-      </p>
-      <p>
-        Author: <MatchedAuthors text={material.authors} match={match} />
-      </p>
-      <p>
-        {il}: {material.pages}
-      </p>
-      <p>Type: {material.material_type}</p>
-      {material.tags.length > 0 && <p>Tags: {material.tags.join(", ")}</p>}
-      {material.link && <p>Link: {material.link}</p>}
-      <p>Is outlined: {material.is_outlined ? "Yes" : "No"}</p>
-
-      <p>Started at: {formatDate(material.started_at, "UTC")}</p>
-      <p>Completed at: {formatDate(material.completed_at, "UTC")}</p>
-
-      <MaterialAnalytics materialId={material.material_id} isInitiallyOpen={isAnalyticsOpen} />
-
-      {!material.is_outlined && (
-        <form
-          className="outline"
-          title={`Mark the material id=${material.material_id} as outlined`}
-          onSubmit={(e) => {
-            e.preventDefault();
-            outlineMut.mutate(material.material_id);
-          }}
-        >
-          <button type="submit" className="submit-button" disabled={outlineMut.isPending}>
-            Outline
-          </button>
-        </form>
-      )}
+      <MaterialCardHeader
+        type={material.material_type}
+        title={<MatchedTitle text={material.title} match={match} />}
+        authors={<MatchedAuthors text={material.authors} match={match} />}
+        position={position}
+        badge={badge}
+      />
+      <MaterialFacts
+        facts={[
+          { label: itemsLabel(material.material_type), value: material.pages },
+          { label: "Started", value: formatDate(material.started_at, "UTC") },
+          { label: "Completed", value: formatDate(material.completed_at, "UTC") },
+          ...linkFacts(material.link),
+        ]}
+      />
+      <MaterialTags tags={material.tags} />
+      <MaterialAnalytics materialId={material.material_id} isInitiallyOpen={isAnalyticsOpen}>
+        {material.is_outlined ? null : (
+          <form
+            className="outline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              outlineMut.mutate(material.material_id);
+            }}
+          >
+            <button type="submit" className="submit-button" disabled={outlineMut.isPending}>
+              Outline
+            </button>
+          </form>
+        )}
+      </MaterialAnalytics>
       {outlineMut.error ? (
         <p className="error" role="alert">
           Outline failed: {outlineMut.error.message}

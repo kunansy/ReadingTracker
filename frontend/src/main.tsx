@@ -8,6 +8,7 @@ import "./styles/tokens.css";
 import "./styles/style.css";
 import "./styles/motion.css";
 import "./styles/motivation.css";
+import "./styles/materials/card.css";
 import "./styles/materials/reading.css";
 import "./styles/materials/analytics.css";
 import "./styles/materials/completed.css";

@@ -36,7 +36,7 @@ test.describe("colour contrast", () => {
         await mockApi(page);
         await page.goto(path);
         const card = page.locator(".material").first();
-        await card.locator("summary").click();
+        await card.getByRole("button", { name: "Analytics" }).click();
         await expect(card.getByText(/^\s*Total duration/)).toBeVisible();
 
         expect(await contrastFailures(page)).toEqual([]);
