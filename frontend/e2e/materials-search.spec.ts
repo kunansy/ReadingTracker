@@ -129,4 +129,63 @@ test.describe("materials search", () => {
     await expect(page).toHaveURL(/author=/);
     expect(new URL(page.url()).searchParams.get("author")).toBe("мутовин");
   });
+
+  test("the material type can be cleared like the other searches", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/materials/completed?material_type=book");
+    const materialType = page.getByRole("combobox", { name: "Material type" });
+    await expect(materialType).toHaveValue("book");
+    // The type gives the field its native clear button.
+    await expect(materialType).toHaveAttribute("type", "search");
+
+    const unfiltered = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === COMPLETED_PATH && !url.searchParams.has("material_type");
+    });
+    await materialType.fill("");
+    await unfiltered;
+
+    await expect(materialType).toHaveValue("");
+  });
+
+  test.describe("with a mouse", () => {
+    test.skip(({ hasTouch }) => hasTouch, "needs a mouse");
+
+    test.beforeEach(async ({ page }) => {
+      await mockApi(page);
+      await page.route("**/api/v1/materials/authors", (route) =>
+        route.fulfill({ json: { authors: ["Александр Мутовкин", "Илья Мутовин"] } }),
+      );
+      await page.goto("/materials/completed");
+    });
+
+    test("an author under the moving pointer is highlighted", async ({ page }) => {
+      await page.getByRole("combobox", { name: "Author" }).fill("мут");
+      const option = page.getByRole("option", { name: "Илья Мутовин" });
+
+      await option.hover();
+
+      await expect(option).toHaveAttribute("data-highlighted", "true");
+      await expect(page.locator('[data-highlighted="true"]')).toHaveCount(1);
+    });
+
+    test("a list opened under a resting pointer leaves Enter to the search", async ({ page }) => {
+      const author = page.getByRole("combobox", { name: "Author" });
+      await author.fill("мут");
+      const box = await page.getByRole("option", { name: "Илья Мутовин" }).boundingBox();
+      expect(box).not.toBeNull();
+      await author.press("Escape");
+      await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+
+      await author.pressSequentially("о");
+      const option = page.getByRole("option", { name: "Илья Мутовин" });
+      await expect(option).toBeVisible();
+      // The browser reports the element under the resting pointer only after a repaint.
+      await expect.poll(() => option.evaluate((element) => element.matches(":hover"))).toBe(true);
+      await author.press("Enter");
+
+      await expect(page).toHaveURL(/author=/);
+      expect(new URL(page.url()).searchParams.get("author")).toBe("муто");
+    });
+  });
 });
