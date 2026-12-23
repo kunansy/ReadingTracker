@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
+import { factValues } from "../../test/facts";
 import { ListMaterialsQueuePage } from "./ListMaterialsQueuePage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -286,9 +287,10 @@ describe("ListMaterialsQueuePage search", () => {
       stubFetch(204, { ...QUEUE_PAGE, total_count: 1, items: [queueItem(FIRST_ID, "First")] });
       renderPage(search);
 
-      expect(await screen.findByText(/Expected mean: 10 pages per day/)).toBeTruthy();
-      expect(screen.getByText(/Expected duration: 11 days/)).toBeTruthy();
-      expect(screen.getByText(/Expected completion: 2026-02-11/)).toBeTruthy();
+      await screen.findByRole("heading", { name: "Forecast" });
+      expect(factValues("Mean")).toEqual(["10 pages per day"]);
+      expect(factValues("Duration")).toEqual(["11 days"]);
+      expect(factValues("Completion")).toEqual(["2026-02-11"]);
     },
   );
 
@@ -302,9 +304,10 @@ describe("ListMaterialsQueuePage search", () => {
     stubFetch(204, { ...QUEUE_PAGE, total_count: 1, items: [item] });
     renderPage("");
 
-    expect(await screen.findByText(/Expected mean: n\/a/)).toBeTruthy();
-    expect(screen.getByText(/Expected duration: n\/a/)).toBeTruthy();
-    expect(screen.getByText(/Expected completion: n\/a/)).toBeTruthy();
+    await screen.findByRole("heading", { name: "Forecast" });
+    expect(factValues("Mean")).toEqual(["n/a"]);
+    expect(factValues("Duration")).toEqual(["n/a"]);
+    expect(factValues("Completion")).toEqual(["n/a"]);
   });
 
   const marked = () => [...document.querySelectorAll("mark")].map((mark) => mark.textContent);

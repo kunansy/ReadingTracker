@@ -19,6 +19,10 @@ import { useCelebration } from "../../motivation/useCelebration";
 import { completeAction } from "../../motivation/describeEffect";
 import { MaterialAnalytics } from "./MaterialAnalytics";
 import { ReadingProgress } from "./ReadingProgress";
+import { MaterialCardHeader } from "./card/MaterialCardHeader";
+import { MaterialFacts } from "./card/MaterialFacts";
+import { linkFacts } from "./card/MaterialLink";
+import { MaterialTags } from "./card/MaterialTags";
 
 interface CompleteRequest {
   materialId: string;
@@ -155,53 +159,48 @@ export function ListReadingMaterialsPage() {
           Could not load the progress: {errorMessage(progressQ.error)}
         </p>
       ) : null}
-      {items.map((material, idx) => {
-        const il = itemsLabel(material.material_type);
-        const ill = itemsLabelLower(material.material_type);
-        return (
-          <div
-            key={material.material_id}
-            className="material hover reading motion-rise-in"
-            style={staggerStyle(idx)}
-            id={material.material_id}
-            {...triggers(() => materialMenuItems(material.material_id))}
-          >
-            <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
-            <p> Title: «{material.title}» </p>
-            {progressQ.error && !progressQ.data ? null : (
-              <ReadingProgress
-                title={material.title}
-                unit={ill}
-                progress={progressQ.data?.get(material.material_id)}
-              />
-            )}
-            <p> Author: {material.authors} </p>
-            <p>
-              {" "}
-              {il}: {material.pages}{" "}
-            </p>
-            <p> Type: {material.material_type} </p>
-            {material.tags.length > 0 ? <p> Tags: {material.tags.join(", ")} </p> : null}
-            {material.link ? <p> Link: {material.link} </p> : null}
-            <p> Started at: {formatDate(material.started_at, "UTC")} </p>
-            <MaterialAnalytics materialId={material.material_id} />
-            <div
-              className="complete form"
-              title={`Complete the material id=${material.material_id}`}
+      {items.map((material, idx) => (
+        <div
+          key={material.material_id}
+          className="material material-card hover reading motion-rise-in"
+          style={staggerStyle(idx)}
+          id={material.material_id}
+          {...triggers(() => materialMenuItems(material.material_id))}
+        >
+          <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
+          <MaterialCardHeader
+            type={material.material_type}
+            title={material.title}
+            authors={material.authors}
+          />
+          {progressQ.error && !progressQ.data ? null : (
+            <ReadingProgress
+              title={material.title}
+              unit={itemsLabelLower(material.material_type)}
+              progress={progressQ.data?.get(material.material_id)}
+            />
+          )}
+          <MaterialFacts
+            facts={[
+              { label: itemsLabel(material.material_type), value: material.pages },
+              { label: "Started", value: formatDate(material.started_at, "UTC") },
+              ...linkFacts(material.link),
+            ]}
+          />
+          <MaterialTags tags={material.tags} />
+          <MaterialAnalytics materialId={material.material_id}>
+            <button
+              type="button"
+              className="submit-button complete-material-open"
+              onClick={() => {
+                openComplete(material.material_id);
+              }}
             >
-              <button
-                type="button"
-                className="submit-button complete-material-open"
-                onClick={() => {
-                  openComplete(material.material_id);
-                }}
-              >
-                Complete
-              </button>
-            </div>
-          </div>
-        );
-      })}
+              Complete
+            </button>
+          </MaterialAnalytics>
+        </div>
+      ))}
       <PageNav
         pagination={pagination}
         nextToken={q.data?.next_token}

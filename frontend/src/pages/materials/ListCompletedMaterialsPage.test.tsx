@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
+import { factValues } from "../../test/facts";
 import { ListCompletedMaterialsPage } from "./ListCompletedMaterialsPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -138,11 +139,7 @@ function analyticsRequests(fetchMock: ReturnType<typeof stubFetch>): number {
 }
 
 async function openAnalytics(): Promise<void> {
-  const details = (await screen.findByText("Analytics")).closest("details");
-  if (!details) {
-    throw new Error("no analytics strip");
-  }
-  details.open = true;
+  fireEvent.click(await screen.findByRole("button", { name: "Analytics" }));
 }
 
 describe("ListCompletedMaterialsPage analytics", () => {
@@ -150,9 +147,10 @@ describe("ListCompletedMaterialsPage analytics", () => {
     const fetchMock = stubFetch(undefined, FOUND);
     renderPage();
 
-    expect(await screen.findByText("Started at: 2026-01-02")).toBeTruthy();
-    expect(screen.getByText("Completed at: 2026-01-12")).toBeTruthy();
-    expect(screen.getByText("Is outlined: No")).toBeTruthy();
+    await screen.findByText("Started");
+    expect(factValues("Started")).toEqual(["2026-01-02"]);
+    expect(factValues("Completed")).toEqual(["2026-01-12"]);
+    expect(screen.queryByText("Outlined")).toBeNull();
     expect(screen.getByRole("button", { name: "Outline" })).toBeTruthy();
     expect(analyticsRequests(fetchMock)).toBe(0);
   });
@@ -164,8 +162,8 @@ describe("ListCompletedMaterialsPage analytics", () => {
     await openAnalytics();
 
     expect(await screen.findByText(NUDGE)).toBeTruthy();
-    expect(screen.getByText("Was being reading: 10 days")).toBeTruthy();
-    expect(screen.queryByText(/Remaining/)).toBeNull();
+    expect(factValues("Was being read")).toEqual(["10 days"]);
+    expect(screen.queryByText("Remains")).toBeNull();
     expect(screen.queryByText(/Would be completed/)).toBeNull();
     expect(analyticsRequests(fetchMock)).toBe(1);
   });
@@ -177,7 +175,8 @@ describe("ListCompletedMaterialsPage analytics", () => {
 
     await openAnalytics();
 
-    expect(await screen.findByText("Was being reading: 10 days")).toBeTruthy();
+    await screen.findByText("Was being read");
+    expect(factValues("Was being read")).toEqual(["10 days"]);
     expect(screen.queryByText(NUDGE)).toBeNull();
     expect(screen.queryByRole("button", { name: "Outline" })).toBeNull();
   });
@@ -191,7 +190,7 @@ describe("ListCompletedMaterialsPage analytics", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Could not load the analytics: The lookup is down",
     );
-    expect(screen.getByText("Completed at: 2026-01-12")).toBeTruthy();
+    expect(factValues("Completed")).toEqual(["2026-01-12"]);
   });
 });
 

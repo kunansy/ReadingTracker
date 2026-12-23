@@ -16,6 +16,9 @@ import { materialKeys } from "../../materials/queries";
 import { formatDate } from "../../utils/formatDate";
 import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
+import { MaterialCardFooter } from "./card/MaterialCardFooter";
+import { MaterialCardHeader } from "./card/MaterialCardHeader";
+import { MaterialFacts } from "./card/MaterialFacts";
 import { repeatHeadline } from "../../motivation/pageHints";
 import { useOverview } from "../../system/queries";
 
@@ -139,16 +142,25 @@ export function ListRepeatMaterialsPage() {
         />
       ) : (
         rows.map((repeat, idx) => {
-          const il = itemsLabel(repeat.material_type);
-          const isOutlined = repeat.is_outlined ? "Yes" : "No";
-          const lastRepeated = repeat.last_repeated_at ? formatDate(repeat.last_repeated_at) : "No";
           const notesPath = `/notes?material_id=${repeat.material_id}`;
+          let badge: string | undefined;
+          if (repeat.is_outlined) {
+            badge = "Outlined";
+          }
+          let completedAt = "";
+          if (repeat.completed_at) {
+            completedAt = formatDate(repeat.completed_at);
+          }
+          let lastRepeated = "No";
+          if (repeat.last_repeated_at) {
+            lastRepeated = formatDate(repeat.last_repeated_at);
+          }
           return (
             // The title link is the control; a click anywhere else on the card is a mouse shortcut for it.
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
             <div
               key={repeat.material_id}
-              className="repeat hover motion-rise-in"
+              className="repeat material-card hover motion-rise-in"
               style={staggerStyle(idx)}
               id={repeat.material_id}
               onClick={(e) => {
@@ -161,27 +173,31 @@ export function ListRepeatMaterialsPage() {
               {repeat.notes_count > 0 ? (
                 <ActionsButton getItems={() => repeatMenuItems(repeat)} />
               ) : null}
-              <p className="little-text">
-                {pagination.offset + idx + 1} / {q.data?.total_count ?? 0}
-              </p>
-              <p>
-                Title:{" "}
-                <Link className="plain-link" to={notesPath} title="See the notes">
-                  «{repeat.title}»
-                </Link>
-              </p>
-              <p>
-                {il}: {repeat.pages}
-              </p>
-              <p> Is outlined: {isOutlined} </p>
-              <hr title="Analytics" />
-              <p> Completed at: {repeat.completed_at ? formatDate(repeat.completed_at) : ""} </p>
-              <p> Notes count: {repeat.notes_count} notes </p>
-              <p> Cards count: {repeat.cards_count} cards </p>
-              <p> Repeats count: {repeat.repeats_count} repeats </p>
-              <p> Last repeated at: {lastRepeated} </p>
-              <p> Priority: {repeat.priority_months.toFixed(1)} </p>
-              <div className="repeat-btns">
+              <MaterialCardHeader
+                type={repeat.material_type}
+                title={
+                  <Link className="plain-link" to={notesPath} title="See the notes">
+                    {repeat.title}
+                  </Link>
+                }
+                position={{
+                  index: pagination.offset + idx + 1,
+                  total: q.data?.total_count ?? 0,
+                }}
+                badge={badge}
+              />
+              <MaterialFacts
+                facts={[
+                  { label: itemsLabel(repeat.material_type), value: repeat.pages },
+                  { label: "Completed", value: completedAt },
+                  { label: "Notes", value: repeat.notes_count },
+                  { label: "Cards", value: repeat.cards_count },
+                  { label: "Repeats", value: repeat.repeats_count },
+                  { label: "Last repeated", value: lastRepeated },
+                  { label: "Priority", value: repeat.priority_months.toFixed(1) },
+                ]}
+              />
+              <MaterialCardFooter>
                 <form
                   className="repeat"
                   title="Repeat the material"
@@ -194,7 +210,7 @@ export function ListRepeatMaterialsPage() {
                     Repeat
                   </button>
                 </form>
-              </div>
+              </MaterialCardFooter>
               {repeatMut.error && repeatMut.variables === repeat.material_id ? (
                 <p className="error" role="alert">
                   Repeat failed: {repeatMut.error.message}

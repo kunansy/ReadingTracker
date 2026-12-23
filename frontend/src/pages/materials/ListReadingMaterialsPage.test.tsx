@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
 import { achievements, overview } from "../../motivation/testData";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
+import { factValues } from "../../test/facts";
 import { ListReadingMaterialsPage } from "./ListReadingMaterialsPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -131,12 +132,11 @@ function requestsTo(fetchMock: ReturnType<typeof stubFetch>, path: string): numb
 }
 
 function openAnalytics(materialId: string): void {
-  const details = document.getElementById(materialId)?.querySelector("details");
-  if (!details) {
-    throw new Error(`no analytics strip of ${materialId}`);
+  const toggle = document.getElementById(materialId)?.querySelector(".material-analytics__toggle");
+  if (!toggle) {
+    throw new Error(`no analytics toggle of ${materialId}`);
   }
-  details.open = true;
-  fireEvent(details, new Event("toggle"));
+  fireEvent.click(toggle);
 }
 
 async function completeBodies(fetchMock: ReturnType<typeof stubFetch>): Promise<unknown[]> {
@@ -212,8 +212,9 @@ describe("ListReadingMaterialsPage list", () => {
     stubFetch();
     renderPage();
 
-    expect(await screen.findByText("Started at: 2026-01-02")).toBeTruthy();
-    expect(screen.getByText("Started at: 2026-01-03")).toBeTruthy();
+    await screen.findAllByText("Started");
+
+    expect(factValues("Started")).toEqual(["2026-01-02", "2026-01-03"]);
   });
 });
 
@@ -280,8 +281,9 @@ describe("ListReadingMaterialsPage analytics", () => {
 
     openAnalytics(MATERIAL_ID);
 
-    expect(await screen.findByText("Would be completed: 2026-01-12")).toBeTruthy();
-    expect(screen.getByText("Lost time: 4 days")).toBeTruthy();
+    await screen.findByText("Would be completed");
+    expect(factValues("Would be completed")).toEqual(["2026-01-12"]);
+    expect(factValues("Lost time")).toEqual(["4 days"]);
     expect(requestsTo(fetchMock, analyticsPath(MATERIAL_ID))).toBe(1);
     expect(requestsTo(fetchMock, analyticsPath(OTHER_ID))).toBe(0);
   });
@@ -294,8 +296,9 @@ describe("ListReadingMaterialsPage analytics", () => {
 
     openAnalytics(MATERIAL_ID);
 
-    expect(await screen.findByText("Remaining days: n/a")).toBeTruthy();
-    expect(screen.getByText("Would be completed: n/a")).toBeTruthy();
+    await screen.findByText("Days left");
+    expect(factValues("Days left")).toEqual(["n/a"]);
+    expect(factValues("Would be completed")).toEqual(["n/a"]);
   });
 
   it("shows that the analytics are loading", async () => {
@@ -363,7 +366,9 @@ describe("ListReadingMaterialsPage complete dialog", () => {
 
       await openDialog();
       openAnalytics(MATERIAL_ID);
-      await screen.findByText(`Notes count: ${notesCount} notes`);
+      await waitFor(() => {
+        expect(factValues("Notes")).toEqual([String(notesCount)]);
+      });
       if (isOutlined) {
         fireEvent.click(screen.getByLabelText("With outline"));
       }

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListRepeatingQueueResponse, RepeatingQueueItem } from "../../api/schema";
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
 import { overview } from "../../motivation/testData";
+import { factValues } from "../../test/facts";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { ListRepeatMaterialsPage } from "./ListRepeatMaterialsPage";
@@ -65,43 +66,45 @@ describe("ListRepeatMaterialsPage", () => {
   it("shows what is known about a material to repeat", async () => {
     renderPage({ [QUEUE_PATH]: { body: queue() } });
 
-    expect(await screen.findByRole("link", { name: "«War and Peace»" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "War and Peace" })).toBeTruthy();
     expect(screen.getByText("1 / 1")).toBeTruthy();
-    expect(screen.getByText("Is outlined: Yes")).toBeTruthy();
-    expect(screen.getByText("Completed at: 2026-01-10")).toBeTruthy();
-    expect(screen.getByText("Last repeated at: 2026-03-05")).toBeTruthy();
-    expect(screen.getByText("Notes count: 12 notes")).toBeTruthy();
-    expect(screen.getByText("Priority: 1.5")).toBeTruthy();
+    expect(screen.getByText("Outlined")).toBeTruthy();
+    expect(factValues("Completed")).toEqual(["2026-01-10"]);
+    expect(factValues("Last repeated")).toEqual(["2026-03-05"]);
+    expect(factValues("Notes")).toEqual(["12"]);
+    expect(factValues("Priority")).toEqual(["1.5"]);
   });
 
   it("says a material was never repeated", async () => {
     renderPage({ [QUEUE_PATH]: { body: queue([item({ last_repeated_at: null })]) } });
 
-    expect(await screen.findByText("Last repeated at: No")).toBeTruthy();
+    await screen.findByText("Last repeated");
+
+    expect(factValues("Last repeated")).toEqual(["No"]);
   });
 
   it("links the title to the notes of the material", async () => {
     renderPage({ [QUEUE_PATH]: { body: queue() } });
 
-    const title = await screen.findByRole("link", { name: "«War and Peace»" });
+    const title = await screen.findByRole("link", { name: "War and Peace" });
 
     expect(title.getAttribute("href")).toBe(`/notes?material_id=${MATERIAL_ID}`);
   });
 
   it("opens the notes on a click on the card, but not on its button", async () => {
     renderPage({ [QUEUE_PATH]: { body: queue() }, [REPEAT]: { status: 204 } });
-    await screen.findByText("Is outlined: Yes");
+    await screen.findByText("Outlined");
 
     fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
     expect(screen.queryByText("Notes page")).toBeNull();
 
-    fireEvent.click(screen.getByText("Is outlined: Yes"));
+    fireEvent.click(screen.getByText("Outlined"));
     expect(await screen.findByText("Notes page")).toBeTruthy();
   });
 
   it("marks the material as repeated and reloads the queue", async () => {
     const fetchMock = renderPage({ [QUEUE_PATH]: { body: queue() }, [REPEAT]: { status: 204 } });
-    await screen.findByText("Is outlined: Yes");
+    await screen.findByText("Outlined");
 
     fireEvent.submit(screen.getByTitle("Repeat the material"));
 
@@ -113,7 +116,7 @@ describe("ListRepeatMaterialsPage", () => {
 
   it("reports the repeat and stores what it has earned", async () => {
     const fetchMock = renderPage({ [QUEUE_PATH]: { body: queue() }, [REPEAT]: { status: 204 } });
-    await screen.findByText("Is outlined: Yes");
+    await screen.findByText("Outlined");
 
     fireEvent.submit(screen.getByTitle("Repeat the material"));
 
@@ -173,7 +176,7 @@ describe("ListRepeatMaterialsPage", () => {
       [QUEUE_PATH]: { body: queue() },
       [REPEAT]: { status: 409, body: { detail: "Already repeated today" } },
     });
-    await screen.findByText("Is outlined: Yes");
+    await screen.findByText("Outlined");
 
     fireEvent.submit(screen.getByTitle("Repeat the material"));
 
@@ -187,7 +190,7 @@ describe("ListRepeatMaterialsPage", () => {
       { [QUEUE_PATH]: { body: queue() } },
       "/materials/repeat?only_outlined=on",
     );
-    await screen.findByText("Is outlined: Yes");
+    await screen.findByText("Outlined");
 
     expect(requestsTo(fetchMock, QUEUE_PATH)[0]?.searchParams.get("only_outlined")).toBe("true");
     expect(screen.getByLabelText<HTMLInputElement>("Only outlined").checked).toBe(true);
@@ -195,7 +198,7 @@ describe("ListRepeatMaterialsPage", () => {
 
   it("applies the filter from the form", async () => {
     const fetchMock = renderPage({ [QUEUE_PATH]: { body: queue() } });
-    await screen.findByText("Is outlined: Yes");
+    await screen.findByText("Outlined");
 
     fireEvent.click(screen.getByLabelText("Only outlined"));
     fireEvent.click(screen.getByRole("button", { name: "Search" }));

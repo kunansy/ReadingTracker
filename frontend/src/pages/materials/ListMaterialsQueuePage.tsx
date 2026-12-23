@@ -26,6 +26,36 @@ import {
 } from "../../materials/search";
 import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
+import type { QueueItem } from "../../api/schema";
+import { MaterialCardFooter } from "./card/MaterialCardFooter";
+import { MaterialCardHeader } from "./card/MaterialCardHeader";
+import { MaterialFacts, type MaterialFact } from "./card/MaterialFacts";
+import { linkFacts } from "./card/MaterialLink";
+import { MaterialTags } from "./card/MaterialTags";
+
+type Forecast = Pick<
+  QueueItem,
+  "material_type" | "expected_mean" | "expected_duration" | "expected_completion_date"
+>;
+
+const UNKNOWN = "n/a";
+
+function forecastFacts(material: Forecast): MaterialFact[] {
+  const unit = itemsLabelLower(material.material_type);
+  let mean = UNKNOWN;
+  if (material.expected_mean != null) {
+    mean = `${Math.ceil(material.expected_mean)} ${unit} per day`;
+  }
+  let duration = UNKNOWN;
+  if (material.expected_duration != null) {
+    duration = `${material.expected_duration} days`;
+  }
+  return [
+    { label: "Mean", value: mean },
+    { label: "Duration", value: duration },
+    { label: "Completion", value: material.expected_completion_date ?? UNKNOWN },
+  ];
+}
 
 export function ListMaterialsQueuePage() {
   const [startId, setStartId] = useState<string | null>(null);
@@ -155,67 +185,42 @@ export function ListMaterialsQueuePage() {
       <>
         <SimilarTitlesNotice match={match} />
         <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
-        {data.items.map((material, i) => {
-          const il = itemsLabel(material.material_type);
-          const ill = itemsLabelLower(material.material_type);
-          return (
-            <div
-              key={material.material_id}
-              className="material hover queue-item motion-rise-in"
-              style={staggerStyle(i)}
-              id={material.material_id}
-              {...triggers(() => materialMenuItems(material.material_id))}
-            >
-              <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
-              <p className="little-text">
-                {" "}
-                {pagination.offset + i + 1} / {data.total_count}
-              </p>
-              <p>
-                {" "}
-                Title: «<MatchedTitle text={material.title} match={match} />»{" "}
-              </p>
-              <p>
-                {" "}
-                Author: <MatchedAuthors text={material.authors} match={match} />{" "}
-              </p>
-              <p>
-                {" "}
-                {il}: {material.pages}{" "}
-              </p>
-              <p> Type: {material.material_type} </p>
-              {material.tags.length > 0 ? <p> Tags: {material.tags.join(", ")} </p> : null}
-              {material.link ? <p> Link: {material.link} </p> : null}
-              <hr />
-              <p>
-                {" "}
-                Expected mean:{" "}
-                {material.expected_mean == null
-                  ? "n/a"
-                  : `${Math.ceil(material.expected_mean)} ${ill} per day`}{" "}
-              </p>
-              <p>
-                {" "}
-                Expected duration:{" "}
-                {material.expected_duration == null
-                  ? "n/a"
-                  : `${material.expected_duration} days`}{" "}
-              </p>
-              <p> Expected completion: {material.expected_completion_date ?? "n/a"} </p>
-              <div className="form start" title={`Start the material id=${material.material_id}`}>
-                <button
-                  type="button"
-                  className="submit-button"
-                  onClick={() => {
-                    openStart(material.material_id);
-                  }}
-                >
-                  Start
-                </button>
-              </div>
-            </div>
-          );
-        })}
+        {data.items.map((material, i) => (
+          <div
+            key={material.material_id}
+            className="material material-card hover queue-item motion-rise-in"
+            style={staggerStyle(i)}
+            id={material.material_id}
+            {...triggers(() => materialMenuItems(material.material_id))}
+          >
+            <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
+            <MaterialCardHeader
+              type={material.material_type}
+              title={<MatchedTitle text={material.title} match={match} />}
+              authors={<MatchedAuthors text={material.authors} match={match} />}
+              position={{ index: pagination.offset + i + 1, total: data.total_count }}
+            />
+            <MaterialFacts
+              facts={[
+                { label: itemsLabel(material.material_type), value: material.pages },
+                ...linkFacts(material.link),
+              ]}
+            />
+            <MaterialTags tags={material.tags} />
+            <MaterialFacts title="Forecast" facts={forecastFacts(material)} />
+            <MaterialCardFooter>
+              <button
+                type="button"
+                className="submit-button"
+                onClick={() => {
+                  openStart(material.material_id);
+                }}
+              >
+                Start
+              </button>
+            </MaterialCardFooter>
+          </div>
+        ))}
         <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
         <dialog
           ref={dialogRef}

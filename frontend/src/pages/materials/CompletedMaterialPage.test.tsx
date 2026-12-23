@@ -8,6 +8,7 @@ import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
 import { materialKeys } from "../../materials/queries";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
+import { factValues } from "../../test/facts";
 import { CompletedMaterialPage } from "./CompletedMaterialPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -93,19 +94,23 @@ describe("CompletedMaterialPage", () => {
   it("shows the material and how it was read", async () => {
     renderPage();
 
-    expect(await screen.findByText("Title: «War and Peace»")).toBeTruthy();
-    expect(screen.getByText("Author: Tolstoy")).toBeTruthy();
-    expect(screen.getByText("Tags: classic, novel")).toBeTruthy();
-    expect(screen.getByText("Completed at: 2026-02-10")).toBeTruthy();
-    expect(await screen.findByText("Total duration: 1 months, 10 days")).toBeTruthy();
-    expect(screen.getByText("Notes count: 12 notes")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "War and Peace" })).toBeTruthy();
+    expect(screen.getByText("Tolstoy")).toBeTruthy();
+    expect(screen.getAllByRole("listitem").map((tag) => tag.textContent)).toEqual([
+      "classic",
+      "novel",
+    ]);
+    expect(factValues("Completed")).toEqual(["2026-02-10"]);
+    await screen.findByText("Total duration");
+    expect(factValues("Total duration")).toEqual(["1 months, 10 days"]);
+    expect(factValues("Notes")).toEqual(["12"]);
     expect(screen.getByRole("button", { name: "Outline" })).toBeTruthy();
   });
 
   it("shows the material without waiting for its analytics", async () => {
     renderPage({ analytics: never });
 
-    expect(await screen.findByText("Title: «War and Peace»")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "War and Peace" })).toBeTruthy();
     expect(screen.getByText("Loading the analytics…")).toBeTruthy();
   });
 
@@ -121,7 +126,7 @@ describe("CompletedMaterialPage", () => {
     renderPage({ analytics: { status: 500, body: { detail: "Database error" } } });
 
     expect(await screen.findByText("Could not load the analytics: Database error")).toBeTruthy();
-    expect(screen.getByText("Title: «War and Peace»")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "War and Peace" })).toBeTruthy();
   });
 
   it("reports the outline and stores what it has earned", async () => {
@@ -152,7 +157,7 @@ describe("CompletedMaterialPage", () => {
   it("does not offer to outline an outlined material", async () => {
     renderPage({ material: { body: { material: { ...MATERIAL, is_outlined: true } } } });
 
-    expect(await screen.findByText("Is outlined: Yes")).toBeTruthy();
+    expect(await screen.findByText("Outlined")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Outline" })).toBeNull();
   });
 
@@ -169,7 +174,7 @@ describe("CompletedMaterialPage", () => {
     renderPage({ material: { body: { material: { ...MATERIAL, ...dates } } } });
 
     expect(await screen.findByText("No completed material found")).toBeTruthy();
-    expect(screen.queryByText("Title: «War and Peace»")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "War and Peace" })).toBeNull();
   });
 
   it("does not call a material missing while its state is being refreshed", async () => {

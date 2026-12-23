@@ -26,7 +26,10 @@ export function ReadingProgress({ title, unit, progress }: ReadingProgressProps)
   if (!progress) {
     return (
       <div className="reading-progress reading-progress--pending" aria-hidden="true">
-        <div className="progress-bar" />
+        <div className="reading-progress__bar">
+          <div className="progress-bar" />
+          <span className="reading-progress__percent">&nbsp;</span>
+        </div>
         <ReadingHint hint={null} />
       </div>
     );
@@ -35,12 +38,17 @@ export function ReadingProgress({ title, unit, progress }: ReadingProgressProps)
   const hint = readingHint(progress.remaining_pages, progress.remaining_days, unit);
   return (
     <div className="reading-progress">
-      <ProgressBar
-        value={progress.percent_completed}
-        max={100}
-        label={`Read: ${title}`}
-        valueText={`${progress.percent_completed}% read`}
-      />
+      <div className="reading-progress__bar">
+        <ProgressBar
+          value={progress.percent_completed}
+          max={100}
+          label={`Read: ${title}`}
+          valueText={`${progress.percent_completed}% read`}
+        />
+        <span className="reading-progress__percent" aria-hidden="true">
+          {progress.percent_completed}%
+        </span>
+      </div>
       <ReadingHint hint={hint} />
     </div>
   );

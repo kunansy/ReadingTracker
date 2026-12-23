@@ -69,7 +69,7 @@ for (const { name, path } of [
 
     test("the strip of a card opens its analytics", async ({ page }) => {
       const card = page.locator(".material").first();
-      const strip = card.locator("summary");
+      const strip = card.getByRole("button", { name: "Analytics" });
       const box = await strip.boundingBox();
       expect(box?.height).toBeGreaterThanOrEqual(44);
 
@@ -87,7 +87,7 @@ for (const { name, path } of [
     test("the strip opens from the keyboard", async ({ page }) => {
       const card = page.locator(".material").first();
 
-      await card.locator("summary").focus();
+      await card.getByRole("button", { name: "Analytics" }).focus();
       await page.keyboard.press("Enter");
 
       await expect(card.getByText(/^\s*Total duration/)).toBeVisible();
