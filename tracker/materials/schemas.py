@@ -127,10 +127,6 @@ class ListCompletedMaterialsResponse(PageResponse):
     title_match: enums.TitleMatch | None = None
 
 
-class GetCompletedMaterialResponse(CustomBaseModel):
-    material: CompletedItem
-
-
 class ListRepeatingQueueResponse(PageResponse):
     repeating_queue: list[RepeatingQueueItem]
 

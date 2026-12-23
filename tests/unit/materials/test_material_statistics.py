@@ -283,8 +283,8 @@ def statistics_sources(mocker):
         ),
         notes_count=mocker.patch.object(
             notes_db,
-            "get_all_notes_count",
-            mocker.AsyncMock(return_value={uid(1): 3}),
+            "get_notes_count",
+            mocker.AsyncMock(return_value=3),
         ),
         materials_stat=mocker.patch.object(
             statistics,
@@ -296,18 +296,14 @@ def statistics_sources(mocker):
 
 @pytest.fixture
 def stored(mocker):
-    return mocker.patch.object(
-        db,
-        "_parse_materials_response",
-        mocker.AsyncMock(return_value=[]),
-    )
+    return mocker.patch.object(db, "get_material", mocker.AsyncMock())
 
 
 async def test_material_statistics_combine_log_notes_and_means(
     frozen_now, statistics_sources, stored
 ):
     book = make_material(material_id=uid(1), pages=100, started_at=midnight(-3))
-    stored.return_value = [book]
+    stored.return_value = book
 
     stat = await db.get_material_statistics(material_id=uid(1))
 
@@ -316,24 +312,23 @@ async def test_material_statistics_combine_log_notes_and_means(
     assert (stat.remaining_pages, stat.remaining_days) == (60, 3)
     statistics_sources.materials_stat.assert_awaited_once_with({uid(1)})
     statistics_sources.get_means.assert_awaited_once_with()
-    statistics_sources.notes_count.assert_awaited_once_with()
+    statistics_sources.notes_count.assert_awaited_once_with(material_id=uid(1))
+    stored.assert_awaited_once_with(material_id=uid(1))
 
 
 async def test_material_statistics_assume_a_page_a_day_without_a_type_mean(
     frozen_now, statistics_sources, stored
 ):
-    stored.return_value = [
-        make_material(
-            material_id=uid(2),
-            pages=7,
-            material_type=enums.MaterialTypesEnum.article,
-            started_at=midnight(0),
-        ),
-    ]
+    stored.return_value = make_material(
+        material_id=uid(2),
+        pages=7,
+        material_type=enums.MaterialTypesEnum.article,
+        started_at=midnight(0),
+    )
 
     stat = await db.get_material_statistics(material_id=uid(2))
 
-    assert (stat.total, stat.mean, stat.notes_count) == (0, 1, 0)
+    assert (stat.total, stat.mean) == (0, 1)
     assert (stat.remaining_pages, stat.remaining_days) == (7, 7)
     assert stat.would_be_completed == day(6)
 
@@ -341,9 +336,9 @@ async def test_material_statistics_assume_a_page_a_day_without_a_type_mean(
 async def test_material_statistics_use_the_type_mean_without_a_log(
     frozen_now, statistics_sources, stored
 ):
-    stored.return_value = [
-        make_material(material_id=uid(5), pages=100, started_at=midnight(0)),
-    ]
+    stored.return_value = make_material(
+        material_id=uid(5), pages=100, started_at=midnight(0)
+    )
 
     stat = await db.get_material_statistics(material_id=uid(5))
 
@@ -368,33 +363,23 @@ async def test_get_means_are_the_daily_means_of_the_reading_log(mocker):
     get_type_totals.assert_awaited_once_with()
 
 
-@pytest.mark.parametrize(
-    ("read", "name", "where"),
-    [
-        (db.get_completed_material, "Completed", "materials.completed_at IS NOT NULL"),
-        (db.get_material_statistics, "Started", "materials.started_at IS NOT NULL"),
-    ],
-    ids=["completed", "statistics"],
-)
-async def test_missing_material_raises_not_found(
-    statistics_sources, stored, read, name, where
-):
-    with pytest.raises(database.NotFoundException, match=f"{name} material id=.* not found"):
-        await read(material_id=uid(9))
+async def test_statistics_of_a_queued_material_are_not_found(statistics_sources, stored):
+    stored.return_value = make_material(material_id=uid(9), started_at=None)
 
-    sql = compile_sql(stored.await_args.kwargs["stmt"])
-    assert where in sql
-    assert f"materials.material_id = '{uid(9)}'" in sql
+    with pytest.raises(database.NotFoundException, match=r"Material id=.* is not started"):
+        await db.get_material_statistics(material_id=uid(9))
+
     statistics_sources.materials_stat.assert_not_awaited()
+    statistics_sources.notes_count.assert_not_awaited()
 
 
-async def test_completed_material_is_read_without_statistics(statistics_sources, stored):
-    material = make_material(started_at=midnight(-5), completed_at=midnight(-1))
-    stored.return_value = [material]
+async def test_statistics_of_a_missing_material_are_not_found(statistics_sources, stored):
+    stored.side_effect = database.NotFoundException("Material not found")
 
-    assert await db.get_completed_material(material_id=material.material_id) == material
+    with pytest.raises(database.NotFoundException, match="Material not found"):
+        await db.get_material_statistics(material_id=uid(9))
+
     statistics_sources.materials_stat.assert_not_awaited()
-    statistics_sources.get_means.assert_not_awaited()
     statistics_sources.notes_count.assert_not_awaited()
 
 

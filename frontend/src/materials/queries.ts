@@ -31,7 +31,6 @@ export const materialKeys = {
   byId: (materialId: string) => ["materials", materialId] as const,
   completionInfo: (materialId: string) => ["materials", materialId, "completion-info"] as const,
   repeat: (query: object) => ["materials", "repeat", query] as const,
-  completedItem: (materialId: string) => ["materials", "completed", "item", materialId] as const,
   completedList: (filters: CompletedFilters, nextToken: string | undefined, order: string) =>
     ["materials", "completed", "list", filters, nextToken, order] as const,
 } as const;

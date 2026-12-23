@@ -512,11 +512,9 @@ def test_page_responses_require_pagination_fields(model, field):
 def test_single_item_responses_wrap_models():
     statistics = schemas.GetMaterialAnalyticsResponse(statistics=_statistics_payload())
     material = schemas.GetMaterialResponse(material=_item_payload())
-    completed = schemas.GetCompletedMaterialResponse(material=_item_payload(**COMPLETED))
 
     assert statistics.statistics.total == 5
     assert material.material.title == "Title"
-    assert completed.material.title == "Title"
 
 
 def test_simple_responses():

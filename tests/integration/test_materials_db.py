@@ -1297,13 +1297,12 @@ async def test_completed_statistics_of_a_material_with_logs(clock):
     assert statistics.percent_completed == 100.0
 
 
-async def test_completed_page_agrees_with_the_single_material_read(clock):
+async def test_completed_page_lists_the_completed_materials(clock):
     history = await h.reading_history(clock)
 
     page = await db.get_completed_page(params=PageParams())
 
     assert page.items == [book_material(history)]
-    assert page.items == [await db.get_completed_material(material_id=history.book)]
     assert page.total_count == 1
     assert page.next_token is None
 
@@ -1345,18 +1344,6 @@ async def test_statistics_of_a_material_without_pages_is_zero_percent_completed(
     assert statistics.percent_completed == 0.0
 
 
-@pytest.mark.parametrize("state", ["missing", "queued", "reading"])
-async def test_completed_material_is_not_found_unless_completed(clock, state):
-    material_id = h.MISSING_ID
-    if state != "missing":
-        material_id = await h.queued(clock)
-    if state == "reading":
-        await db.start_material(material_id=material_id)
-
-    with pytest.raises(database.NotFoundException, match="Completed material"):
-        await db.get_completed_material(material_id=material_id)
-
-
 async def test_reading_statistics_of_a_material_with_logs(clock):
     history = await h.reading_history(clock)
     await factories.insert_note(material_id=history.article)
@@ -1372,7 +1359,7 @@ async def test_statistics_of_a_material_not_started_are_not_found(clock):
     queued = await h.queued(clock)
 
     for material_id in (queued, h.MISSING_ID):
-        with pytest.raises(database.NotFoundException, match="Started material"):
+        with pytest.raises(database.NotFoundException):
             await db.get_material_statistics(material_id=material_id)
 
 

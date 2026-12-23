@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CompletedItem, MaterialStatistics } from "../../api/schema";
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
+import { materialKeys } from "../../materials/queries";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { CompletedMaterialPage } from "./CompletedMaterialPage";
@@ -59,6 +60,17 @@ interface Replies {
   outline?: Route;
 }
 
+const PAGE = (
+  <ContextMenuProvider>
+    <Routes>
+      <Route
+        path="/materials/completed/:materialId"
+        element={withToaster(<CompletedMaterialPage />)}
+      />
+    </Routes>
+  </ContextMenuProvider>
+);
+
 function renderPage({
   materialId = MATERIAL_ID,
   material = { body: { material: MATERIAL } },
@@ -66,21 +78,11 @@ function renderPage({
   outline = { status: 204 },
 }: Replies & { materialId?: string } = {}) {
   const fetchMock = stubApi({
-    [`/api/v1/materials/completed/${materialId}`]: material,
+    [`/api/v1/materials/${materialId}`]: material,
     [`/api/v1/materials/${materialId}/analytics`]: analytics,
     [`POST /api/v1/materials/${materialId}/outline`]: outline,
   });
-  renderAt(
-    <ContextMenuProvider>
-      <Routes>
-        <Route
-          path="/materials/completed/:materialId"
-          element={withToaster(<CompletedMaterialPage />)}
-        />
-      </Routes>
-    </ContextMenuProvider>,
-    `/materials/completed/${materialId}`,
-  );
+  renderAt(PAGE, `/materials/completed/${materialId}`);
   return fetchMock;
 }
 
@@ -160,6 +162,35 @@ describe("CompletedMaterialPage", () => {
     renderPage({ material: { status: 404, body: { detail: "Material not found" } } });
 
     expect(await screen.findByText("No completed material found")).toBeTruthy();
+  });
+
+  it.each([
+    { state: "queued", dates: { started_at: null, completed_at: null } },
+    { state: "being read", dates: { completed_at: null } },
+  ])("does not show a material that is $state", async ({ dates }) => {
+    renderPage({ material: { body: { material: { ...MATERIAL, ...dates } } } });
+
+    expect(await screen.findByText("No completed material found")).toBeTruthy();
+    expect(screen.queryByText("Title: «War and Peace»")).toBeNull();
+  });
+
+  it("does not call a material missing while its state is being refreshed", async () => {
+    const reading = { ...MATERIAL, completed_at: null };
+    const replies: (() => Reply | Promise<Reply>)[] = [
+      () => ({ body: { material: reading } }),
+      never,
+    ];
+    stubApi({
+      [`/api/v1/materials/${MATERIAL_ID}`]: () => (replies.shift() ?? never)(),
+      [`/api/v1/materials/${MATERIAL_ID}/analytics`]: { body: { statistics: STATISTICS } },
+    });
+    const queryClient = renderAt(PAGE, `/materials/completed/${MATERIAL_ID}`);
+    await screen.findByText("No completed material found");
+
+    void queryClient.invalidateQueries({ queryKey: materialKeys.byId(MATERIAL_ID) });
+
+    expect(await screen.findByText("Loading…")).toBeTruthy();
+    expect(screen.queryByText("No completed material found")).toBeNull();
   });
 
   it("shows another failure as an error", async () => {
