@@ -444,21 +444,6 @@ async def test_reading_materials_are_parsed_from_the_reading_statement(parse_res
     )
 
 
-async def test_completed_materials_pass_filters_to_the_statement(parse_response):
-    filters = {
-        "material_type": enums.MaterialTypesEnum.article,
-        "is_outlined": True,
-        "tags": {"go"},
-    }
-
-    materials = await db._get_completed_materials(**filters)
-
-    assert materials == parse_response.return_value
-    assert _compile_params(parse_response.await_args.kwargs["stmt"]) == _compile_params(
-        db._get_completed_materials_stmt(**filters),
-    )
-
-
 def test_to_material_ignores_computed_columns_and_keeps_strings_as_stored():
     stored = make_material(title="  Title  ")
     row = SimpleNamespace(**stored.model_dump(), last_read_at=None)

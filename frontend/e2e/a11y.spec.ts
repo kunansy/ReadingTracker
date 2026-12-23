@@ -27,15 +27,20 @@ test.describe("colour contrast", () => {
       });
     }
 
-    test(`materials-reading with open analytics ${theme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-      await mockApi(page);
-      await page.goto("/materials/reading");
-      const card = page.locator(".material.reading").first();
-      await card.locator("summary").click();
-      await expect(card.getByText(/^\s*Would be completed/)).toBeVisible();
+    for (const { name, path } of [
+      { name: "materials-reading", path: "/materials/reading" },
+      { name: "materials-completed", path: "/materials/completed" },
+    ]) {
+      test(`${name} with open analytics ${theme}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+        await mockApi(page);
+        await page.goto(path);
+        const card = page.locator(".material").first();
+        await card.locator("summary").click();
+        await expect(card.getByText(/^\s*Total duration/)).toBeVisible();
 
-      expect(await contrastFailures(page)).toEqual([]);
-    });
+        expect(await contrastFailures(page)).toEqual([]);
+      });
+    }
   }
 });

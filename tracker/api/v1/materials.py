@@ -63,7 +63,7 @@ async def list_completed_materials(
     search: Annotated[schemas.SearchParams, Depends()],
     params: Annotated[PageParams, Depends()],
 ):
-    page = await db.completed_statistics_page(
+    page = await db.get_completed_page(
         material_type=search.get_material_type(),
         is_outlined=search.is_outlined,
         tags=search.requested_tags(),
@@ -73,7 +73,7 @@ async def list_completed_materials(
     )
 
     return {
-        "statistics": page.items,
+        "items": page.items,
         "next_token": page.next_token,
         "total_count": page.total_count,
         "title_match": page.title_match,
@@ -85,10 +85,10 @@ async def list_completed_materials(
     response_model=schemas.GetCompletedMaterialResponse,
 )
 async def get_completed_material(material_id: UUID):
-    statistics = await db.get_completed_statistics(material_id=material_id)
+    material = await db.get_completed_material(material_id=material_id)
 
     return {
-        "statistics": statistics,
+        "material": material,
     }
 
 

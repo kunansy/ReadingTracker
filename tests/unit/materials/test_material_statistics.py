@@ -294,49 +294,61 @@ def statistics_sources(mocker):
     )
 
 
-async def test_materials_statistics_combines_log_notes_and_means(
-    frozen_now,
-    statistics_sources,
-):
-    book = make_material(material_id=uid(1), pages=100, started_at=midnight(-3))
-    article = make_material(
-        material_id=uid(2),
-        title="Статья",
-        pages=7,
-        material_type=enums.MaterialTypesEnum.article,
-        started_at=midnight(0),
+@pytest.fixture
+def stored(mocker):
+    return mocker.patch.object(
+        db,
+        "_parse_materials_response",
+        mocker.AsyncMock(return_value=[]),
     )
 
-    result = await db._get_materials_statistics([book, article])
 
-    assert [stat.material for stat in result] == [book, article]
-    book_stat, article_stat = result
-    assert (book_stat.total, book_stat.mean, book_stat.notes_count) == (40, 20, 3)
-    assert (book_stat.remaining_pages, book_stat.remaining_days) == (60, 3)
-    # no log, no notes and no mean for articles: one page a day is assumed
-    assert (article_stat.total, article_stat.mean, article_stat.notes_count) == (0, 1, 0)
-    assert (article_stat.remaining_pages, article_stat.remaining_days) == (7, 7)
-    assert article_stat.would_be_completed == day(6)
-    statistics_sources.materials_stat.assert_awaited_once_with({uid(1), uid(2)})
+async def test_material_statistics_combine_log_notes_and_means(
+    frozen_now, statistics_sources, stored
+):
+    book = make_material(material_id=uid(1), pages=100, started_at=midnight(-3))
+    stored.return_value = [book]
+
+    stat = await db.get_material_statistics(material_id=uid(1))
+
+    assert stat.material == book
+    assert (stat.total, stat.mean, stat.notes_count) == (40, 20, 3)
+    assert (stat.remaining_pages, stat.remaining_days) == (60, 3)
+    statistics_sources.materials_stat.assert_awaited_once_with({uid(1)})
     statistics_sources.get_means.assert_awaited_once_with()
     statistics_sources.notes_count.assert_awaited_once_with()
 
 
-async def test_materials_statistics_uses_type_mean_for_material_without_log(
-    frozen_now,
-    statistics_sources,
+async def test_material_statistics_assume_a_page_a_day_without_a_type_mean(
+    frozen_now, statistics_sources, stored
 ):
-    book = make_material(material_id=uid(5), pages=100, started_at=midnight(0))
+    stored.return_value = [
+        make_material(
+            material_id=uid(2),
+            pages=7,
+            material_type=enums.MaterialTypesEnum.article,
+            started_at=midnight(0),
+        ),
+    ]
 
-    [stat] = await db._get_materials_statistics([book])
+    stat = await db.get_material_statistics(material_id=uid(2))
+
+    assert (stat.total, stat.mean, stat.notes_count) == (0, 1, 0)
+    assert (stat.remaining_pages, stat.remaining_days) == (7, 7)
+    assert stat.would_be_completed == day(6)
+
+
+async def test_material_statistics_use_the_type_mean_without_a_log(
+    frozen_now, statistics_sources, stored
+):
+    stored.return_value = [
+        make_material(material_id=uid(5), pages=100, started_at=midnight(0)),
+    ]
+
+    stat = await db.get_material_statistics(material_id=uid(5))
 
     assert stat.mean == 20
     assert stat.remaining_days == 5
-
-
-async def test_materials_statistics_of_no_materials(statistics_sources):
-    assert await db._get_materials_statistics([]) == []
-    statistics_sources.materials_stat.assert_awaited_once_with(set())
 
 
 async def test_get_means_are_the_daily_means_of_the_reading_log(mocker):
@@ -357,53 +369,33 @@ async def test_get_means_are_the_daily_means_of_the_reading_log(mocker):
 
 
 @pytest.mark.parametrize(
-    ("get_statistics", "name", "where"),
+    ("read", "name", "where"),
     [
-        (db.get_completed_statistics, "Completed", "materials.completed_at IS NOT NULL"),
+        (db.get_completed_material, "Completed", "materials.completed_at IS NOT NULL"),
         (db.get_material_statistics, "Started", "materials.started_at IS NOT NULL"),
     ],
-    ids=["completed", "started"],
+    ids=["completed", "statistics"],
 )
-async def test_statistics_of_missing_material_raises_not_found(
-    mocker, get_statistics, name, where
+async def test_missing_material_raises_not_found(
+    statistics_sources, stored, read, name, where
 ):
-    parse = mocker.patch.object(
-        db,
-        "_parse_materials_response",
-        mocker.AsyncMock(return_value=[]),
-    )
-    calculate = mocker.patch.object(db, "_get_materials_statistics", mocker.AsyncMock())
-
     with pytest.raises(database.NotFoundException, match=f"{name} material id=.* not found"):
-        await get_statistics(material_id=uid(9))
+        await read(material_id=uid(9))
 
-    sql = compile_sql(parse.await_args.kwargs["stmt"])
+    sql = compile_sql(stored.await_args.kwargs["stmt"])
     assert where in sql
     assert f"materials.material_id = '{uid(9)}'" in sql
-    calculate.assert_not_awaited()
+    statistics_sources.materials_stat.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "get_statistics",
-    [db.get_completed_statistics, db.get_material_statistics],
-    ids=["completed", "started"],
-)
-async def test_statistics_of_found_material(mocker, get_statistics):
-    material = make_material(started_at=midnight(-5))
-    stat = _statistics(material=material)
-    mocker.patch.object(
-        db,
-        "_parse_materials_response",
-        mocker.AsyncMock(return_value=[material]),
-    )
-    calculate = mocker.patch.object(
-        db,
-        "_get_materials_statistics",
-        mocker.AsyncMock(return_value=[stat]),
-    )
+async def test_completed_material_is_read_without_statistics(statistics_sources, stored):
+    material = make_material(started_at=midnight(-5), completed_at=midnight(-1))
+    stored.return_value = [material]
 
-    assert await get_statistics(material_id=material.material_id) is stat
-    calculate.assert_awaited_once_with([material])
+    assert await db.get_completed_material(material_id=material.material_id) == material
+    statistics_sources.materials_stat.assert_not_awaited()
+    statistics_sources.get_means.assert_not_awaited()
+    statistics_sources.notes_count.assert_not_awaited()
 
 
 def _row(material: db.Material, **extra) -> SimpleNamespace:
@@ -415,29 +407,26 @@ def fetch_page(mocker):
     return mocker.patch.object(pagination, "fetch_page", mocker.AsyncMock())
 
 
-async def test_completed_statistics_page_binds_filters_and_replaces_items(mocker, fetch_page):
+async def test_completed_page_binds_filters_and_reads_no_statistics(
+    statistics_sources, fetch_page
+):
     material = make_material(started_at=midnight(-5), completed_at=midnight(-1))
-    stat = _statistics(material=material)
     fetch_page.return_value = pagination.Page(
         items=[material],
         next_token="next",
         total_count=7,
     )
-    calculate = mocker.patch.object(
-        db,
-        "_get_materials_statistics",
-        mocker.AsyncMock(return_value=[stat]),
-    )
-
-    page = await db.completed_statistics_page(
+    page = await db.get_completed_page(
         material_type=enums.MaterialTypesEnum.book,
         is_outlined=True,
         tags={"sql", "python"},
         params=pagination.PageParams(page_size=5),
     )
 
-    assert page == db.MaterialsPage(items=[stat], next_token="next", total_count=7)
-    calculate.assert_awaited_once_with([material])
+    assert page == db.MaterialsPage(items=[material], next_token="next", total_count=7)
+    statistics_sources.materials_stat.assert_not_awaited()
+    statistics_sources.get_means.assert_not_awaited()
+    statistics_sources.notes_count.assert_not_awaited()
     stmt = fetch_page.await_args.args[0]
     kwargs = fetch_page.await_args.kwargs
     assert kwargs["request"].params == {
@@ -468,14 +457,10 @@ async def test_completed_statistics_page_binds_filters_and_replaces_items(mocker
     assert kwargs["to_item"](_row(material, cursor="c")) == material
 
 
-async def test_completed_statistics_page_without_filters_keeps_requested_order(
-    mocker,
-    fetch_page,
-):
+async def test_completed_page_without_filters_keeps_requested_order(fetch_page):
     fetch_page.return_value = pagination.Page(items=[], next_token=None, total_count=0)
-    mocker.patch.object(db, "_get_materials_statistics", mocker.AsyncMock(return_value=[]))
 
-    page = await db.completed_statistics_page(
+    page = await db.get_completed_page(
         params=pagination.PageParams(order=pagination.Order.ASC),
     )
 
@@ -491,7 +476,7 @@ async def test_completed_statistics_page_without_filters_keeps_requested_order(
     }
 
 
-async def test_completed_statistics_page_rejects_token_of_other_filters(fetch_page):
+async def test_completed_page_rejects_token_of_other_filters(fetch_page):
     token = pagination.encode_next_token(
         {
             "order": "desc",
@@ -506,7 +491,7 @@ async def test_completed_statistics_page_rejects_token_of_other_filters(fetch_pa
     )
 
     with pytest.raises(database.InvalidNextTokenException):
-        await db.completed_statistics_page(
+        await db.get_completed_page(
             is_outlined=True,
             params=pagination.PageParams(next_token=token),
         )
@@ -514,21 +499,19 @@ async def test_completed_statistics_page_rejects_token_of_other_filters(fetch_pa
     fetch_page.assert_not_awaited()
 
 
-async def test_reading_page_is_read_from_the_materials_only(mocker, fetch_page):
+async def test_reading_page_is_read_from_the_materials_only(statistics_sources, fetch_page):
     material = make_material(started_at=midnight(-5).replace(hour=9))
     fetch_page.return_value = pagination.Page(
         items=[material],
         next_token=None,
         total_count=1,
     )
-    calculate = mocker.patch.object(db, "_get_materials_statistics", mocker.AsyncMock())
-    get_means = mocker.patch.object(db, "get_means", mocker.AsyncMock())
 
     page = await db.get_reading_page(params=pagination.PageParams())
 
     assert page is fetch_page.return_value
-    calculate.assert_not_awaited()
-    get_means.assert_not_awaited()
+    statistics_sources.materials_stat.assert_not_awaited()
+    statistics_sources.get_means.assert_not_awaited()
     stmt = fetch_page.await_args.args[0]
     kwargs = fetch_page.await_args.kwargs
     sql = compile_sql(stmt)

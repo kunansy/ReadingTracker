@@ -259,6 +259,91 @@
         "title": "CompleteMaterialRequest",
         "type": "object"
       },
+      "CompletedItem": {
+        "additionalProperties": false,
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "authors": {
+            "title": "Authors",
+            "type": "string"
+          },
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
+          "is_outlined": {
+            "title": "Is Outlined",
+            "type": "boolean"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "material_type": {
+            "$ref": "#/components/schemas/MaterialTypesEnum"
+          },
+          "pages": {
+            "minimum": 0.0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "sort_key": {
+            "title": "Sort Key",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_id",
+          "title",
+          "authors",
+          "pages",
+          "material_type",
+          "tags",
+          "added_at",
+          "is_outlined",
+          "started_at",
+          "completed_at",
+          "sort_key"
+        ],
+        "title": "CompletedItem",
+        "type": "object"
+      },
       "CreateCardRequest": {
         "additionalProperties": false,
         "properties": {
@@ -512,12 +597,12 @@
       "GetCompletedMaterialResponse": {
         "additionalProperties": false,
         "properties": {
-          "statistics": {
-            "$ref": "#/components/schemas/MaterialStatistics"
+          "material": {
+            "$ref": "#/components/schemas/CompletedItem"
           }
         },
         "required": [
-          "statistics"
+          "material"
         ],
         "title": "GetCompletedMaterialResponse",
         "type": "object"
@@ -1323,6 +1408,13 @@
       "ListCompletedMaterialsResponse": {
         "additionalProperties": false,
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CompletedItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
           "next_token": {
             "anyOf": [
               {
@@ -1333,13 +1425,6 @@
               }
             ],
             "title": "Next Token"
-          },
-          "statistics": {
-            "items": {
-              "$ref": "#/components/schemas/MaterialStatistics"
-            },
-            "title": "Statistics",
-            "type": "array"
           },
           "title_match": {
             "anyOf": [
@@ -1359,7 +1444,7 @@
         "required": [
           "next_token",
           "total_count",
-          "statistics"
+          "items"
         ],
         "title": "ListCompletedMaterialsResponse",
         "type": "object"

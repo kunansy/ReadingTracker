@@ -123,12 +123,12 @@ class GetMaterialAnalyticsResponse(CustomBaseModel):
 
 
 class ListCompletedMaterialsResponse(PageResponse):
-    statistics: list[MaterialStatistics]
+    items: list[CompletedItem]
     title_match: enums.TitleMatch | None = None
 
 
 class GetCompletedMaterialResponse(CustomBaseModel):
-    statistics: MaterialStatistics
+    material: CompletedItem
 
 
 class ListRepeatingQueueResponse(PageResponse):

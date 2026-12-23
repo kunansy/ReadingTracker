@@ -349,7 +349,8 @@ for it. The `Analytics` strip of a material loads its statistics when it is open
 ![Reading](docs/reading.png)
 
 ## Completed
-This page contains materials you’ve finished.
+This page contains materials you’ve finished. The `Analytics` strip of a material loads its statistics when it is
+opened; on the page of a single material it is open from the start.
 ![Completed](docs/completed.png)
 
 ## Repeat

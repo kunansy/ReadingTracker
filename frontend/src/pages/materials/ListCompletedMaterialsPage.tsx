@@ -97,7 +97,7 @@ export function ListCompletedMaterialsPage() {
 
   if (q.isLoading) return <p>Loading…</p>;
 
-  const stats = q.data?.statistics ?? [];
+  const items = q.data?.items ?? [];
   const match = { ...filters, title_match: q.data?.title_match };
 
   return (
@@ -155,19 +155,19 @@ export function ListCompletedMaterialsPage() {
         <PageLoadError pagination={pagination} error={q.error} />
       ) : (
         <>
-          {stats.length > 0 ? <SimilarTitlesNotice match={match} /> : null}
+          {items.length > 0 ? <SimilarTitlesNotice match={match} /> : null}
           <PageNav
             pagination={pagination}
             nextToken={q.data?.next_token}
             isBusy={q.isPlaceholderData}
           />
-          {!stats.length ? (
+          {!items.length ? (
             <NotFoundMaterials kind="completed materials" />
           ) : (
-            stats.map((ms, idx) => (
+            items.map((material, idx) => (
               <CompletedMaterialCard
-                key={ms.material.material_id}
-                stats={ms}
+                key={material.material_id}
+                material={material}
                 position={{ index: pagination.offset + idx + 1, total: q.data?.total_count ?? 0 }}
                 staggerIndex={idx}
                 match={match}

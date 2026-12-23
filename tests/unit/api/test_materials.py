@@ -125,7 +125,7 @@ async def test_queue_passes_the_filters(client, queue_page, today, params, expec
 @pytest.mark.parametrize("title_match", list(enums.TitleMatch))
 @pytest.mark.parametrize(
     ("path", "db_function"),
-    [("queue", "get_queue_page"), ("completed", "completed_statistics_page")],
+    [("queue", "get_queue_page"), ("completed", "get_completed_page")],
 )
 async def test_search_reports_how_the_titles_match(
     client, mocker, path, db_function, title_match
@@ -192,28 +192,22 @@ async def test_queue_maps_invalid_token_to_400(
     assert response.json() == {"detail": "Invalid nextToken"}
 
 
-async def test_completed_serializes_the_page(client, mocker):
-    completed = factories.material_statistics(
-        material=factories.material(pages=0),
-        min_record=database.MinMax(
-            log_id=factories.LOG_ID,
-            material_id=factories.MATERIAL_ID,
-            count=1,
-            date=datetime.date(2026, 1, 11),
-        ),
-        remaining_pages=0,
-        remaining_days=0,
-        completed_at=datetime.date(2026, 1, 30),
-        total_reading_duration="20 days",
-        would_be_completed=datetime.date(2026, 2, 1),
-    )
+COMPLETED_DATES = {
+    "started_at": datetime.datetime(2026, 1, 10, tzinfo=datetime.UTC),
+    "completed_at": datetime.datetime(2026, 1, 30, tzinfo=datetime.UTC),
+}
+COMPLETED_DATES_JSON = {
+    "started_at": "2026-01-10T00:00:00Z",
+    "completed_at": "2026-01-30T00:00:00Z",
+}
+
+
+async def test_completed_serializes_the_page_without_statistics(client, mocker):
     _patch(
         mocker,
-        "completed_statistics_page",
+        "get_completed_page",
         return_value=materials_db.MaterialsPage(
-            items=[factories.material_statistics(), completed],
-            next_token="next",
-            total_count=2,
+            items=[factories.material(**COMPLETED_DATES)], next_token="next", total_count=2
         ),
     )
 
@@ -221,25 +215,7 @@ async def test_completed_serializes_the_page(client, mocker):
 
     assert response.status_code == 200
     assert response.json() == {
-        "statistics": [
-            factories.material_statistics_json(),
-            factories.material_statistics_json(
-                material=factories.material_json(pages=0),
-                min_record={
-                    "log_id": str(factories.LOG_ID),
-                    "material_id": str(factories.MATERIAL_ID),
-                    "material_title": "",
-                    "count": 1,
-                    "date": "2026-01-11",
-                },
-                remaining_pages=0,
-                remaining_days=0,
-                completed_at="2026-01-30",
-                total_reading_duration="20 days",
-                would_be_completed="2026-02-01",
-                percent_completed=0.0,
-            ),
-        ],
+        "items": [factories.material_json(**COMPLETED_DATES_JSON)],
         "next_token": "next",
         "total_count": 2,
         "title_match": None,
@@ -293,10 +269,18 @@ async def test_reading_progress_serializes_every_material(client, mocker):
     "completed_at", [None, datetime.date(2026, 1, 30)], ids=["reading", "completed"]
 )
 async def test_analytics_serializes_the_statistics(client, mocker, completed_at):
+    min_record = database.MinMax(
+        log_id=factories.LOG_ID,
+        material_id=factories.MATERIAL_ID,
+        count=1,
+        date=datetime.date(2026, 1, 11),
+    )
     get_statistics = _patch(
         mocker,
         "get_material_statistics",
-        return_value=factories.material_statistics(completed_at=completed_at),
+        return_value=factories.material_statistics(
+            completed_at=completed_at, min_record=min_record
+        ),
     )
 
     response = await client.get(f"{BASE}/{factories.MATERIAL_ID}/analytics")
@@ -304,7 +288,16 @@ async def test_analytics_serializes_the_statistics(client, mocker, completed_at)
     expected = completed_at and completed_at.isoformat()
     assert response.status_code == 200
     assert response.json() == {
-        "statistics": factories.material_statistics_json(completed_at=expected),
+        "statistics": factories.material_statistics_json(
+            completed_at=expected,
+            min_record={
+                "log_id": str(factories.LOG_ID),
+                "material_id": str(factories.MATERIAL_ID),
+                "material_title": "",
+                "count": 1,
+                "date": "2026-01-11",
+            },
+        ),
     }
     get_statistics.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
 
@@ -376,7 +369,7 @@ async def test_reading_passes_page_params(client, mocker):
     ids=["no-filters", "all-filters", "empty-form-values", "duplicate-cyrillic-tags"],
 )
 async def test_completed_passes_filters(client, mocker, params, expected):
-    get_page = _patch(mocker, "completed_statistics_page", return_value=NO_COMPLETED)
+    get_page = _patch(mocker, "get_completed_page", return_value=NO_COMPLETED)
 
     response = await client.get(f"{BASE}/completed", params=params)
 
@@ -409,7 +402,7 @@ async def test_completed_passes_filters(client, mocker, params, expected):
     ],
 )
 async def test_completed_rejects_invalid_query(client, mocker, params):
-    get_page = _patch(mocker, "completed_statistics_page", return_value=NO_COMPLETED)
+    get_page = _patch(mocker, "get_completed_page", return_value=NO_COMPLETED)
 
     response = await client.get(f"{BASE}/completed", params=params)
 
@@ -421,7 +414,7 @@ async def test_completed_rejects_invalid_query(client, mocker, params):
     ("path", "db_function"),
     [
         ("reading", "get_reading_page"),
-        ("completed", "completed_statistics_page"),
+        ("completed", "get_completed_page"),
         ("repeat", "get_repeating_queue_page"),
     ],
 )
@@ -439,19 +432,19 @@ async def test_listing_maps_invalid_token_to_400(client, mocker, path, db_functi
 
 
 async def test_get_completed_material(client, mocker):
-    get_statistics = _patch(
-        mocker, "get_completed_statistics", return_value=factories.material_statistics()
+    get_material = _patch(
+        mocker, "get_completed_material", return_value=factories.material(**COMPLETED_DATES)
     )
 
     response = await client.get(f"{BASE}/completed/{factories.MATERIAL_ID}")
 
     assert response.status_code == 200
-    assert response.json() == {"statistics": factories.material_statistics_json()}
-    get_statistics.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
+    assert response.json() == {"material": factories.material_json(**COMPLETED_DATES_JSON)}
+    get_material.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
 
 
 async def test_get_completed_material_that_is_missing_is_404(client, mocker):
-    _patch(mocker, "get_completed_statistics", side_effect=NOT_FOUND)
+    _patch(mocker, "get_completed_material", side_effect=NOT_FOUND)
 
     response = await client.get(f"{BASE}/completed/{factories.MATERIAL_ID}")
 

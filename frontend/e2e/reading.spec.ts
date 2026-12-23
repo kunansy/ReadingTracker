@@ -55,32 +55,42 @@ test.describe("reading list", () => {
       expect(await heightOf(card)).toBe(before);
     });
   }
-
-  test("the strip of a card opens its analytics", async ({ page }) => {
-    await page.goto("/materials/reading");
-    const card = page.locator(".material.reading").first();
-    const strip = card.locator("summary");
-    const box = await strip.boundingBox();
-    expect(box?.height).toBeGreaterThanOrEqual(44);
-
-    await strip.click();
-    await expect(card.getByText(/^\s*Would be completed/)).toBeVisible();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
-
-    await strip.click();
-    await expect(card.getByText(/^\s*Would be completed/)).toBeHidden();
-  });
-
-  test("the strip opens from the keyboard", async ({ page }) => {
-    await page.goto("/materials/reading");
-    const card = page.locator(".material.reading").first();
-
-    await card.locator("summary").focus();
-    await page.keyboard.press("Enter");
-
-    await expect(card.getByText(/^\s*Would be completed/)).toBeVisible();
-  });
 });
+
+for (const { name, path } of [
+  { name: "reading", path: "/materials/reading" },
+  { name: "completed", path: "/materials/completed" },
+]) {
+  test.describe(`analytics of the ${name} list`, () => {
+    test.beforeEach(async ({ page }) => {
+      await mockApi(page);
+      await page.goto(path);
+    });
+
+    test("the strip of a card opens its analytics", async ({ page }) => {
+      const card = page.locator(".material").first();
+      const strip = card.locator("summary");
+      const box = await strip.boundingBox();
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+
+      await strip.click();
+      await expect(card.getByText(/^\s*Total duration/)).toBeVisible();
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+
+      await strip.click();
+      await expect(card.getByText(/^\s*Total duration/)).toBeHidden();
+    });
+
+    test("the strip opens from the keyboard", async ({ page }) => {
+      const card = page.locator(".material").first();
+
+      await card.locator("summary").focus();
+      await page.keyboard.press("Enter");
+
+      await expect(card.getByText(/^\s*Total duration/)).toBeVisible();
+    });
+  });
+}

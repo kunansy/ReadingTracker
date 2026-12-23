@@ -5,33 +5,36 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { api, unwrapEmpty } from "../../api/client";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
-import { itemsLabel, itemsLabelLower } from "../../materials/format";
+import { itemsLabel } from "../../materials/format";
 import {
   MatchedAuthors,
   MatchedTitle,
   type MaterialSearchMatch,
 } from "../../materials/SearchMatch";
 import { materialKeys } from "../../materials/queries";
-import type { MaterialStatistics } from "../../api/schema";
+import type { CompletedItem } from "../../api/schema";
 import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
-import { outlineNudge } from "../../motivation/pageHints";
+import { formatDate } from "../../utils/formatDate";
+import { MaterialAnalytics } from "./MaterialAnalytics";
 
 interface CompletedMaterialCardProps {
-  stats: MaterialStatistics;
+  material: CompletedItem;
   /** 1-based position in the whole list, shown as "position / total". */
   position?: { index: number; total: number };
   /** 0-based position on the page; staggers the entrance. */
   staggerIndex?: number;
   /** The search that found the material: its matches are marked. */
   match?: MaterialSearchMatch;
+  isAnalyticsOpen?: boolean;
 }
 
 export function CompletedMaterialCard({
-  stats: ms,
+  material,
   position,
   staggerIndex = 0,
   match,
+  isAnalyticsOpen = false,
 }: CompletedMaterialCardProps) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -73,10 +76,7 @@ export function CompletedMaterialCard({
     [navigate, location.pathname, location.search],
   );
 
-  const material = ms.material;
   const il = itemsLabel(material.material_type);
-  const ill = itemsLabelLower(material.material_type);
-  const nudge = outlineNudge(ms.notes_count, material.is_outlined);
 
   return (
     <div
@@ -105,31 +105,11 @@ export function CompletedMaterialCard({
       {material.link && <p>Link: {material.link}</p>}
       <p>Is outlined: {material.is_outlined ? "Yes" : "No"}</p>
 
-      <hr title="Analytics" />
+      <p>Started at: {formatDate(material.started_at, "UTC")}</p>
+      <p>Completed at: {formatDate(material.completed_at, "UTC")}</p>
 
-      <p>Started at: {ms.started_at}</p>
-      <p>Completed at: {ms.completed_at}</p>
-      <p>Total duration: {ms.total_reading_duration}</p>
-      <p>Notes count: {ms.notes_count}</p>
-      <p>Was being reading: {ms.duration} days</p>
-      <p>Lost time: {ms.lost_time} days</p>
-      <p>
-        Mean: {ms.mean} {ill} per day
-      </p>
+      <MaterialAnalytics materialId={material.material_id} isInitiallyOpen={isAnalyticsOpen} />
 
-      {ms.max_record && ms.min_record && (
-        <>
-          <hr title="Min/max" />
-          <p>
-            Max: {ms.max_record.count} {ill}, {ms.max_record.date}
-          </p>
-          <p>
-            Min: {ms.min_record.count} {ill}, {ms.min_record.date}
-          </p>
-        </>
-      )}
-
-      {nudge ? <p className="page-hint">{nudge}</p> : null}
       {!material.is_outlined && (
         <form
           className="outline"

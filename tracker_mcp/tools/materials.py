@@ -132,7 +132,9 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         next_token: NextToken = None,
         order: Order = None,
     ) -> dict[str, Any]:
-        """List the completed materials with their reading statistics.
+        """List the completed materials, the last completed first.
+
+        The reading statistics of one of them: get_material_analytics.
 
         A material must carry every given tag to match. title_match is similar when
         no title has every word of title_query, and the titles alike are listed instead.

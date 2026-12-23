@@ -282,7 +282,7 @@ async def test_get_materials_returns_materials_in_every_state(clock):
 async def test_listings_are_empty_on_an_empty_database():
     assert await db.get_materials() == []
     assert await db.get_reading_materials() == []
-    assert await db._get_completed_materials() == []
+    assert (await db.get_completed_page(params=PageParams())).items == []
     assert await db.get_last_material_started() is None
     assert await db.get_material_tags() == []
     assert await db.get_authors() == []
@@ -296,10 +296,9 @@ async def test_aggregates_are_empty_on_an_empty_database():
     assert await db.get_means() == {}
     assert await db.get_repeats_analytics() == {}
     assert await db.list_reading_progress() == []
-    assert await db._get_materials_statistics([]) == []
 
 
-# get_queue_page, get_reading_materials, _get_completed_materials
+# get_queue_page, get_reading_materials, get_completed_page
 
 
 async def test_queue_holds_only_queued_materials_in_insertion_order(clock):
@@ -365,9 +364,9 @@ async def test_completed_materials_go_from_the_earliest_completion(clock):
     await h.reading(clock, started=helpers.day(-9))
     await h.queued(clock)
 
-    materials = await db._get_completed_materials()
+    page = await db.get_completed_page(params=PageParams(order=Order.ASC))
 
-    assert materials == [
+    assert page.items == [
         expected_material(
             early,
             added_at=seconds_after_now(2),
@@ -476,22 +475,13 @@ COMPLETED_FILTERS = [
 
 
 @pytest.mark.parametrize(("filters", "expected"), COMPLETED_FILTERS)
-async def test_completed_materials_filters(completed_set, filters, expected):
-    materials = await db._get_completed_materials(**filters)
-
-    assert [m.material_id for m in materials] == [
-        completed_set[name] for name in expected
-    ]
-
-
-@pytest.mark.parametrize(("filters", "expected"), COMPLETED_FILTERS)
-async def test_completed_statistics_page_filters(completed_set, filters, expected):
-    page = await db.completed_statistics_page(
+async def test_completed_page_filters(completed_set, filters, expected):
+    page = await db.get_completed_page(
         **filters,
         params=PageParams(order=Order.ASC),
     )
 
-    assert [stat.material.material_id for stat in page.items] == [
+    assert [item.material_id for item in page.items] == [
         completed_set[name] for name in expected
     ]
     assert page.total_count == len(expected)
@@ -507,10 +497,10 @@ async def test_every_listed_material_tag_finds_its_material(clock):
     )
 
     listed_tags = await db.get_material_tags()
-    found = {
-        tag: [m.material_id for m in await db._get_completed_materials(tags={tag})]
-        for tag in listed_tags
+    pages = {
+        tag: await db.get_completed_page(tags={tag}, params=PageParams()) for tag in listed_tags
     }
+    found = {tag: [m.material_id for m in page.items] for tag, page in pages.items()}
 
     assert found == {"history": [material_id], "science": [material_id]}
 
@@ -953,7 +943,7 @@ MATERIAL_SEARCHES = [
 
 
 @pytest.mark.parametrize(("search", "expected"), MATERIAL_SEARCHES)
-async def test_completed_statistics_page_search(clock, search, expected):
+async def test_completed_page_search(clock, search, expected):
     ids = {
         name: await h.completed(
             clock, started=helpers.day(-20), finished=helpers.day(-9), **material
@@ -961,9 +951,9 @@ async def test_completed_statistics_page_search(clock, search, expected):
         for name, material in SEARCHED_TITLES.items()
     }
 
-    page = await db.completed_statistics_page(**search, params=PageParams(order=Order.ASC))
+    page = await db.get_completed_page(**search, params=PageParams(order=Order.ASC))
 
-    assert [stat.material.material_id for stat in page.items] == [
+    assert [item.material_id for item in page.items] == [
         ids[name] for name in expected
     ]
     assert page.total_count == len(expected)
@@ -993,11 +983,11 @@ async def test_completed_search_ignores_the_words_in_a_title_of_another_author(c
     similar = await h.completed(clock, title="Памяти павших", authors="Кандель", **period)
     await h.completed(clock, title="памяьт", authors="Дойдж", **period)
 
-    page = await db.completed_statistics_page(
+    page = await db.get_completed_page(
         title_query="памяьт", author="Кандель", params=PageParams()
     )
 
-    assert [stat.material.material_id for stat in page.items] == [similar]
+    assert [item.material_id for item in page.items] == [similar]
 
 
 @pytest.mark.parametrize(
@@ -1018,7 +1008,7 @@ async def test_completed_search_reports_how_the_titles_match(clock, title_query,
         finished=helpers.day(-9),
     )
 
-    page = await db.completed_statistics_page(
+    page = await db.get_completed_page(
         title_query=title_query, author="Кандель", params=PageParams()
     )
 
@@ -1063,7 +1053,7 @@ async def test_queue_page_searches_only_the_queue_by_type_and_tags(clock):
 async def test_completed_search_does_not_see_the_queue(clock):
     await h.queued(clock, title="В поисках памяти")
 
-    page = await db.completed_statistics_page(title_query="памяти", params=PageParams())
+    page = await db.get_completed_page(title_query="памяти", params=PageParams())
 
     assert page.items == []
 
@@ -1301,18 +1291,19 @@ async def test_completed_statistics_of_a_material_with_logs(clock):
     await factories.insert_note(material_id=history.book, page=2)
     await factories.set_columns(models.Notes, note_id, is_deleted=True)
 
-    statistics = await db.get_completed_statistics(material_id=history.book)
+    statistics = await db.get_material_statistics(material_id=history.book)
 
     assert statistics == book_statistics(history, notes_count=1)
     assert statistics.percent_completed == 100.0
 
 
-async def test_completed_statistics_page_matches_the_single_material_read(clock):
+async def test_completed_page_agrees_with_the_single_material_read(clock):
     history = await h.reading_history(clock)
 
-    page = await db.completed_statistics_page(params=PageParams())
+    page = await db.get_completed_page(params=PageParams())
 
-    assert page.items == [book_statistics(history)]
+    assert page.items == [book_material(history)]
+    assert page.items == [await db.get_completed_material(material_id=history.book)]
     assert page.total_count == 1
     assert page.next_token is None
 
@@ -1321,7 +1312,7 @@ async def test_completed_statistics_of_a_material_without_logs(clock):
     await h.reading(clock, started=helpers.day(-9))
     material_id = await h.completed(clock, started=helpers.day(-4), finished=helpers.day(-4))
 
-    statistics = await db.get_completed_statistics(material_id=material_id)
+    statistics = await db.get_material_statistics(material_id=material_id)
 
     assert statistics == db.MaterialStatistics(
         material=expected_material(
@@ -1348,14 +1339,14 @@ async def test_completed_statistics_of_a_material_without_logs(clock):
 async def test_statistics_of_a_material_without_pages_is_zero_percent_completed(clock):
     material_id = await h.completed(clock, started=helpers.day(0), finished=helpers.day(0), pages=0)
 
-    statistics = await db.get_completed_statistics(material_id=material_id)
+    statistics = await db.get_material_statistics(material_id=material_id)
 
     assert (statistics.total, statistics.material.pages) == (0, 0)
     assert statistics.percent_completed == 0.0
 
 
 @pytest.mark.parametrize("state", ["missing", "queued", "reading"])
-async def test_completed_statistics_raises_not_found_unless_completed(clock, state):
+async def test_completed_material_is_not_found_unless_completed(clock, state):
     material_id = h.MISSING_ID
     if state != "missing":
         material_id = await h.queued(clock)
@@ -1363,7 +1354,7 @@ async def test_completed_statistics_raises_not_found_unless_completed(clock, sta
         await db.start_material(material_id=material_id)
 
     with pytest.raises(database.NotFoundException, match="Completed material"):
-        await db.get_completed_statistics(material_id=material_id)
+        await db.get_completed_material(material_id=material_id)
 
 
 async def test_reading_statistics_of_a_material_with_logs(clock):
@@ -1375,14 +1366,6 @@ async def test_reading_statistics_of_a_material_with_logs(clock):
 
     assert statistics == article_statistics(history, notes_count=2)
     assert statistics.percent_completed == 37.5
-
-
-async def test_statistics_of_a_completed_material_with_logs(clock):
-    history = await h.reading_history(clock)
-
-    statistics = await db.get_material_statistics(material_id=history.book)
-
-    assert statistics == book_statistics(history)
 
 
 async def test_statistics_of_a_material_not_started_are_not_found(clock):
@@ -1474,15 +1457,6 @@ async def test_reading_statistics_of_unread_materials_use_the_mean_of_their_type
     assert lecture.would_be_completed == helpers.day(6)
 
 
-async def test_materials_statistics_keep_the_order_of_the_given_materials(clock):
-    history = await h.reading_history(clock)
-    materials = [article_material(history), book_material(history)]
-
-    statistics = await db._get_materials_statistics(materials)
-
-    assert statistics == [article_statistics(history), book_statistics(history)]
-
-
 async def test_reading_statistics_have_no_forecast_when_the_mean_is_zero(clock):
     material_id = await h.reading(clock, started=helpers.day(0))
     await logs_db.insert_log_record(material_id=material_id, count=0, date=helpers.day(0))
@@ -1508,7 +1482,7 @@ async def test_completed_statistics_survive_days_after_the_last_completion(clock
     material_id = await h.completed(clock, started=helpers.day(-3), finished=helpers.day(-2))
     await logs_db.insert_log_record(material_id=material_id, count=100, date=helpers.day(-2))
 
-    statistics = await db.get_completed_statistics(material_id=material_id)
+    statistics = await db.get_material_statistics(material_id=material_id)
 
     assert (statistics.total, statistics.duration, statistics.lost_time) == (100, 1, 0)
 

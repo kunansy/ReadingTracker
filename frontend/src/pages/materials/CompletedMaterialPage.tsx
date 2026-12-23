@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 
 import { api, ApiError, unwrap } from "../../api/client";
-import { materialKeys } from "../../materials/queries";
+import { materialKeys, useMaterialAnalytics } from "../../materials/queries";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { isUuid } from "../../utils/isUuid";
@@ -25,6 +25,9 @@ export function CompletedMaterialPage() {
       ),
   });
 
+  // Asked for here as well, so that the strip of the card does not wait for the material.
+  useMaterialAnalytics(isValidId ? materialId : null);
+
   if (!isValidId) {
     return <p className="error">Invalid material id</p>;
   }
@@ -43,7 +46,7 @@ export function CompletedMaterialPage() {
 
   return (
     <>
-      <CompletedMaterialCard stats={q.data.statistics} />
+      <CompletedMaterialCard material={q.data.material} isAnalyticsOpen />
       <ScrollArrows />
     </>
   );
