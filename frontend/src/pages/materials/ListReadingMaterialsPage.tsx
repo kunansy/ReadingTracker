@@ -194,8 +194,8 @@ export function ListReadingMaterialsPage() {
               {" "}
               Remaining {ill}: {ms.remaining_pages}{" "}
             </p>
-            <p> Remaining days: {ms.remaining_days} </p>
-            <p> Would be completed: {ms.would_be_completed} </p>
+            <p> Remaining days: {ms.remaining_days ?? "n/a"} </p>
+            <p> Would be completed: {ms.would_be_completed ?? "n/a"} </p>
             {ms.max_record && ms.min_record ? (
               <>
                 <hr title="Min/max" />

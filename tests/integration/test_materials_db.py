@@ -1280,8 +1280,8 @@ def article_statistics(history: h.ReadingHistory, *, notes_count: int = 0):
         mean=8,
         notes_count=notes_count,
         remaining_pages=25,
-        # round(25 / 8)
-        remaining_days=3,
+        # 8 + 8 + 8 + 1 pages
+        remaining_days=4,
         would_be_completed=helpers.day(3),
     )
 
@@ -1425,12 +1425,12 @@ async def test_reading_statistics_of_unread_materials_use_the_mean_of_their_type
     assert (book.mean, book.total, book.duration, book.lost_time) == (34, 0, 0, 0)
     assert (book.min_record, book.max_record) == (None, None)
     assert (book.remaining_pages, book.remaining_days) == (100, 3)
-    assert book.would_be_completed == helpers.day(3)
+    assert book.would_be_completed == helpers.day(2)
     assert book.total_reading_duration == "3 days"
     lecture = statistics[lecture_id]
     # no lecture was ever logged: the default mean of 1
     assert (lecture.mean, lecture.remaining_pages, lecture.remaining_days) == (1, 7, 7)
-    assert lecture.would_be_completed == helpers.day(7)
+    assert lecture.would_be_completed == helpers.day(6)
 
 
 async def test_materials_statistics_keep_the_order_of_the_given_materials(clock):
@@ -1442,13 +1442,13 @@ async def test_materials_statistics_keep_the_order_of_the_given_materials(clock)
     assert statistics == [article_statistics(history), book_statistics(history)]
 
 
-async def test_reading_statistics_fail_on_a_zero_count_log_current_behaviour(clock):
+async def test_reading_statistics_have_no_forecast_when_the_mean_is_zero(clock):
     material_id = await h.reading(clock, started=helpers.day(0))
     await logs_db.insert_log_record(material_id=material_id, count=0, date=helpers.day(0))
 
-    # materials/db.py:347 divides the remaining pages by the mean of 0
-    with pytest.raises(ZeroDivisionError):
-        await db.reading_statistics()
+    [stat] = await db.reading_statistics()
+
+    assert (stat.mean, stat.remaining_days, stat.would_be_completed) == (0, None, None)
 
 
 async def test_queue_expects_nothing_when_the_mean_is_zero(clock):

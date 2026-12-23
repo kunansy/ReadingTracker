@@ -12,8 +12,8 @@ describe("readingHint", () => {
     expect(readingHint(12, 1, "pages")).toBe("12 pages left: one sitting at your pace.");
   });
 
-  test("falls back to one sitting when the days are unknown", () => {
-    expect(readingHint(12, null, "lectures")).toBe("12 lectures left: one sitting at your pace.");
+  test("names only the pages left when the days are unknown", () => {
+    expect(readingHint(12, null, "lectures")).toBe("12 lectures left.");
   });
 
   test("uses the singular for one unit", () => {

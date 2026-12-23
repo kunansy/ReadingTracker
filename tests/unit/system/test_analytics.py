@@ -361,10 +361,10 @@ class TestFindClosestMaterial:
 
     @pytest.mark.parametrize(
         ("amount", "days"),
-        [(1, 1), (20, 1), (29, 1), (31, 2)],
-        ids=["part-of-a-day", "whole-day", "rounded-down", "rounded-up"],
+        [(1, 1), (20, 1), (21, 2), (40, 2)],
+        ids=["part-of-a-day", "whole-day", "a-page-over", "two-whole-days"],
     )
-    def test_days_are_rounded_and_never_less_than_one(self, amount, days):
+    def test_days_are_the_fewest_to_read_the_rest(self, amount, days):
         found = analytics.find_closest_material(
             [self._remaining(MATERIAL_ID, amount)], means=MEANS
         )
@@ -380,15 +380,17 @@ class TestFindClosestMaterial:
         assert found is not None
         assert found.remaining_days == 3
 
-    def test_a_type_with_only_empty_records_goes_by_one_a_day(self):
-        means = {MaterialTypesEnum.book: Decimal(0)}
+    def test_materials_of_unknown_pace_are_skipped(self):
+        means = {MaterialTypesEnum.book: Decimal(0), MaterialTypesEnum.article: Decimal(1)}
+        unknown = self._remaining(MATERIAL_ID, 3)
+        slow = self._remaining(MATERIAL_ID, 3, pages_read=1, read_days=3)
+        known = self._remaining(OTHER_ID, 50, MaterialTypesEnum.article)
 
-        found = analytics.find_closest_material(
-            [self._remaining(MATERIAL_ID, 3)], means=means
-        )
+        found = analytics.find_closest_material([unknown, slow, known], means=means)
 
         assert found is not None
-        assert found.remaining_days == 3
+        assert found.material_id == OTHER_ID
+        assert analytics.find_closest_material([unknown, slow], means=means) is None
 
     @pytest.mark.parametrize("pages", [0, -3], ids=["all-read", "over-read"])
     def test_materials_read_to_the_end_are_skipped(self, pages):

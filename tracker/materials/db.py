@@ -1,6 +1,5 @@
 import asyncio
 import datetime as dt
-import math
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -19,6 +18,7 @@ lazy import bs4
 from tracker.common import database, pagination, schemas, settings, sort_keys
 from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
+from tracker.materials import pace
 from tracker.models import enums, models
 from tracker.notes import db as notes_db
 lazy from tracker.reading_log import (
@@ -407,23 +407,24 @@ def _get_material_statistics(
         raise ValueError(msg)
 
     if log_st := log_stats.get(material_id):
-        mean, total = log_st.mean, log_st.total
+        total = log_st.total
         duration, lost_time = log_st.duration, log_st.lost_time
 
         max_record, min_record = log_st.max_record, log_st.min_record
     else:
-        mean = round(mean_total)
         total = duration = lost_time = 0
         max_record = min_record = None
 
+    mean = pace.daily_pace(pages_read=total, read_days=duration, type_mean=mean_total)
+    remaining_pages: int | None = None
+    remaining_days: int | None = None
+    would_be_completed: dt.date | None = None
     if material.completed_at is None:
-        remaining_pages = material.pages - total
-        remaining_days = round(remaining_pages / mean)
-        would_be_completed: dt.date | None = database.utcnow().date() + dt.timedelta(
-            days=remaining_days,
-        )
-    else:
-        would_be_completed = remaining_days = remaining_pages = None
+        remaining_pages = max(0, material.pages - total)
+        remaining_days = pace.days_to_read(remaining_pages, mean)
+        if remaining_days is not None:
+            today = database.utcnow().date()
+            would_be_completed = pace.last_day(remaining_days, today=today)
 
     total_reading_duration = _get_total_reading_duration(
         started_at=started_at,
@@ -820,12 +821,11 @@ def _to_queue_item(
     mean: Decimal | None,
     today: dt.date,
 ) -> QueueItem:
-    if not mean:
+    if not mean or (days := pace.days_to_read(material.pages, mean)) is None:
         return QueueItem(material=material)
 
-    duration = max(1, math.ceil(material.pages / mean))
-    # the start day is the first day of the reading
-    completion_date = today + dt.timedelta(days=duration - 1)
+    duration = max(1, days)
+    completion_date = pace.last_day(duration, today=today)
 
     return QueueItem(
         material=material,

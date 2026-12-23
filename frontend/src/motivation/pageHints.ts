@@ -19,7 +19,10 @@ export function readingHint(
     return null;
   }
   const left = `${amountOf(remainingPages, unit)} left`;
-  if (remainingDays == null || remainingDays <= 1) {
+  if (remainingDays == null) {
+    return `${left}.`;
+  }
+  if (remainingDays <= 1) {
     return `${left}: one sitting at your pace.`;
   }
   return `${left}: ${formatNumber(remainingDays)} days at your pace.`;
