@@ -2,11 +2,11 @@
 
 import base64
 import datetime
-import json
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+import orjson
 import sqlalchemy.sql as sa
 from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
@@ -84,7 +84,7 @@ def page_items[T](pages: list[Page[T]]) -> list[T]:
 
 
 def decode_token(token: str) -> dict[str, Any]:
-    return json.loads(base64.urlsafe_b64decode(token.partition(".")[0]))
+    return orjson.loads(base64.urlsafe_b64decode(token.partition(".")[0]))
 
 
 def encode_token(payload: object) -> str:

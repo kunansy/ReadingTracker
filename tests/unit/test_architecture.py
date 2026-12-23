@@ -135,6 +135,9 @@ def test_touches_tables_detects_models_and_sessions(source, expected):
         ("import sqlalchemy_utils", "sqlalchemy", False),
         ("from tracker.common import database", "tracker.common.database", True),
         ("from tracker.common import settings", "tracker.common.database", False),
+        ("import json", "json", True),
+        ("from json import loads", "json", True),
+        ("import orjson", "json", False),
     ],
 )
 def test_imports_package_matches_whole_names(source, package, expected):
@@ -490,6 +493,22 @@ def test_python_has_no_new_ternaries():
 
     assert len(paths) > 150
     assert {name: count for name, count in found.items() if count} == KNOWN_TERNARIES
+
+
+def test_python_does_not_import_the_standard_json():
+    paths = [
+        path
+        for package in ("tracker", "tracker_mcp", "tests", "migrations")
+        for path in sorted((ROOT / package).rglob("*.py"))
+    ]
+    paths.append(ROOT / "gunicorn.conf.py")
+
+    assert len(paths) > 150
+    assert [
+        path.relative_to(ROOT).as_posix()
+        for path in paths
+        if _imports_package(ast.parse(path.read_text()), "json")
+    ] == []
 
 
 def test_the_mcp_server_does_not_import_the_tracker():

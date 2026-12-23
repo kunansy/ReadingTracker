@@ -3,13 +3,13 @@ import binascii
 import datetime as dt
 import hashlib
 import hmac
-import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Any, Final, TypeGuard
 
+import orjson
 import sqlalchemy.sql as sa
 from pydantic import Field
 from sqlalchemy import Text
@@ -59,9 +59,8 @@ def _signature(body: str) -> str:
 
 
 def sign_token_payload(payload: object) -> str:
-    # Escaped, a Cyrillic letter takes 6 bytes: a long search outgrows MAX_TOKEN_LENGTH.
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    body = base64.urlsafe_b64encode(raw.encode("utf-8", "surrogatepass")).decode()
+    raw = orjson.dumps(payload, option=orjson.OPT_SORT_KEYS)
+    body = base64.urlsafe_b64encode(raw).decode()
     return f"{body}{_SIGNATURE_SEPARATOR}{_signature(body)}"
 
 
@@ -83,7 +82,7 @@ def _verified_payload(token: str) -> object:
     is_signed = hmac.compare_digest(signature.encode(), _signature(body).encode())
     if not separator or not is_signed:
         raise ValueError("bad signature")
-    return json.loads(base64.b64decode(body, altchars=b"-_", validate=True))
+    return orjson.loads(base64.b64decode(body, altchars=b"-_", validate=True))
 
 
 def _is_postgres_text(value: str) -> bool:

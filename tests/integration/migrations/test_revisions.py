@@ -1,7 +1,7 @@
 import datetime
-import json
 import uuid
 
+import orjson
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import Connection
@@ -570,8 +570,8 @@ async def test_0009_upgrade_normalizes_the_note_tags():
         '"x"',
         '{"a": 1}',
         '["sci-fi", "a b", "#x", "X", "++"]',
-        json.dumps(["b" * 127 + "-x", "a" * 130]),
-        json.dumps([f"t{i:02}" for i in range(33)]),
+        orjson.dumps(["b" * 127 + "-x", "a" * 130]).decode(),
+        orjson.dumps([f"t{i:02}" for i in range(33)]).decode(),
     ]
 
     def check(conn: Connection) -> tuple[list, tuple]:
