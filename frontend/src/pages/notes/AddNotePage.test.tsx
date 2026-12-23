@@ -10,6 +10,7 @@ import {
   renderPage,
   stubGetRoutes,
 } from "../../test/tagInput";
+import { materialKeys } from "../../materials/queries";
 import { requestsTo, stubApi } from "../../test/api";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { AddNotePage } from "./AddNotePage";
@@ -43,13 +44,18 @@ afterEach(() => {
 });
 
 describe("AddNotePage form", () => {
-  it("reports the note and stores what it has earned", async () => {
+  it("reports the note, stores what it has earned and expires the analytics", async () => {
     const fetchMock = stubApi({
       "/api/v1/notes/tags": { body: { tags: [] } },
       "/api/v1/materials/titles": { body: { items: { [MATERIAL_ID]: "Title" } } },
       "POST /api/v1/notes/add": { status: 201, body: { note_id: MATERIAL_ID } },
     });
-    renderPage(withToaster(<AddNotePage />), `/notes/add?material_id=${MATERIAL_ID}`);
+    const queryClient = renderPage(
+      withToaster(<AddNotePage />),
+      `/notes/add?material_id=${MATERIAL_ID}`,
+    );
+    const analyticsKey = materialKeys.analytics(MATERIAL_ID);
+    queryClient.setQueryData(analyticsKey, {});
     const content = await screen.findByLabelText("Content");
     fireEvent.change(content, { target: { value: "A thought" } });
 
@@ -57,6 +63,7 @@ describe("AddNotePage form", () => {
 
     await waitFor(() => expect(requestsTo(fetchMock, AWARD_PATH)).toHaveLength(1));
     expect(toastLines()).toEqual(["Note saved."]);
+    expect(queryClient.getQueryState(analyticsKey)?.isInvalidated).toBe(true);
   });
 
   it("names every form field", async () => {
