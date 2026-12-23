@@ -45,8 +45,8 @@ def queue_page(mocker):
 
 
 @pytest.fixture
-def today(mocker):
-    mocker.patch.object(database, "utc_today", return_value=factories.TODAY)
+def today(dependency_overrides):
+    dependency_overrides[database.utc_today] = lambda: factories.TODAY
     return factories.TODAY
 
 
@@ -266,23 +266,46 @@ async def test_reading_progress_serializes_every_material(client, mocker):
 
 
 @pytest.mark.parametrize(
-    "completed_at", [None, datetime.date(2026, 1, 30)], ids=["reading", "completed"]
+    ("statistics", "expected"),
+    [
+        (
+            {
+                "remaining_pages": 90,
+                "remaining_days": 3,
+                "would_be_completed": datetime.date(2026, 2, 1),
+            },
+            {
+                "remaining_pages": 90,
+                "remaining_days": 3,
+                "would_be_completed": "2026-02-01",
+            },
+        ),
+        (
+            {"completed_at": datetime.date(2026, 1, 30)},
+            {"completed_at": "2026-01-30"},
+        ),
+    ],
+    ids=["reading", "completed"],
 )
-async def test_analytics_serializes_the_statistics(client, mocker, completed_at):
+async def test_analytics_serializes_the_statistics(
+    client, mocker, today, statistics, expected
+):
     get_statistics = _patch(
         mocker,
         "get_material_statistics",
-        return_value=factories.material_statistics(completed_at=completed_at),
+        return_value=factories.material_statistics(**statistics),
     )
 
     response = await client.get(f"{BASE}/{factories.MATERIAL_ID}/analytics")
 
-    expected = completed_at and completed_at.isoformat()
     assert response.status_code == 200
     assert response.json() == {
-        "statistics": factories.material_statistics_json(completed_at=expected),
+        "statistics": factories.material_statistics_json(**expected),
     }
-    get_statistics.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
+    get_statistics.assert_awaited_once_with(
+        material_id=factories.MATERIAL_ID,
+        today=today,
+    )
 
 
 async def test_analytics_of_a_material_not_started_is_404(client, mocker):

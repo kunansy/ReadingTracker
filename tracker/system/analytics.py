@@ -3,7 +3,6 @@
 import asyncio
 import calendar
 import datetime as dt
-import math
 import statistics
 from collections.abc import Collection, Coroutine, Iterator, Mapping, Sequence
 from decimal import Decimal
@@ -361,16 +360,17 @@ def sum_week(by_day: Mapping[dt.date, int], *, last_day: dt.date) -> int:
     return sum(by_day.get(last_day - ONE_DAY * shift, 0) for shift in range(WEEK_DAYS))
 
 
-def _daily_pace(material: materials_db.ReadingRemaining, *, means: enums.MEANS) -> int:
-    return pace.daily_pace(
+def _days_left(
+    material: materials_db.ReadingRemaining,
+    *,
+    means: enums.MEANS,
+) -> int | None:
+    per_day = pace.daily_pace(
         pages_read=material.pages_read,
         read_days=material.read_days,
         type_mean=means.get(material.material_type),
     )
-
-
-def _days_left(material: materials_db.ReadingRemaining, *, means: enums.MEANS) -> float:
-    return material.remaining_pages / _daily_pace(material, means=means)
+    return pace.days_to_read(material.remaining_pages, per_day)
 
 
 def find_closest_material(
@@ -383,16 +383,16 @@ def find_closest_material(
     The amounts are not compared: they are pages, minutes or lectures.
     A material whose pace is zero is skipped: nobody knows when it ends.
     """
-    unfinished = [
-        material
+    days_left = [
+        (_days_left(material, means=means), material)
         for material in materials
-        if material.remaining_pages > 0 and _daily_pace(material, means=means) > 0
+        if material.remaining_pages > 0
     ]
-    if not unfinished:
+    forecast = [(days, material) for days, material in days_left if days is not None]
+    if not forecast:
         return None
 
-    closest = min(unfinished, key=lambda material: _days_left(material, means=means))
-    remaining_days = math.ceil(_days_left(closest, means=means))
+    remaining_days, closest = min(forecast, key=lambda pair: pair[0])
     return ClosestMaterial(
         material_id=closest.material_id,
         title=closest.title,

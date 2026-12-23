@@ -1267,7 +1267,10 @@ async def test_completed_statistics_of_a_material_with_logs(clock):
     await factories.insert_note(material_id=history.book, page=2)
     await factories.set_columns(models.Notes, note_id, is_deleted=True)
 
-    statistics = await db.get_material_statistics(material_id=history.book)
+    statistics = await db.get_material_statistics(
+        material_id=history.book,
+        today=helpers.TODAY,
+    )
 
     assert statistics == book_statistics(history, notes_count=1)
     assert statistics.percent_completed == 100.0
@@ -1287,7 +1290,10 @@ async def test_completed_statistics_of_a_material_without_logs(clock):
     await h.reading(clock, started=helpers.day(-9))
     material_id = await h.completed(clock, started=helpers.day(-4), finished=helpers.day(-4))
 
-    statistics = await db.get_material_statistics(material_id=material_id)
+    statistics = await db.get_material_statistics(
+        material_id=material_id,
+        today=helpers.TODAY,
+    )
 
     assert statistics == db.MaterialStatistics(
         material=expected_material(
@@ -1312,7 +1318,10 @@ async def test_completed_statistics_of_a_material_without_logs(clock):
 async def test_statistics_of_a_material_without_pages_is_zero_percent_completed(clock):
     material_id = await h.completed(clock, started=helpers.day(0), finished=helpers.day(0), pages=0)
 
-    statistics = await db.get_material_statistics(material_id=material_id)
+    statistics = await db.get_material_statistics(
+        material_id=material_id,
+        today=helpers.TODAY,
+    )
 
     assert (statistics.total, statistics.material.pages) == (0, 0)
     assert statistics.percent_completed == 0.0
@@ -1323,7 +1332,10 @@ async def test_reading_statistics_of_a_material_with_logs(clock):
     await factories.insert_note(material_id=history.article)
     await factories.insert_note(material_id=history.article, page=2)
 
-    statistics = await db.get_material_statistics(material_id=history.article)
+    statistics = await db.get_material_statistics(
+        material_id=history.article,
+        today=helpers.TODAY,
+    )
 
     assert statistics == article_statistics(history, notes_count=2)
     assert statistics.percent_completed == 37.5
@@ -1334,7 +1346,10 @@ async def test_statistics_of_a_material_not_started_are_not_found(clock):
 
     for material_id in (queued, h.MISSING_ID):
         with pytest.raises(database.NotFoundException):
-            await db.get_material_statistics(material_id=material_id)
+            await db.get_material_statistics(
+        material_id=material_id,
+        today=helpers.TODAY,
+    )
 
 
 async def test_reading_page_lists_the_materials_being_read(clock):
@@ -1353,18 +1368,35 @@ async def test_progress_agrees_with_the_statistics_of_every_material(clock):
     lecture = await h.reading(
         clock, started=helpers.day(-1), pages=7, material_type=LECTURE
     )
-    slow = await h.reading(clock, started=helpers.day(-1), pages=50)
-    await factories.insert_log(material_id=slow, date=helpers.day(-4), count=0)
+    type_paced = await h.reading(clock, started=helpers.day(-1), pages=50)
+    await factories.insert_log(material_id=type_paced, date=helpers.day(-4), count=0)
     over = await h.reading(clock, started=helpers.day(-5), pages=5)
     await factories.insert_log(material_id=over, date=helpers.day(-5), count=8)
 
     items = await db.list_reading_progress()
 
-    assert {item.material_id for item in items} == {
-        history.article, unread, lecture, slow, over,
+    # the books go by 22 a day: 110 pages in 5 days, the empty one included
+    expected = {
+        history.article: (37.5, 25, 4),
+        unread: (0.0, 100, 5),
+        lecture: (0.0, 7, 7),
+        type_paced: (0.0, 50, 3),
+        over: (160.0, 0, 0),
     }
+    progress = {
+        item.material_id: (
+            item.percent_completed,
+            item.remaining_pages,
+            item.remaining_days,
+        )
+        for item in items
+    }
+    assert progress == expected
     for item in items:
-        stat = await db.get_material_statistics(material_id=item.material_id)
+        stat = await db.get_material_statistics(
+            material_id=item.material_id,
+            today=helpers.TODAY,
+        )
         assert item == db.ReadingProgress(
             material_id=stat.material.material_id,
             percent_completed=stat.percent_completed,
@@ -1405,13 +1437,19 @@ async def test_reading_statistics_of_unread_materials_use_the_mean_of_their_type
         material_type=LECTURE,
     )
 
-    book = await db.get_material_statistics(material_id=book_id)
+    book = await db.get_material_statistics(
+        material_id=book_id,
+        today=helpers.TODAY,
+    )
     # the mean of books is 34.00
     assert (book.mean, book.total, book.duration, book.lost_time) == (34, 0, 0, 0)
     assert (book.remaining_pages, book.remaining_days) == (100, 3)
     assert book.would_be_completed == helpers.day(2)
     assert book.total_reading_duration == "3 days"
-    lecture = await db.get_material_statistics(material_id=lecture_id)
+    lecture = await db.get_material_statistics(
+        material_id=lecture_id,
+        today=helpers.TODAY,
+    )
     # no lecture was ever logged: the default mean of 1
     assert (lecture.mean, lecture.remaining_pages, lecture.remaining_days) == (1, 7, 7)
     assert lecture.would_be_completed == helpers.day(6)
@@ -1421,7 +1459,10 @@ async def test_reading_statistics_have_no_forecast_when_the_mean_is_zero(clock):
     material_id = await h.reading(clock, started=helpers.day(0))
     await logs_db.insert_log_record(material_id=material_id, count=0, date=helpers.day(0))
 
-    stat = await db.get_material_statistics(material_id=material_id)
+    stat = await db.get_material_statistics(
+        material_id=material_id,
+        today=helpers.TODAY,
+    )
 
     assert (stat.mean, stat.remaining_days, stat.would_be_completed) == (0, None, None)
 
@@ -1442,7 +1483,10 @@ async def test_completed_statistics_survive_days_after_the_last_completion(clock
     material_id = await h.completed(clock, started=helpers.day(-3), finished=helpers.day(-2))
     await logs_db.insert_log_record(material_id=material_id, count=100, date=helpers.day(-2))
 
-    statistics = await db.get_material_statistics(material_id=material_id)
+    statistics = await db.get_material_statistics(
+        material_id=material_id,
+        today=helpers.TODAY,
+    )
 
     assert (statistics.total, statistics.duration, statistics.lost_time) == (100, 1, 0)
 

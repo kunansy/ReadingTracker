@@ -345,23 +345,14 @@ async def test_log_records_page_rejects_token_of_another_material(mocker):
     fetch_page.assert_not_awaited()
 
 
-def test_max_record_defaults():
-    result = db.MaxRecord(count=0, date=datetime.date(2024, 1, 2))
-
-    assert result.model_dump() == {
-        "log_id": "",
-        "material_id": "",
-        "material_title": "",
-        "count": 0,
-        "date": datetime.date(2024, 1, 2),
-    }
-
-
-def test_max_record_requires_count_and_date():
+def test_max_record_requires_every_field():
     with pytest.raises(ValidationError) as exc_info:
         db.MaxRecord()
 
     assert sorted(error["loc"] for error in exc_info.value.errors()) == [
         ("count",),
         ("date",),
+        ("log_id",),
+        ("material_id",),
+        ("material_title",),
     ]

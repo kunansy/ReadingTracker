@@ -18,10 +18,6 @@ class LogStatistics(CustomBaseModel):
     # days the material was being reading
     duration: int
 
-    @computed_field
-    def mean(self) -> int:
-        return round(self.total / (self.duration or 1))
-
 
 class TrackerStatistics(CustomBaseModel):
     # total tracker statistics

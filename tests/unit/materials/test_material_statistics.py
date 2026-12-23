@@ -73,8 +73,9 @@ def test_statistics_of_not_started_material_is_rejected():
         db._get_material_statistics(
             material=make_material(started_at=None),
             notes_count=0,
-            mean_total=Decimal(1),
-            log_stats={},
+            type_mean=Decimal(1),
+            log_stat=None,
+        today=TODAY,
         )
 
 
@@ -84,8 +85,9 @@ def test_statistics_of_reading_material_without_log_uses_overall_mean(frozen_now
     result = db._get_material_statistics(
         material=material,
         notes_count=10,
-        mean_total=Decimal("33.4"),
-        log_stats={},
+        type_mean=Decimal("33.4"),
+        log_stat=None,
+        today=TODAY,
     )
 
     assert result == db.MaterialStatistics(
@@ -106,29 +108,15 @@ def test_statistics_of_reading_material_without_log_uses_overall_mean(frozen_now
     assert result.percent_completed == 0.0
 
 
-def test_statistics_ignore_log_of_another_material(frozen_now):
-    material = make_material(material_id=uid(1), pages=10, started_at=midnight(-1))
-
-    result = db._get_material_statistics(
-        material=material,
-        notes_count=0,
-        mean_total=Decimal(5),
-        log_stats={uid(2): _log_stat(uid(2))},
-    )
-
-    assert result.total == 0
-    assert result.mean == 5
-    assert result.remaining_days == 2
-
-
 def test_statistics_of_reading_material_with_log(frozen_now):
     material = make_material(pages=100, started_at=midnight(-3))
 
     result = db._get_material_statistics(
         material=material,
         notes_count=4,
-        mean_total=Decimal(999),
-        log_stats={material.material_id: _log_stat()},
+        type_mean=Decimal(999),
+        log_stat=_log_stat(),
+        today=TODAY,
     )
 
     assert result.mean == 20
@@ -149,8 +137,9 @@ def test_statistics_of_fully_read_but_not_completed_material(frozen_now):
     result = db._get_material_statistics(
         material=material,
         notes_count=0,
-        mean_total=Decimal(1),
-        log_stats={material.material_id: _log_stat()},
+        type_mean=Decimal(1),
+        log_stat=_log_stat(),
+        today=TODAY,
     )
 
     assert result.remaining_pages == 0
@@ -169,8 +158,9 @@ def test_statistics_of_completed_material_has_no_forecast(mocker):
     result = db._get_material_statistics(
         material=material,
         notes_count=2,
-        mean_total=Decimal(1),
-        log_stats={material.material_id: _log_stat()},
+        type_mean=Decimal(1),
+        log_stat=_log_stat(),
+        today=TODAY,
     )
 
     assert result.completed_at == day(-1)
@@ -188,8 +178,9 @@ def test_statistics_of_completed_material_without_log():
     result = db._get_material_statistics(
         material=material,
         notes_count=0,
-        mean_total=Decimal("0.2"),
-        log_stats={},
+        type_mean=Decimal("0.2"),
+        log_stat=None,
+        today=TODAY,
     )
 
     assert result.mean == 0
@@ -203,8 +194,9 @@ def test_more_pages_read_than_material_has_leaves_nothing_to_read(frozen_now):
     result = db._get_material_statistics(
         material=material,
         notes_count=0,
-        mean_total=Decimal(1),
-        log_stats={material.material_id: _log_stat()},
+        type_mean=Decimal(1),
+        log_stat=_log_stat(),
+        today=TODAY,
     )
 
     assert result.remaining_pages == 0
@@ -214,22 +206,23 @@ def test_more_pages_read_than_material_has_leaves_nothing_to_read(frozen_now):
 
 
 @pytest.mark.parametrize(
-    ("mean_total", "log_stats"),
+    ("type_mean", "log_stat"),
     [
-        (Decimal("0.4"), {}),
-        (Decimal(0), {}),
-        (Decimal(50), {uid(1): _log_stat(total=1, duration=3)}),
+        (Decimal("0.4"), None),
+        (Decimal(0), None),
+        (Decimal(50), _log_stat(total=1, duration=3)),
     ],
     ids=["overall-mean-rounds-to-zero", "overall-mean-is-zero", "own-mean-rounds-to-zero"],
 )
-def test_zero_mean_of_reading_material_has_no_forecast(frozen_now, mean_total, log_stats):
+def test_zero_mean_of_reading_material_has_no_forecast(frozen_now, type_mean, log_stat):
     material = make_material(material_id=uid(1), started_at=midnight(-3))
 
     result = db._get_material_statistics(
         material=material,
         notes_count=0,
-        mean_total=mean_total,
-        log_stats=log_stats,
+        type_mean=type_mean,
+        log_stat=log_stat,
+        today=TODAY,
     )
 
     assert result.mean == 0
@@ -243,8 +236,9 @@ def test_log_of_empty_records_goes_by_the_overall_mean(frozen_now):
     result = db._get_material_statistics(
         material=material,
         notes_count=0,
-        mean_total=Decimal(50),
-        log_stats={uid(1): _log_stat(total=0, duration=0, lost_time=3)},
+        type_mean=Decimal(50),
+        log_stat=_log_stat(total=0, duration=0, lost_time=3),
+        today=TODAY,
     )
 
     assert (result.mean, result.remaining_days, result.lost_time) == (50, 2, 3)
@@ -259,8 +253,9 @@ def test_start_with_time_of_day_is_rejected_by_statistics_model_current_behaviou
         db._get_material_statistics(
             material=material,
             notes_count=0,
-            mean_total=Decimal(1),
-            log_stats={},
+            type_mean=Decimal(1),
+            log_stat=None,
+        today=TODAY,
         )
 
 
@@ -296,7 +291,7 @@ async def test_material_statistics_combine_log_notes_and_means(
     book = make_material(material_id=uid(1), pages=100, started_at=midnight(-3))
     stored.return_value = book
 
-    stat = await db.get_material_statistics(material_id=uid(1))
+    stat = await db.get_material_statistics(material_id=uid(1), today=TODAY)
 
     assert stat.material == book
     assert (stat.total, stat.mean, stat.notes_count) == (40, 20, 3)
@@ -317,7 +312,7 @@ async def test_material_statistics_assume_a_page_a_day_without_a_type_mean(
         started_at=midnight(0),
     )
 
-    stat = await db.get_material_statistics(material_id=uid(2))
+    stat = await db.get_material_statistics(material_id=uid(2), today=TODAY)
 
     assert (stat.total, stat.mean) == (0, 1)
     assert (stat.remaining_pages, stat.remaining_days) == (7, 7)
@@ -331,7 +326,7 @@ async def test_material_statistics_use_the_type_mean_without_a_log(
         material_id=uid(5), pages=100, started_at=midnight(0)
     )
 
-    stat = await db.get_material_statistics(material_id=uid(5))
+    stat = await db.get_material_statistics(material_id=uid(5), today=TODAY)
 
     assert stat.mean == 20
     assert stat.remaining_days == 5
@@ -358,7 +353,7 @@ async def test_statistics_of_a_queued_material_are_not_found(statistics_sources,
     stored.return_value = make_material(material_id=uid(9), started_at=None)
 
     with pytest.raises(database.NotFoundException, match=r"Material id=.* is not started"):
-        await db.get_material_statistics(material_id=uid(9))
+        await db.get_material_statistics(material_id=uid(9), today=TODAY)
 
     statistics_sources.materials_stat.assert_not_awaited()
     statistics_sources.notes_count.assert_not_awaited()
@@ -368,7 +363,7 @@ async def test_statistics_of_a_missing_material_are_not_found(statistics_sources
     stored.side_effect = database.NotFoundException("Material not found")
 
     with pytest.raises(database.NotFoundException, match="Material not found"):
-        await db.get_material_statistics(material_id=uid(9))
+        await db.get_material_statistics(material_id=uid(9), today=TODAY)
 
     statistics_sources.materials_stat.assert_not_awaited()
     statistics_sources.notes_count.assert_not_awaited()

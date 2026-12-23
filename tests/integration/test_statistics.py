@@ -61,9 +61,6 @@ async def test_materials_stat_of_every_material(clock):
         history.book: book_log_statistics(history),
         history.article: article_log_statistics(history),
     }
-    assert stat[history.book].mean == 34
-    # round(15 / 2) with banker's rounding
-    assert stat[history.article].mean == 8
 
 
 async def test_materials_stat_only_of_the_requested_materials(clock):
@@ -101,7 +98,6 @@ async def test_materials_stat_of_a_single_log_today(clock):
             duration=1,
         ),
     }
-    assert stat[material_id].mean == 9
 
 
 # get_log_totals, get_type_totals

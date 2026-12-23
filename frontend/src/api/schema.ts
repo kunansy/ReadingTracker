@@ -1625,18 +1625,15 @@ export interface components {
             date: string;
             /**
              * Log Id
-             * @default
+             * Format: uuid
              */
             log_id: string;
             /**
              * Material Id
-             * @default
+             * Format: uuid
              */
             material_id: string;
-            /**
-             * Material Title
-             * @default
-             */
+            /** Material Title */
             material_title: string;
         };
         /** MonthDensity */

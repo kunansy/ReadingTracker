@@ -1966,38 +1966,24 @@
             "type": "string"
           },
           "log_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "default": "",
-            "title": "Log Id"
+            "format": "uuid",
+            "title": "Log Id",
+            "type": "string"
           },
           "material_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "default": "",
-            "title": "Material Id"
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
           },
           "material_title": {
-            "default": "",
             "title": "Material Title",
             "type": "string"
           }
         },
         "required": [
+          "log_id",
+          "material_id",
+          "material_title",
           "count",
           "date"
         ],
