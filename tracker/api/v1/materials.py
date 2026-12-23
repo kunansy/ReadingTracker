@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from tracker.common import database
 from tracker.common.logger import logger
 from tracker.common.pagination import PageParams
-from tracker.materials import db, links, progress, schemas
+from tracker.materials import db, links, schemas
 from tracker.models import enums
 lazy from tracker.reading_log import db as logs_db
 
@@ -52,7 +52,7 @@ async def list_reading_materials(params: Annotated[PageParams, Depends()]):
     description="Progress of every material being read now",
 )
 async def list_reading_progress():
-    items = await progress.list_reading_progress()
+    items = await db.list_reading_progress()
     return {
         "items": items,
     }

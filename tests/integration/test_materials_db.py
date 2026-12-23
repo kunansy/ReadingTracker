@@ -10,7 +10,7 @@ import sqlalchemy.sql as sa
 from tests.integration import factories, helpers, helpers_materials as h
 from tracker.common import database, sort_keys
 from tracker.common.pagination import Order, PageParams
-from tracker.materials import db, progress
+from tracker.materials import db
 from tracker.models import enums, models
 from tracker.reading_log import db as logs_db
 
@@ -292,7 +292,7 @@ async def test_listings_are_empty_on_an_empty_database():
 async def test_aggregates_are_empty_on_an_empty_database():
     assert await db.get_means() == {}
     assert await db.get_repeats_analytics() == {}
-    assert await progress.list_reading_progress() == []
+    assert await db.list_reading_progress() == []
     assert await db._get_materials_statistics([]) == []
 
 
@@ -1404,14 +1404,14 @@ async def test_progress_agrees_with_the_statistics_of_every_material(clock):
     over = await h.reading(clock, started=helpers.day(-5), pages=5)
     await factories.insert_log(material_id=over, date=helpers.day(-5), count=8)
 
-    items = await progress.list_reading_progress()
+    items = await db.list_reading_progress()
 
     assert {item.material_id for item in items} == {
         history.article, unread, lecture, slow, over,
     }
     for item in items:
         stat = await db.get_reading_statistics(material_id=item.material_id)
-        assert item == progress.ReadingProgress(
+        assert item == db.ReadingProgress(
             material_id=stat.material.material_id,
             percent_completed=stat.percent_completed,
             remaining_pages=stat.remaining_pages,

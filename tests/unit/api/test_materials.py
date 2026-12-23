@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from tests.unit.api import factories
 from tracker.api.v1 import materials as materials_api
 from tracker.common import database, pagination
-from tracker.materials import db as materials_db, progress, schemas
+from tracker.materials import db as materials_db, schemas
 from tracker.models import enums
 from tracker.reading_log import db as reading_log_db
 
@@ -272,16 +272,14 @@ async def test_reading_serializes_the_page_without_statistics(client, mocker):
 
 
 async def test_reading_progress_serializes_every_material(client, mocker):
-    known = progress.ReadingProgress(
+    known = materials_db.ReadingProgress(
         material_id=factories.MATERIAL_ID,
         percent_completed=46.43,
         remaining_pages=90,
         remaining_days=3,
     )
     unknown = known.model_copy(update={"remaining_days": None})
-    mocker.patch.object(
-        progress, "list_reading_progress", mocker.AsyncMock(return_value=[known, unknown])
-    )
+    _patch(mocker, "list_reading_progress", return_value=[known, unknown])
 
     response = await client.get(f"{BASE}/reading/progress")
 
