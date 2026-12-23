@@ -269,18 +269,10 @@ async def test_reading_progress_serializes_every_material(client, mocker):
     "completed_at", [None, datetime.date(2026, 1, 30)], ids=["reading", "completed"]
 )
 async def test_analytics_serializes_the_statistics(client, mocker, completed_at):
-    min_record = database.MinMax(
-        log_id=factories.LOG_ID,
-        material_id=factories.MATERIAL_ID,
-        count=1,
-        date=datetime.date(2026, 1, 11),
-    )
     get_statistics = _patch(
         mocker,
         "get_material_statistics",
-        return_value=factories.material_statistics(
-            completed_at=completed_at, min_record=min_record
-        ),
+        return_value=factories.material_statistics(completed_at=completed_at),
     )
 
     response = await client.get(f"{BASE}/{factories.MATERIAL_ID}/analytics")
@@ -288,16 +280,7 @@ async def test_analytics_serializes_the_statistics(client, mocker, completed_at)
     expected = completed_at and completed_at.isoformat()
     assert response.status_code == 200
     assert response.json() == {
-        "statistics": factories.material_statistics_json(
-            completed_at=expected,
-            min_record={
-                "log_id": str(factories.LOG_ID),
-                "material_id": str(factories.MATERIAL_ID),
-                "material_title": "",
-                "count": 1,
-                "date": "2026-01-11",
-            },
-        ),
+        "statistics": factories.material_statistics_json(completed_at=expected),
     }
     get_statistics.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
 

@@ -4,7 +4,7 @@ from uuid import UUID
 
 from tests.unit.helpers import make_material, make_note
 from tracker.cards import db as cards_db
-from tracker.common import database, manticoresearch, pagination
+from tracker.common import manticoresearch, pagination
 from tracker.materials import db as materials_db
 from tracker.models import enums
 from tracker.notes import db as notes_db
@@ -109,14 +109,6 @@ def material_statistics(**fields: Any) -> materials_db.MaterialStatistics:
         "duration": 20,
         "lost_time": 5,
         "total": 650,
-        "min_record": None,
-        "max_record": database.MinMax(
-            log_id=LOG_ID,
-            material_id=MATERIAL_ID,
-            material_title="Война и мир",
-            count=90,
-            date=datetime.date(2026, 1, 15),
-        ),
         "mean": 33,
         "notes_count": 4,
     }
@@ -130,14 +122,6 @@ def material_statistics_json(**fields: Any) -> dict[str, Any]:
         "duration": 20,
         "lost_time": 5,
         "total": 650,
-        "min_record": None,
-        "max_record": {
-            "log_id": str(LOG_ID),
-            "material_id": str(MATERIAL_ID),
-            "material_title": "Война и мир",
-            "count": 90,
-            "date": "2026-01-15",
-        },
         "mean": 33,
         "notes_count": 4,
         "remaining_pages": None,

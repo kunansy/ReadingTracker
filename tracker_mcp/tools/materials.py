@@ -185,9 +185,9 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     async def get_material_analytics(material_id: UUID) -> dict[str, Any]:
         """Get the reading statistics of a material being read or completed.
 
-        The statistics hold pages read, mean per day, lost days, the best and the worst
-        day and the count of notes. The remaining pages and days and the expected
-        completion date are null for a completed material.
+        The statistics hold pages read, mean per day, lost days and the count of notes.
+        The remaining pages and days and the expected completion date are null for
+        a completed material.
         """
         return await api.get(f"/materials/{material_id}/analytics")
 

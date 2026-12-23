@@ -375,7 +375,15 @@ async def contains(*, material_id: UUID) -> bool:
         return await ses.scalar(stmt) or False
 
 
-async def get_max_record(*, material_id: UUID | None = None) -> database.MinMax | None:
+class MaxRecord(CustomBaseModel):
+    log_id: UUID | str = ""
+    material_id: UUID | str = ""
+    material_title: str = ""
+    count: int
+    date: dt.date
+
+
+async def get_max_record(*, material_id: UUID | None = None) -> MaxRecord | None:
     stmt = (
         sa.select(models.ReadingLog, models.Materials.c.title.label("material_title"))
         .join(
@@ -393,7 +401,7 @@ async def get_max_record(*, material_id: UUID | None = None) -> database.MinMax 
 
     if not row:
         return None
-    return database.MinMax.model_validate(row, from_attributes=True)
+    return MaxRecord.model_validate(row, from_attributes=True)
 
 
 async def get_log_totals() -> LogTotals | None:

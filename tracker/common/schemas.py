@@ -1,6 +1,5 @@
 import datetime as dt
 from typing import Annotated, Final
-from uuid import UUID
 
 from pydantic import (
     AfterValidator,
@@ -8,7 +7,6 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    NonNegativeInt,
     StringConstraints,
     TypeAdapter,
     ValidationError,
@@ -33,14 +31,6 @@ UtcDatetime = Annotated[dt.datetime, AfterValidator(_as_utc)]
 
 class CustomBaseModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-
-class MinMax(CustomBaseModel):
-    log_id: UUID
-    material_id: UUID
-    material_title: str
-    count: NonNegativeInt
-    date: dt.date
 
 
 def _canonical_tag(value: object) -> object:

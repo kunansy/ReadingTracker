@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.sql.ddl import DropTable
@@ -772,25 +771,3 @@ async def test_create_db_runs_migration_off_the_event_loop(mocker):
 
     migrate.assert_called_once_with()
     assert threads != [threading.get_ident()]
-
-
-def test_min_max_defaults():
-    result = database.MinMax(count=0, date=datetime.date(2024, 1, 2))
-
-    assert result.model_dump() == {
-        "log_id": "",
-        "material_id": "",
-        "material_title": "",
-        "count": 0,
-        "date": datetime.date(2024, 1, 2),
-    }
-
-
-def test_min_max_requires_count_and_date():
-    with pytest.raises(ValidationError) as exc_info:
-        database.MinMax()
-
-    assert sorted(error["loc"] for error in exc_info.value.errors()) == [
-        ("count",),
-        ("date",),
-    ]

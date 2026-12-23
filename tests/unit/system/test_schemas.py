@@ -5,9 +5,8 @@ import pytest
 from pydantic import ValidationError
 
 from tests.unit.system.conftest import build_statistics
-from tracker.common import database
 from tracker.models import enums
-from tracker.reading_log import statistics
+from tracker.reading_log import db as logs_db, statistics
 from tracker.system import analytics, db, schemas
 
 
@@ -182,7 +181,7 @@ def test_trend_day_requires_the_completion_mark():
 
 # A schema copies the fields of the model it answers with: it does not inherit them.
 SCHEMA_SOURCES = [
-    (schemas.MinMax, database.MinMax),
+    (schemas.MaxRecord, logs_db.MaxRecord),
     (schemas.TrackerStatistics, statistics.TrackerStatistics),
     (schemas.GetTotalReadResponse, db.TotalRead),
     (schemas.ProgressDay, db.ProgressDay),
@@ -221,7 +220,7 @@ class TestSchemaSources:
 
 def test_summary_is_serialized_from_the_tracker_statistics():
     book = enums.MaterialTypesEnum.book
-    record = database.MinMax(count=50, date=datetime.date(2024, 1, 2))
+    record = logs_db.MaxRecord(count=50, date=datetime.date(2024, 1, 2))
     tracker_statistics = statistics.TrackerStatistics(
         started_at=datetime.date(2024, 1, 1),
         finished_at=datetime.date(2024, 1, 10),

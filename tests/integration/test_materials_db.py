@@ -1226,18 +1226,6 @@ def book_statistics(history: h.ReadingHistory, *, notes_count: int = 0):
         duration=3,
         lost_time=0,
         total=102,
-        min_record=database.MinMax(
-            log_id=history.book_last,
-            material_id=history.book,
-            date=helpers.day(-7),
-            count=22,
-        ),
-        max_record=database.MinMax(
-            log_id=history.book_max,
-            material_id=history.book,
-            date=helpers.day(-9),
-            count=50,
-        ),
         mean=34,
         notes_count=notes_count,
         remaining_pages=None,
@@ -1257,18 +1245,6 @@ def article_statistics(history: h.ReadingHistory, *, notes_count: int = 0):
         # day(8) and the six days after the last log
         lost_time=7,
         total=15,
-        min_record=database.MinMax(
-            log_id=history.article_min,
-            material_id=history.article,
-            date=helpers.day(-6),
-            count=5,
-        ),
-        max_record=database.MinMax(
-            log_id=history.article_max,
-            material_id=history.article,
-            date=helpers.day(-9),
-            count=10,
-        ),
         # round(15 / 2) with banker's rounding
         mean=8,
         notes_count=notes_count,
@@ -1326,8 +1302,6 @@ async def test_completed_statistics_of_a_material_without_logs(clock):
         duration=0,
         lost_time=0,
         total=0,
-        min_record=None,
-        max_record=None,
         # no logs at all: the default mean
         mean=1,
         notes_count=0,
@@ -1434,7 +1408,6 @@ async def test_reading_statistics_of_unread_materials_use_the_mean_of_their_type
     book = await db.get_material_statistics(material_id=book_id)
     # the mean of books is 34.00
     assert (book.mean, book.total, book.duration, book.lost_time) == (34, 0, 0, 0)
-    assert (book.min_record, book.max_record) == (None, None)
     assert (book.remaining_pages, book.remaining_days) == (100, 3)
     assert book.would_be_completed == helpers.day(2)
     assert book.total_reading_duration == "3 days"

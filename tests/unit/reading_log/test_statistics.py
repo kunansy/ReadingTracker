@@ -6,7 +6,6 @@ from uuid import UUID
 import pytest
 
 from tests.unit.helpers import day, midnight, uid
-from tracker.common import database
 from tracker.models import enums
 from tracker.reading_log import db, statistics as st
 
@@ -167,25 +166,9 @@ async def test_materials_stat_counts_reading_and_lost_days(mocker):
             total=35,
             lost_time=2,
             duration=3,
-            min_record=database.MinMax(log_id=UUID(int=2), material_id=A, date=day(-2), count=5),
-            max_record=database.MinMax(log_id=UUID(int=3), material_id=A, date=day(-1), count=20),
         ),
     }
     assert stat[A].mean == 12
-
-
-async def test_materials_stat_keeps_the_first_of_equal_min_and_max_records(mocker):
-    mocker.patch.object(
-        db,
-        "data",
-        _data_of(_log(A, -2, 7, log_id=1), _log(A, -1, 7, log_id=2), _log(A, 0, 7, log_id=3)),
-    )
-
-    stat = await st.calculate_materials_stat({A})
-
-    assert stat[A].min_record.log_id == UUID(int=1)
-    assert stat[A].max_record.log_id == UUID(int=1)
-    assert stat[A].min_record.date == stat[A].max_record.date == day(-2)
 
 
 async def test_materials_stat_of_a_single_record(mocker):
@@ -194,8 +177,6 @@ async def test_materials_stat_of_a_single_record(mocker):
     stat = await st.calculate_materials_stat({A})
 
     assert (stat[A].total, stat[A].duration, stat[A].lost_time, stat[A].mean) == (3, 1, 0, 3)
-    assert stat[A].min_record == stat[A].max_record
-    assert stat[A].min_record.material_title == ""
 
 
 async def test_materials_stat_separates_materials_and_skips_unrequested_ones(mocker):
@@ -216,8 +197,6 @@ async def test_materials_stat_separates_materials_and_skips_unrequested_ones(moc
     assert stat.keys() == {A, B}
     assert (stat[A].total, stat[A].duration, stat[A].lost_time) == (40, 2, 0)
     assert (stat[B].total, stat[B].duration, stat[B].lost_time) == (4, 1, 1)
-    assert (stat[A].min_record.count, stat[A].max_record.count) == (10, 30)
-    assert (stat[B].min_record.count, stat[B].max_record.count) == (4, 4)
 
 
 @pytest.mark.parametrize("material_ids", [set(), {uid(0xD)}], ids=["no-ids", "unknown-id"])
@@ -233,7 +212,7 @@ async def test_materials_stat_of_empty_log_is_empty(mocker):
     assert await st.calculate_materials_stat({A}) == {}
 
 
-async def test_zero_count_record_stays_the_minimum_current_behaviour(mocker):
+async def test_zero_count_record_is_a_lost_day(mocker):
     mocker.patch.object(
         db,
         "data",
@@ -242,15 +221,12 @@ async def test_zero_count_record_stays_the_minimum_current_behaviour(mocker):
 
     stat = await st.calculate_materials_stat({A})
 
-    assert stat[A].min_record.count == 0
-    assert stat[A].max_record.count == 5
     assert (stat[A].duration, stat[A].lost_time) == (1, 1)
 
 
-async def test_filler_days_of_the_real_log_never_reach_min_max_records(mocker, frozen_now):
-    """A material enters `db.data()` through a real record, so a filler day (log_id=None)
-    can never be the first record of a material and never builds a MinMax.
-    """
+async def test_filler_days_of_the_real_log_are_lost_days_of_the_last_material(
+    mocker, frozen_now
+):
     mocker.patch.object(
         db,
         "list_log_records",
@@ -272,12 +248,9 @@ async def test_filler_days_of_the_real_log_never_reach_min_max_records(mocker, f
 
     assert (stat[A].total, stat[A].duration, stat[A].lost_time) == (12, 2, 3)
     assert (stat[B].total, stat[B].duration, stat[B].lost_time) == (4, 1, 1)
-    assert stat[A].min_record.log_id == UUID(int=3)
-    assert stat[A].max_record.log_id == UUID(int=1)
-    assert stat[B].min_record.log_id == stat[B].max_record.log_id == UUID(int=2)
 
 
-MAX_RECORD = database.MinMax(
+MAX_RECORD = db.MaxRecord(
     log_id=uid(2),
     material_id=B,
     material_title="b",

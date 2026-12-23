@@ -1,15 +1,10 @@
 import datetime
-from uuid import UUID
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from tracker.common import schemas
-from tracker.common.schemas import CustomBaseModel, MinMax, Tags, TagsQuery
-
-
-LOG_ID = UUID("018e9dbe-1d3d-7a5a-b437-9bfa65171b42")
-MATERIAL_ID = UUID("1c2fc59d-5313-4615-9290-e8668abe2fc0")
+from tracker.common.schemas import CustomBaseModel, Tags, TagsQuery
 
 
 class _Model(CustomBaseModel):
@@ -47,53 +42,6 @@ def test_custom_base_model_strips_optional_strings():
 
 def test_custom_base_model_keeps_none():
     assert _Model(title="t").comment is None
-
-
-def test_min_max_accepts_valid_values():
-    result = MinMax(
-        log_id=str(LOG_ID),
-        material_id=MATERIAL_ID,
-        material_title=" Title ",
-        count=0,
-        date="2024-02-29",
-    )
-
-    assert result.model_dump() == {
-        "log_id": LOG_ID,
-        "material_id": MATERIAL_ID,
-        "material_title": "Title",
-        "count": 0,
-        "date": datetime.date(2024, 2, 29),
-    }
-
-
-def test_min_max_rejects_negative_count():
-    with pytest.raises(ValidationError) as exc_info:
-        MinMax(
-            log_id=LOG_ID,
-            material_id=MATERIAL_ID,
-            material_title="t",
-            count=-1,
-            date=datetime.date(2024, 1, 1),
-        )
-
-    assert [e["loc"] for e in exc_info.value.errors()] == [("count",)]
-
-
-def test_min_max_rejects_empty_ids():
-    with pytest.raises(ValidationError) as exc_info:
-        MinMax(
-            log_id="",
-            material_id="",
-            material_title="t",
-            count=1,
-            date=datetime.date(2024, 1, 1),
-        )
-
-    assert sorted(e["loc"] for e in exc_info.value.errors()) == [
-        ("log_id",),
-        ("material_id",),
-    ]
 
 
 class _TagsModel(CustomBaseModel):

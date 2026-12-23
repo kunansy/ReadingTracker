@@ -38,19 +38,6 @@ function Statistics({ statistics: ms }: { statistics: MaterialStatistics }) {
           <p> Would be completed: {ms.would_be_completed ?? "n/a"} </p>
         </>
       ) : null}
-      {ms.max_record && ms.min_record ? (
-        <>
-          <hr title="Min/max" />
-          <p>
-            {" "}
-            Max: {ms.max_record.count} {ill}, {ms.max_record.date}{" "}
-          </p>
-          <p>
-            {" "}
-            Min: {ms.min_record.count} {ill}, {ms.min_record.date}{" "}
-          </p>
-        </>
-      ) : null}
       {nudge ? <p className="page-hint">{nudge}</p> : null}
     </>
   );

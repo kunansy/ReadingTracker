@@ -95,8 +95,6 @@ class MaterialStatistics(CustomBaseModel):
     duration: int
     lost_time: int
     total: int
-    min_record: database.MinMax | None
-    max_record: database.MinMax | None
     mean: int
     notes_count: int
     remaining_pages: int | None = None
@@ -406,11 +404,8 @@ def _get_material_statistics(
     if log_st := log_stats.get(material_id):
         total = log_st.total
         duration, lost_time = log_st.duration, log_st.lost_time
-
-        max_record, min_record = log_st.max_record, log_st.min_record
     else:
         total = duration = lost_time = 0
-        max_record = min_record = None
 
     mean = pace.daily_pace(pages_read=total, read_days=duration, type_mean=mean_total)
     remaining_pages: int | None = None
@@ -436,8 +431,6 @@ def _get_material_statistics(
         duration=duration,
         lost_time=lost_time,
         total=total,
-        min_record=min_record,
-        max_record=max_record,
         mean=mean,
         notes_count=notes_count,
         remaining_pages=remaining_pages,

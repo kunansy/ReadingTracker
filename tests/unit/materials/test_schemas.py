@@ -41,8 +41,6 @@ def _statistics_payload(**overrides):
         "duration": 2,
         "lost_time": 0,
         "total": 5,
-        "min_record": None,
-        "max_record": None,
         "mean": 3,
         "notes_count": 0,
         "percent_completed": 50.0,

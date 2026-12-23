@@ -77,8 +77,6 @@ const STATISTICS = {
   completed_at: null,
   notes_count: 0,
   mean: 130,
-  max_record: { count: 200, date: "2026-01-05" },
-  min_record: { count: 50, date: "2026-01-04" },
 };
 
 type Reply = () => Promise<Response>;
@@ -284,7 +282,6 @@ describe("ListReadingMaterialsPage analytics", () => {
 
     expect(await screen.findByText("Would be completed: 2026-01-12")).toBeTruthy();
     expect(screen.getByText("Lost time: 4 days")).toBeTruthy();
-    expect(screen.getByText("Max: 200 pages, 2026-01-05")).toBeTruthy();
     expect(requestsTo(fetchMock, analyticsPath(MATERIAL_ID))).toBe(1);
     expect(requestsTo(fetchMock, analyticsPath(OTHER_ID))).toBe(0);
   });
