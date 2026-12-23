@@ -9,7 +9,7 @@ export function amountOf(amount: number, unit: string): string {
   return `${formatNumber(amount)} ${unit}`;
 }
 
-/** How far the end of a material being read is; nothing when the end is unknown or reached. */
+/** How far the end of a material being read is: only the amount when the days are unknown, nothing once it is reached. */
 export function readingHint(
   remainingPages: number | null | undefined,
   remainingDays: number | null | undefined,

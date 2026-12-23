@@ -335,7 +335,7 @@ The code style rules:
 ### Queue
 This page contains books/articles/courses you plan to read. Every material shows your mean pace for its type,
 and the duration and the completion date to expect if you start it today. The materials do not affect each other,
-and a type you have never read shows `n/a`.
+and a type you have never read, or whose mean rounds to zero, shows `n/a`.
 
 A material with a link is unique by the link, one without a link by its type, authors and title.
 A link to a YouTube video is stored as `https://youtube.com/watch?v=<id>`, and one to a Habr article
