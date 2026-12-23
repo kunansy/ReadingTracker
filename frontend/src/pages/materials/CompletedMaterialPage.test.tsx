@@ -154,6 +154,16 @@ describe("CompletedMaterialPage", () => {
     await waitFor(() => expect(button.disabled).toBe(true));
   });
 
+  it("says why the outline failed and keeps the material", async () => {
+    renderPage({ outline: { status: 500, body: { detail: "Database error" } } });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Outline" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Outline failed: Database error");
+    expect(screen.getByRole("heading", { name: "War and Peace" })).toBeTruthy();
+  });
+
   it("does not offer to outline an outlined material", async () => {
     renderPage({ material: { body: { material: { ...MATERIAL, is_outlined: true } } } });
 

@@ -40,7 +40,7 @@ export function CompletedMaterialPage() {
 
   return (
     <>
-      <CompletedMaterialCard material={material} isAnalyticsOpen />
+      <CompletedMaterialCard key={material.material_id} material={material} isAnalyticsOpen />
       <ScrollArrows />
     </>
   );

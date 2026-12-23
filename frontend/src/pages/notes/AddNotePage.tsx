@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 
@@ -9,7 +9,7 @@ import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { loadWithTtl, saveWithTtl } from "../../lib/ttlStorage";
 import { NoteDraft, parseNoteDraft, resolveNoteDraft } from "./noteDraft";
-import { useMaterial, useMaterialTitles } from "../../materials/queries";
+import { materialKeys, useMaterial, useMaterialTitles } from "../../materials/queries";
 import { useNoteTags } from "../../notes/queries";
 import { NOTE_DRAFT_KEY } from "../../notes/storage";
 import {
@@ -73,6 +73,7 @@ export function AddNotePage() {
     setError(null);
   }, []);
 
+  const qc = useQueryClient();
   const celebrate = useCelebration();
   const overviewQ = useOverview();
   const addMut = useMutation({
@@ -97,6 +98,7 @@ export function AddNotePage() {
       setSuccessId("optimistic");
     },
     onSuccess: (data, request) => {
+      void qc.invalidateQueries({ queryKey: materialKeys.analyticsAll });
       void celebrate("note");
       setSuccessId(data.note_id);
       const { materialId, chapter, page } = request;

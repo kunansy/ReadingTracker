@@ -8,9 +8,7 @@ div.material-card {
     border: 1px solid var(--color-card-border);
     background-color: var(--color-surface);
     box-shadow: var(--shadow-card);
-    transition:
-        transform var(--duration-normal) var(--ease-out-expo),
-        border-color var(--duration-fast) ease-out;
+    transition: transform var(--duration-normal) var(--ease-out-expo);
 }
 /* The deeper shadow fades in on its own layer, so that a hover repaints nothing. */
 div.material-card::after {

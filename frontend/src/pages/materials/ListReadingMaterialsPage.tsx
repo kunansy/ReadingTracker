@@ -4,8 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
-import { ActionsButton } from "../../components/ActionsButton";
-import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
+import type { MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { dateInputValue } from "../../utils/dateInputValue";
@@ -14,15 +13,17 @@ import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { materialKeys, useMaterialAnalytics, useReadingProgress } from "../../materials/queries";
-import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
 import { completeAction } from "../../motivation/describeEffect";
+import { DateDialog } from "./DateDialog";
 import { MaterialAnalytics } from "./MaterialAnalytics";
 import { ReadingProgress } from "./ReadingProgress";
+import { MaterialCard, materialTitleId } from "./card/MaterialCard";
 import { MaterialCardHeader } from "./card/MaterialCardHeader";
 import { MaterialFacts } from "./card/MaterialFacts";
 import { linkFacts } from "./card/MaterialLink";
 import { MaterialTags } from "./card/MaterialTags";
+import { useEditMenuItem } from "./card/useEditMenuItem";
 
 interface CompleteRequest {
   materialId: string;
@@ -33,13 +34,13 @@ interface CompleteRequest {
 
 export function ListReadingMaterialsPage() {
   const qc = useQueryClient();
-  const { triggers } = useContextMenu();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [dateStr, setDateStr] = useState("");
   const [withOutline, setWithOutline] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const editMenuItem = useEditMenuItem();
   const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
   const nextToken = pagination.cursor;
 
@@ -81,14 +82,7 @@ export function ListReadingMaterialsPage() {
 
   const materialMenuItems = useCallback(
     (materialId: string): MenuItem[] => [
-      {
-        label: "Edit",
-        action: () => {
-          navigate(`/materials/update?material_id=${materialId}`, {
-            state: { from: location.pathname + location.search },
-          });
-        },
-      },
+      editMenuItem(materialId),
       {
         label: "Open notes",
         action: () => {
@@ -116,7 +110,7 @@ export function ListReadingMaterialsPage() {
         },
       },
     ],
-    [navigate, location.pathname, location.search],
+    [editMenuItem, navigate, location.pathname, location.search],
   );
 
   const setToday = () => {
@@ -160,26 +154,24 @@ export function ListReadingMaterialsPage() {
         </p>
       ) : null}
       {items.map((material, idx) => (
-        <div
+        <MaterialCard
           key={material.material_id}
-          className="material material-card hover reading motion-rise-in"
-          style={staggerStyle(idx)}
-          id={material.material_id}
-          {...triggers(() => materialMenuItems(material.material_id))}
+          materialId={material.material_id}
+          className="reading"
+          staggerIndex={idx}
+          getMenuItems={() => materialMenuItems(material.material_id)}
         >
-          <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
           <MaterialCardHeader
             type={material.material_type}
             title={material.title}
+            titleId={materialTitleId(material.material_id)}
             authors={material.authors}
           />
-          {progressQ.error && !progressQ.data ? null : (
-            <ReadingProgress
-              title={material.title}
-              unit={itemsLabelLower(material.material_type)}
-              progress={progressQ.data?.get(material.material_id)}
-            />
-          )}
+          <ReadingProgress
+            title={material.title}
+            unit={itemsLabelLower(material.material_type)}
+            progress={progressQ.data?.get(material.material_id)}
+          />
           <MaterialFacts
             facts={[
               { label: itemsLabel(material.material_type), value: material.pages },
@@ -188,10 +180,13 @@ export function ListReadingMaterialsPage() {
             ]}
           />
           <MaterialTags tags={material.tags} />
-          <MaterialAnalytics materialId={material.material_id}>
+          <MaterialAnalytics
+            materialId={material.material_id}
+            describedBy={materialTitleId(material.material_id)}
+          >
             <button
               type="button"
-              className="submit-button complete-material-open"
+              className="submit-button"
               onClick={() => {
                 openComplete(material.material_id);
               }}
@@ -199,7 +194,7 @@ export function ListReadingMaterialsPage() {
               Complete
             </button>
           </MaterialAnalytics>
-        </div>
+        </MaterialCard>
       ))}
       <PageNav
         pagination={pagination}
@@ -207,30 +202,41 @@ export function ListReadingMaterialsPage() {
         isBusy={q.isPlaceholderData}
       />
 
-      <dialog
+      <DateDialog
         ref={dialogRef}
-        id="complete-material-dialog"
-        className="complete-material-dialog"
+        idPrefix="complete-material"
+        title="Completion date"
+        confirmLabel="Complete"
+        date={dateStr}
+        onDateChange={setDateStr}
+        error={completeMut.error}
+        isPending={completeMut.isPending}
+        onCancel={() => {
+          dialogRef.current?.close();
+        }}
         onClose={() => {
           setCompleteId(null);
         }}
+        onConfirm={() => {
+          if (!completeId || !dateStr) {
+            return;
+          }
+          completeMut.mutate(
+            {
+              materialId: completeId,
+              completedAt: dateStr,
+              isOutlined: withOutline,
+              notesCount: completingQ.data?.statistics.notes_count ?? 0,
+            },
+            {
+              onSuccess: () => {
+                dialogRef.current?.close();
+                navigate(`/materials/completed/${completeId}`);
+              },
+            },
+          );
+        }}
       >
-        <p className="complete-material-dialog__title">Completion date</p>
-        <p>
-          <label className="complete-material-dialog__label">
-            Date{" "}
-            <input
-              type="date"
-              id="complete-material-date"
-              className="complete-material-dialog__date"
-              required
-              value={dateStr}
-              onChange={(e) => {
-                setDateStr(e.target.value);
-              }}
-            />
-          </label>
-        </p>
         <p>
           <label className="complete-material-dialog__checkbox">
             <input
@@ -244,51 +250,7 @@ export function ListReadingMaterialsPage() {
             With outline
           </label>
         </p>
-        {completeMut.error ? (
-          <p className="error" role="alert">
-            {errorMessage(completeMut.error)}
-          </p>
-        ) : null}
-        <div className="complete-material-dialog__actions">
-          <button
-            type="button"
-            id="complete-material-cancel"
-            className="submit-button"
-            onClick={() => {
-              dialogRef.current?.close();
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="complete-material-confirm"
-            className="submit-button"
-            disabled={completeMut.isPending}
-            onClick={() => {
-              if (!completeId || !dateStr) {
-                return;
-              }
-              completeMut.mutate(
-                {
-                  materialId: completeId,
-                  completedAt: dateStr,
-                  isOutlined: withOutline,
-                  notesCount: completingQ.data?.statistics.notes_count ?? 0,
-                },
-                {
-                  onSuccess: () => {
-                    dialogRef.current?.close();
-                    navigate(`/materials/completed/${completeId}`);
-                  },
-                },
-              );
-            }}
-          >
-            Complete
-          </button>
-        </div>
-      </dialog>
+      </DateDialog>
       <ScrollArrows />
     </>
   );

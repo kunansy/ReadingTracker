@@ -112,10 +112,11 @@ export function ListCompletedMaterialsPage() {
             suggestionsError={materialTagsQ.error ?? materialAuthorsQ.error}
           />
 
-          <div className="outlined-checkbox">
+          <div className="outlined-checkbox" role="radiogroup" aria-label="Outline">
             <label>
               <input
                 type="radio"
+                name="is_outlined"
                 checked={formState.is_outlined === "true"}
                 onChange={() => handleOutlinedChange("true")}
               />
@@ -127,6 +128,7 @@ export function ListCompletedMaterialsPage() {
             <label>
               <input
                 type="radio"
+                name="is_outlined"
                 checked={formState.is_outlined === "false"}
                 onChange={() => handleOutlinedChange("false")}
               />
@@ -138,6 +140,7 @@ export function ListCompletedMaterialsPage() {
             <label>
               <input
                 type="radio"
+                name="is_outlined"
                 checked={formState.is_outlined === ""}
                 onChange={() => handleOutlinedChange("")}
               />

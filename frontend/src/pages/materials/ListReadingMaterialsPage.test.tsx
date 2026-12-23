@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -100,18 +100,19 @@ function json(body: unknown): Response {
 
 interface Replies {
   items?: typeof READING_ITEMS;
+  list?: Reply;
   progress?: Reply;
   analytics?: Reply;
 }
 
 function stubFetch({
   items = READING_ITEMS,
+  list = () => Promise.resolve(json({ items, next_token: null, total_count: items.length })),
   progress = () => Promise.resolve(json(PROGRESS)),
   analytics = () => Promise.resolve(json({ statistics: STATISTICS })),
 }: Replies = {}) {
   const replies: Record<string, Reply> = {
-    [LIST_PATH]: () =>
-      Promise.resolve(json({ items, next_token: null, total_count: items.length })),
+    [LIST_PATH]: list,
     [PROGRESS_PATH]: progress,
     [analyticsPath(MATERIAL_ID)]: analytics,
     [analyticsPath(OTHER_ID)]: analytics,
@@ -131,12 +132,16 @@ function requestsTo(fetchMock: ReturnType<typeof stubFetch>, path: string): numb
   return fetchMock.mock.calls.filter(([request]) => new URL(request.url).pathname === path).length;
 }
 
-function openAnalytics(materialId: string): void {
-  const toggle = document.getElementById(materialId)?.querySelector(".material-analytics__toggle");
-  if (!toggle) {
-    throw new Error(`no analytics toggle of ${materialId}`);
+function card(materialId: string): HTMLElement {
+  const element = document.getElementById(materialId);
+  if (!element) {
+    throw new Error(`no card of ${materialId}`);
   }
-  fireEvent.click(toggle);
+  return element;
+}
+
+function openAnalytics(materialId: string): void {
+  fireEvent.click(within(card(materialId)).getByRole("button", { name: "Analytics" }));
 }
 
 async function completeBodies(fetchMock: ReturnType<typeof stubFetch>): Promise<unknown[]> {
@@ -181,7 +186,7 @@ afterEach(() => {
 
 async function openDialog() {
   await screen.findByText(/War and Peace/);
-  clickButton("button.complete-material-open");
+  fireEvent.click(within(card(MATERIAL_ID)).getByRole("button", { name: "Complete" }));
 }
 
 function confirm() {
@@ -253,7 +258,7 @@ describe("ListReadingMaterialsPage progress", () => {
   });
 
   it("asks for the progress without waiting for the list", async () => {
-    const fetchMock = stubFetch();
+    const fetchMock = stubFetch({ list: never });
     renderPage();
 
     await waitFor(() => expect(requestsTo(fetchMock, PROGRESS_PATH)).toBe(1));
@@ -273,6 +278,21 @@ describe("ListReadingMaterialsPage progress", () => {
 });
 
 describe("ListReadingMaterialsPage analytics", () => {
+  it("tells the toggles of the cards apart by their titles", async () => {
+    stubFetch();
+    renderPage();
+    await screen.findByText(/War and Peace/);
+
+    const descriptions = [MATERIAL_ID, OTHER_ID].map((materialId) => {
+      const toggle = within(card(materialId)).getByRole("button", { name: "Analytics" });
+      const titleId = toggle.getAttribute("aria-describedby") ?? "";
+      return document.getElementById(titleId)?.textContent;
+    });
+
+    expect(descriptions).toEqual(["War and Peace", "Dead Souls"]);
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
   it("asks for the analytics of the opened material only", async () => {
     const fetchMock = stubFetch();
     renderPage();

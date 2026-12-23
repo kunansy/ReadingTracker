@@ -47,6 +47,8 @@ function Statistics({ statistics: ms }: { statistics: MaterialStatistics }) {
 
 interface MaterialAnalyticsProps {
   materialId: string;
+  /** The id of the title of the card: it tells the toggles of a list apart. */
+  describedBy?: string;
   isInitiallyOpen?: boolean;
   /** The action of the card: it shares the footer with the toggle. */
   children?: ReactNode;
@@ -55,6 +57,7 @@ interface MaterialAnalyticsProps {
 /** The footer of a card: its toggle loads the statistics of the material and shows them above. */
 export function MaterialAnalytics({
   materialId,
+  describedBy,
   isInitiallyOpen = false,
   children,
 }: MaterialAnalyticsProps) {
@@ -64,13 +67,7 @@ export function MaterialAnalytics({
 
   return (
     <>
-      <div
-        id={panelId}
-        className="material-analytics"
-        role="region"
-        aria-label="Analytics"
-        hidden={!isOpen}
-      >
+      <div id={panelId} className="material-analytics" hidden={!isOpen}>
         {query.isLoading ? <p role="status">Loading the analytics…</p> : null}
         {query.error ? (
           <p className="error" role="alert">
@@ -86,6 +83,7 @@ export function MaterialAnalytics({
             className="material-analytics__toggle"
             aria-expanded={isOpen}
             aria-controls={panelId}
+            aria-describedby={describedBy}
             onClick={() => {
               setIsOpen((wasOpen) => !wasOpen);
             }}

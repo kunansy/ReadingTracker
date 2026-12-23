@@ -1,11 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
+import { api, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
-import { ActionsButton } from "../../components/ActionsButton";
-import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { dateInputValue } from "../../utils/dateInputValue";
@@ -24,14 +22,16 @@ import {
   toMaterialFilters,
   writeMaterialSearch,
 } from "../../materials/search";
-import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
 import type { QueueItem } from "../../api/schema";
+import { DateDialog } from "./DateDialog";
+import { MaterialCard } from "./card/MaterialCard";
 import { MaterialCardFooter } from "./card/MaterialCardFooter";
 import { MaterialCardHeader } from "./card/MaterialCardHeader";
 import { MaterialFacts, type MaterialFact } from "./card/MaterialFacts";
 import { linkFacts } from "./card/MaterialLink";
 import { MaterialTags } from "./card/MaterialTags";
+import { useEditMenuItem } from "./card/useEditMenuItem";
 
 type Forecast = Pick<
   QueueItem,
@@ -63,8 +63,7 @@ export function ListMaterialsQueuePage() {
   const qc = useQueryClient();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
-  const location = useLocation();
-  const { triggers } = useContextMenu();
+  const editMenuItem = useEditMenuItem();
   const [searchParams, setSearchParams] = useSearchParams();
   const [formState, setFormState] = useUrlState(searchParams, readMaterialSearch);
 
@@ -121,20 +120,6 @@ export function ListMaterialsQueuePage() {
     dialogRef.current?.showModal();
   };
 
-  const materialMenuItems = useCallback(
-    (materialId: string): MenuItem[] => [
-      {
-        label: "Edit",
-        action: () => {
-          navigate(`/materials/update?material_id=${materialId}`, {
-            state: { from: location.pathname + location.search },
-          });
-        },
-      },
-    ],
-    [navigate, location.pathname, location.search],
-  );
-
   if (q.isLoading) {
     return <p>Loading…</p>;
   }
@@ -186,14 +171,13 @@ export function ListMaterialsQueuePage() {
         <SimilarTitlesNotice match={match} />
         <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
         {data.items.map((material, i) => (
-          <div
+          <MaterialCard
             key={material.material_id}
-            className="material material-card hover queue-item motion-rise-in"
-            style={staggerStyle(i)}
-            id={material.material_id}
-            {...triggers(() => materialMenuItems(material.material_id))}
+            materialId={material.material_id}
+            className="queue-item"
+            staggerIndex={i}
+            getMenuItems={() => [editMenuItem(material.material_id)]}
           >
-            <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
             <MaterialCardHeader
               type={material.material_type}
               title={<MatchedTitle text={material.title} match={match} />}
@@ -219,73 +203,39 @@ export function ListMaterialsQueuePage() {
                 Start
               </button>
             </MaterialCardFooter>
-          </div>
+          </MaterialCard>
         ))}
         <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
-        <dialog
+        <DateDialog
           ref={dialogRef}
-          id="start-material-dialog"
-          className="complete-material-dialog"
+          idPrefix="start-material"
+          title="Start date"
+          confirmLabel="Start"
+          date={dateStr}
+          onDateChange={setDateStr}
+          error={startMut.error}
+          isPending={startMut.isPending}
+          onCancel={() => {
+            dialogRef.current?.close();
+          }}
           onClose={() => {
             setStartId(null);
           }}
-        >
-          <p className="complete-material-dialog__title">Start date</p>
-          <p>
-            <label className="complete-material-dialog__label">
-              Date{" "}
-              <input
-                type="date"
-                id="start-material-date"
-                className="complete-material-dialog__date"
-                required
-                value={dateStr}
-                onChange={(e) => {
-                  setDateStr(e.target.value);
-                }}
-              />
-            </label>
-          </p>
-          {startMut.error ? (
-            <p className="error" role="alert">
-              {errorMessage(startMut.error)}
-            </p>
-          ) : null}
-          <div className="complete-material-dialog__actions">
-            <button
-              type="button"
-              id="start-material-cancel"
-              className="submit-button"
-              onClick={() => {
-                dialogRef.current?.close();
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              id="start-material-confirm"
-              className="submit-button"
-              disabled={startMut.isPending}
-              onClick={() => {
-                if (!startId || !dateStr) {
-                  return;
-                }
-                startMut.mutate(
-                  { materialId: startId, startedAt: dateStr },
-                  {
-                    onSuccess: () => {
-                      dialogRef.current?.close();
-                      navigate("/materials/reading#header");
-                    },
-                  },
-                );
-              }}
-            >
-              Start
-            </button>
-          </div>
-        </dialog>
+          onConfirm={() => {
+            if (!startId || !dateStr) {
+              return;
+            }
+            startMut.mutate(
+              { materialId: startId, startedAt: dateStr },
+              {
+                onSuccess: () => {
+                  dialogRef.current?.close();
+                  navigate("/materials/reading#header");
+                },
+              },
+            );
+          }}
+        />
         <ScrollArrows />
       </>
     );
