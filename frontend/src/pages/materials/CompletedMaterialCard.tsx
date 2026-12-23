@@ -1,10 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
-import { api, unwrapEmpty } from "../../api/client";
-import { ActionsButton } from "../../components/ActionsButton";
-import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
+import { api, errorMessage, unwrapEmpty } from "../../api/client";
+import type { MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel } from "../../materials/format";
 import {
   MatchedAuthors,
@@ -13,14 +12,15 @@ import {
 } from "../../materials/SearchMatch";
 import { materialKeys } from "../../materials/queries";
 import type { CompletedItem } from "../../api/schema";
-import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
 import { formatDate } from "../../utils/formatDate";
 import { MaterialAnalytics } from "./MaterialAnalytics";
+import { MaterialCard, materialTitleId } from "./card/MaterialCard";
 import { MaterialCardHeader } from "./card/MaterialCardHeader";
 import { MaterialFacts } from "./card/MaterialFacts";
 import { linkFacts } from "./card/MaterialLink";
 import { MaterialTags } from "./card/MaterialTags";
+import { useEditMenuItem } from "./card/useEditMenuItem";
 
 interface CompletedMaterialCardProps {
   material: CompletedItem;
@@ -42,8 +42,7 @@ export function CompletedMaterialCard({
 }: CompletedMaterialCardProps) {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const location = useLocation();
-  const { triggers } = useContextMenu();
+  const editMenuItem = useEditMenuItem();
 
   const celebrate = useCelebration();
   const outlineMut = useMutation({
@@ -61,13 +60,7 @@ export function CompletedMaterialCard({
 
   const materialMenuItems = useCallback(
     (materialId: string): MenuItem[] => [
-      {
-        label: "Edit",
-        action: async () =>
-          navigate(`/materials/update?material_id=${materialId}`, {
-            state: { from: location.pathname + location.search },
-          }),
-      },
+      editMenuItem(materialId),
       {
         label: "Open notes",
         action: async () => navigate(`/notes?material_id=${materialId}`),
@@ -77,7 +70,7 @@ export function CompletedMaterialCard({
         action: async () => navigate(`/notes/add?material_id=${materialId}`),
       },
     ],
-    [navigate, location.pathname, location.search],
+    [editMenuItem, navigate],
   );
 
   let badge: string | undefined;
@@ -86,16 +79,15 @@ export function CompletedMaterialCard({
   }
 
   return (
-    <div
-      id={material.material_id}
-      className="material material-card hover motion-rise-in"
-      style={staggerStyle(staggerIndex)}
-      {...triggers(() => materialMenuItems(material.material_id))}
+    <MaterialCard
+      materialId={material.material_id}
+      staggerIndex={staggerIndex}
+      getMenuItems={() => materialMenuItems(material.material_id)}
     >
-      <ActionsButton getItems={() => materialMenuItems(material.material_id)} />
       <MaterialCardHeader
         type={material.material_type}
         title={<MatchedTitle text={material.title} match={match} />}
+        titleId={materialTitleId(material.material_id)}
         authors={<MatchedAuthors text={material.authors} match={match} />}
         position={position}
         badge={badge}
@@ -109,7 +101,11 @@ export function CompletedMaterialCard({
         ]}
       />
       <MaterialTags tags={material.tags} />
-      <MaterialAnalytics materialId={material.material_id} isInitiallyOpen={isAnalyticsOpen}>
+      <MaterialAnalytics
+        materialId={material.material_id}
+        describedBy={materialTitleId(material.material_id)}
+        isInitiallyOpen={isAnalyticsOpen}
+      >
         {material.is_outlined ? null : (
           <form
             className="outline"
@@ -126,9 +122,9 @@ export function CompletedMaterialCard({
       </MaterialAnalytics>
       {outlineMut.error ? (
         <p className="error" role="alert">
-          Outline failed: {outlineMut.error.message}
+          Outline failed: {errorMessage(outlineMut.error)}
         </p>
       ) : null}
-    </div>
+    </MaterialCard>
   );
 }

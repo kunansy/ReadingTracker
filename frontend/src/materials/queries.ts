@@ -20,13 +20,12 @@ export const materialKeys = {
   readingNow: ["materials", "reading_now"],
   readingTitles: ["materials", "reading_titles"],
   withCardsTitles: ["materials", "with_cards_titles"],
-  queue: ["materials", "queue"],
   queueList: (filters: MaterialFilters, nextToken: string | undefined, order: string) =>
     ["materials", "queue", filters, nextToken, order] as const,
-  reading: ["materials", "reading"],
   readingList: (nextToken: string | undefined, order: string) =>
     ["materials", "reading", "list", nextToken, order] as const,
   readingProgress: ["materials", "reading", "progress"],
+  analyticsAll: ["materials", "analytics"],
   analytics: (materialId: string) => ["materials", "analytics", materialId] as const,
   byId: (materialId: string) => ["materials", materialId] as const,
   completionInfo: (materialId: string) => ["materials", materialId, "completion-info"] as const,

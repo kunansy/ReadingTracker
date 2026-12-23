@@ -1,0 +1,87 @@
+import type { ReactNode, Ref } from "react";
+
+import { errorMessage } from "../../api/client";
+
+interface DateDialogProps {
+  ref: Ref<HTMLDialogElement>;
+  /** Starts the ids of the dialog and of its controls, e.g. "start-material". */
+  idPrefix: string;
+  title: string;
+  confirmLabel: string;
+  date: string;
+  onDateChange: (date: string) => void;
+  error: unknown;
+  isPending: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  onClose: () => void;
+  /** Fields below the date. */
+  children?: ReactNode;
+}
+
+/** A modal that asks for the date of a material action before it is confirmed. */
+export function DateDialog({
+  ref,
+  idPrefix,
+  title,
+  confirmLabel,
+  date,
+  onDateChange,
+  error,
+  isPending,
+  onConfirm,
+  onCancel,
+  onClose,
+  children,
+}: DateDialogProps) {
+  return (
+    <dialog
+      ref={ref}
+      id={`${idPrefix}-dialog`}
+      className="complete-material-dialog"
+      onClose={onClose}
+    >
+      <p className="complete-material-dialog__title">{title}</p>
+      <p>
+        <label className="complete-material-dialog__label">
+          Date{" "}
+          <input
+            type="date"
+            id={`${idPrefix}-date`}
+            className="complete-material-dialog__date"
+            required
+            value={date}
+            onChange={(e) => {
+              onDateChange(e.target.value);
+            }}
+          />
+        </label>
+      </p>
+      {children}
+      {error ? (
+        <p className="error" role="alert">
+          {errorMessage(error)}
+        </p>
+      ) : null}
+      <div className="complete-material-dialog__actions">
+        <button
+          type="button"
+          id={`${idPrefix}-cancel`}
+          className="submit-button"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          id={`${idPrefix}-confirm`}
+          className="submit-button"
+          disabled={isPending}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </button>
+      </div>
+    </dialog>
+  );
+}

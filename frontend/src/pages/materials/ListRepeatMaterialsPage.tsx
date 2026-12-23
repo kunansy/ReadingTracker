@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
 
-import { api, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
+import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
@@ -147,9 +147,9 @@ export function ListRepeatMaterialsPage() {
           if (repeat.is_outlined) {
             badge = "Outlined";
           }
-          let completedAt = "";
+          let completedAt = "n/a";
           if (repeat.completed_at) {
-            completedAt = formatDate(repeat.completed_at);
+            completedAt = formatDate(repeat.completed_at, "UTC");
           }
           let lastRepeated = "No";
           if (repeat.last_repeated_at) {
@@ -213,7 +213,7 @@ export function ListRepeatMaterialsPage() {
               </MaterialCardFooter>
               {repeatMut.error && repeatMut.variables === repeat.material_id ? (
                 <p className="error" role="alert">
-                  Repeat failed: {repeatMut.error.message}
+                  Repeat failed: {errorMessage(repeatMut.error)}
                 </p>
               ) : null}
             </div>

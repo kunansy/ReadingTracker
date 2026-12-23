@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
+import { materialKeys } from "../../materials/queries";
 import { noteKeys } from "../../notes/queries";
 
 export interface NoteActions {
@@ -33,6 +34,7 @@ export function useNoteActions(): NoteActions {
   };
   const refreshNotes = () => {
     void qc.invalidateQueries({ queryKey: noteKeys.all });
+    void qc.invalidateQueries({ queryKey: materialKeys.analyticsAll });
   };
 
   const deleteMut = useMutation({

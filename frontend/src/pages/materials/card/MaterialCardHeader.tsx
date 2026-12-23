@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 interface MaterialCardHeaderProps {
   type: string;
   title: ReactNode;
+  /** Lets a control of the card be described by the title. */
+  titleId?: string;
   authors?: ReactNode;
   /** 1-based position in the whole list, shown as "position / total". */
   position?: { index: number; total: number };
@@ -13,6 +15,7 @@ interface MaterialCardHeaderProps {
 export function MaterialCardHeader({
   type,
   title,
+  titleId,
   authors,
   position,
   badge,
@@ -28,7 +31,9 @@ export function MaterialCardHeader({
         ) : null}
         {badge ? <span className="material-card__badge">{badge}</span> : null}
       </p>
-      <h2 className="material-card__title">{title}</h2>
+      <h2 id={titleId} className="material-card__title">
+        {title}
+      </h2>
       {authors ? <p className="material-card__authors">{authors}</p> : null}
     </div>
   );
