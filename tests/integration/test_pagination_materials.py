@@ -1002,6 +1002,7 @@ async def test_similar_titles_walk_is_not_switched_by_a_title_with_the_words(clo
     assert helpers.decode_token(first.next_token)["continue_from"]["title_match"] == "similar"
     assert [material.material_id for material in first.items] == similar[:2]
     assert similar[2] in [material.material_id for material in second.items]
+    assert second.title_match is enums.TitleMatch.similar
 
 
 async def test_completed_search_token_carries_the_title_match(clock):

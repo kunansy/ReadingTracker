@@ -15,6 +15,7 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useUrlState } from "../../hooks/useUrlState";
 import { useDebounce } from "../../lib/debounce";
 import { MaterialSearchFields } from "../../materials/MaterialSearchFields";
+import { MatchedAuthors, MatchedTitle, SimilarTitlesNotice } from "../../materials/SearchMatch";
 import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
 import {
   MATERIAL_SEARCH_DEBOUNCE_MS,
@@ -149,8 +150,10 @@ export function ListMaterialsQueuePage() {
     if (!data?.estimates.length) {
       return <NotFoundMaterials kind="materials" />;
     }
+    const match = { ...filters, title_match: data.title_match };
     return (
       <>
+        <SimilarTitlesNotice match={match} />
         <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
         {data.estimates.map((estimate, i) => {
           const material = estimate.material;
@@ -170,8 +173,14 @@ export function ListMaterialsQueuePage() {
                 {" "}
                 {pagination.offset + i + 1} / {data.total_count}
               </p>
-              <p> Title: «{material.title}» </p>
-              <p> Author: {material.authors} </p>
+              <p>
+                {" "}
+                Title: «<MatchedTitle text={material.title} match={match} />»{" "}
+              </p>
+              <p>
+                {" "}
+                Author: <MatchedAuthors text={material.authors} match={match} />{" "}
+              </p>
               <p>
                 {" "}
                 {il}: {material.pages}{" "}

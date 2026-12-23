@@ -82,7 +82,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         start_date (today when omitted) with the mean reading speed per material type.
         With material_type, tags, title_query or author the queue is searched instead:
         the dates are null and start_date is ignored. A material must carry every
-        given tag to match.
+        given tag to match. title_match is similar when no title has every word of
+        title_query, and the titles alike are listed instead.
         """
         return await api.get(
             "/materials/queue",
@@ -127,7 +128,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     ) -> dict[str, Any]:
         """List the completed materials with their reading statistics.
 
-        A material must carry every given tag to match.
+        A material must carry every given tag to match. title_match is similar when
+        no title has every word of title_query, and the titles alike are listed instead.
         """
         return await api.get(
             "/materials/completed",

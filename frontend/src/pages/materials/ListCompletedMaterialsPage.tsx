@@ -12,6 +12,7 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useUrlState } from "../../hooks/useUrlState";
 import { CompletedMaterialCard } from "./CompletedMaterialCard";
 import { MaterialSearchFields } from "../../materials/MaterialSearchFields";
+import { SimilarTitlesNotice } from "../../materials/SearchMatch";
 import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
 import {
   MATERIAL_SEARCH_DEBOUNCE_MS,
@@ -97,6 +98,7 @@ export function ListCompletedMaterialsPage() {
   if (q.isLoading) return <p>Loading…</p>;
 
   const stats = q.data?.statistics ?? [];
+  const match = { ...filters, title_match: q.data?.title_match };
 
   return (
     <>
@@ -153,6 +155,7 @@ export function ListCompletedMaterialsPage() {
         <PageLoadError pagination={pagination} error={q.error} />
       ) : (
         <>
+          {stats.length > 0 ? <SimilarTitlesNotice match={match} /> : null}
           <PageNav
             pagination={pagination}
             nextToken={q.data?.next_token}
@@ -167,6 +170,7 @@ export function ListCompletedMaterialsPage() {
                 stats={ms}
                 position={{ index: pagination.offset + idx + 1, total: q.data?.total_count ?? 0 }}
                 staggerIndex={idx}
+                match={match}
               />
             ))
           )}

@@ -215,7 +215,7 @@ async def test_title_match_is_words_when_a_title_has_every_word(mocker):
 
     title_match = await db._resolve_title_match(scope, "война мир", _first_page())
 
-    assert title_match is db.TitleMatch.WORDS
+    assert title_match is enums.TitleMatch.words
     [exists_stmt] = session.statements
     sql, params = _compile_params(exists_stmt)
     assert sql == (
@@ -238,12 +238,12 @@ async def test_title_match_falls_back_to_similar_when_no_title_has_the_words(moc
 
     title_match = await db._resolve_title_match(scope, "войан", _first_page())
 
-    assert title_match is db.TitleMatch.SIMILAR
+    assert title_match is enums.TitleMatch.similar
 
 
 @pytest.mark.parametrize(
     ("title_match", "is_found"),
-    [(db.TitleMatch.SIMILAR, True), (db.TitleMatch.WORDS, False)],
+    [(enums.TitleMatch.similar, True), (enums.TitleMatch.words, False)],
     ids=["similar-though-words-appeared", "words-though-they-are-gone"],
 )
 async def test_title_match_of_a_next_page_follows_the_token(mocker, title_match, is_found):
@@ -287,8 +287,8 @@ async def test_title_match_without_a_query_asks_nothing(mocker, title_query):
 @pytest.mark.parametrize(
     ("title_match", "builder"),
     [
-        (db.TitleMatch.WORDS, db._title_has_words),
-        (db.TitleMatch.SIMILAR, db._title_is_similar),
+        (enums.TitleMatch.words, db._title_has_words),
+        (enums.TitleMatch.similar, db._title_is_similar),
     ],
     ids=["words", "similar"],
 )
@@ -302,7 +302,7 @@ def test_filter_title_builds_the_statement_of_the_match(title_match, builder):
 
 @pytest.mark.parametrize(
     ("title_query", "title_match"),
-    [(None, None), ("", None), ("война", None), (None, db.TitleMatch.WORDS)],
+    [(None, None), ("", None), ("война", None), (None, enums.TitleMatch.words)],
     ids=["no-query", "empty-query", "no-match", "match-without-query"],
 )
 def test_filter_title_keeps_the_statement_without_a_query_or_a_match(
@@ -317,8 +317,8 @@ def test_filter_title_keeps_the_statement_without_a_query_or_a_match(
     ("title_match", "expected"),
     [
         (None, {}),
-        (db.TitleMatch.WORDS, {"title_match": "words"}),
-        (db.TitleMatch.SIMILAR, {"title_match": "similar"}),
+        (enums.TitleMatch.words, {"title_match": "words"}),
+        (enums.TitleMatch.similar, {"title_match": "similar"}),
     ],
     ids=["no-match", "words", "similar"],
 )

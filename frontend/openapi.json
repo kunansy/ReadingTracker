@@ -1297,6 +1297,16 @@
             "title": "Statistics",
             "type": "array"
           },
+          "title_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TitleMatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "total_count": {
             "title": "Total Count",
             "type": "integer"
@@ -1361,6 +1371,16 @@
               }
             ],
             "title": "Next Token"
+          },
+          "title_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TitleMatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total_count": {
             "title": "Total Count",
@@ -2682,6 +2702,15 @@
           "dark"
         ],
         "title": "Theme",
+        "type": "string"
+      },
+      "TitleMatch": {
+        "description": "How the titles answer a search: with every word of it, or only alike.",
+        "enum": [
+          "words",
+          "similar"
+        ],
+        "title": "TitleMatch",
         "type": "string"
       },
       "TrackerStatistics": {

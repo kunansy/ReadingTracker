@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
 import { ListCompletedMaterialsPage } from "./ListCompletedMaterialsPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -29,7 +30,39 @@ function json(body: unknown, status = 200): Promise<Response> {
   );
 }
 
-function stubFetch(failingPath?: string) {
+const NOTHING_FOUND = { statistics: [], next_token: null, total_count: 0 };
+
+const FOUND = {
+  statistics: [
+    {
+      material: {
+        material_id: "11111111-1111-1111-1111-111111111111",
+        title: "Схема-терапия Джеффри Янга",
+        authors: "Мария Знание",
+        pages: 30,
+        material_type: "lecture",
+        tags: [],
+        link: null,
+        added_at: "2026-01-01T00:00:00Z",
+        is_outlined: true,
+      },
+      started_at: "2026-01-02",
+      completed_at: "2026-01-02",
+      duration: 1,
+      lost_time: 0,
+      total: 30,
+      min_record: null,
+      max_record: null,
+      mean: 30,
+      notes_count: 1,
+      percent_completed: 100,
+    },
+  ],
+  next_token: null,
+  total_count: 1,
+};
+
+function stubFetch(failingPath?: string, completed: object = NOTHING_FOUND) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
     if (path === failingPath) {
@@ -42,7 +75,7 @@ function stubFetch(failingPath?: string) {
       return json({ authors: ["Knuth", "Кандель"] });
     }
     if (path === COMPLETED_PATH) {
-      return json({ statistics: [], next_token: null, total_count: 0 });
+      return json(completed);
     }
     return Promise.reject(new Error(`unexpected request: ${path}`));
   });
@@ -62,7 +95,9 @@ function renderPage(search = "") {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/materials/completed${search}`]}>
-        <ListCompletedMaterialsPage />
+        <ContextMenuProvider>
+          <ListCompletedMaterialsPage />
+        </ContextMenuProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -151,6 +186,35 @@ describe("ListCompletedMaterialsPage search", () => {
       expect(completedQueries(fetchMock).at(-1)?.get("title_query")).toBe("rust"),
     );
     expect(completedQueries(fetchMock).at(-1)?.get("author")).toBe("Knuth");
+  });
+
+  const marked = () => [...document.querySelectorAll("mark")].map((mark) => mark.textContent);
+
+  it("marks the title and the author the material was found by", async () => {
+    stubFetch(undefined, { ...FOUND, title_match: "words" });
+    renderPage("?title_query=янг+схема&author=знание");
+
+    await screen.findByText("1 / 1");
+
+    expect(marked()).toEqual(["Схема", "Янг", "Знание"]);
+    expect(screen.queryByText(/showing similar titles/)).toBeNull();
+  });
+
+  it("says that the titles are only similar and marks the word alike", async () => {
+    stubFetch(undefined, { ...FOUND, title_match: "similar" });
+    renderPage("?title_query=тирапия");
+
+    expect(await screen.findByText("No exact matches, showing similar titles")).toBeTruthy();
+    expect(marked()).toEqual(["терапия"]);
+  });
+
+  it("does not promise similar titles when nothing is found", async () => {
+    stubFetch(undefined, { ...NOTHING_FOUND, title_match: "similar" });
+    renderPage("?title_query=вязание");
+
+    await screen.findByText(/No completed materials found/);
+
+    expect(screen.queryByText(/showing similar titles/)).toBeNull();
   });
 
   it("suggests every author", async () => {

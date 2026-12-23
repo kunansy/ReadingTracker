@@ -6,6 +6,11 @@ import { api, unwrapEmpty } from "../../api/client";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
+import {
+  MatchedAuthors,
+  MatchedTitle,
+  type MaterialSearchMatch,
+} from "../../materials/SearchMatch";
 import { materialKeys } from "../../materials/queries";
 import type { MaterialStatistics } from "../../api/schema";
 import { staggerStyle } from "../../motion/stagger";
@@ -18,12 +23,15 @@ interface CompletedMaterialCardProps {
   position?: { index: number; total: number };
   /** 0-based position on the page; staggers the entrance. */
   staggerIndex?: number;
+  /** The search that found the material: its matches are marked. */
+  match?: MaterialSearchMatch;
 }
 
 export function CompletedMaterialCard({
   stats: ms,
   position,
   staggerIndex = 0,
+  match,
 }: CompletedMaterialCardProps) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -83,8 +91,12 @@ export function CompletedMaterialCard({
           {position.index} / {position.total}
         </p>
       )}
-      <p>Title: «{material.title}»</p>
-      <p>Author: {material.authors}</p>
+      <p>
+        Title: «<MatchedTitle text={material.title} match={match} />»
+      </p>
+      <p>
+        Author: <MatchedAuthors text={material.authors} match={match} />
+      </p>
       <p>
         {il}: {material.pages}
       </p>

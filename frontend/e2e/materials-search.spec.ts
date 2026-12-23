@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page, type Request } from "@playwright/test";
 
 import { mockApi, mockUuid } from "./support/mockApi";
@@ -66,6 +67,28 @@ test.describe("materials search", () => {
     await page.getByRole("button", { name: "Search" }).click();
     await expect(page).toHaveURL(/\/materials\/queue\?title_query=sicp$/);
   });
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`a typo shows the similar titles, ${colorScheme}`, async ({ page }) => {
+      // An item that is still fading in has less contrast than its colours give.
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await mockApi(page);
+      const [found] = FOUND.estimates;
+      const estimates = [
+        { ...found, material: { ...found!.material, title: "Схема-терапия Джеффри Янга" } },
+      ];
+      await page.route(`**${QUEUE_PATH}?*`, (route) =>
+        route.fulfill({ json: { ...FOUND, estimates, title_match: "similar" } }),
+      );
+
+      await page.goto("/materials/queue?title_query=тирапия&author=sussman");
+
+      await expect(page.getByText("No exact matches, showing similar titles")).toBeVisible();
+      await expect(page.locator("mark")).toHaveText(["терапия", "Sussman"]);
+      const results = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
+      expect(results.violations.flatMap((violation) => violation.nodes)).toEqual([]);
+    });
+  }
 
   test("the queue restores the search from the URL", async ({ page }) => {
     await mockApi(page);

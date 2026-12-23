@@ -9,7 +9,9 @@ import React, {
   ReactNode,
 } from "react";
 
+import { findSubstrings } from "../lib/textMatch";
 import type { SanitizedInput } from "../tags";
+import { Highlight } from "./Highlight";
 
 type ComboboxContextType = {
   open: boolean;
@@ -382,25 +384,6 @@ export function ComboboxInput({
   );
 }
 
-/** The label with the part that matches the typed text marked. */
-function OptionLabel({ label, query }: { label: string; query: string }) {
-  const lowered = label.toLowerCase();
-  const start = lowered.indexOf(query.toLowerCase());
-  // Lowering the case may change the length ("İ"), and then the indexes do not fit the label.
-  if (!query || start === -1 || lowered.length !== label.length) {
-    return label;
-  }
-
-  const end = start + query.length;
-  return (
-    <span>
-      {label.slice(0, start)}
-      <mark>{label.slice(start, end)}</mark>
-      {label.slice(end)}
-    </span>
-  );
-}
-
 export function ComboboxList() {
   const { open, input, items, highlight, setHighlight, select, listId } = useComboboxCtx();
 
@@ -433,7 +416,13 @@ export function ComboboxList() {
           onMouseMove={() => setHighlight(i)}
           onClick={() => select(item.value)}
         >
-          {item.isCreate ? item.label : <OptionLabel label={item.label} query={input} />}
+          {item.isCreate ? (
+            item.label
+          ) : (
+            <span>
+              <Highlight text={item.label} ranges={findSubstrings(item.label, [input])} />
+            </span>
+          )}
         </div>
       ))}
     </div>

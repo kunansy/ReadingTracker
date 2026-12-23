@@ -1,9 +1,9 @@
 import asyncio
 import datetime as dt
-import enum
 import re
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Final, cast
 from uuid import UUID
@@ -35,9 +35,11 @@ _AUTHORS_SEPARATOR: Final[str] = ","
 _TITLE_MATCH_KEY: Final[str] = "title_match"
 
 
-class TitleMatch(enum.StrEnum):
-    WORDS = enum.auto()
-    SIMILAR = enum.auto()
+@dataclass(frozen=True, slots=True)
+class MaterialsPage[T](pagination.Page[T]):
+    """A page of a material search; `title_match` is None when no title is searched."""
+
+    title_match: enums.TitleMatch | None = None
 
 
 class Material(CustomBaseModel):
@@ -188,18 +190,18 @@ def _title_is_similar(stmt: sa.Select, title_query: str) -> sa.Select:
     return stmt.where(similarity >= TITLE_SIMILARITY_THRESHOLD)
 
 
-async def _find_title_match(stmt: sa.Select, title_query: str) -> TitleMatch:
+async def _find_title_match(stmt: sa.Select, title_query: str) -> enums.TitleMatch:
     with_words = _title_has_words(stmt, title_query).order_by(None)
     async with database.session() as ses:
         is_found = await ses.scalar(sa.select(with_words.exists()))
     if is_found:
-        return TitleMatch.WORDS
-    return TitleMatch.SIMILAR
+        return enums.TitleMatch.words
+    return enums.TitleMatch.similar
 
 
-def _token_title_match(continue_from: pagination.TokenMap) -> TitleMatch:
+def _token_title_match(continue_from: pagination.TokenMap) -> enums.TitleMatch:
     try:
-        return TitleMatch(continue_from[_TITLE_MATCH_KEY])
+        return enums.TitleMatch(continue_from[_TITLE_MATCH_KEY])
     except (KeyError, ValueError) as e:
         raise database.InvalidNextTokenException(database.INVALID_NEXT_TOKEN_MSG) from e
 
@@ -208,7 +210,7 @@ async def _resolve_title_match(
     stmt: sa.Select,
     title_query: str | None,
     request: pagination.PageRequest,
-) -> TitleMatch | None:
+) -> enums.TitleMatch | None:
     """Choose the titles with every word of the query, or the similar ones if none has.
 
     The first page makes the choice and the token carries it: a material added
@@ -224,16 +226,16 @@ async def _resolve_title_match(
 def _filter_title(
     stmt: sa.Select,
     title_query: str | None,
-    title_match: TitleMatch | None,
+    title_match: enums.TitleMatch | None,
 ) -> sa.Select:
     if not title_query or title_match is None:
         return stmt
-    if title_match is TitleMatch.WORDS:
+    if title_match is enums.TitleMatch.words:
         return _title_has_words(stmt, title_query)
     return _title_is_similar(stmt, title_query)
 
 
-def _title_match_token(title_match: TitleMatch | None) -> pagination.TokenMap:
+def _title_match_token(title_match: enums.TitleMatch | None) -> pagination.TokenMap:
     if title_match is None:
         return {}
     return {_TITLE_MATCH_KEY: title_match.value}
@@ -497,7 +499,7 @@ async def completed_statistics_page(
     title_query: str | None = None,
     author: str | None = None,
     params: pagination.PageParams,
-) -> pagination.Page[MaterialStatistics]:
+) -> MaterialsPage[MaterialStatistics]:
     logger.info("Calculating completed materials statistics page")
     request = pagination.page_request(
         params,
@@ -528,8 +530,14 @@ async def completed_statistics_page(
         to_item=lambda row: _to_material(row._asdict()),
         token_extras=_title_match_token(title_match),
     )
+    statistics = await _get_materials_statistics(page.items)
 
-    return page.with_items(await _get_materials_statistics(page.items))
+    return MaterialsPage(
+        items=statistics,
+        next_token=page.next_token,
+        total_count=page.total_count,
+        title_match=title_match,
+    )
 
 
 async def get_completed_statistics(*, material_id: UUID) -> MaterialStatistics:
@@ -828,7 +836,7 @@ async def queue_page(
     title_query: str | None = None,
     author: str | None = None,
     params: pagination.PageParams,
-) -> pagination.Page[Material]:
+) -> MaterialsPage[Material]:
     """Get a page of the searched queue, without the estimates of `estimate_page`."""
     logger.info("Searching the materials queue")
     request = pagination.page_request(
@@ -846,12 +854,19 @@ async def queue_page(
         author=author,
     )
     title_match = await _resolve_title_match(scope, title_query, request)
-    return await pagination.fetch_page(
+    page = await pagination.fetch_page(
         _filter_title(scope, title_query, title_match),
         key=pagination.cursor(models.Materials.c.sort_key),
         request=request,
         to_item=lambda row: Material.model_validate(row, from_attributes=True),
         token_extras=_title_match_token(title_match),
+    )
+
+    return MaterialsPage(
+        items=page.items,
+        next_token=page.next_token,
+        total_count=page.total_count,
+        title_match=title_match,
     )
 
 

@@ -86,6 +86,7 @@ class RepeatingQueueItem(CustomBaseModel):
 class ListMaterialsQueueResponse(PageResponse):
     estimates: list[MaterialEstimate]
     mean: dict[MaterialTypesEnum, NonNegativeFloat]
+    title_match: enums.TitleMatch | None = None
 
 
 class ListReadingMaterialsResponse(PageResponse):
@@ -94,6 +95,7 @@ class ListReadingMaterialsResponse(PageResponse):
 
 class ListCompletedMaterialsResponse(PageResponse):
     statistics: list[MaterialStatistics]
+    title_match: enums.TitleMatch | None = None
 
 
 class GetCompletedMaterialResponse(CustomBaseModel):

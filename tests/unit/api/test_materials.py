@@ -37,11 +37,16 @@ NO_QUEUE_FILTERS = {
     "author": None,
 }
 NO_COMPLETED_FILTERS = {**NO_QUEUE_FILTERS, "is_outlined": None}
+NO_COMPLETED = materials_db.MaterialsPage(items=[], next_token=None, total_count=0)
 
 
 @pytest.fixture
 def queue_page(mocker):
-    return _patch(mocker, "queue_page", return_value=factories.page())
+    return _patch(
+        mocker,
+        "queue_page",
+        return_value=materials_db.MaterialsPage(items=[], next_token=None, total_count=0),
+    )
 
 
 @pytest.fixture
@@ -66,6 +71,7 @@ async def test_queue_defaults_start_date_to_today(
         "mean": {},
         "next_token": None,
         "total_count": 0,
+        "title_match": None,
     }
     estimate_page.assert_awaited_once_with(
         start_date=today,
@@ -122,6 +128,7 @@ async def test_queue_serializes_estimates_and_means(
         "mean": {"book": 1.5, "article": 0.0},
         "next_token": "next",
         "total_count": 9,
+        "title_match": None,
     }
 
 
@@ -138,7 +145,7 @@ async def test_queue_serializes_estimates_and_means(
 async def test_queue_with_a_filter_is_searched_and_not_estimated(
     client, estimate_page, queue_page, get_means, today, params, expected
 ):
-    queue_page.return_value = pagination.Page(
+    queue_page.return_value = materials_db.MaterialsPage(
         items=[factories.material()], next_token="next", total_count=4
     )
     get_means.return_value = {enums.MaterialTypesEnum.book: Decimal("1.50")}
@@ -158,12 +165,32 @@ async def test_queue_with_a_filter_is_searched_and_not_estimated(
         "mean": {"book": 1.5},
         "next_token": "next",
         "total_count": 4,
+        "title_match": None,
     }
     queue_page.assert_awaited_once_with(
         **{**NO_QUEUE_FILTERS, **expected},
         params=pagination.PageParams(page_size=2),
     )
     estimate_page.assert_not_awaited()
+
+
+@pytest.mark.parametrize("title_match", list(enums.TitleMatch))
+@pytest.mark.parametrize(
+    ("path", "db_function"),
+    [("queue", "queue_page"), ("completed", "completed_statistics_page")],
+)
+async def test_search_reports_how_the_titles_match(
+    client, mocker, get_means, path, db_function, title_match
+):
+    page = materials_db.MaterialsPage(
+        items=[], next_token=None, total_count=0, title_match=title_match
+    )
+    _patch(mocker, db_function, return_value=page)
+
+    response = await client.get(f"{BASE}/{path}", params={"title_query": "память"})
+
+    assert response.status_code == 200
+    assert response.json()["title_match"] == title_match.value
 
 
 async def test_queue_with_empty_form_values_is_estimated(
@@ -221,14 +248,19 @@ async def test_queue_maps_invalid_token_to_400(
 
 
 @pytest.mark.parametrize(
-    ("path", "db_function", "response_key"),
+    ("path", "db_function", "page_type", "extras"),
     [
-        ("reading", "reading_statistics_page", "statistics"),
-        ("completed", "completed_statistics_page", "statistics"),
+        ("reading", "reading_statistics_page", pagination.Page, {}),
+        (
+            "completed",
+            "completed_statistics_page",
+            materials_db.MaterialsPage,
+            {"title_match": None},
+        ),
     ],
 )
 async def test_statistics_listing_serializes_the_page(
-    client, mocker, path, db_function, response_key
+    client, mocker, path, db_function, page_type, extras
 ):
     completed = factories.material_statistics(
         material=factories.material(pages=0),
@@ -247,7 +279,7 @@ async def test_statistics_listing_serializes_the_page(
     _patch(
         mocker,
         db_function,
-        return_value=pagination.Page(
+        return_value=page_type(
             items=[factories.material_statistics(), completed],
             next_token="next",
             total_count=2,
@@ -258,7 +290,7 @@ async def test_statistics_listing_serializes_the_page(
 
     assert response.status_code == 200
     assert response.json() == {
-        response_key: [
+        "statistics": [
             factories.material_statistics_json(),
             factories.material_statistics_json(
                 material=factories.material_json(pages=0),
@@ -279,6 +311,7 @@ async def test_statistics_listing_serializes_the_page(
         ],
         "next_token": "next",
         "total_count": 2,
+        **extras,
     }
 
 
@@ -331,7 +364,7 @@ async def test_reading_passes_page_params(client, mocker):
     ids=["no-filters", "all-filters", "empty-form-values", "duplicate-cyrillic-tags"],
 )
 async def test_completed_passes_filters(client, mocker, params, expected):
-    get_page = _patch(mocker, "completed_statistics_page", return_value=factories.page())
+    get_page = _patch(mocker, "completed_statistics_page", return_value=NO_COMPLETED)
 
     response = await client.get(f"{BASE}/completed", params=params)
 
@@ -364,7 +397,7 @@ async def test_completed_passes_filters(client, mocker, params, expected):
     ],
 )
 async def test_completed_rejects_invalid_query(client, mocker, params):
-    get_page = _patch(mocker, "completed_statistics_page", return_value=factories.page())
+    get_page = _patch(mocker, "completed_statistics_page", return_value=NO_COMPLETED)
 
     response = await client.get(f"{BASE}/completed", params=params)
 
