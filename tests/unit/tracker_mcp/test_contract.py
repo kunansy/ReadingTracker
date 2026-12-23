@@ -1,11 +1,11 @@
 """Every REST call a tool makes must fit the OpenAPI schema the tracker serves."""
 
-import json
 import re
 from typing import Any
 
 import httpx
 import jsonschema
+import orjson
 import pytest
 from mcp import Client
 
@@ -57,7 +57,7 @@ def _check_body(request: httpx.Request, operation: dict[str, Any]) -> None:
 
     schema = operation["requestBody"]["content"]["application/json"]["schema"]
     jsonschema.validate(
-        json.loads(request.content),
+        orjson.loads(request.content),
         {**schema, "components": SPEC["components"]},
     )
 

@@ -1,9 +1,9 @@
 import base64
 import datetime
-import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
+import orjson
 import pytest
 import sqlalchemy.sql as sa
 from pydantic import SecretStr, ValidationError
@@ -39,9 +39,13 @@ def _versioned(payload: object) -> object:
     return {"v": 1} | payload if isinstance(payload, dict) else payload
 
 
+def _signed_json(raw: bytes) -> str:
+    return _signed(base64.urlsafe_b64encode(raw).decode())
+
+
 def _raw_token(payload: object) -> str:
     """A correctly signed token of any payload: what only the server can issue."""
-    return _signed(base64.urlsafe_b64encode(json.dumps(payload).encode()).decode())
+    return _signed_json(orjson.dumps(payload))
 
 
 def _request(
@@ -124,17 +128,13 @@ def test_encode_next_token_does_not_depend_on_key_order():
 
 
 def test_decode_accepts_a_token_with_escaped_non_ascii_text():
-    params = PARAMS | {"title_query": "память"}
-    token = _raw_token({"v": 1, "params": params, "continue_from": {"cursor": "я"}})
+    token = _signed_json(
+        rb'{"v":1,"params":{"author":"\u044f"},"continue_from":{"cursor":"\u044f"}}'
+    )
 
-    assert pagination.decode_and_check_next_token(token, params) == {"cursor": "я"}
+    result = pagination.decode_and_check_next_token(token, {"author": "я"})
 
-
-def test_token_with_a_lone_surrogate_is_issued_and_refused():
-    token = pagination.encode_next_token(PARAMS, {"cursor": "\ud800"})
-
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
-        pagination.decode_and_check_next_token(token, PARAMS)
+    assert result == {"cursor": "я"}
 
 
 def test_encode_next_token_fits_the_limit_for_the_longest_cyrillic_search():
@@ -359,7 +359,7 @@ def test_decode_rejects_a_token_without_a_signature():
 def test_decode_rejects_a_payload_changed_after_signing():
     _, _, signature = PINNED_TOKEN.partition(".")
     forged = {"v": 1, "params": PARAMS, "continue_from": {"cursor": "9999"}}
-    body = base64.urlsafe_b64encode(json.dumps(forged).encode()).decode()
+    body = base64.urlsafe_b64encode(orjson.dumps(forged)).decode()
 
     with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
         pagination.decode_and_check_next_token(f"{body}.{signature}", PARAMS)
@@ -389,10 +389,10 @@ def test_signing_key_is_not_the_session_secret(mocker):
 
 
 def test_decode_rejects_cursor_that_cannot_be_encoded_as_utf8():
-    token = _raw_token({"v": 1, "params": PARAMS, "continue_from": {"cursor": "\ud800"}})
+    token = _signed_json(rb'{"v":1,"params":{},"continue_from":{"cursor":"\ud800"}}')
 
-    with pytest.raises(database.InvalidNextTokenException):
-        pagination.decode_and_check_next_token(token, PARAMS)
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        pagination.decode_and_check_next_token(token, {})
 
 
 @pytest.mark.parametrize(

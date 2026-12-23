@@ -1,5 +1,6 @@
 """Keyset pagination of the notes search (Manticore) and of the links of a note."""
 
+import base64
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
@@ -8,7 +9,7 @@ from typing import Any
 import pytest
 
 from tests.integration import factories, helpers
-from tracker.common import database, manticoresearch
+from tracker.common import database, manticoresearch, pagination
 from tracker.common.pagination import Order, Page, PageParams
 from tracker.models import models
 from tracker.notes import db as notes_db, listing, search as notes_search
@@ -577,7 +578,10 @@ async def test_links_page_is_read_from_the_links_index_without_sorting(order):
 async def test_token_with_a_lone_surrogate_cursor_is_rejected_as_invalid(name):
     fetch, _ = await _listing(name, 3)
     first = await fetch(PageParams(page_size=2))
-    token = helpers.with_cursor(first.next_token, "\ud800")
+    placeholder = helpers.with_cursor(first.next_token, "CURSOR").partition(".")[0]
+    raw = base64.urlsafe_b64decode(placeholder).replace(b"CURSOR", rb"\ud800")
+    body = base64.urlsafe_b64encode(raw).decode()
+    token = f"{body}.{pagination._signature(body)}"
 
     with pytest.raises(database.InvalidNextTokenException):
         await fetch(PageParams(page_size=2, next_token=token))

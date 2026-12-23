@@ -1,7 +1,7 @@
 import asyncio
-import json
 
 import httpx
+import orjson
 import pytest
 
 from tests.unit.tracker_mcp.conftest import (
@@ -29,7 +29,7 @@ async def test_logs_in_once_before_the_first_call(tracker, api):
         "/api/v1/cards/",
         "/api/v1/cards/",
     ]
-    assert json.loads(tracker.logins[0].content) == {
+    assert orjson.loads(tracker.logins[0].content) == {
         "username": USERNAME,
         "password": PASSWORD,
     }
@@ -128,7 +128,7 @@ async def test_patch_sends_the_json_body(tracker, api):
 
     request = tracker.calls[0]
     assert request.method == "PATCH"
-    assert json.loads(request.content) == {"content": "text"}
+    assert orjson.loads(request.content) == {"content": "text"}
 
 
 async def test_logs_in_again_and_repeats_the_call_after_401(tracker, api):

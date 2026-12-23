@@ -1,7 +1,7 @@
-import json
 from typing import get_args
 
 import annotated_types
+import orjson
 import pytest
 from mcp import Client
 
@@ -54,7 +54,7 @@ PAGE = {"page_size": "10"}
 
 
 def _body(request):
-    return json.loads(request.content)
+    return orjson.loads(request.content)
 
 
 def _query(request):

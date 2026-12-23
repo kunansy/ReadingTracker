@@ -1,8 +1,8 @@
 import base64
 import datetime
-import json
 from decimal import Decimal
 
+import orjson
 import pytest
 
 from tests.unit.helpers import compile_sql, make_material, uid
@@ -17,7 +17,7 @@ ARTICLE = enums.MaterialTypesEnum.article
 
 
 def _decode(token: str) -> dict:
-    return json.loads(base64.urlsafe_b64decode(token.partition(".")[0]))
+    return orjson.loads(base64.urlsafe_b64decode(token.partition(".")[0]))
 
 
 @pytest.fixture

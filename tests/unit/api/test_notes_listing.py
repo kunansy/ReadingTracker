@@ -1,8 +1,8 @@
 import base64
 import datetime
-import json
 from typing import Any
 
+import orjson
 import pytest
 
 from tests.unit.api import factories
@@ -41,7 +41,7 @@ def _found(
 
 def decode_token(token: str | None) -> dict[str, Any]:
     assert token is not None
-    return json.loads(base64.urlsafe_b64decode(token.partition(".")[0]))
+    return orjson.loads(base64.urlsafe_b64decode(token.partition(".")[0]))
 
 
 @pytest.fixture

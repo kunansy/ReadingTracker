@@ -327,6 +327,7 @@ The code style rules:
   the rule are listed in the test. The frontend may render conditionally.
 - A model is created from ready values. A comprehension, a conversion or a calculation gets a name
   on its own line before the constructor call.
+- Python code does not import the standard `json`, the tests included: use `orjson`.
 
 `tracker/common/database.py` and `tracker/common/pagination.py` are the database infrastructure.
 
