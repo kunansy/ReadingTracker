@@ -10,7 +10,7 @@ div.material-card {
     box-shadow: var(--shadow-card);
     transition: transform var(--duration-normal) var(--ease-out-expo);
 }
-/* The deeper shadow fades in on its own layer, so that a hover repaints nothing. */
+/* The deeper shadow fades in on its own layer, so that a hover does not repaint it. */
 div.material-card::after {
     content: "";
     position: absolute;
@@ -128,6 +128,12 @@ div.material-card:focus-within::after {
     font-variant-numeric: tabular-nums;
 }
 .material-link {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+    /* The tap area overflows the line: the link stays level with the values next to it. */
+    margin-block: calc((1lh - var(--tap-min)) / 2);
     text-underline-offset: 0.2em;
 }
 .material-link:focus-visible {

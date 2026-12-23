@@ -2414,8 +2414,8 @@
           "expected_mean": {
             "anyOf": [
               {
-                "minimum": 0.0,
-                "type": "number"
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
               },
               {
                 "type": "null"

@@ -44,7 +44,7 @@ function forecastFacts(material: Forecast): MaterialFact[] {
   const unit = itemsLabelLower(material.material_type);
   let mean = UNKNOWN;
   if (material.expected_mean != null) {
-    mean = `${Math.ceil(material.expected_mean)} ${unit} per day`;
+    mean = `${material.expected_mean} ${unit} per day`;
   }
   let duration = UNKNOWN;
   if (material.expected_duration != null) {

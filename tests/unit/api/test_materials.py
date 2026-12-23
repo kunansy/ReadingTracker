@@ -1,6 +1,5 @@
 import datetime
 import logging
-from decimal import Decimal
 from types import SimpleNamespace
 
 import aiohttp
@@ -68,7 +67,7 @@ async def test_queue_is_listed_without_filters(client, queue_page, today):
 async def test_queue_serializes_the_expectations(client, queue_page, today):
     expected = materials_db.QueueItem(
         **factories.material(link="https://example.com/book").model_dump(),
-        expected_mean=Decimal("1.50"),
+        expected_mean=2,
         expected_duration=22,
         expected_completion_date=datetime.date(2026, 4, 1),
     )
@@ -84,7 +83,7 @@ async def test_queue_serializes_the_expectations(client, queue_page, today):
         "items": [
             {
                 **factories.material_json(link="https://example.com/book"),
-                "expected_mean": 1.5,
+                "expected_mean": 2,
                 "expected_duration": 22,
                 "expected_completion_date": "2026-04-01",
             },

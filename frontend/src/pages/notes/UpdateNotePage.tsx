@@ -7,7 +7,7 @@ import type { UpdateNoteRequest } from "../../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
-import { useMaterialTitles } from "../../materials/queries";
+import { materialKeys, NO_TITLES, useMaterialTitles } from "../../materials/queries";
 import { noteKeys, useNote, useNoteTags } from "../../notes/queries";
 import { SimilarNotes } from "./SimilarNotes";
 import { TagNotes } from "./TagNotes";
@@ -17,7 +17,6 @@ import {
   TAGS_MAX_ITEMS,
 } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
-import { NO_TITLES } from "../../materials/queries";
 import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
 
@@ -81,6 +80,8 @@ export function UpdateNotePage() {
     onSuccess: async () => {
       setError(null);
       void celebrate("note-update");
+      // The note may have moved to another material.
+      void qc.invalidateQueries({ queryKey: materialKeys.analyticsAll });
       await qc.invalidateQueries({ queryKey: noteKeys.all });
       navigate(`/notes/${noteId}`);
     },

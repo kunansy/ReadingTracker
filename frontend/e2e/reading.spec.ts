@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { ReadingProgressItem } from "../src/api/schema";
 import { mockApi, mockUuid } from "./support/mockApi";
+import { MIN_TAP_PX, SUBPIXEL_TOLERANCE_PX } from "./support/tapTarget";
 
 const FINISHED: ReadingProgressItem = {
   material_id: mockUuid("material", 0),
@@ -71,7 +72,7 @@ for (const { name, path } of [
       const card = page.locator(".material").first();
       const strip = card.getByRole("button", { name: "Analytics" });
       const box = await strip.boundingBox();
-      expect(box?.height).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(MIN_TAP_PX - SUBPIXEL_TOLERANCE_PX);
 
       await strip.click();
       await expect(card.getByText(/^\s*Total duration/)).toBeVisible();

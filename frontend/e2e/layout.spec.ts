@@ -2,10 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { mockApi } from "./support/mockApi";
 import { APP_ROUTES } from "./support/routes";
+import { MIN_TAP_PX, SUBPIXEL_TOLERANCE_PX } from "./support/tapTarget";
 
-const MIN_TAP_PX = 44;
 const MIN_INPUT_FONT_PX = 16;
-const SUBPIXEL_TOLERANCE_PX = 0.5;
 
 interface SmallTarget {
   tag: string;
@@ -31,6 +30,7 @@ function findSmallTargets(page: Page): Promise<SmallTarget[]> {
         "textarea",
         "input:not([type=hidden])",
         "nav a",
+        ".material-link",
         ".combobox__option",
       ].join(",");
       const small: SmallTarget[] = [];

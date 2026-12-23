@@ -63,10 +63,10 @@ class Material(CustomBaseModel):
 class QueueItem(Material):
     """A queued material and its reading as if it started today.
 
-    Nothing is expected of a material whose type has no mean.
+    Nothing is expected of a material whose type has no mean, or one that rounds to zero.
     """
 
-    expected_mean: Decimal | None = None
+    expected_mean: int | None = None
     expected_duration: int | None = None
     expected_completion_date: dt.date | None = None
 
@@ -861,7 +861,7 @@ def _to_queue_item(
     duration = max(1, days)
     completion_date = pace.last_day(duration, today=today)
     expectations = {
-        "expected_mean": mean,
+        "expected_mean": per_day,
         "expected_duration": duration,
         "expected_completion_date": completion_date,
     }
