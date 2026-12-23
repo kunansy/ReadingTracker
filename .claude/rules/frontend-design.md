@@ -28,7 +28,8 @@ Every card or panel is built from the same zones, top to bottom, each one option
 3. **Signal**: the one live measure of the surface, if it has one (the reading progress bar with
    its visible number).
 4. **Facts**: everything else as label/value pairs in a grid.
-5. **Tags**: chips.
+5. **Tags**: chips. A second group of facts with a title of its own (the forecast, the analytics)
+   may follow them.
 6. **Footer**: a quiet toggle at the start, the single primary action at the end.
 
 Never render data as a run of `Label: value` paragraphs of equal weight. Never prefix a title with
@@ -94,12 +95,13 @@ Never render data as a run of `Label: value` paragraphs of equal weight. Never p
 ## Motion
 
 - Animate `transform` and `opacity` only. A hover lifts the surface by `translateY(-2px)` and
-  fades in a deeper shadow that lives on a `::after` layer, so that nothing repaints.
+  fades in a deeper shadow that lives on a `::after` layer, so that the shadow is not repainted.
 - Durations and easings come from the tokens (`--duration-fast`, `--duration-normal`,
   `--ease-out-expo`). List items enter with `.motion-rise-in` and `staggerStyle(index)`.
 - Every animation and transition is switched off under `prefers-reduced-motion: reduce`.
 - Content that arrives late keeps its place reserved: a surface does not change height when its
-  data loads.
+  data loads. The exception is a panel the reader opens, such as the analytics: it grows when its
+  content arrives.
 
 ## Markup
 
