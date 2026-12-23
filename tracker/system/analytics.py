@@ -3,6 +3,7 @@
 import asyncio
 import calendar
 import datetime as dt
+import math
 import statistics
 from collections.abc import Collection, Coroutine, Iterator, Mapping, Sequence
 from decimal import Decimal
@@ -13,7 +14,10 @@ from pydantic import NonNegativeInt, PositiveInt, computed_field, model_validato
 
 from tracker.common import database
 from tracker.common.schemas import CustomBaseModel
-from tracker.materials import db as materials_db
+from tracker.materials import (
+    db as materials_db,
+    pace,
+)
 from tracker.models import enums
 from tracker.reading_log import db as logs_db
 from tracker.system import db
@@ -358,11 +362,11 @@ def sum_week(by_day: Mapping[dt.date, int], *, last_day: dt.date) -> int:
 
 
 def _daily_pace(material: db.ReadingRemaining, *, means: enums.MEANS) -> int:
-    """Calculate the pace the reading page shows: of the material, else of its type."""
-    if material.read_days > 0:
-        return max(1, round(material.pages_read / material.read_days))
-    # A type without a pace yet goes by one page, minute or lecture a day.
-    return max(1, round(means.get(material.material_type, Decimal(1))))
+    return pace.daily_pace(
+        pages_read=material.pages_read,
+        read_days=material.read_days,
+        type_mean=means.get(material.material_type),
+    )
 
 
 def _days_left(material: db.ReadingRemaining, *, means: enums.MEANS) -> float:
@@ -377,13 +381,18 @@ def find_closest_material(
     """Find the material with the fewest days left, the first of equal ones.
 
     The amounts are not compared: they are pages, minutes or lectures.
+    A material whose pace is zero is skipped: nobody knows when it ends.
     """
-    unfinished = [material for material in materials if material.remaining_pages > 0]
+    unfinished = [
+        material
+        for material in materials
+        if material.remaining_pages > 0 and _daily_pace(material, means=means) > 0
+    ]
     if not unfinished:
         return None
 
     closest = min(unfinished, key=lambda material: _days_left(material, means=means))
-    remaining_days = max(1, round(_days_left(closest, means=means)))
+    remaining_days = math.ceil(_days_left(closest, means=means))
     return ClosestMaterial(
         material_id=closest.material_id,
         title=closest.title,

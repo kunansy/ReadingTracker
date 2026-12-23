@@ -105,7 +105,8 @@ def test_statistics_of_reading_material_without_log_uses_overall_mean(frozen_now
         mean=33,
         notes_count=10,
         remaining_pages=100,
-        remaining_days=3,
+        # 33 + 33 + 33 + 1 pages
+        remaining_days=4,
         would_be_completed=day(3),
     )
     assert result.percent_completed == 0.0
@@ -145,7 +146,7 @@ def test_statistics_of_reading_material_with_log(frozen_now):
     assert result.max_record == log_stat.max_record
     assert result.remaining_pages == 60
     assert result.remaining_days == 3
-    assert result.would_be_completed == day(3)
+    assert result.would_be_completed == day(2)
     assert result.total_reading_duration == "4 days"
     assert result.notes_count == 4
     assert result.percent_completed == 40.0
@@ -205,9 +206,7 @@ def test_statistics_of_completed_material_without_log():
     assert result.total_reading_duration == "1 days"
 
 
-def test_more_pages_read_than_material_has_gives_negative_forecast_current_behaviour(
-    frozen_now,
-):
+def test_more_pages_read_than_material_has_leaves_nothing_to_read(frozen_now):
     material = make_material(pages=30, started_at=midnight(-3))
 
     result = db._get_material_statistics(
@@ -217,7 +216,7 @@ def test_more_pages_read_than_material_has_gives_negative_forecast_current_behav
         log_stats={material.material_id: _log_stat()},
     )
 
-    assert result.remaining_pages == -10
+    assert result.remaining_pages == 0
     assert result.remaining_days == 0
     assert result.would_be_completed == TODAY
     assert result.percent_completed == 133.33
@@ -228,24 +227,36 @@ def test_more_pages_read_than_material_has_gives_negative_forecast_current_behav
     [
         (Decimal("0.4"), {}),
         (Decimal(0), {}),
-        (Decimal(50), {uid(1): _log_stat(total=0, duration=0, lost_time=3)}),
+        (Decimal(50), {uid(1): _log_stat(total=1, duration=3)}),
     ],
-    ids=["overall-mean-rounds-to-zero", "overall-mean-is-zero", "log-of-empty-records"],
+    ids=["overall-mean-rounds-to-zero", "overall-mean-is-zero", "own-mean-rounds-to-zero"],
 )
-def test_zero_mean_of_reading_material_divides_by_zero_current_behaviour(
-    frozen_now,
-    mean_total,
-    log_stats,
-):
+def test_zero_mean_of_reading_material_has_no_forecast(frozen_now, mean_total, log_stats):
     material = make_material(material_id=uid(1), started_at=midnight(-3))
 
-    with pytest.raises(ZeroDivisionError):
-        db._get_material_statistics(
-            material=material,
-            notes_count=0,
-            mean_total=mean_total,
-            log_stats=log_stats,
-        )
+    result = db._get_material_statistics(
+        material=material,
+        notes_count=0,
+        mean_total=mean_total,
+        log_stats=log_stats,
+    )
+
+    assert result.mean == 0
+    assert result.remaining_days is None
+    assert result.would_be_completed is None
+
+
+def test_log_of_empty_records_goes_by_the_overall_mean(frozen_now):
+    material = make_material(material_id=uid(1), pages=100, started_at=midnight(-3))
+
+    result = db._get_material_statistics(
+        material=material,
+        notes_count=0,
+        mean_total=Decimal(50),
+        log_stats={uid(1): _log_stat(total=0, duration=0, lost_time=3)},
+    )
+
+    assert (result.mean, result.remaining_days, result.lost_time) == (50, 2, 3)
 
 
 def test_start_with_time_of_day_is_rejected_by_statistics_model_current_behaviour(
@@ -305,7 +316,7 @@ async def test_materials_statistics_combines_log_notes_and_means(
     # no log, no notes and no mean for articles: one page a day is assumed
     assert (article_stat.total, article_stat.mean, article_stat.notes_count) == (0, 1, 0)
     assert (article_stat.remaining_pages, article_stat.remaining_days) == (7, 7)
-    assert article_stat.would_be_completed == day(7)
+    assert article_stat.would_be_completed == day(6)
     statistics_sources.materials_stat.assert_awaited_once_with({uid(1), uid(2)})
     statistics_sources.get_means.assert_awaited_once_with()
     statistics_sources.notes_count.assert_awaited_once_with()
