@@ -44,6 +44,7 @@ const MATERIAL = {
   is_outlined: false,
   started_at: "2026-01-02T00:00:00Z",
   completed_at: null,
+  sort_key: "2026-01-01T00:00:00.000000$$1",
 };
 const READING_ITEMS = [
   MATERIAL,

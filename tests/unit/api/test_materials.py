@@ -84,16 +84,12 @@ async def test_queue_serializes_the_expectations(client, queue_page, today):
         "items": [
             {
                 **factories.material_json(link="https://example.com/book"),
-                "started_at": None,
-                "completed_at": None,
                 "expected_mean": 1.5,
                 "expected_duration": 22,
                 "expected_completion_date": "2026-04-01",
             },
             {
                 **factories.material_json(),
-                "started_at": None,
-                "completed_at": None,
                 "expected_mean": None,
                 "expected_duration": None,
                 "expected_completion_date": None,
@@ -264,7 +260,7 @@ async def test_reading_serializes_the_page_without_statistics(client, mocker):
     assert response.status_code == 200
     assert response.json() == {
         "items": [
-            factories.material_json(started_at="2026-01-10T00:00:00Z", completed_at=None)
+            factories.material_json(started_at="2026-01-10T00:00:00Z")
         ],
         "next_token": "next",
         "total_count": 2,
@@ -1068,7 +1064,11 @@ async def test_get_material(client, get_material):
 
     assert response.status_code == 200
     assert response.json() == {
-        "material": factories.material_json(link="https://example.com/book"),
+        "material": factories.material_json(
+            link="https://example.com/book",
+            started_at="2026-01-10T00:00:00Z",
+            completed_at="2026-01-30T00:00:00Z",
+        ),
     }
     get_material.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
 

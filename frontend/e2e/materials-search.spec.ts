@@ -20,6 +20,7 @@ const FOUND = {
       is_outlined: false,
       started_at: null,
       completed_at: null,
+      sort_key: "2026-01-02T03:04:05.000000$$1",
       expected_mean: 40,
       expected_duration: 17,
       expected_completion_date: "2026-01-18",

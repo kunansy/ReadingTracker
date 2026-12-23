@@ -610,6 +610,18 @@
             "title": "Authors",
             "type": "string"
           },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
           "is_outlined": {
             "title": "Is Outlined",
             "type": "boolean"
@@ -641,6 +653,22 @@
             "title": "Pages",
             "type": "integer"
           },
+          "sort_key": {
+            "title": "Sort Key",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -661,7 +689,10 @@
           "material_type",
           "tags",
           "added_at",
-          "is_outlined"
+          "is_outlined",
+          "started_at",
+          "completed_at",
+          "sort_key"
         ],
         "title": "GetMaterialItem",
         "type": "object"
@@ -2336,6 +2367,10 @@
             "title": "Pages",
             "type": "integer"
           },
+          "sort_key": {
+            "title": "Sort Key",
+            "type": "string"
+          },
           "started_at": {
             "title": "Started At",
             "type": "null"
@@ -2362,7 +2397,8 @@
           "added_at",
           "is_outlined",
           "started_at",
-          "completed_at"
+          "completed_at",
+          "sort_key"
         ],
         "title": "QueueItem",
         "type": "object"
@@ -2414,6 +2450,10 @@
             "title": "Pages",
             "type": "integer"
           },
+          "sort_key": {
+            "title": "Sort Key",
+            "type": "string"
+          },
           "started_at": {
             "format": "date-time",
             "title": "Started At",
@@ -2441,7 +2481,8 @@
           "added_at",
           "is_outlined",
           "started_at",
-          "completed_at"
+          "completed_at",
+          "sort_key"
         ],
         "title": "ReadingItem",
         "type": "object"

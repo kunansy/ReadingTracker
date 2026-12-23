@@ -37,6 +37,9 @@ class GetMaterialItem(CustomBaseModel):
     link: HttpUrl | None = None
     added_at: UtcDatetime
     is_outlined: bool
+    started_at: UtcDatetime | None
+    completed_at: UtcDatetime | None
+    sort_key: str
 
 
 class QueueItem(GetMaterialItem):

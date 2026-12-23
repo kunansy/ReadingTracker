@@ -1220,6 +1220,8 @@ export interface components {
             added_at: string;
             /** Authors */
             authors: string;
+            /** Completed At */
+            completed_at: string | null;
             /** Is Outlined */
             is_outlined: boolean;
             /** Link */
@@ -1232,6 +1234,10 @@ export interface components {
             material_type: components["schemas"]["MaterialTypesEnum"];
             /** Pages */
             pages: number;
+            /** Sort Key */
+            sort_key: string;
+            /** Started At */
+            started_at: string | null;
             /** Tags */
             tags: string[];
             /** Title */
@@ -1768,6 +1774,8 @@ export interface components {
             material_type: components["schemas"]["MaterialTypesEnum"];
             /** Pages */
             pages: number;
+            /** Sort Key */
+            sort_key: string;
             /** Started At */
             started_at: null;
             /** Tags */
@@ -1798,6 +1806,8 @@ export interface components {
             material_type: components["schemas"]["MaterialTypesEnum"];
             /** Pages */
             pages: number;
+            /** Sort Key */
+            sort_key: string;
             /**
              * Started At
              * Format: date-time

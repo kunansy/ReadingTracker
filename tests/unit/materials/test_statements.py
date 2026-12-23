@@ -459,9 +459,9 @@ async def test_completed_materials_pass_filters_to_the_statement(parse_response)
     )
 
 
-def test_to_material_ignores_extra_columns_and_keeps_strings_as_stored():
+def test_to_material_ignores_computed_columns_and_keeps_strings_as_stored():
     stored = make_material(title="  Title  ")
-    row = SimpleNamespace(**stored.model_dump(), sort_key="key", last_read_at=None)
+    row = SimpleNamespace(**stored.model_dump(), last_read_at=None)
 
     material = db._to_material(row)
 
