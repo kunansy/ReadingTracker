@@ -88,6 +88,7 @@ function renderPage({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("CompletedMaterialPage", () => {
@@ -105,6 +106,16 @@ describe("CompletedMaterialPage", () => {
     expect(factValues("Total duration")).toEqual(["1 months, 10 days"]);
     expect(factValues("Notes")).toEqual(["12"]);
     expect(screen.getByRole("button", { name: "Outline" })).toBeTruthy();
+  });
+
+  it("shows the same days west of UTC", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    renderPage();
+
+    await screen.findByText("Started");
+
+    expect(factValues("Started")).toEqual(["2026-01-02"]);
+    expect(factValues("Completed")).toEqual(["2026-02-10"]);
   });
 
   it("shows the material without waiting for its analytics", async () => {

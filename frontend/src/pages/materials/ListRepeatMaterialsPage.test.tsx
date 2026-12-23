@@ -60,6 +60,7 @@ function renderPage(routes: Parameters<typeof stubApi>[0], url = "/materials/rep
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("ListRepeatMaterialsPage", () => {
@@ -73,6 +74,16 @@ describe("ListRepeatMaterialsPage", () => {
     expect(factValues("Last repeated")).toEqual(["2026-03-05"]);
     expect(factValues("Notes")).toEqual(["12"]);
     expect(factValues("Priority")).toEqual(["1.5"]);
+  });
+
+  it("shows the same completion day west of UTC", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const completed = item({ completed_at: "2026-01-10T00:00:00Z" });
+    renderPage({ [QUEUE_PATH]: { body: queue([completed]) } });
+
+    await screen.findByText("Completed");
+
+    expect(factValues("Completed")).toEqual(["2026-01-10"]);
   });
 
   it("says a material was never repeated", async () => {

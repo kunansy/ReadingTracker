@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -182,6 +182,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 async function openDialog() {
@@ -214,6 +215,16 @@ describe("ListReadingMaterialsPage", () => {
 
 describe("ListReadingMaterialsPage list", () => {
   it("shows the day every material was started", async () => {
+    stubFetch();
+    renderPage();
+
+    await screen.findAllByText("Started");
+
+    expect(factValues("Started")).toEqual(["2026-01-02", "2026-01-03"]);
+  });
+
+  it("shows the same day west of UTC", async () => {
+    vi.stubEnv("TZ", "America/New_York");
     stubFetch();
     renderPage();
 
@@ -308,6 +319,33 @@ describe("ListReadingMaterialsPage analytics", () => {
     expect(requestsTo(fetchMock, analyticsPath(OTHER_ID))).toBe(0);
   });
 
+  it("does not speak of a material being read as of a completed one", async () => {
+    const statistics = { ...STATISTICS, notes_count: 3 };
+    stubFetch({ analytics: () => Promise.resolve(json({ statistics })) });
+    renderPage();
+    await screen.findByText(/War and Peace/);
+
+    openAnalytics(MATERIAL_ID);
+
+    await screen.findByText("Is being read");
+    expect(factValues("Is being read")).toEqual(["10 days"]);
+    expect(screen.queryByText("Was being read")).toBeNull();
+    expect(screen.queryByText(/the outline is one step away/)).toBeNull();
+  });
+
+  it("shows that nothing remains of a material read to the end", async () => {
+    const statistics = { ...STATISTICS, remaining_pages: 0, remaining_days: 0 };
+    stubFetch({ analytics: () => Promise.resolve(json({ statistics })) });
+    renderPage();
+    await screen.findByText(/War and Peace/);
+
+    openAnalytics(MATERIAL_ID);
+
+    await screen.findByRole("heading", { name: "Remains" });
+    expect(factValues("Pages left")).toEqual(["0"]);
+    expect(factValues("Days left")).toEqual(["0"]);
+  });
+
   it("says when the end is unknown", async () => {
     const statistics = { ...STATISTICS, remaining_days: null, would_be_completed: null };
     stubFetch({ analytics: () => Promise.resolve(json({ statistics })) });
@@ -399,6 +437,31 @@ describe("ListReadingMaterialsPage complete dialog", () => {
       expect(paths.filter((path) => path === AWARD_PATH)).toHaveLength(1);
     },
   );
+
+  it("counts the notes of a material whose analytics are closed", async () => {
+    const statistics = { ...STATISTICS, notes_count: 3 };
+    let hasAnswered = false;
+    stubFetch({
+      analytics: () => {
+        hasAnswered = true;
+        return Promise.resolve(json({ statistics }));
+      },
+    });
+    renderPage();
+
+    await openDialog();
+    await waitFor(() => expect(hasAnswered).toBe(true));
+    // React Query notifies its observers on the next macrotask
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    confirm();
+
+    await waitFor(() =>
+      expect(toastLines()).toEqual([
+        "Material completed.",
+        "Its notes are one step away from an outline.",
+      ]),
+    );
+  });
 
   it.each([
     { name: "hang", analytics: never },

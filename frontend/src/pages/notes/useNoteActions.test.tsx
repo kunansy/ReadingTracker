@@ -75,7 +75,7 @@ describe("useNoteActions", () => {
   );
 
   it.each(["deleteNote", "restoreNote"] as const)(
-    "%s refreshes the notes list even when it fails",
+    "%s refreshes the notes list and the analytics even when it fails",
     async (action) => {
       unwrapMock.mockRejectedValue(new Error("boom"));
       const { result, invalidate } = setup();
@@ -87,6 +87,7 @@ describe("useNoteActions", () => {
       await waitFor(() => {
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ["notes"] });
       });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["materials", "analytics"] });
     },
   );
 
