@@ -27,8 +27,8 @@ READING_MATERIALS = (
 )
 
 
-def test_free_materials_are_not_started_ordered_by_sort_key():
-    sql = compile_sql(db._get_free_materials_stmt())
+def test_queued_materials_are_not_started_ordered_by_sort_key():
+    sql = compile_sql(db._get_queue_stmt())
 
     assert sql == (
         f"{MATERIAL_COLUMNS} FROM materials "
@@ -122,9 +122,9 @@ def test_completed_materials_filter_by_a_part_of_the_authors():
     assert params == {"authors_1": "50/%/_x//"}
 
 
-def test_free_materials_all_filters():
+def test_queued_materials_all_filters():
     sql, params = _compile_params(
-        db._get_free_materials_stmt(
+        db._get_queue_stmt(
             material_type=enums.MaterialTypesEnum.book,
             tags={"b", "a"},
             author="Knuth",
@@ -150,14 +150,14 @@ def test_free_materials_all_filters():
     [{"material_type": None}, {"tags": set()}, {"author": None}, {"author": ""}],
     ids=["no-type", "empty-tags", "no-author", "empty-author"],
 )
-def test_free_materials_empty_filter_is_not_applied(filters):
-    assert compile_sql(db._get_free_materials_stmt(**filters)) == compile_sql(
-        db._get_free_materials_stmt(),
+def test_queued_materials_empty_filter_is_not_applied(filters):
+    assert compile_sql(db._get_queue_stmt(**filters)) == compile_sql(
+        db._get_queue_stmt(),
     )
 
 
 def test_title_has_words_requires_every_word_in_any_order():
-    stmt = db._title_has_words(db._get_free_materials_stmt(), " мир  100%\tвойна ")
+    stmt = db._title_has_words(db._get_queue_stmt(), " мир  100%\tвойна ")
 
     sql, params = _compile_params(stmt)
 
@@ -172,7 +172,7 @@ def test_title_has_words_requires_every_word_in_any_order():
 
 
 def test_title_is_similar_compares_the_whole_query_with_the_threshold():
-    stmt = db._title_is_similar(db._get_free_materials_stmt(), "войан и мир")
+    stmt = db._title_is_similar(db._get_queue_stmt(), "войан и мир")
 
     sql, params = _compile_params(stmt)
 
@@ -211,7 +211,7 @@ def _next_page(**continue_from):
 async def test_title_match_is_words_when_a_title_has_every_word(mocker):
     session = _ExistsSession(is_found=True)
     mocker.patch.object(database, "session", fake_session_factory(session))
-    scope = db._get_free_materials_stmt()
+    scope = db._get_queue_stmt()
 
     title_match = await db._resolve_title_match(scope, "война мир", _first_page())
 
@@ -249,7 +249,7 @@ async def test_title_match_falls_back_to_similar_when_no_title_has_the_words(moc
 async def test_title_match_of_a_next_page_follows_the_token(mocker, title_match, is_found):
     session = _ExistsSession(is_found=is_found)
     mocker.patch.object(database, "session", fake_session_factory(session))
-    scope = db._get_free_materials_stmt()
+    scope = db._get_queue_stmt()
 
     resolved = await db._resolve_title_match(
         scope, "война", _next_page(title_match=title_match.value)
@@ -268,7 +268,7 @@ async def test_title_match_rejects_a_token_without_a_known_match(mocker, continu
 
     with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
         await db._resolve_title_match(
-            db._get_free_materials_stmt(), "война", _next_page(**continue_from)
+            db._get_queue_stmt(), "война", _next_page(**continue_from)
         )
 
     assert session.statements == []
@@ -278,7 +278,7 @@ async def test_title_match_rejects_a_token_without_a_known_match(mocker, continu
 async def test_title_match_without_a_query_asks_nothing(mocker, title_query):
     session = _ExistsSession(is_found=True)
     mocker.patch.object(database, "session", fake_session_factory(session))
-    scope = db._get_free_materials_stmt()
+    scope = db._get_queue_stmt()
 
     assert await db._resolve_title_match(scope, title_query, _first_page()) is None
     assert session.statements == []
@@ -293,7 +293,7 @@ async def test_title_match_without_a_query_asks_nothing(mocker, title_query):
     ids=["words", "similar"],
 )
 def test_filter_title_builds_the_statement_of_the_match(title_match, builder):
-    scope = db._get_free_materials_stmt()
+    scope = db._get_queue_stmt()
 
     stmt = db._filter_title(scope, "война мир", title_match)
 
@@ -308,7 +308,7 @@ def test_filter_title_builds_the_statement_of_the_match(title_match, builder):
 def test_filter_title_keeps_the_statement_without_a_query_or_a_match(
     title_query, title_match
 ):
-    scope = db._get_free_materials_stmt()
+    scope = db._get_queue_stmt()
 
     assert db._filter_title(scope, title_query, title_match) is scope
 

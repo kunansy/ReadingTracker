@@ -67,7 +67,6 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     @tools.tool(annotations=READ_ONLY)
     async def list_queue(
         *,
-        start_date: dt.date | None = None,
         material_type: MaterialType | None = None,
         tags: Tags | None = None,
         title_query: TitleQuery = None,
@@ -78,17 +77,16 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     ) -> dict[str, Any]:
         """List the materials not started yet, in reading order.
 
-        Every item carries the estimated start and completion dates, counted from
-        start_date (today when omitted) with the mean reading speed per material type.
-        With material_type, tags, title_query or author the queue is searched instead:
-        the dates are null and start_date is ignored. A material must carry every
-        given tag to match. title_match is similar when no title has every word of
-        title_query, and the titles alike are listed instead.
+        Every item carries what to expect of the material if it is started today: the
+        mean amount per day of its type, the duration in days and the completion date.
+        They are null when nothing of the type has been read. The materials do not
+        affect each other. A material must carry every given tag to match. title_match
+        is similar when no title has every word of title_query, and the titles alike
+        are listed instead.
         """
         return await api.get(
             "/materials/queue",
             params={
-                "start_date": start_date.isoformat() if start_date else None,
                 "material_type": material_type,
                 "tags_query": tags_query(tags),
                 "title_query": title_query,

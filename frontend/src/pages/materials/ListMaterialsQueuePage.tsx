@@ -132,7 +132,7 @@ export function ListMaterialsQueuePage() {
   );
 
   const data = q.data;
-  const hasMaterials = Boolean(data?.estimates.length);
+  const hasMaterials = Boolean(data?.items.length);
   const isQueueEmpty = !q.error && !hasMaterials && !isSearched && !q.isPlaceholderData;
   if (isQueueEmpty) {
     return (
@@ -147,7 +147,7 @@ export function ListMaterialsQueuePage() {
     if (q.error) {
       return <PageLoadError pagination={pagination} error={q.error} />;
     }
-    if (!data?.estimates.length) {
+    if (!data?.items.length) {
       return <NotFoundMaterials kind="materials" />;
     }
     const match = { ...filters, title_match: data.title_match };
@@ -155,11 +155,10 @@ export function ListMaterialsQueuePage() {
       <>
         <SimilarTitlesNotice match={match} />
         <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
-        {data.estimates.map((estimate, i) => {
-          const material = estimate.material;
+        {data.items.map((item, i) => {
+          const material = item.material;
           const il = itemsLabel(material.material_type);
           const ill = itemsLabelLower(material.material_type);
-          const mean = data.mean[material.material_type];
           return (
             <div
               key={material.material_id}
@@ -189,18 +188,19 @@ export function ListMaterialsQueuePage() {
               {material.tags.length > 0 ? <p> Tags: {material.tags.join(", ")} </p> : null}
               {material.link ? <p> Link: {material.link} </p> : null}
               <hr />
-              {estimate.will_be_started ? (
-                <>
-                  <p> Will be started: {estimate.will_be_started} </p>
-                  <p> Will be completed: {estimate.will_be_completed} </p>
-                  <p> Expected duration: {estimate.expected_duration} days </p>
-                </>
-              ) : null}
               <p>
                 {" "}
                 Expected mean:{" "}
-                {mean === undefined ? "n/a" : `${Math.ceil(mean)} ${ill} per day`}{" "}
+                {item.expected_mean == null
+                  ? "n/a"
+                  : `${Math.ceil(item.expected_mean)} ${ill} per day`}{" "}
               </p>
+              <p>
+                {" "}
+                Expected duration:{" "}
+                {item.expected_duration == null ? "n/a" : `${item.expected_duration} days`}{" "}
+              </p>
+              <p> Expected completion: {item.expected_completion_date ?? "n/a"} </p>
               <div className="form start" title={`Start the material id=${material.material_id}`}>
                 <button
                   type="button"

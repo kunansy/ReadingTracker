@@ -23,7 +23,7 @@ vi.mock("../../api/client", async (importOriginal) => {
 const FIRST_ID = "11111111-1111-1111-1111-111111111111";
 const SECOND_ID = "22222222-2222-2222-2222-222222222222";
 
-function estimate(materialId: string, title: string) {
+function queueItem(materialId: string, title: string) {
   return {
     material: {
       material_id: materialId,
@@ -36,9 +36,9 @@ function estimate(materialId: string, title: string) {
       added_at: "2026-01-01T00:00:00",
       is_outlined: false,
     },
-    will_be_started: "2026-02-01",
-    will_be_completed: "2026-02-11",
-    expected_duration: 10,
+    expected_mean: 9.5,
+    expected_duration: 11,
+    expected_completion_date: "2026-02-11",
   };
 }
 
@@ -47,16 +47,14 @@ const QUEUE_PATH = "/api/v1/materials/queue";
 type QueuePageBody = {
   next_token: string | null;
   total_count: number;
-  mean: Record<string, number>;
-  estimates: object[];
+  items: object[];
   title_match?: string | null;
 };
 
 const QUEUE_PAGE = {
   next_token: null,
   total_count: 2,
-  mean: { book: 10 },
-  estimates: [estimate(FIRST_ID, "First"), estimate(SECOND_ID, "Second")],
+  items: [queueItem(FIRST_ID, "First"), queueItem(SECOND_ID, "Second")],
 };
 
 function json(body: unknown, status = 200): Promise<Response> {
@@ -168,7 +166,7 @@ describe("ListMaterialsQueuePage", () => {
   });
 
   it("points an empty queue at the form of a new material", async () => {
-    stubFetch(204, { ...QUEUE_PAGE, total_count: 0, estimates: [] });
+    stubFetch(204, { ...QUEUE_PAGE, total_count: 0, items: [] });
     renderPage();
 
     const link = await screen.findByRole("link", { name: "Add a material" });
@@ -237,19 +235,10 @@ describe("ListMaterialsQueuePage", () => {
   });
 });
 
-function searched(materialId: string, title: string) {
-  return {
-    material: estimate(materialId, title).material,
-    will_be_started: null,
-    will_be_completed: null,
-    expected_duration: null,
-  };
-}
-
-const EMPTY_PAGE = { next_token: null, total_count: 0, mean: {}, estimates: [] };
+const EMPTY_PAGE = { next_token: null, total_count: 0, items: [] };
 
 describe("ListMaterialsQueuePage search", () => {
-  it("sends no filter and shows the estimates without a search", async () => {
+  it("sends no filter without a search", async () => {
     const fetchMock = stubFetch();
     renderPage("");
     await screen.findByText(/Second/);
@@ -258,7 +247,6 @@ describe("ListMaterialsQueuePage search", () => {
     expect(
       ["title_query", "author", "tags_query", "material_type"].filter((k) => query?.has(k)),
     ).toEqual([]);
-    expect(screen.getAllByText(/Will be started: 2026-02-01/)).toHaveLength(2);
   });
 
   it("passes the filters from the URL to the API", async () => {
@@ -291,21 +279,31 @@ describe("ListMaterialsQueuePage search", () => {
     await waitFor(() => expect(queueQueries(fetchMock).at(-1)?.get("title_query")).toBe("rust"));
   });
 
-  it("shows the found materials without the estimates", async () => {
-    stubFetch(204, {
-      next_token: null,
-      total_count: 1,
-      mean: { book: 10 },
-      estimates: [searched(FIRST_ID, "Found")],
-    });
-    renderPage("?title_query=found");
+  it.each(["", "?title_query=first"])(
+    "shows what to expect of a material, search '%s'",
+    async (search) => {
+      stubFetch(204, { ...QUEUE_PAGE, total_count: 1, items: [queueItem(FIRST_ID, "First")] });
+      renderPage(search);
 
-    await screen.findByText(/Found/);
+      expect(await screen.findByText(/Expected mean: 10 pages per day/)).toBeTruthy();
+      expect(screen.getByText(/Expected duration: 11 days/)).toBeTruthy();
+      expect(screen.getByText(/Expected completion: 2026-02-11/)).toBeTruthy();
+    },
+  );
 
-    expect(screen.queryByText(/Will be started/)).toBeNull();
-    expect(screen.queryByText(/Expected duration/)).toBeNull();
-    expect(screen.getByText(/Expected mean: 10 pages per day/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+  it("expects nothing of a material whose type has no mean", async () => {
+    const item = {
+      ...queueItem(FIRST_ID, "First"),
+      expected_mean: null,
+      expected_duration: null,
+      expected_completion_date: null,
+    };
+    stubFetch(204, { ...QUEUE_PAGE, total_count: 1, items: [item] });
+    renderPage("");
+
+    expect(await screen.findByText(/Expected mean: n\/a/)).toBeTruthy();
+    expect(screen.getByText(/Expected duration: n\/a/)).toBeTruthy();
+    expect(screen.getByText(/Expected completion: n\/a/)).toBeTruthy();
   });
 
   const marked = () => [...document.querySelectorAll("mark")].map((mark) => mark.textContent);

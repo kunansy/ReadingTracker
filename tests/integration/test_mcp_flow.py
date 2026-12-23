@@ -77,7 +77,7 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         )["material_id"]
         assert (await tools("list_material_titles"))["items"] == {material_id: "The Book"}
         queue = await tools("list_queue")
-        assert [e["material"]["material_id"] for e in queue["estimates"]] == [material_id]
+        assert [e["material"]["material_id"] for e in queue["items"]] == [material_id]
 
         updated = await tools("update_material", material_id=material_id, pages=20)
         assert updated["pages"] == 20
@@ -180,7 +180,7 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         assert [s["material"]["material_id"] for s in completed["statistics"]] == [
             material_id,
         ]
-        assert (await tools("list_queue"))["estimates"] == []
+        assert (await tools("list_queue"))["items"] == []
 
         await tools("repeat_material", material_id=material_id)
 
@@ -211,7 +211,7 @@ async def test_pages_of_a_listing_are_walked_with_the_next_token(user):
         first = await tools("list_queue", page_size=2)
         second = await tools("list_queue", page_size=2, next_token=first["next_token"])
 
-        titles = [e["material"]["title"] for e in first["estimates"] + second["estimates"]]
+        titles = [e["material"]["title"] for e in first["items"] + second["items"]]
         assert sorted(titles) == ["Book 0", "Book 1", "Book 2"]
         assert second["next_token"] is None
         assert "HTTP 400: Invalid nextToken" in await tools.error(
@@ -285,7 +285,7 @@ async def test_the_tracker_refuses_the_writes_of_a_read_only_user(user, mocker):
         await tools("start_material", material_id=material_id)
 
     assert all("HTTP 403: Read-only user" in refusal for refusal in refusals)
-    assert [e["material"]["pages"] for e in queue["estimates"]] == [10]
+    assert [e["material"]["pages"] for e in queue["items"]] == [10]
     # The parser has run and refused the page: the request was not stopped as a write.
     get_html.assert_awaited_once_with("https://habr.com/ru/articles/1/")
     assert "HTTP 400" in parsed
@@ -297,7 +297,7 @@ async def test_a_read_only_server_reads_as_a_read_only_user(user):
     async with Client(build_server(_api(), is_read_only=True)) as client:
         tools = Tools(client)
 
-        assert (await tools("list_queue"))["estimates"] == []
+        assert (await tools("list_queue"))["items"] == []
         log = await tools("list_reading_log", from_date="2026-01-01")
         assert (log["items"], log["titles"]) == ([], {})
         assert "Unknown tool: add_note" in await tools.error(

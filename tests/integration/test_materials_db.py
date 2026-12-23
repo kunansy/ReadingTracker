@@ -278,7 +278,6 @@ async def test_get_materials_returns_materials_in_every_state(clock):
 
 async def test_listings_are_empty_on_an_empty_database():
     assert await db.get_materials() == []
-    assert await db._get_free_materials() == []
     assert await db.get_reading_materials() == []
     assert await db._get_completed_materials() == []
     assert await db.get_last_material_started() is None
@@ -295,21 +294,22 @@ async def test_aggregates_are_empty_on_an_empty_database():
     assert await db.get_repeats_analytics() == {}
     assert await db.reading_statistics() == []
     assert await db._get_materials_statistics([]) == []
-    assert await db._end_of_reading() == helpers.TODAY
 
 
-# _get_free_materials, get_reading_materials, _get_completed_materials
+# get_queue_page, get_reading_materials, _get_completed_materials
 
 
-async def test_free_materials_are_only_queued_ones_in_insertion_order(clock):
+async def test_queue_holds_only_queued_materials_in_insertion_order(clock):
     first = await h.queued(clock)
     await h.reading(clock, started=helpers.day(-5))
     await h.completed(clock, started=helpers.day(-5), finished=helpers.day(-2))
     second = await h.queued(clock)
 
-    materials = await db._get_free_materials()
+    page = await db.get_queue_page(
+        today=helpers.TODAY, params=PageParams(order=Order.ASC)
+    )
 
-    assert materials == [
+    assert [item.material for item in page.items] == [
         expected_material(first, added_at=seconds_after_now(1)),
         expected_material(second, added_at=seconds_after_now(4)),
     ]
@@ -320,7 +320,8 @@ async def test_started_material_leaves_the_queue(clock):
 
     await db.start_material(material_id=material_id)
 
-    assert await db._get_free_materials() == []
+    page = await db.get_queue_page(today=helpers.TODAY, params=PageParams())
+    assert page.items == []
 
 
 async def test_reading_materials_are_only_started_and_not_completed(clock):
@@ -969,9 +970,9 @@ async def test_completed_statistics_page_search(clock, search, expected):
 async def test_queue_page_search(clock, search, expected):
     ids = {name: await h.queued(clock, **material) for name, material in SEARCHED_TITLES.items()}
 
-    page = await db.queue_page(**search, params=PageParams(order=Order.ASC))
+    page = await db.get_queue_page(today=helpers.TODAY, **search, params=PageParams(order=Order.ASC))
 
-    assert [material.material_id for material in page.items] == [ids[name] for name in expected]
+    assert [item.material.material_id for item in page.items] == [ids[name] for name in expected]
     assert page.total_count == len(expected)
 
 
@@ -979,9 +980,9 @@ async def test_queue_search_ignores_the_words_in_a_title_of_another_author(clock
     similar = await h.queued(clock, title="Памяти павших", authors="Кандель")
     await h.queued(clock, title="памяьт", authors="Дойдж")
 
-    page = await db.queue_page(title_query="памяьт", author="Кандель", params=PageParams())
+    page = await db.get_queue_page(today=helpers.TODAY, title_query="памяьт", author="Кандель", params=PageParams())
 
-    assert [material.material_id for material in page.items] == [similar]
+    assert [item.material.material_id for item in page.items] == [similar]
 
 
 async def test_completed_search_ignores_the_words_in_a_title_of_another_author(clock):
@@ -1027,13 +1028,13 @@ async def test_title_search_prefers_the_titles_with_the_words_to_the_similar_one
     await h.queued(clock, title="Памятник")
     similar = await h.queued(clock, title="Памяти павших")
 
-    with_word = await db.queue_page(title_query="память", params=PageParams(order=Order.ASC))
-    with_typo = await db.queue_page(title_query="памяьт", params=PageParams(order=Order.ASC))
+    with_word = await db.get_queue_page(today=helpers.TODAY, title_query="память", params=PageParams(order=Order.ASC))
+    with_typo = await db.get_queue_page(today=helpers.TODAY, title_query="памяьт", params=PageParams(order=Order.ASC))
 
     assert with_word.title_match is enums.TitleMatch.words
     assert with_typo.title_match is enums.TitleMatch.similar
-    assert [material.material_id for material in with_word.items] == [exact]
-    assert similar in [material.material_id for material in with_typo.items]
+    assert [item.material.material_id for item in with_word.items] == [exact]
+    assert similar in [item.material.material_id for item in with_typo.items]
 
 
 async def test_queue_page_searches_only_the_queue_by_type_and_tags(clock):
@@ -1045,15 +1046,15 @@ async def test_queue_page_searches_only_the_queue_by_type_and_tags(clock):
     article = await h.queued(clock, title="SQL article", material_type=ARTICLE, tags=["sql"])
     await h.queued(clock, title="Other", tags=["db"])
 
-    by_tag = await db.queue_page(tags={"sql"}, params=PageParams())
-    by_tags = await db.queue_page(tags={"sql", "db"}, params=PageParams())
-    by_type = await db.queue_page(material_type=ARTICLE, params=PageParams())
-    by_title = await db.queue_page(title_query="sql", params=PageParams(order=Order.ASC))
+    by_tag = await db.get_queue_page(today=helpers.TODAY, tags={"sql"}, params=PageParams())
+    by_tags = await db.get_queue_page(today=helpers.TODAY, tags={"sql", "db"}, params=PageParams())
+    by_type = await db.get_queue_page(today=helpers.TODAY, material_type=ARTICLE, params=PageParams())
+    by_title = await db.get_queue_page(today=helpers.TODAY, title_query="sql", params=PageParams(order=Order.ASC))
 
-    assert [material.material_id for material in by_tag.items] == [article, book]
-    assert [material.material_id for material in by_tags.items] == [book]
-    assert [material.material_id for material in by_type.items] == [article]
-    assert [material.material_id for material in by_title.items] == [book, article]
+    assert [item.material.material_id for item in by_tag.items] == [article, book]
+    assert [item.material.material_id for item in by_tags.items] == [book]
+    assert [item.material.material_id for item in by_type.items] == [article]
+    assert [item.material.material_id for item in by_title.items] == [book, article]
 
 
 async def test_completed_search_does_not_see_the_queue(clock):
@@ -1441,20 +1442,6 @@ async def test_materials_statistics_keep_the_order_of_the_given_materials(clock)
     assert statistics == [article_statistics(history), book_statistics(history)]
 
 
-async def test_end_of_reading_adds_remaining_days_of_every_reading_material(clock):
-    await h.reading_history(clock)
-    await h.reading(clock, started=helpers.day(-2), title="Unread book", pages=100)
-
-    # 3 days for the article and 3 for the unread book
-    assert await db._end_of_reading() == helpers.day(6)
-
-
-async def test_end_of_reading_is_today_when_only_completed_materials_exist(clock):
-    await h.completed(clock, started=helpers.day(-4), finished=helpers.day(0))
-
-    assert await db._end_of_reading() == helpers.TODAY
-
-
 async def test_reading_statistics_fail_on_a_zero_count_log_current_behaviour(clock):
     material_id = await h.reading(clock, started=helpers.day(0))
     await logs_db.insert_log_record(material_id=material_id, count=0, date=helpers.day(0))
@@ -1464,14 +1451,16 @@ async def test_reading_statistics_fail_on_a_zero_count_log_current_behaviour(clo
         await db.reading_statistics()
 
 
-async def test_estimate_fails_when_the_mean_is_zero_current_behaviour(clock):
+async def test_queue_expects_nothing_when_the_mean_is_zero(clock):
     material_id = await h.reading(clock, started=helpers.day(0))
     await logs_db.insert_log_record(material_id=material_id, count=0, date=helpers.day(0))
     await h.queued(clock)
 
-    # materials/db.py:752 divides the pages by the mean of 0.00
-    with pytest.raises(ZeroDivisionError):
-        await db.estimate_page(start_date=helpers.TODAY, params=PageParams())
+    page = await db.get_queue_page(today=helpers.TODAY, params=PageParams())
+
+    [item] = page.items
+    assert (item.expected_mean, item.expected_duration) == (None, None)
+    assert item.expected_completion_date is None
 
 
 async def test_completed_statistics_survive_days_after_the_last_completion(clock):
@@ -1483,10 +1472,22 @@ async def test_completed_statistics_survive_days_after_the_last_completion(clock
     assert (statistics.total, statistics.duration, statistics.lost_time) == (100, 1, 0)
 
 
-# estimate_page
+# get_queue_page
 
 
-async def test_estimate_page_forecasts_the_queue_from_the_start_date(clock):
+def expectations(page: db.MaterialsPage[db.QueueItem]) -> list[tuple]:
+    return [
+        (
+            item.material.material_id,
+            item.expected_mean,
+            item.expected_duration,
+            item.expected_completion_date,
+        )
+        for item in page.items
+    ]
+
+
+async def test_queue_page_expects_every_material_from_today(clock):
     await h.reading_history(clock)
     book_id = await h.queued(clock, title="Queued book", pages=100)
     article_id = await h.queued(
@@ -1495,26 +1496,21 @@ async def test_estimate_page_forecasts_the_queue_from_the_start_date(clock):
     lecture_id = await h.queued(
         clock, title="Queued lecture", pages=7, material_type=LECTURE
     )
-    start = datetime.date(2024, 4, 1)
+    today = datetime.date(2024, 4, 1)
 
-    page = await db.estimate_page(start_date=start, params=PageParams(order=Order.ASC))
+    page = await db.get_queue_page(today=today, params=PageParams(order=Order.ASC))
+    searched = await db.get_queue_page(today=today, material_type=ARTICLE, params=PageParams())
 
-    assert [
-        (
-            e.material.material_id,
-            e.will_be_started,
-            e.will_be_completed,
-            e.expected_duration,
-        )
-        for e in page.items
-    ] == [
-        # round(100 / 34.00) = 3 days, both ends included
-        (book_id, datetime.date(2024, 4, 1), datetime.date(2024, 4, 4), 4),
-        # round(30 / 7.50) = 4 days
-        (article_id, datetime.date(2024, 4, 5), datetime.date(2024, 4, 9), 5),
-        # no mean for lectures: one page a day
-        (lecture_id, datetime.date(2024, 4, 10), datetime.date(2024, 4, 17), 8),
+    article = (article_id, Decimal("7.50"), 5, datetime.date(2024, 4, 5))
+    assert expectations(page) == [
+        # round(100 / 34.00) = 3 days and the start day
+        (book_id, Decimal("34.00"), 4, datetime.date(2024, 4, 4)),
+        # round(30 / 7.50) = 4 days and the start day
+        article,
+        # lectures have never been read
+        (lecture_id, None, None, None),
     ]
+    assert expectations(searched) == [article]
     assert page.items[0].material == expected_material(
         book_id,
         added_at=seconds_after_now(3),
@@ -1524,43 +1520,21 @@ async def test_estimate_page_forecasts_the_queue_from_the_start_date(clock):
     assert page.next_token is None
 
 
-async def test_estimate_page_goes_from_the_newest_material_by_default(clock):
-    oldest = await h.queued(clock, pages=2)
-    newest = await h.queued(clock, pages=5)
-    start = datetime.date(2024, 4, 1)
+async def test_queue_page_goes_from_the_newest_material_by_default(clock):
+    oldest = await h.queued(clock)
+    newest = await h.queued(clock)
 
-    page = await db.estimate_page(start_date=start, params=PageParams())
+    page = await db.get_queue_page(today=helpers.TODAY, params=PageParams())
 
-    assert [
-        (
-            e.material.material_id,
-            e.will_be_started,
-            e.will_be_completed,
-            e.expected_duration,
-        )
-        for e in page.items
-    ] == [
-        (newest, datetime.date(2024, 4, 1), datetime.date(2024, 4, 6), 6),
-        (oldest, datetime.date(2024, 4, 7), datetime.date(2024, 4, 9), 3),
-    ]
+    assert [item.material.material_id for item in page.items] == [newest, oldest]
 
 
-async def test_estimate_page_is_empty_without_queued_materials(clock):
+async def test_queue_page_is_empty_without_queued_materials(clock):
     await h.reading(clock, started=helpers.day(-1))
 
-    page = await db.estimate_page(start_date=helpers.TODAY, params=PageParams())
+    page = await db.get_queue_page(today=helpers.TODAY, params=PageParams())
 
     assert (page.items, page.total_count, page.next_token) == ([], 0, None)
-
-
-async def test_estimate_page_of_a_material_without_pages(clock):
-    material_id = await h.queued(clock, pages=0)
-
-    page = await db.estimate_page(start_date=helpers.TODAY, params=PageParams())
-
-    [estimate] = page.items
-    assert (estimate.material.material_id, estimate.expected_duration) == (material_id, 1)
-    assert (estimate.will_be_started, estimate.will_be_completed) == (helpers.TODAY, helpers.TODAY)
 
 
 # get_repeats_analytics, get_repeating_queue_page

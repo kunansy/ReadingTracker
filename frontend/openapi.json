@@ -1343,23 +1343,12 @@
       "ListMaterialsQueueResponse": {
         "additionalProperties": false,
         "properties": {
-          "estimates": {
+          "items": {
             "items": {
-              "$ref": "#/components/schemas/MaterialEstimate"
+              "$ref": "#/components/schemas/QueueItem"
             },
-            "title": "Estimates",
+            "title": "Items",
             "type": "array"
-          },
-          "mean": {
-            "additionalProperties": {
-              "minimum": 0.0,
-              "type": "number"
-            },
-            "propertyNames": {
-              "$ref": "#/components/schemas/MaterialTypesEnum"
-            },
-            "title": "Mean",
-            "type": "object"
           },
           "next_token": {
             "anyOf": [
@@ -1390,8 +1379,7 @@
         "required": [
           "next_token",
           "total_count",
-          "estimates",
-          "mean"
+          "items"
         ],
         "title": "ListMaterialsQueueResponse",
         "type": "object"
@@ -1702,55 +1690,6 @@
           "seen"
         ],
         "title": "MarkAchievementsSeenResponse",
-        "type": "object"
-      },
-      "MaterialEstimate": {
-        "additionalProperties": false,
-        "properties": {
-          "expected_duration": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Duration"
-          },
-          "material": {
-            "$ref": "#/components/schemas/GetMaterialItem"
-          },
-          "will_be_completed": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Will Be Completed"
-          },
-          "will_be_started": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Will Be Started"
-          }
-        },
-        "required": [
-          "material"
-        ],
-        "title": "MaterialEstimate",
         "type": "object"
       },
       "MaterialLink": {
@@ -2282,6 +2221,55 @@
           "total"
         ],
         "title": "ProgressDay",
+        "type": "object"
+      },
+      "QueueItem": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_completion_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Completion Date"
+          },
+          "expected_duration": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Duration"
+          },
+          "expected_mean": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Mean"
+          },
+          "material": {
+            "$ref": "#/components/schemas/GetMaterialItem"
+          }
+        },
+        "required": [
+          "material"
+        ],
+        "title": "QueueItem",
         "type": "object"
       },
       "RepeatingQueueItem": {
@@ -4879,23 +4867,6 @@
       "get": {
         "operationId": "list_materials_queue_api_v1_materials_queue_get",
         "parameters": [
-          {
-            "in": "query",
-            "name": "start_date",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Start Date"
-            }
-          },
           {
             "in": "query",
             "name": "tags_query",

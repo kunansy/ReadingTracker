@@ -1397,12 +1397,8 @@ export interface components {
         };
         /** ListMaterialsQueueResponse */
         ListMaterialsQueueResponse: {
-            /** Estimates */
-            estimates: components["schemas"]["MaterialEstimate"][];
-            /** Mean */
-            mean: {
-                [key: string]: number;
-            };
+            /** Items */
+            items: components["schemas"]["QueueItem"][];
             /** Next Token */
             next_token: string | null;
             title_match?: components["schemas"]["TitleMatch"] | null;
@@ -1507,16 +1503,6 @@ export interface components {
         MarkAchievementsSeenResponse: {
             /** Seen */
             seen: number;
-        };
-        /** MaterialEstimate */
-        MaterialEstimate: {
-            /** Expected Duration */
-            expected_duration?: number | null;
-            material: components["schemas"]["GetMaterialItem"];
-            /** Will Be Completed */
-            will_be_completed?: string | null;
-            /** Will Be Started */
-            will_be_started?: string | null;
         };
         /** Format: uri */
         MaterialLink: string;
@@ -1706,6 +1692,16 @@ export interface components {
             date: string;
             /** Total */
             total: number;
+        };
+        /** QueueItem */
+        QueueItem: {
+            /** Expected Completion Date */
+            expected_completion_date?: string | null;
+            /** Expected Duration */
+            expected_duration?: number | null;
+            /** Expected Mean */
+            expected_mean?: number | null;
+            material: components["schemas"]["GetMaterialItem"];
         };
         /** RepeatingQueueItem */
         RepeatingQueueItem: {
@@ -2151,7 +2147,6 @@ export type ListSimilarNotesResponse = components['schemas']['ListSimilarNotesRe
 export type LoginRequest = components['schemas']['LoginRequest'];
 export type MarkAchievementsSeenRequest = components['schemas']['MarkAchievementsSeenRequest'];
 export type MarkAchievementsSeenResponse = components['schemas']['MarkAchievementsSeenResponse'];
-export type MaterialEstimate = components['schemas']['MaterialEstimate'];
 export type MaterialLink = components['schemas']['MaterialLink'];
 export type MaterialStatistics = components['schemas']['MaterialStatistics'];
 export type MaterialTypesEnum = components['schemas']['MaterialTypesEnum'];
@@ -2170,6 +2165,7 @@ export type Password = components['schemas']['Password'];
 export type PeriodItem = components['schemas']['PeriodItem'];
 export type PeriodThresholdItem = components['schemas']['PeriodThresholdItem'];
 export type ProgressDay = components['schemas']['ProgressDay'];
+export type QueueItem = components['schemas']['QueueItem'];
 export type RepeatingQueueItem = components['schemas']['RepeatingQueueItem'];
 export type RestoreResponse = components['schemas']['RestoreResponse'];
 export type SearchMode = components['schemas']['SearchMode'];
@@ -3449,7 +3445,6 @@ export interface operations {
     list_materials_queue_api_v1_materials_queue_get: {
         parameters: {
             query?: {
-                start_date?: string | null;
                 tags_query?: string | null;
                 material_type?: components["schemas"]["MaterialTypesEnum"] | "" | null;
                 title_query?: string | null;

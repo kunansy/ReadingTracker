@@ -28,7 +28,6 @@ lazy from tracker.reading_log import (
 
 REPEAT_PERIOD_DAYS: Final[int] = 30
 DAYS_IN_MONTH: Final[int] = 30
-_START_DATE_KEY: Final[str] = "start_date"
 # Measured on the real titles: lower lets unrelated titles in, higher loses typos.
 TITLE_SIMILARITY_THRESHOLD: Final[float] = 0.4
 _AUTHORS_SEPARATOR: Final[str] = ","
@@ -59,11 +58,16 @@ class Material(CustomBaseModel):
     completed_at: dt.datetime | None = None
 
 
-class MaterialEstimate(CustomBaseModel):
+class QueueItem(CustomBaseModel):
+    """A queued material and its reading as if it started today.
+
+    Nothing is expected of a material whose type has no mean.
+    """
+
     material: Material
-    will_be_started: dt.date
-    will_be_completed: dt.date
-    expected_duration: int
+    expected_mean: Decimal | None = None
+    expected_duration: int | None = None
+    expected_completion_date: dt.date | None = None
 
 
 class MaterialStatistics(CustomBaseModel):
@@ -241,7 +245,7 @@ def _title_match_token(title_match: enums.TitleMatch | None) -> pagination.Token
     return {_TITLE_MATCH_KEY: title_match.value}
 
 
-def _get_free_materials_stmt(
+def _get_queue_stmt(
     *,
     material_type: enums.MaterialTypesEnum | None = None,
     tags: set[str] | None = None,
@@ -258,21 +262,6 @@ def _get_free_materials_stmt(
         tags=tags,
         author=author,
     )
-
-
-async def _get_free_materials() -> list[Material]:
-    logger.debug("Getting free materials")
-
-    stmt = _get_free_materials_stmt()
-
-    async with database.session() as ses:
-        materials = [
-            Material.model_validate(row, from_attributes=True)
-            for row in (await ses.execute(stmt)).all()
-        ]
-
-    logger.debug("%s free materials got", len(materials))
-    return materials
 
 
 def _get_reading_materials_stmt() -> sa.Select:
@@ -824,21 +813,38 @@ async def repeat_material(*, material_id: UUID) -> None:
     logger.debug("Material repeated")
 
 
-async def _end_of_reading() -> dt.date:
-    remaining_days = sum(stat.remaining_days or 0 for stat in await reading_statistics())
-    return database.utcnow().date() + dt.timedelta(days=remaining_days)
-
-
-async def queue_page(
+def _to_queue_item(
+    material: Material,
     *,
+    mean: Decimal | None,
+    today: dt.date,
+) -> QueueItem:
+    if not mean:
+        return QueueItem(material=material)
+
+    days_after_start = round(material.pages / mean)
+    completion_date = today + dt.timedelta(days=days_after_start)
+    # [start; stop]
+    duration = days_after_start + 1
+
+    return QueueItem(
+        material=material,
+        expected_mean=mean,
+        expected_duration=duration,
+        expected_completion_date=completion_date,
+    )
+
+
+async def get_queue_page(
+    *,
+    today: dt.date,
     material_type: enums.MaterialTypesEnum | None = None,
     tags: set[str] | None = None,
     title_query: str | None = None,
     author: str | None = None,
     params: pagination.PageParams,
-) -> MaterialsPage[Material]:
-    """Get a page of the searched queue, without the estimates of `estimate_page`."""
-    logger.info("Searching the materials queue")
+) -> MaterialsPage[QueueItem]:
+    logger.info("Getting the materials queue page")
     request = pagination.page_request(
         params,
         default_order=pagination.Order.DESC,
@@ -848,7 +854,7 @@ async def queue_page(
         author=author,
     )
 
-    scope = _get_free_materials_stmt(
+    scope = _get_queue_stmt(
         material_type=material_type,
         tags=tags,
         author=author,
@@ -862,82 +868,18 @@ async def queue_page(
         token_extras=_title_match_token(title_match),
     )
 
+    means = await get_means()
+    items = [
+        _to_queue_item(material, mean=means.get(material.material_type), today=today)
+        for material in page.items
+    ]
+
     return MaterialsPage(
-        items=page.items,
+        items=items,
         next_token=page.next_token,
         total_count=page.total_count,
         title_match=title_match,
     )
-
-
-async def estimate_page(
-    *,
-    start_date: dt.date,
-    params: pagination.PageParams,
-    requested_start_date: dt.date | None = None,
-) -> pagination.Page[MaterialEstimate]:
-    """Get a page of the queue with estimated time to read.
-
-    The first page is estimated from `start_date`, the next ones continue
-    from the date stored in the token. The token is bound to
-    `requested_start_date`, the one the caller asked for, not to the resolved
-    `start_date`: the default is today and would change at midnight mid-walk.
-    """
-    logger.info("Estimating materials page started")
-    step = dt.timedelta(days=1)
-    request = pagination.page_request(
-        params,
-        default_order=pagination.Order.DESC,
-        start_date=requested_start_date,
-    )
-    if request.continue_from is not None:
-        start_date = _token_start_date(request.continue_from)
-
-    materials, next_cursor, total_count = await pagination.fetch_rows(
-        _get_free_materials_stmt(),
-        key=pagination.cursor(models.Materials.c.sort_key),
-        request=request,
-        to_item=lambda row: Material.model_validate(row, from_attributes=True),
-    )
-    mean = await get_means()
-
-    last_date = start_date
-    forecasts = []
-    for material in materials:
-        mean_ = mean.get(material.material_type, 1)
-        expected_duration = round(material.pages / mean_)
-        expected_end = last_date + dt.timedelta(days=expected_duration)
-        # [start; stop]
-        expected_duration += 1
-
-        forecasts.append(
-            MaterialEstimate(
-                material=material,
-                will_be_started=last_date,
-                will_be_completed=expected_end,
-                expected_duration=expected_duration,
-            ),
-        )
-
-        last_date = expected_end + step
-
-    logger.info("%s materials estimated", len(forecasts))
-    next_token = request.next_token(
-        next_cursor,
-        **{_START_DATE_KEY: last_date.isoformat()},
-    )
-    return pagination.Page(
-        items=forecasts,
-        next_token=next_token,
-        total_count=total_count,
-    )
-
-
-def _token_start_date(continue_from: pagination.TokenMap) -> dt.date:
-    try:
-        return dt.date.fromisoformat(continue_from[_START_DATE_KEY])
-    except (KeyError, ValueError) as e:
-        raise database.InvalidNextTokenException(database.INVALID_NEXT_TOKEN_MSG) from e
 
 
 def _calculate_priority_months(

@@ -21,7 +21,6 @@ from tracker.common.schemas import (
     UtcDatetime,
 )
 from tracker.models import enums, models
-from tracker.models.enums import MaterialTypesEnum
 
 
 # A hundred ids would not fit the request line that gunicorn takes by default.
@@ -40,12 +39,12 @@ class GetMaterialItem(CustomBaseModel):
     is_outlined: bool
 
 
-class MaterialEstimate(CustomBaseModel):
+class QueueItem(CustomBaseModel):
     material: GetMaterialItem
-    # The estimate chains the whole queue, so a searched queue carries none.
-    will_be_started: dt.date | None = None
-    will_be_completed: dt.date | None = None
+    # The reading as if it started today; null when the type of the material has no mean.
+    expected_mean: NonNegativeFloat | None = None
     expected_duration: PositiveInt | None = None
+    expected_completion_date: dt.date | None = None
 
 
 class MaterialStatistics(CustomBaseModel):
@@ -84,8 +83,7 @@ class RepeatingQueueItem(CustomBaseModel):
 
 
 class ListMaterialsQueueResponse(PageResponse):
-    estimates: list[MaterialEstimate]
-    mean: dict[MaterialTypesEnum, NonNegativeFloat]
+    items: list[QueueItem]
     title_match: enums.TitleMatch | None = None
 
 
@@ -168,16 +166,6 @@ class MaterialSearchParams(TagsSearchParams):
 
     def get_author(self) -> str | None:
         return self.author or None
-
-    def has_filters(self) -> bool:
-        return any(
-            (
-                self.get_material_type(),
-                self.tags_query,
-                self.get_title_query(),
-                self.get_author(),
-            ),
-        )
 
 
 class SearchParams(MaterialSearchParams):
