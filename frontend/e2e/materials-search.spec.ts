@@ -9,17 +9,17 @@ const COMPLETED_PATH = "/api/v1/materials/completed";
 const FOUND = {
   items: [
     {
-      material: {
-        material_id: mockUuid("material", 0),
-        title: "SICP",
-        authors: "Harold Abelson, Gerald Jay Sussman",
-        pages: 657,
-        material_type: "book",
-        tags: ["lisp"],
-        link: null,
-        added_at: "2026-01-02T03:04:05Z",
-        is_outlined: false,
-      },
+      material_id: mockUuid("material", 0),
+      title: "SICP",
+      authors: "Harold Abelson, Gerald Jay Sussman",
+      pages: 657,
+      material_type: "book",
+      tags: ["lisp"],
+      link: null,
+      added_at: "2026-01-02T03:04:05Z",
+      is_outlined: false,
+      started_at: null,
+      completed_at: null,
       expected_mean: 40,
       expected_duration: 17,
       expected_completion_date: "2026-01-18",
@@ -73,9 +73,7 @@ test.describe("materials search", () => {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await mockApi(page);
       const [found] = FOUND.items;
-      const items = [
-        { ...found, material: { ...found!.material, title: "Схема-терапия Джеффри Янга" } },
-      ];
+      const items = [{ ...found, title: "Схема-терапия Джеффри Янга" }];
       await page.route(`**${QUEUE_PATH}?*`, (route) =>
         route.fulfill({ json: { ...FOUND, items, title_match: "similar" } }),
       );

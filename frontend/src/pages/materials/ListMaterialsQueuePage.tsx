@@ -155,8 +155,7 @@ export function ListMaterialsQueuePage() {
       <>
         <SimilarTitlesNotice match={match} />
         <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
-        {data.items.map((item, i) => {
-          const material = item.material;
+        {data.items.map((material, i) => {
           const il = itemsLabel(material.material_type);
           const ill = itemsLabelLower(material.material_type);
           return (
@@ -191,16 +190,18 @@ export function ListMaterialsQueuePage() {
               <p>
                 {" "}
                 Expected mean:{" "}
-                {item.expected_mean == null
+                {material.expected_mean == null
                   ? "n/a"
-                  : `${Math.ceil(item.expected_mean)} ${ill} per day`}{" "}
+                  : `${Math.ceil(material.expected_mean)} ${ill} per day`}{" "}
               </p>
               <p>
                 {" "}
                 Expected duration:{" "}
-                {item.expected_duration == null ? "n/a" : `${item.expected_duration} days`}{" "}
+                {material.expected_duration == null
+                  ? "n/a"
+                  : `${material.expected_duration} days`}{" "}
               </p>
-              <p> Expected completion: {item.expected_completion_date ?? "n/a"} </p>
+              <p> Expected completion: {material.expected_completion_date ?? "n/a"} </p>
               <div className="form start" title={`Start the material id=${material.material_id}`}>
                 <button
                   type="button"

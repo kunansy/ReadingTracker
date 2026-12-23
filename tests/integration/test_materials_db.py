@@ -309,7 +309,7 @@ async def test_queue_holds_only_queued_materials_in_insertion_order(clock):
         today=helpers.TODAY, params=PageParams(order=Order.ASC)
     )
 
-    assert [item.material for item in page.items] == [
+    assert [as_material(item) for item in page.items] == [
         expected_material(first, added_at=seconds_after_now(1)),
         expected_material(second, added_at=seconds_after_now(4)),
     ]
@@ -972,7 +972,7 @@ async def test_queue_page_search(clock, search, expected):
 
     page = await db.get_queue_page(today=helpers.TODAY, **search, params=PageParams(order=Order.ASC))
 
-    assert [item.material.material_id for item in page.items] == [ids[name] for name in expected]
+    assert [item.material_id for item in page.items] == [ids[name] for name in expected]
     assert page.total_count == len(expected)
 
 
@@ -982,7 +982,7 @@ async def test_queue_search_ignores_the_words_in_a_title_of_another_author(clock
 
     page = await db.get_queue_page(today=helpers.TODAY, title_query="памяьт", author="Кандель", params=PageParams())
 
-    assert [item.material.material_id for item in page.items] == [similar]
+    assert [item.material_id for item in page.items] == [similar]
 
 
 async def test_completed_search_ignores_the_words_in_a_title_of_another_author(clock):
@@ -1033,8 +1033,8 @@ async def test_title_search_prefers_the_titles_with_the_words_to_the_similar_one
 
     assert with_word.title_match is enums.TitleMatch.words
     assert with_typo.title_match is enums.TitleMatch.similar
-    assert [item.material.material_id for item in with_word.items] == [exact]
-    assert similar in [item.material.material_id for item in with_typo.items]
+    assert [item.material_id for item in with_word.items] == [exact]
+    assert similar in [item.material_id for item in with_typo.items]
 
 
 async def test_queue_page_searches_only_the_queue_by_type_and_tags(clock):
@@ -1051,10 +1051,10 @@ async def test_queue_page_searches_only_the_queue_by_type_and_tags(clock):
     by_type = await db.get_queue_page(today=helpers.TODAY, material_type=ARTICLE, params=PageParams())
     by_title = await db.get_queue_page(today=helpers.TODAY, title_query="sql", params=PageParams(order=Order.ASC))
 
-    assert [item.material.material_id for item in by_tag.items] == [article, book]
-    assert [item.material.material_id for item in by_tags.items] == [book]
-    assert [item.material.material_id for item in by_type.items] == [article]
-    assert [item.material.material_id for item in by_title.items] == [book, article]
+    assert [item.material_id for item in by_tag.items] == [article, book]
+    assert [item.material_id for item in by_tags.items] == [book]
+    assert [item.material_id for item in by_type.items] == [article]
+    assert [item.material_id for item in by_title.items] == [book, article]
 
 
 async def test_completed_search_does_not_see_the_queue(clock):
@@ -1506,10 +1506,14 @@ async def test_completed_statistics_survive_days_after_the_last_completion(clock
 # get_queue_page
 
 
+def as_material(item: db.QueueItem) -> db.Material:
+    return db.Material.model_validate(item.model_dump())
+
+
 def expectations(page: db.MaterialsPage[db.QueueItem]) -> list[tuple]:
     return [
         (
-            item.material.material_id,
+            item.material_id,
             item.expected_mean,
             item.expected_duration,
             item.expected_completion_date,
@@ -1542,7 +1546,7 @@ async def test_queue_page_expects_every_material_from_today(clock):
         (lecture_id, None, None, None),
     ]
     assert expectations(searched) == [article]
-    assert page.items[0].material == expected_material(
+    assert as_material(page.items[0]) == expected_material(
         book_id,
         added_at=seconds_after_now(3),
         title="Queued book",
@@ -1557,7 +1561,7 @@ async def test_queue_page_goes_from_the_newest_material_by_default(clock):
 
     page = await db.get_queue_page(today=helpers.TODAY, params=PageParams())
 
-    assert [item.material.material_id for item in page.items] == [newest, oldest]
+    assert [item.material_id for item in page.items] == [newest, oldest]
 
 
 async def test_queue_page_is_empty_without_queued_materials(clock):

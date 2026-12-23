@@ -37,16 +37,25 @@ class GetMaterialItem(CustomBaseModel):
     link: HttpUrl | None = None
     added_at: UtcDatetime
     is_outlined: bool
-    # Null while the material is in the queue.
-    started_at: UtcDatetime | None = None
 
 
-class QueueItem(CustomBaseModel):
-    material: GetMaterialItem
+class QueueItem(GetMaterialItem):
+    started_at: None
+    completed_at: None
     # The reading as if it started today; null when the type of the material has no mean.
     expected_mean: NonNegativeFloat | None = None
     expected_duration: PositiveInt | None = None
     expected_completion_date: dt.date | None = None
+
+
+class ReadingItem(GetMaterialItem):
+    started_at: UtcDatetime
+    completed_at: None
+
+
+class CompletedItem(GetMaterialItem):
+    started_at: UtcDatetime
+    completed_at: UtcDatetime
 
 
 class ReadingProgressItem(CustomBaseModel):
@@ -99,7 +108,7 @@ class ListMaterialsQueueResponse(PageResponse):
 
 
 class ListReadingMaterialsResponse(PageResponse):
-    items: list[GetMaterialItem]
+    items: list[ReadingItem]
 
 
 class ListReadingProgressResponse(CustomBaseModel):

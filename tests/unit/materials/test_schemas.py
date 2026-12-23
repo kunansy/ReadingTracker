@@ -290,7 +290,6 @@ def test_get_material_item_optional_fields():
     assert item.material_id == uid(1)
     assert item.tags == []
     assert item.link is None
-    assert item.started_at is None
 
 
 @pytest.mark.parametrize(
@@ -301,7 +300,6 @@ def test_get_material_item_optional_fields():
         ("material_type", "x"),
         ("link", "nope"),
         ("added_at", "yesterday"),
-        ("started_at", "yesterday"),
         ("is_outlined", None),
     ],
     ids=lambda value: f"{value!r}",
@@ -317,6 +315,57 @@ def test_get_material_item_accepts_zero_pages():
     assert schemas.GetMaterialItem(**_item_payload(pages=0)).pages == 0
 
 
+STARTED_AT = "2024-03-01T00:00:00Z"
+COMPLETED_AT = "2024-03-10T00:00:00Z"
+NOT_STARTED = {"started_at": None, "completed_at": None}
+STARTED = {"started_at": STARTED_AT, "completed_at": None}
+COMPLETED = {"started_at": STARTED_AT, "completed_at": COMPLETED_AT}
+NEVER_STARTED = {"started_at": None, "completed_at": COMPLETED_AT}
+DATES = [NOT_STARTED, STARTED, COMPLETED, NEVER_STARTED]
+DATES_OF_ITEMS = [
+    (schemas.QueueItem, NOT_STARTED),
+    (schemas.ReadingItem, STARTED),
+    (schemas.CompletedItem, COMPLETED),
+]
+
+
+@pytest.mark.parametrize("dates", DATES, ids=["queued", "reading", "completed", "broken"])
+@pytest.mark.parametrize(("schema", "accepted"), DATES_OF_ITEMS)
+def test_item_accepts_only_the_dates_of_its_state(schema, accepted, dates):
+    payload = _item_payload(**dates)
+
+    if dates == accepted:
+        item = schema(**payload).model_dump(mode="json")
+        assert {name: item[name] for name in dates} == dates
+        return
+    with pytest.raises(ValidationError):
+        schema(**payload)
+
+
+@pytest.mark.parametrize("field", ["started_at", "completed_at"])
+@pytest.mark.parametrize(("schema", "accepted"), DATES_OF_ITEMS)
+def test_item_does_not_go_without_a_date(schema, accepted, field):
+    payload = _item_payload(**accepted)
+    del payload[field]
+
+    with pytest.raises(ValidationError) as exc_info:
+        schema(**payload)
+
+    assert [error["loc"] for error in exc_info.value.errors()] == [(field,)]
+
+
+@pytest.mark.parametrize(("schema", "accepted"), DATES_OF_ITEMS)
+def test_item_promises_its_dates_in_the_json_schema(schema, accepted):
+    json_schema = schema.model_json_schema(mode="serialization")
+
+    assert set(accepted) <= set(json_schema["required"])
+    for field, value in accepted.items():
+        expected = {"type": "null"}
+        if value is not None:
+            expected = {"type": "string", "format": "date-time"}
+        assert json_schema["properties"][field].items() >= expected.items()
+
+
 @pytest.mark.parametrize(
     "expectation",
     [{"expected_duration": 0}, {"expected_duration": -1}, {"expected_mean": -0.1}],
@@ -324,12 +373,12 @@ def test_get_material_item_accepts_zero_pages():
 )
 def test_queue_item_rejects_impossible_expectations(expectation):
     with pytest.raises(ValidationError):
-        schemas.QueueItem(material=_item_payload(), **expectation)
+        schemas.QueueItem(**_item_payload(**NOT_STARTED, **expectation))
 
 
 def test_queue_item_accepts_one_day():
     item = schemas.QueueItem(
-        material=_item_payload(),
+        **_item_payload(**NOT_STARTED),
         expected_mean=20,
         expected_duration=1,
         expected_completion_date="2024-03-10",
@@ -342,9 +391,11 @@ def test_queue_item_accepts_one_day():
     ("schema", "source"),
     [
         (schemas.QueueItem, db.QueueItem),
+        (schemas.ReadingItem, db.Material),
+        (schemas.CompletedItem, db.Material),
         (schemas.ReadingProgressItem, progress.ReadingProgress),
     ],
-    ids=["queue", "reading-progress"],
+    ids=["queue", "reading", "completed", "reading-progress"],
 )
 def test_item_has_the_fields_of_its_source(schema, source):
     assert set(schema.model_fields) == set(source.model_fields)

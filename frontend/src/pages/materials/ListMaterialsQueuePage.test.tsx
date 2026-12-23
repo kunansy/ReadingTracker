@@ -25,17 +25,17 @@ const SECOND_ID = "22222222-2222-2222-2222-222222222222";
 
 function queueItem(materialId: string, title: string) {
   return {
-    material: {
-      material_id: materialId,
-      title,
-      authors: "Author",
-      pages: 100,
-      material_type: "book",
-      tags: [],
-      link: null,
-      added_at: "2026-01-01T00:00:00",
-      is_outlined: false,
-    },
+    material_id: materialId,
+    title,
+    authors: "Author",
+    pages: 100,
+    material_type: "book",
+    tags: [],
+    link: null,
+    added_at: "2026-01-01T00:00:00",
+    is_outlined: false,
+    started_at: null,
+    completed_at: null,
     expected_mean: 9.5,
     expected_duration: 11,
     expected_completion_date: "2026-02-11",

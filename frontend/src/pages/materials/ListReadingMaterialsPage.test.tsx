@@ -43,6 +43,7 @@ const MATERIAL = {
   added_at: "2026-01-01T00:00:00",
   is_outlined: false,
   started_at: "2026-01-02T00:00:00Z",
+  completed_at: null,
 };
 const READING_ITEMS = [
   MATERIAL,

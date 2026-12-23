@@ -67,12 +67,12 @@ async def test_queue_is_listed_without_filters(client, queue_page, today):
 
 async def test_queue_serializes_the_expectations(client, queue_page, today):
     expected = materials_db.QueueItem(
-        material=factories.material(link="https://example.com/book"),
+        **factories.material(link="https://example.com/book").model_dump(),
         expected_mean=Decimal("1.50"),
         expected_duration=22,
         expected_completion_date=datetime.date(2026, 4, 1),
     )
-    unknown = materials_db.QueueItem(material=factories.material())
+    unknown = materials_db.QueueItem(**factories.material().model_dump())
     queue_page.return_value = materials_db.MaterialsPage(
         items=[expected, unknown], next_token="next", total_count=9
     )
@@ -83,13 +83,17 @@ async def test_queue_serializes_the_expectations(client, queue_page, today):
     assert response.json() == {
         "items": [
             {
-                "material": factories.material_json(link="https://example.com/book"),
+                **factories.material_json(link="https://example.com/book"),
+                "started_at": None,
+                "completed_at": None,
                 "expected_mean": 1.5,
                 "expected_duration": 22,
                 "expected_completion_date": "2026-04-01",
             },
             {
-                "material": factories.material_json(),
+                **factories.material_json(),
+                "started_at": None,
+                "completed_at": None,
                 "expected_mean": None,
                 "expected_duration": None,
                 "expected_completion_date": None,
@@ -259,7 +263,9 @@ async def test_reading_serializes_the_page_without_statistics(client, mocker):
 
     assert response.status_code == 200
     assert response.json() == {
-        "items": [factories.material_json(started_at="2026-01-10T00:00:00Z")],
+        "items": [
+            factories.material_json(started_at="2026-01-10T00:00:00Z", completed_at=None)
+        ],
         "next_token": "next",
         "total_count": 2,
     }
@@ -1064,9 +1070,7 @@ async def test_get_material(client, get_material):
 
     assert response.status_code == 200
     assert response.json() == {
-        "material": factories.material_json(
-            link="https://example.com/book", started_at="2026-01-10T00:00:00Z"
-        ),
+        "material": factories.material_json(link="https://example.com/book"),
     }
     get_material.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
 

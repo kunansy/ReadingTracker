@@ -95,7 +95,6 @@ def material_json(**fields: Any) -> dict[str, Any]:
         "link": None,
         "added_at": "2026-01-02T03:04:05Z",
         "is_outlined": False,
-        "started_at": None,
     }
     return {**defaults, **fields}
 

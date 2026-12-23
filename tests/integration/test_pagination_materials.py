@@ -156,7 +156,7 @@ LISTINGS = {
         fetch=lambda params: materials_db.get_queue_page(today=ago(0), params=params),
         seed=seed_queue,
         add_last=add_last_queued,
-        get_id=lambda item: item.material.material_id,
+        get_id=lambda item: item.material_id,
         default_order=Order.DESC,
     ),
     "searched queue": Listing(
@@ -166,7 +166,7 @@ LISTINGS = {
         ),
         seed=seed_queue,
         add_last=add_last_queued,
-        get_id=lambda item: item.material.material_id,
+        get_id=lambda item: item.material_id,
         default_order=Order.DESC,
     ),
 }
@@ -866,7 +866,7 @@ async def test_searched_queue_walks_only_the_matching_materials(clock):
         order=Order.ASC,
     )
 
-    assert [[item.material.material_id for item in page.items] for page in pages] == [
+    assert [[item.material_id for item in page.items] for page in pages] == [
         matching[:3],
         matching[3:],
     ]
@@ -919,8 +919,8 @@ async def test_similar_titles_walk_is_not_switched_by_a_title_with_the_words(clo
     )
 
     assert helpers.decode_token(first.next_token)["continue_from"]["title_match"] == "similar"
-    assert [item.material.material_id for item in first.items] == similar[:2]
-    assert similar[2] in [item.material.material_id for item in second.items]
+    assert [item.material_id for item in first.items] == similar[:2]
+    assert similar[2] in [item.material_id for item in second.items]
     assert second.title_match is enums.TitleMatch.similar
 
 
@@ -962,5 +962,5 @@ async def test_search_token_of_the_longest_cyrillic_query_leads_to_the_next_page
         params=PageParams(page_size=1, order=Order.ASC, next_token=first.next_token),
     )
 
-    assert [item.material.material_id for item in first.items + second.items] == ids
+    assert [item.material_id for item in first.items + second.items] == ids
     assert second.next_token is None
