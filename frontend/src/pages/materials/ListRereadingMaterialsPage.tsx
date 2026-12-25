@@ -1,6 +1,4 @@
-import { useRef, useState } from "react";
-
-import type { ReadingProgressItem, RereadingItem } from "../../api/schema";
+import type { RereadingItem } from "../../api/schema";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { PageLoadError } from "../../components/PageLoadError";
 import { PageNav } from "../../components/PageNav";
@@ -9,42 +7,76 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { PAGE_SIZE } from "../../api/client";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { useCompleteReread, useRereadingMaterials } from "../../materials/queries";
-import { dateInputValue } from "../../utils/dateInputValue";
 import { focusMain } from "../../utils/focusMain";
 import { formatDate } from "../../utils/formatDate";
 import { DateDialog } from "./DateDialog";
-import { ReadingProgress } from "./ReadingProgress";
+import { ReadingProgress, type ReadingProgressValue } from "./ReadingProgress";
 import { MaterialCard, materialTitleId } from "./card/MaterialCard";
 import { MaterialCardFooter } from "./card/MaterialCardFooter";
 import { MaterialCardHeader } from "./card/MaterialCardHeader";
 import { MaterialFacts } from "./card/MaterialFacts";
 import { useReadingMenuItems } from "./card/useReadingMenuItems";
+import { useDateDialog } from "./useDateDialog";
 
-/** The reread in the shape of a reading progress; how many days are left is not known for it. */
-function rereadProgress(material: RereadingItem): ReadingProgressItem {
+interface EndingTexts {
+  action: string;
+  title: string;
+  dismiss: string | undefined;
+  note: string | null;
+}
+
+const COMPLETE_TEXTS: EndingTexts = {
+  action: "Complete",
+  title: "Reread completion date",
+  dismiss: undefined,
+  note: null,
+};
+
+const CANCEL_TEXTS: EndingTexts = {
+  action: "Cancel reread",
+  title: "Cancel the reread",
+  dismiss: "Keep the reread",
+  note: "The reread has no reading log records: it is removed.",
+};
+
+/** The server removes a reread without records instead of completing it. */
+function endingTexts(material: RereadingItem | null): EndingTexts {
+  if (material?.pages_read === 0) {
+    return CANCEL_TEXTS;
+  }
+  return COMPLETE_TEXTS;
+}
+
+/** How many days are left is not known for a reread. */
+function rereadProgress(material: RereadingItem): ReadingProgressValue {
   return {
-    material_id: material.material_id,
-    percent_completed: material.percent_read,
-    remaining_pages: material.pages - material.pages_read,
-    remaining_days: null,
+    percent: material.percent_read,
+    // The pages of a material may be cut below what is already reread.
+    remainingPages: Math.max(0, material.pages - material.pages_read),
+    remainingDays: null,
   };
 }
 
 export function ListRereadingMaterialsPage() {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const [completing, setCompleting] = useState<RereadingItem | null>(null);
-  const [dateStr, setDateStr] = useState("");
+  const {
+    ref: dialogRef,
+    target: ending,
+    date: dateStr,
+    setDate: setDateStr,
+    open: openDialog,
+    close: closeDialog,
+    clearTarget,
+  } = useDateDialog<RereadingItem>();
+  const dialogTexts = endingTexts(ending);
   const materialMenuItems = useReadingMenuItems();
   const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
 
   const q = useRereadingMaterials(pagination.cursor, pagination.order);
   const completeMut = useCompleteReread();
 
-  const openComplete = (material: RereadingItem) => {
-    setCompleting(material);
-    setDateStr(dateInputValue());
+  const openEnding = (material: RereadingItem) => {
     completeMut.reset();
-    dialogRef.current?.showModal();
+    openDialog(material);
   };
 
   if (q.isLoading) {
@@ -111,10 +143,10 @@ export function ListRereadingMaterialsPage() {
                 className="submit-button"
                 aria-describedby={materialTitleId(material.material_id)}
                 onClick={() => {
-                  openComplete(material);
+                  openEnding(material);
                 }}
               >
-                Complete
+                {endingTexts(material).action}
               </button>
             </MaterialCardFooter>
           </MaterialCard>
@@ -129,24 +161,23 @@ export function ListRereadingMaterialsPage() {
       <DateDialog
         ref={dialogRef}
         idPrefix="complete-reread"
-        title="Reread completion date"
-        confirmLabel="Complete"
+        title={dialogTexts.title}
+        confirmLabel={dialogTexts.action}
+        dismissLabel={dialogTexts.dismiss}
         date={dateStr}
         onDateChange={setDateStr}
         error={completeMut.error}
         isPending={completeMut.isPending}
-        onClose={() => {
-          setCompleting(null);
-        }}
+        onClose={clearTarget}
         onConfirm={() => {
-          if (!completing || !dateStr) {
+          if (!ending || !dateStr) {
             return;
           }
           completeMut.mutate(
-            { materialId: completing.material_id, completedAt: dateStr },
+            { materialId: ending.material_id, completedAt: dateStr },
             {
               onSuccess: () => {
-                dialogRef.current?.close();
+                closeDialog();
                 // The card of the reread leaves the list with the button that was focused.
                 focusMain();
               },
@@ -154,8 +185,8 @@ export function ListRereadingMaterialsPage() {
           );
         }}
       >
-        {completing ? <p>{completing.title}</p> : null}
-        <p>A reread without reading log records is removed instead.</p>
+        {ending ? <p>{ending.title}</p> : null}
+        {dialogTexts.note ? <p>{dialogTexts.note}</p> : null}
       </DateDialog>
       <ScrollArrows />
     </>

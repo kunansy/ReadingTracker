@@ -266,6 +266,7 @@ async def test_a_reread_logged_to_the_end_is_finished_and_counted(user):
         material = await tools("get_material", material_id=material_id)
         assert material["progress"]["pages_read"] == 12
         assert material["progress"]["read_days"] == 1
+        assert material["progress"]["reread_id"] == reread_id
         analytics = await tools("get_material_analytics", material_id=material_id)
         assert analytics["statistics"]["rereads_count"] == 0
 
@@ -314,7 +315,7 @@ async def test_a_reread_takes_no_record_on_a_day_the_material_is_logged(user):
         assert f"HTTP 400: Material already has a record on {today}" in refusal
 
 
-async def test_a_material_shortened_below_the_pages_reread_is_finished_by_hand(user):
+async def test_a_reread_over_the_shortened_material_is_not_finished_by_hand(user):
     today = database.utc_today()
     yesterday = today - dt.timedelta(days=1)
 
@@ -339,11 +340,109 @@ async def test_a_material_shortened_below_the_pages_reread_is_finished_by_hand(u
             "log_reading", material_id=material_id, count=1, date=today.isoformat()
         )
 
-        await tools("finish_reread", material_id=material_id)
+        refusal = await tools.error("finish_reread", material_id=material_id)
 
-        assert (await tools("list_rereading"))["items"] == []
+        assert (
+            "HTTP 400: Reread is not read to the end: pages reread 50, material pages 40"
+        ) in refusal
+        assert [item["reread_id"] for item in (await tools("list_rereading"))["items"]] == [
+            rereading[0]["reread_id"],
+        ]
         analytics = await tools("get_material_analytics", material_id=material_id)
-        assert analytics["statistics"]["rereads_count"] == 1
+        assert analytics["statistics"]["rereads_count"] == 0
+
+
+async def test_a_material_is_reread_a_second_and_a_third_time(user):
+    today = database.utc_today()
+
+    def ago(days: int) -> str:
+        return (today - dt.timedelta(days=days)).isoformat()
+
+    async with Client(build_server(_api(), is_read_only=False)) as client:
+        tools = Tools(client)
+
+        async def rereads_count() -> int:
+            analytics = await tools("get_material_analytics", material_id=material_id)
+            assert analytics["statistics"]["percent_completed"] == 100.0
+            assert analytics["statistics"]["total"] == 20
+            return analytics["statistics"]["rereads_count"]
+
+        material_id = await _completed_material(
+            tools, pages=20, day=today - dt.timedelta(days=9)
+        )
+
+        first = (await tools("start_reread", material_id=material_id, started_at=ago(8)))[
+            "reread_id"
+        ]
+        await tools("log_reading", material_id=material_id, count=20, date=ago(8))
+        assert await rereads_count() == 1
+        assert (await tools("list_rereading"))["items"] == []
+
+        refusal = await tools.error("start_reread", material_id=material_id, started_at=ago(9))
+        assert "HTTP 400: Start date must not be before the end of the last reread" in refusal
+        # the day the first reread ended is allowed, but its record takes the day
+        second = (await tools("start_reread", material_id=material_id, started_at=ago(8)))[
+            "reread_id"
+        ]
+        assert second != first
+        refusal = await tools.error(
+            "log_reading", material_id=material_id, count=5, date=ago(8)
+        )
+        assert f"HTTP 400: Material already has a record on {ago(8)}" in refusal
+
+        await tools("log_reading", material_id=material_id, count=5, date=ago(7))
+        rereading = (await tools("list_rereading"))["items"]
+        assert [
+            (item["reread_id"], item["pages_read"], item["percent_read"]) for item in rereading
+        ] == [(second, 5, 25.0)]
+        progress = (await tools("get_material", material_id=material_id))["progress"]
+        assert (progress["pages_read"], progress["read_days"], progress["reread_id"]) == (
+            5,
+            1,
+            second,
+        )
+        refusal = await tools.error("finish_reread", material_id=material_id)
+        assert (
+            "HTTP 400: Reread is not read to the end: pages reread 5, material pages 20"
+        ) in refusal
+        assert await rereads_count() == 1
+        await tools("log_reading", material_id=material_id, count=15, date=ago(6))
+        assert await rereads_count() == 2
+
+        await tools("start_reread", material_id=material_id)
+        cancelled = await tools("finish_reread", material_id=material_id)
+        assert cancelled == {
+            "material_id": material_id,
+            "is_rereading": False,
+            "is_deleted": True,
+            "completed_at": None,
+        }
+        assert await rereads_count() == 2
+
+        third = (await tools("start_reread", material_id=material_id, started_at=ago(5)))[
+            "reread_id"
+        ]
+        # the whole material fits the reread, whatever the earlier ones read
+        await tools("log_reading", material_id=material_id, count=20, date=ago(5))
+        assert await rereads_count() == 3
+        assert (await tools("list_rereading"))["items"] == []
+        progress = (await tools("get_material", material_id=material_id))["progress"]
+        assert (progress["pages_read"], progress["read_days"], progress["reread_id"]) == (
+            20,
+            1,
+            None,
+        )
+
+        log = await tools("list_reading_log", material_id=material_id, order="asc")
+        assert [(r["count"], r["reread_id"]) for r in log["items"]] == [
+            (20, None),
+            (20, first),
+            (5, second),
+            (15, second),
+            (20, third),
+        ]
+        statistics = (await tools("get_tracker_statistics"))["tracker_statistics"]
+        assert statistics["total_pages_read"] == 80
 
 
 async def test_finishing_a_reread_without_records_removes_it(user):
@@ -360,7 +459,12 @@ async def test_finishing_a_reread_without_records_removes_it(user):
 
         finished = await tools("finish_reread", material_id=material_id)
 
-        assert finished == {"material_id": material_id, "is_rereading": False}
+        assert finished == {
+            "material_id": material_id,
+            "is_rereading": False,
+            "is_deleted": True,
+            "completed_at": None,
+        }
         assert (await tools("list_rereading"))["items"] == []
         analytics = await tools("get_material_analytics", material_id=material_id)
         assert analytics["statistics"]["rereads_count"] == 0

@@ -1,3 +1,4 @@
+import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -444,3 +445,17 @@ def test_to_material_ignores_computed_columns_and_keeps_strings_as_stored():
     material = db._to_material(row)
 
     assert material == make_material(title="  Title  ")
+
+
+@pytest.mark.parametrize(
+    ("completed_at", "value"),
+    [(datetime.date(2026, 3, 10), "'2026-03-10'"), (None, "NULL")],
+    ids=["completes", "keeps-open"],
+)
+def test_complete_reread_statement_touches_only_an_open_reread(completed_at, value):
+    sql = compile_sql(db.complete_reread_stmt(reread_id=uid(1), completed_at=completed_at))
+
+    assert sql == (
+        f"UPDATE rereads SET completed_at={value} "
+        f"WHERE rereads.reread_id = '{uid(1)}' AND rereads.completed_at IS NULL"
+    )

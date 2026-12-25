@@ -110,9 +110,26 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function openRereadDialog(label = "Re-read") {
+async function openMenu(): Promise<void> {
   fireEvent.click(await screen.findByRole("button", { name: "Actions" }));
+}
+
+async function openRereadDialog(label = "Re-read") {
+  await screen.findByRole("button", { name: "Actions" });
+  // The item appears once the rereading titles have loaded.
+  await waitFor(async () => {
+    await openMenu();
+    expect(screen.getByRole("menuitem", { name: label })).toBeTruthy();
+  });
   fireEvent.click(screen.getByRole("menuitem", { name: label }));
+}
+
+function rereadDialog(): HTMLDialogElement {
+  const dialog = document.querySelector("dialog");
+  if (!dialog) {
+    throw new Error("dialog not found");
+  }
+  return dialog;
 }
 
 function dialogButton(name: string): HTMLButtonElement {
@@ -299,12 +316,56 @@ describe("CompletedMaterialPage", () => {
     expect(showModal).not.toHaveBeenCalled();
   });
 
-  it("still offers the reread when the rereading titles did not load", async () => {
-    renderPage({ rereadingTitles: { status: 500, body: { detail: "Database error" } } });
+  it("does not offer the reread before the rereading titles load", async () => {
+    renderPage({ rereadingTitles: never });
+    await screen.findByRole("heading", { name: MATERIAL.title });
 
+    await openMenu();
+
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Re-read" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Open the reread" })).toBeNull();
+  });
+
+  it("does not offer the reread when the rereading titles did not load", async () => {
+    const fetchMock = renderPage({
+      rereadingTitles: { status: 500, body: { detail: "Database error" } },
+    });
+    await screen.findByRole("heading", { name: MATERIAL.title });
+    await waitFor(() =>
+      expect(requestsTo(fetchMock, "/api/v1/materials/rereading-titles")).toHaveLength(1),
+    );
+
+    await openMenu();
+
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Re-read" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Open the reread" })).toBeNull();
+  });
+
+  it("opens the reread when the dialog is closed before the server answers", async () => {
+    let answer: (reply: Reply) => void = () => undefined;
+    const pending = new Promise<Reply>((resolve) => {
+      answer = resolve;
+    });
+    const fetchMock = renderPage({ reread: () => pending });
+    await openRereadDialog();
+    fireEvent.click(dialogButton("Re-read"));
+    await waitFor(() => expect(requestsTo(fetchMock, REREADS_PATH)).toHaveLength(1));
+
+    fireEvent(rereadDialog(), new Event("close"));
+    answer({ status: 201, body: { reread_id: "22222222-2222-4222-8222-222222222222" } });
+
+    expect(await screen.findByText("Rereading page")).toBeTruthy();
+  });
+
+  it("returns to the menu button when the dialog is closed", async () => {
+    renderPage();
     await openRereadDialog();
 
-    expect(showModal).toHaveBeenCalledTimes(1);
+    fireEvent(rereadDialog(), new Event("close"));
+
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Actions" }));
   });
 
   it("does not take a second reread while the first one is being saved", async () => {

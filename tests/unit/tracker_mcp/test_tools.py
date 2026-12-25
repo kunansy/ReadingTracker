@@ -627,20 +627,6 @@ async def test_update_material_does_not_write_when_the_material_is_missing(track
             {"completed_at": "2026-12-02", "is_outlined": True},
             {"is_completed": True},
         ),
-        (
-            "finish_reread",
-            {},
-            "rereads/complete",
-            {"completed_at": None},
-            {"is_rereading": False},
-        ),
-        (
-            "finish_reread",
-            {"completed_at": "2026-12-04"},
-            "rereads/complete",
-            {"completed_at": "2026-12-04"},
-            {"is_rereading": False},
-        ),
         ("outline_material", {}, "outline", None, {"is_outlined": True}),
         ("repeat_material", {}, "repeat", None, {"is_repeated": True}),
     ],
@@ -705,11 +691,48 @@ async def test_start_reread_returns_the_id_of_the_reread(tracker, api, arguments
 
 
 @pytest.mark.parametrize(
+    ("arguments", "body", "reply"),
+    [
+        ({}, {"completed_at": None}, {"is_deleted": True, "completed_at": None}),
+        (
+            {"completed_at": "2026-12-04"},
+            {"completed_at": "2026-12-04"},
+            {"is_deleted": False, "completed_at": "2026-12-04"},
+        ),
+    ],
+    ids=["cancelled", "closed"],
+)
+async def test_finish_reread_tells_whether_the_reread_was_cancelled_or_closed(
+    tracker, api, arguments, body, reply
+):
+    route = f"/api/v1/materials/{MATERIAL_ID}/rereads/complete"
+    tracker.respond("POST", route, json=reply)
+
+    result = await call_tool(api, "finish_reread", {"material_id": MATERIAL_ID, **arguments})
+
+    request = tracker.calls[0]
+    assert (request.method, request.url.path) == ("POST", route)
+    assert _body(request) == body
+    assert result.structured_content == {
+        "material_id": MATERIAL_ID,
+        "is_rereading": False,
+        **reply,
+    }
+
+
+@pytest.mark.parametrize(
     ("name", "path", "status", "detail"),
     [
         ("start_reread", "rereads", 400, "Material already has an open reread"),
+        ("start_reread", "rereads", 409, "Material already has an open reread"),
         ("start_reread", "rereads", 400, "Material is not completed"),
         ("finish_reread", "rereads/complete", 409, "Material has no open reread"),
+        (
+            "finish_reread",
+            "rereads/complete",
+            400,
+            "Reread is not read to the end: pages reread 50, material pages 100",
+        ),
     ],
 )
 async def test_a_refused_reread_is_a_tool_error_with_the_reason(

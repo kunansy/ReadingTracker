@@ -284,6 +284,33 @@
         "title": "CompleteRereadRequest",
         "type": "object"
       },
+      "CompleteRereadResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "is_deleted": {
+            "title": "Is Deleted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_deleted",
+          "completed_at"
+        ],
+        "title": "CompleteRereadResponse",
+        "type": "object"
+      },
       "CompletedItem": {
         "additionalProperties": false,
         "properties": {
@@ -697,13 +724,26 @@
             "minimum": 0.0,
             "title": "Read Days",
             "type": "integer"
+          },
+          "reread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reread Id"
           }
         },
         "required": [
           "material_pages",
           "material_type",
           "pages_read",
-          "read_days"
+          "read_days",
+          "reread_id"
         ],
         "title": "GetMaterialCompletionInfoResponse",
         "type": "object"
@@ -7682,7 +7722,7 @@
     },
     "/api/v1/materials/{material_id}/rereads/complete": {
       "post": {
-        "description": "Complete the open reread; one without records is deleted",
+        "description": "Complete the open reread read to the end; one without records is deleted, and one read partly or over the material pages is refused",
         "operationId": "complete_reread_api_v1_materials__material_id__rereads_complete_post",
         "parameters": [
           {
@@ -7707,7 +7747,14 @@
           "required": true
         },
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteRereadResponse"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "400": {

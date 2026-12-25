@@ -1434,6 +1434,7 @@ async def test_completion_info_sums_the_logs_of_the_first_reading(
         "material_type": "book",
         "pages_read": pages_read,
         "read_days": len(counts),
+        "reread_id": None,
     }
     get_material.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
     first_reading_records.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
@@ -1457,6 +1458,7 @@ async def test_completion_info_of_an_open_reread_sums_its_logs(
         "material_type": "book",
         "pages_read": 150,
         "read_days": 2,
+        "reread_id": str(factories.REREAD_ID),
     }
     reread_records.assert_awaited_once_with(reread_id=factories.REREAD_ID)
     first_reading_records.assert_not_awaited()
@@ -1617,17 +1619,20 @@ async def test_reread_opened_concurrently_is_409(
     response = await client.post(f"{MATERIAL_URL}/rereads", json={})
 
     assert response.status_code == 409
+    assert response.json() == {"detail": "Material already has an open reread"}
 
 
 @pytest.fixture
-def reread_closing(mocker, open_reread, reread_records):
+def reread_closing(mocker, get_material, open_reread, reread_records):
+    """An open reread of a material of 1300 pages, read to the end."""
     open_reread.return_value = factories.reread()
     # the last day first, as `list_reread_records` returns them
     reread_records.return_value = [
-        factories.log_record(count=50, date=datetime.date(2026, 2, 5)),
-        factories.log_record(count=100, date=datetime.date(2026, 2, 2)),
+        factories.log_record(count=300, date=datetime.date(2026, 2, 5)),
+        factories.log_record(count=1000, date=datetime.date(2026, 2, 2)),
     ]
     return {
+        "get_material": get_material,
         "open_reread": open_reread,
         "records": reread_records,
         "complete": _patch(mocker, "complete_reread", return_value=None),
@@ -1643,14 +1648,44 @@ def reread_closing(mocker, open_reread, reread_records):
     ],
     ids=["today-by-default", "on-the-last-record-day"],
 )
-async def test_open_reread_is_completed(client, today, reread_closing, body, completed_at):
+async def test_open_reread_read_to_the_end_is_completed(
+    client, today, reread_closing, body, completed_at
+):
     response = await client.post(f"{MATERIAL_URL}/rereads/complete", json=body)
 
-    assert response.status_code == 204
+    assert response.status_code == 200
+    assert response.json() == {
+        "is_deleted": False,
+        "completed_at": completed_at.isoformat(),
+    }
     reread_closing["complete"].assert_awaited_once_with(
         reread_id=factories.REREAD_ID,
         completed_at=completed_at,
     )
+    reread_closing["delete"].assert_not_awaited()
+    reread_closing["get_material"].assert_awaited_once_with(material_id=factories.MATERIAL_ID)
+    reread_closing["records"].assert_awaited_once_with(reread_id=factories.REREAD_ID)
+
+
+@pytest.mark.parametrize("last_count", [299, 301], ids=["one-page-left", "one-page-over"])
+async def test_open_reread_not_read_to_the_end_is_not_completed(
+    client, today, reread_closing, last_count
+):
+    reread_closing["records"].return_value = [
+        factories.log_record(count=last_count, date=datetime.date(2026, 2, 5)),
+        factories.log_record(count=1000, date=datetime.date(2026, 2, 2)),
+    ]
+
+    response = await client.post(f"{MATERIAL_URL}/rereads/complete", json={})
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": (
+            f"Reread is not read to the end: pages reread {1000 + last_count}, "
+            "material pages 1300"
+        ),
+    }
+    reread_closing["complete"].assert_not_awaited()
     reread_closing["delete"].assert_not_awaited()
 
 
@@ -1659,9 +1694,18 @@ async def test_open_reread_without_records_is_deleted(client, today, reread_clos
 
     response = await client.post(f"{MATERIAL_URL}/rereads/complete", json={})
 
-    assert response.status_code == 204
+    assert response.status_code == 200
+    assert response.json() == {"is_deleted": True, "completed_at": None}
     reread_closing["delete"].assert_awaited_once_with(reread_id=factories.REREAD_ID)
     reread_closing["complete"].assert_not_awaited()
+
+
+async def test_reread_closed_concurrently_is_409(client, today, reread_closing):
+    reread_closing["complete"].side_effect = database.ConflictException("is not open")
+
+    response = await client.post(f"{MATERIAL_URL}/rereads/complete", json={})
+
+    assert response.status_code == 409
 
 
 @pytest.mark.parametrize(
@@ -1710,6 +1754,7 @@ async def test_completion_without_an_open_reread_is_409(client, today, reread_cl
     assert response.status_code == 409
     assert response.json() == {"detail": "Material has no open reread"}
     reread_closing["records"].assert_not_awaited()
+    reread_closing["get_material"].assert_not_awaited()
 
 
 async def test_rereading_materials_are_listed(client, mocker):

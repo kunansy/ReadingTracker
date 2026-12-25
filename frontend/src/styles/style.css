@@ -118,6 +118,10 @@ main {
     padding-inline: max(var(--gutter), var(--safe-left)) max(var(--gutter), var(--safe-right));
     max-width: 100%;
 }
+/* Focused only from code, when the focused element left the page. */
+main:focus {
+    outline: none;
+}
 
 .hover {
     transition: box-shadow 0.2s ease-in-out;
@@ -418,6 +422,14 @@ span.font-code {
 p.little-text {
     text-align: center;
     font-size: var(--text-sm);
+}
+
+.record__reread {
+    color: var(--color-success-text);
+}
+.record__reread::before {
+    content: "·";
+    margin-inline-end: var(--space-sm);
 }
 
 footer {

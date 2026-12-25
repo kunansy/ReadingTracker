@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+import sqlalchemy as sa
 
 from tests.integration import factories, helpers, helpers_materials as h
 from tracker.cards import db as cards_db
@@ -125,6 +126,14 @@ async def seed_rereading(clock: h.Clock, count: int) -> list[UUID]:
 
 async def add_last_rereading(clock: h.Clock) -> UUID:
     return await _start_reread(clock, days_ago=0)
+
+
+async def seed_completed_rereads(clock: h.Clock, count: int) -> None:
+    for number in range(count):
+        reread_id = await _start_reread(clock, days_ago=240 - number)
+        await materials_db.complete_reread(
+            reread_id=reread_id, completed_at=ago(240 - number)
+        )
 
 
 LISTINGS = {
@@ -797,7 +806,6 @@ async def test_repeating_queue_follows_the_repeat_date_not_the_completion_date(c
         ("cards", "cards_sort_key_key"),
         ("queue", "materials_sort_key_key"),
         ("searched queue", "materials_sort_key_key"),
-        ("rereading materials", "rereads_sort_key_key"),
     ],
 )
 @both_orders
@@ -821,6 +829,37 @@ async def test_page_is_read_from_the_sort_key_index_without_sorting(
         assert index in plan
         assert "Sort" not in plan
     # the cursor is an index condition, not a filter over the whole index
+    assert re.search(r"Index Cond: \(\(?(\w+\.)?sort_key\)?(::text)? [<>]=", next_plan), (
+        next_plan
+    )
+
+
+@both_orders
+async def test_rereading_page_is_read_from_the_index_of_the_open_rereads(
+    clock,
+    mocker,
+    order,
+):
+    """The completed rereads outnumber the open ones: the page must not walk them."""
+    await seed_rereading(clock, 4)
+    await seed_completed_rereads(clock, 40)
+    await helpers.execute(sa.text("ANALYZE rereads"))
+    paginate = mocker.spy(pagination, "paginate")
+
+    first = await materials_db.get_rereading_page(
+        params=PageParams(page_size=2, order=order)
+    )
+    first_plan = await helpers.explain(paginate.spy_return)
+    await materials_db.get_rereading_page(
+        params=PageParams(page_size=2, order=order, next_token=first.next_token),
+    )
+    next_plan = await helpers.explain(paginate.spy_return)
+
+    assert len(first.items) == 2
+    for plan in (first_plan, next_plan):
+        assert "ix_rereads_open_sort_key" in plan
+        assert "rereads_sort_key_key" not in plan
+        assert "Sort" not in plan
     assert re.search(r"Index Cond: \(\(?(\w+\.)?sort_key\)?(::text)? [<>]=", next_plan), (
         next_plan
     )

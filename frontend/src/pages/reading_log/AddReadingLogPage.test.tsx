@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { GetOverviewResponse } from "../../api/schema";
@@ -24,6 +24,7 @@ vi.mock("../../api/client", async (importOriginal) => {
 const READING_NOW_ID = "11111111-1111-1111-1111-111111111111";
 const CHOSEN_ID = "22222222-2222-2222-2222-222222222222";
 const REREAD_ID = "33333333-3333-3333-3333-333333333333";
+const ADD_URL = "/reading_logs/add-view";
 const COMPLETION_INFO_PATH = /^\/api\/v1\/materials\/([^/]+)\/completion-info$/;
 
 function json(status: number, body: unknown): Promise<Response> {
@@ -78,19 +79,26 @@ function completionInfoMaterialIds(fetchMock: ReturnType<typeof stubFetch>): str
     .filter((id): id is string => id !== undefined);
 }
 
-function renderPage(url = "/reading_logs/add-view") {
+function CurrentPath() {
+  return <p data-testid="path">{useLocation().pathname}</p>;
+}
+
+function renderPage(url: string | { pathname: string; search: string; state: unknown } = ADD_URL) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   render(
     <MemoryRouter initialEntries={[url]}>
-      <QueryClientProvider client={qc}>{withToaster(<AddReadingLogPage />)}</QueryClientProvider>
+      <QueryClientProvider client={qc}>
+        {withToaster(<AddReadingLogPage />)}
+        <CurrentPath />
+      </QueryClientProvider>
     </MemoryRouter>,
   );
 }
 
-async function submitLog() {
-  await screen.findByDisplayValue("Reading now");
+async function submitLog(material = "Reading now") {
+  await screen.findByDisplayValue(material);
   fireEvent.change(screen.getByPlaceholderText("Enter the date"), {
     target: { value: "2026-01-05" },
   });
@@ -190,5 +198,39 @@ describe("AddReadingLogPage material selection", () => {
     expect(await screen.findByText("The record already exists")).toBeTruthy();
     expect(toastLines()).toEqual([]);
     expect(requestCount(fetchMock, AWARD_PATH)).toBe(0);
+  });
+
+  it("returns to the materials being read when the page was opened on its own", async () => {
+    stubFetch(READING_NOW_ID);
+    renderPage();
+    await submitLog();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("path").textContent).toBe("/materials/reading");
+    });
+  });
+
+  it("returns to the rereads when the log is of a material being reread", async () => {
+    stubFetch(READING_NOW_ID);
+    renderPage(`${ADD_URL}?material_id=${REREAD_ID}`);
+    await submitLog("Read again (reread)");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("path").textContent).toBe("/materials/rereading");
+    });
+  });
+
+  it("returns to the page the form was opened from, a reread or not", async () => {
+    stubFetch(READING_NOW_ID);
+    renderPage({
+      pathname: ADD_URL,
+      search: `?material_id=${REREAD_ID}`,
+      state: { from: "/materials/completed" },
+    });
+    await submitLog("Read again (reread)");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("path").textContent).toBe("/materials/completed");
+    });
   });
 });

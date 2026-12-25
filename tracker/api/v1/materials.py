@@ -381,14 +381,24 @@ async def start_reread(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
 
-    reread_id = await db.start_reread(material_id=material_id, started_at=started_at)
+    try:
+        reread_id = await db.start_reread(material_id=material_id, started_at=started_at)
+    except database.AlreadyExistsException:
+        # a reread opened since the check above: `uix_rereads_open` refused this one
+        raise HTTPException(
+            status_code=409,
+            detail="Material already has an open reread",
+        ) from None
     return {"reread_id": reread_id}
 
 
 @router.post(
     "/{material_id}/rereads/complete",
-    status_code=204,
-    description="Complete the open reread; one without records is deleted",
+    response_model=schemas.CompleteRereadResponse,
+    description=(
+        "Complete the open reread read to the end; one without records is deleted, "
+        "and one read partly or over the material pages is refused"
+    ),
 )
 async def complete_reread(
     material_id: UUID,
@@ -399,12 +409,18 @@ async def complete_reread(
     if reread is None:
         raise HTTPException(status_code=409, detail="Material has no open reread")
 
-    records = await logs_db.list_reread_records(reread_id=reread.reread_id)
+    material, records = await asyncio.gather(
+        db.get_material(material_id=material_id),
+        logs_db.list_reread_records(reread_id=reread.reread_id),
+    )
     completed_at = body.completed_at or today
     last_record_date = max((record.date for record in records), default=None)
+    pages_read = sum(record.count for record in records)
     try:
         rereads.check_completion(
             last_record_date=last_record_date,
+            pages=material.pages,
+            pages_read=pages_read,
             completed_at=completed_at,
             today=today,
         )
@@ -413,9 +429,10 @@ async def complete_reread(
 
     if not records:
         await db.delete_open_reread(reread_id=reread.reread_id)
-        return
+        return {"is_deleted": True, "completed_at": None}
 
     await db.complete_reread(reread_id=reread.reread_id, completed_at=completed_at)
+    return {"is_deleted": False, "completed_at": completed_at}
 
 
 @router.get(
@@ -428,10 +445,12 @@ async def get_material_completion_info(material_id: UUID):
         db.get_material(material_id=material_id),
         db.get_open_reread(material_id=material_id),
     )
+    reread_id = None
     if reread is None:
         reading_logs = await logs_db.list_first_reading_records(material_id=material_id)
     else:
-        reading_logs = await logs_db.list_reread_records(reread_id=reread.reread_id)
+        reread_id = reread.reread_id
+        reading_logs = await logs_db.list_reread_records(reread_id=reread_id)
     pages_read = sum(record.count for record in reading_logs)
 
     return {
@@ -439,4 +458,5 @@ async def get_material_completion_info(material_id: UUID):
         "material_type": material.material_type,
         "pages_read": pages_read,
         "read_days": len(reading_logs),
+        "reread_id": reread_id,
     }

@@ -200,7 +200,12 @@ Rereads = Table(
     Column("started_at", Date),
     Column("completed_at", Date, nullable=True),
     SortKey(),
-    Index("ix_rereads_material_id_started_at", "material_id", "started_at"),
+    Index("ix_rereads_material_id_sort_key", "material_id", "sort_key"),
+    Index(
+        "ix_rereads_open_sort_key",
+        "sort_key",
+        postgresql_where=sqlalchemy.text("completed_at IS NULL"),
+    ),
     Index(
         "uix_rereads_open",
         "material_id",

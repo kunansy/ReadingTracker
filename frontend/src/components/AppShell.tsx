@@ -33,7 +33,7 @@ export function AppShell({ subnav }: AppShellProps) {
       <ErrorBoundary resetKey={resetKey} fallback={<MotivationUnavailable />}>
         <MotivationStrip />
       </ErrorBoundary>
-      <main data-page-enter={pageEnterPhase}>
+      <main tabIndex={-1} data-page-enter={pageEnterPhase}>
         <ErrorBoundary resetKey={resetKey}>
           <Suspense fallback={<p>Loading…</p>}>
             <Outlet />

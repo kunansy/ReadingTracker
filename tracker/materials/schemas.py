@@ -244,6 +244,12 @@ class CompleteRereadRequest(CustomBaseModel):
     completed_at: dt.date | None = None
 
 
+class CompleteRereadResponse(CustomBaseModel):
+    # A reread without records is deleted instead of being completed.
+    is_deleted: bool
+    completed_at: dt.date | None
+
+
 class ParseLinkRequest(CustomBaseModel):
     link: MaterialLink
 
@@ -257,3 +263,5 @@ class GetMaterialCompletionInfoResponse(CustomBaseModel):
     material_type: enums.MaterialTypesEnum
     pages_read: NonNegativeInt
     read_days: NonNegativeInt
+    # The open reread the progress is of; null in the first reading.
+    reread_id: UUID | None

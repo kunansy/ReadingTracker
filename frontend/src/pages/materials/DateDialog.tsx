@@ -8,6 +8,8 @@ interface DateDialogProps {
   idPrefix: string;
   title: string;
   confirmLabel: string;
+  /** The button that closes the dialog without the action; "Cancel" unless the action is itself a cancel. */
+  dismissLabel?: string;
   date: string;
   onDateChange: (date: string) => void;
   error: unknown;
@@ -24,6 +26,7 @@ export function DateDialog({
   idPrefix,
   title,
   confirmLabel,
+  dismissLabel = "Cancel",
   date,
   onDateChange,
   error,
@@ -73,7 +76,7 @@ export function DateDialog({
             e.currentTarget.closest("dialog")?.close();
           }}
         >
-          Cancel
+          {dismissLabel}
         </button>
         <button
           type="button"

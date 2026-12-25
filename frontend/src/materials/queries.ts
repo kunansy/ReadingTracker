@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { api, PAGE_SIZE, unwrap, unwrapEmpty } from "../api/client";
+import { api, PAGE_SIZE, unwrap } from "../api/client";
 import type { ListReadingProgressResponse, Order, ReadingProgressItem } from "../api/schema";
 import type { MaterialFilters } from "./search";
 
@@ -191,12 +191,15 @@ interface CompleteRereadVariables {
   completedAt: string;
 }
 
-/** Closes the open reread of a material; the server removes a reread that has no records. */
+/**
+ * Ends the open reread of a material. The server removes a reread that has no records
+ * (`is_deleted`) and refuses one that is not read to the end.
+ */
 export function useCompleteReread() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ materialId, completedAt }: CompleteRereadVariables) =>
-      unwrapEmpty(
+      unwrap(
         api.POST("/api/v1/materials/{material_id}/rereads/complete", {
           params: { path: { material_id: materialId } },
           body: { completed_at: completedAt },

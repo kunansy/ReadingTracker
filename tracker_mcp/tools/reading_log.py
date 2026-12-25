@@ -71,7 +71,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:
         """Record the pages read on a date for a material being read or reread.
 
         A record of a completed material goes to its open reread, which start_reread
-        opens; the record that reads the reread to the end finishes it.
+        opens; the record that reads the reread to the end finishes it. A completed
+        material without an open reread is refused: call start_reread first.
         The tracker keeps one record per material and date, and refuses a date in the
         future, before the start of the material or of the reread, and more pages than
         remain.

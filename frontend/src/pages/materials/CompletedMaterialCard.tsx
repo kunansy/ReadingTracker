@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
+import { useRef } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
@@ -10,12 +10,11 @@ import {
   MatchedTitle,
   type MaterialSearchMatch,
 } from "../../materials/SearchMatch";
-import { materialKeys, useRereadingMaterialTitles, useStartReread } from "../../materials/queries";
+import { materialKeys } from "../../materials/queries";
+import { REREADING_HEADER_PATH } from "../../materials/routes";
 import type { CompletedItem } from "../../api/schema";
 import { useCelebration } from "../../motivation/useCelebration";
-import { dateInputValue } from "../../utils/dateInputValue";
 import { formatDate } from "../../utils/formatDate";
-import { DateDialog } from "./DateDialog";
 import { MaterialAnalytics } from "./MaterialAnalytics";
 import { MaterialCard, materialTitleId } from "./card/MaterialCard";
 import { MaterialCardHeader } from "./card/MaterialCardHeader";
@@ -33,6 +32,10 @@ interface CompletedMaterialCardProps {
   /** The search that found the material: its matches are marked. */
   match?: MaterialSearchMatch;
   isAnalyticsOpen?: boolean;
+  /** Whether the material has an open reread; `undefined` while that is not known. */
+  isRereading: boolean | undefined;
+  /** Asks to read the material once more; `opener` is the control to return the focus to. */
+  onReread: (material: CompletedItem, opener: HTMLElement | null) => void;
 }
 
 export function CompletedMaterialCard({
@@ -41,6 +44,8 @@ export function CompletedMaterialCard({
   staggerIndex = 0,
   match,
   isAnalyticsOpen = false,
+  isRereading,
+  onReread,
 }: CompletedMaterialCardProps) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -60,42 +65,37 @@ export function CompletedMaterialCard({
     },
   });
 
-  const rereadDialogRef = useRef<HTMLDialogElement>(null);
   const actionsButtonRef = useRef<HTMLButtonElement>(null);
-  const [rereadDate, setRereadDate] = useState("");
-  const rereadMut = useStartReread();
-  const resetReread = rereadMut.reset;
-  const rereadLabel = rereadActionLabel(material.material_type);
-  const rereadingTitles = useRereadingMaterialTitles();
-  const isRereading = material.material_id in (rereadingTitles.data?.items ?? {});
 
-  const materialMenuItems = useCallback(
-    (materialId: string): MenuItem[] => [
-      editMenuItem(materialId),
-      isRereading
-        ? {
-            label: "Open the reread",
-            action: async () => navigate("/materials/rereading#header"),
-          }
-        : {
-            label: rereadLabel,
-            action: () => {
-              setRereadDate(dateInputValue());
-              resetReread();
-              rereadDialogRef.current?.showModal();
-            },
-          },
+  const rereadMenuItems = (): MenuItem[] => {
+    if (isRereading === undefined) {
+      return [];
+    }
+    if (isRereading) {
+      return [{ label: "Open the reread", action: async () => navigate(REREADING_HEADER_PATH) }];
+    }
+    return [
       {
-        label: "Open notes",
-        action: async () => navigate(`/notes?material_id=${materialId}`),
+        label: rereadActionLabel(material.material_type),
+        action: () => {
+          onReread(material, actionsButtonRef.current);
+        },
       },
-      {
-        label: "Add note",
-        action: async () => navigate(`/notes/add?material_id=${materialId}`),
-      },
-    ],
-    [editMenuItem, isRereading, navigate, rereadLabel, resetReread],
-  );
+    ];
+  };
+
+  const materialMenuItems = (): MenuItem[] => [
+    editMenuItem(material.material_id),
+    ...rereadMenuItems(),
+    {
+      label: "Open notes",
+      action: async () => navigate(`/notes?material_id=${material.material_id}`),
+    },
+    {
+      label: "Add note",
+      action: async () => navigate(`/notes/add?material_id=${material.material_id}`),
+    },
+  ];
 
   let badge: string | undefined;
   if (material.is_outlined) {
@@ -103,84 +103,53 @@ export function CompletedMaterialCard({
   }
 
   return (
-    <>
-      <MaterialCard
-        materialId={material.material_id}
-        staggerIndex={staggerIndex}
-        getMenuItems={() => materialMenuItems(material.material_id)}
-        actionsButtonRef={actionsButtonRef}
-      >
-        <MaterialCardHeader
-          type={material.material_type}
-          title={<MatchedTitle text={material.title} match={match} />}
-          titleId={materialTitleId(material.material_id)}
-          authors={<MatchedAuthors text={material.authors} match={match} />}
-          position={position}
-          badge={badge}
-        />
-        <MaterialFacts
-          facts={[
-            { label: itemsLabel(material.material_type), value: material.pages },
-            { label: "Started", value: formatDate(material.started_at, "UTC") },
-            { label: "Completed", value: formatDate(material.completed_at, "UTC") },
-            ...linkFacts(material.link),
-          ]}
-        />
-        <MaterialTags tags={material.tags} />
-        <MaterialAnalytics
-          materialId={material.material_id}
-          describedBy={materialTitleId(material.material_id)}
-          isInitiallyOpen={isAnalyticsOpen}
-        >
-          {material.is_outlined ? null : (
-            <form
-              className="outline"
-              onSubmit={(e) => {
-                e.preventDefault();
-                outlineMut.mutate(material.material_id);
-              }}
-            >
-              <button type="submit" className="submit-button" disabled={outlineMut.isPending}>
-                Outline
-              </button>
-            </form>
-          )}
-        </MaterialAnalytics>
-        {outlineMut.error ? (
-          <p className="error" role="alert">
-            Outline failed: {errorMessage(outlineMut.error)}
-          </p>
-        ) : null}
-      </MaterialCard>
-      <DateDialog
-        ref={rereadDialogRef}
-        idPrefix={`reread-${material.material_id}`}
-        title={`${rereadLabel}: start date`}
-        confirmLabel={rereadLabel}
-        date={rereadDate}
-        onDateChange={setRereadDate}
-        error={rereadMut.error}
-        isPending={rereadMut.isPending}
-        onClose={() => {
-          resetReread();
-          // The dialog opens from a menu item that is gone by now, so it has nothing to return to.
-          actionsButtonRef.current?.focus({ preventScroll: true });
-        }}
-        onConfirm={() => {
-          if (!rereadDate) {
-            return;
-          }
-          rereadMut.mutate(
-            { materialId: material.material_id, startedAt: rereadDate },
-            {
-              onSuccess: () => {
-                rereadDialogRef.current?.close();
-                navigate("/materials/rereading#header");
-              },
-            },
-          );
-        }}
+    <MaterialCard
+      materialId={material.material_id}
+      staggerIndex={staggerIndex}
+      getMenuItems={materialMenuItems}
+      actionsButtonRef={actionsButtonRef}
+    >
+      <MaterialCardHeader
+        type={material.material_type}
+        title={<MatchedTitle text={material.title} match={match} />}
+        titleId={materialTitleId(material.material_id)}
+        authors={<MatchedAuthors text={material.authors} match={match} />}
+        position={position}
+        badge={badge}
       />
-    </>
+      <MaterialFacts
+        facts={[
+          { label: itemsLabel(material.material_type), value: material.pages },
+          { label: "Started", value: formatDate(material.started_at, "UTC") },
+          { label: "Completed", value: formatDate(material.completed_at, "UTC") },
+          ...linkFacts(material.link),
+        ]}
+      />
+      <MaterialTags tags={material.tags} />
+      <MaterialAnalytics
+        materialId={material.material_id}
+        describedBy={materialTitleId(material.material_id)}
+        isInitiallyOpen={isAnalyticsOpen}
+      >
+        {material.is_outlined ? null : (
+          <form
+            className="outline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              outlineMut.mutate(material.material_id);
+            }}
+          >
+            <button type="submit" className="submit-button" disabled={outlineMut.isPending}>
+              Outline
+            </button>
+          </form>
+        )}
+      </MaterialAnalytics>
+      {outlineMut.error ? (
+        <p className="error" role="alert">
+          Outline failed: {errorMessage(outlineMut.error)}
+        </p>
+      ) : null}
+    </MaterialCard>
   );
 }

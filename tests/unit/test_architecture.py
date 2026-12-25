@@ -243,7 +243,6 @@ BODILESS_ROUTES = {
     "tracker/api/v1/auth.py": ["logout"],
     "tracker/api/v1/materials.py": [
         "complete_material",
-        "complete_reread",
         "outline_material",
         "repeat_material",
         "start_material",

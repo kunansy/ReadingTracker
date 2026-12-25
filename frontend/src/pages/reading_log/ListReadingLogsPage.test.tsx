@@ -71,8 +71,9 @@ describe("ListReadingLogsPage", () => {
 
     const marked = (await screen.findByText("Date: 2026-03-02")).closest(".record");
 
-    expect(marked?.querySelector(".material-card__badge")?.textContent).toBe("reread");
-    expect(document.querySelectorAll(".material-card__badge")).toHaveLength(1);
+    expect(marked?.querySelector(".record__reread")?.textContent).toBe("reread");
+    expect(document.querySelectorAll(".record__reread")).toHaveLength(1);
+    expect(document.querySelector(".material-card__badge")).toBeNull();
   });
 
   it("continues the numbering on the next page", async () => {

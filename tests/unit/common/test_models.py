@@ -282,8 +282,9 @@ def test_rereads_table_ddl():
 
 def test_rereads_indexes_allow_one_open_reread_of_a_material():
     assert _create_index_sql(models.Rereads) == {
-        "CREATE INDEX ix_rereads_material_id_started_at ON rereads "
-        "(material_id, started_at)",
+        "CREATE INDEX ix_rereads_material_id_sort_key ON rereads (material_id, sort_key)",
+        "CREATE INDEX ix_rereads_open_sort_key ON rereads (sort_key) "
+        "WHERE completed_at IS NULL",
         "CREATE UNIQUE INDEX uix_rereads_open ON rereads (material_id) "
         "WHERE completed_at IS NULL",
     }

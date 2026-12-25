@@ -382,11 +382,9 @@ async def insert_reread_record(
     )
     # Runs for every record: it locks the open reread against a concurrent
     # completion or removal, and writes NULL back when the reread stays open.
-    guard_stmt = (
-        models.Rereads.update()
-        .values(completed_at=reread_completed_at)
-        .where(models.Rereads.c.reread_id == reread_id)
-        .where(models.REREAD_IS_OPEN)
+    guard_stmt = materials_db.complete_reread_stmt(
+        reread_id=reread_id,
+        completed_at=reread_completed_at,
     )
 
     async with database.transaction() as ses:
@@ -434,8 +432,9 @@ async def check_record_correct(
     material_id: UUID,
     date: dt.date,
     count: int,
+    today: dt.date,
 ) -> None:
-    if date > database.utcnow().date():
+    if date > today:
         raise ValueError("Date could not be in the future")
     if count <= 0:
         raise ValueError("Count must be greater than 0")

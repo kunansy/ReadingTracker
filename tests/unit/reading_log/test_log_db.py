@@ -124,7 +124,7 @@ def lookups(mocker, frozen_now):
     ids=["today", "on-the-start-day", "exactly-the-remaining-pages", "below-the-remaining"],
 )
 async def test_valid_record_is_accepted(lookups, date, count):
-    await db.check_record_correct(material_id=MATERIAL_ID, date=date, count=count)
+    await db.check_record_correct(material_id=MATERIAL_ID, date=date, count=count, today=day(0))
 
     lookups.get_reading_materials.assert_awaited_once_with()
     lookups.list_first_reading_records.assert_awaited_once_with(material_id=MATERIAL_ID)
@@ -133,7 +133,7 @@ async def test_valid_record_is_accepted(lookups, date, count):
 async def test_first_record_may_cover_the_whole_material(lookups):
     lookups.list_first_reading_records.return_value = []
 
-    result = await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=100)
+    result = await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=100, today=day(0))
 
     assert result is None
     lookups.get_reading_materials.assert_awaited_once_with()
@@ -143,16 +143,31 @@ async def test_first_record_may_cover_the_whole_material(lookups):
 @pytest.mark.parametrize("offset", [1, 400], ids=["tomorrow", "far-future"])
 async def test_future_date_is_rejected_before_any_lookup(lookups, offset):
     with pytest.raises(ValueError, match="^Date could not be in the future$"):
-        await db.check_record_correct(material_id=MATERIAL_ID, date=day(offset), count=1)
+        await db.check_record_correct(material_id=MATERIAL_ID, date=day(offset), count=1, today=day(0))
 
     lookups.get_reading_materials.assert_not_awaited()
     lookups.list_first_reading_records.assert_not_awaited()
 
 
+async def test_date_is_compared_with_the_given_today_not_with_the_clock(lookups, mocker):
+    mocker.patch.object(database, "utcnow", side_effect=AssertionError("ambient clock"))
+
+    with pytest.raises(ValueError, match=r"^Date could not be in the future$"):
+        await db.check_record_correct(
+            material_id=MATERIAL_ID, date=day(-1), count=1, today=day(-2)
+        )
+
+    assert (
+        await db.check_record_correct(
+            material_id=MATERIAL_ID, date=day(-1), count=1, today=day(-1)
+        )
+    ) is None
+
+
 @pytest.mark.parametrize("count", [0, -1, -100])
 async def test_non_positive_count_is_rejected_before_any_lookup(lookups, count):
     with pytest.raises(ValueError, match="^Count must be greater than 0$"):
-        await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=count)
+        await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=count, today=day(0))
 
     lookups.get_reading_materials.assert_not_awaited()
 
@@ -166,19 +181,19 @@ async def test_material_that_is_not_being_read_is_rejected(lookups, reading):
     lookups.get_reading_materials.return_value = reading
 
     with pytest.raises(ValueError, match=f"^No reading material id={MATERIAL_ID} found$"):
-        await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=1)
+        await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=1, today=day(0))
 
 
 async def test_material_without_start_date_is_rejected(lookups):
     lookups.get_reading_materials.return_value = [_reading_material(started_at=None)]
 
     with pytest.raises(ValueError, match=f"^Material id={MATERIAL_ID} is not started$"):
-        await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=1)
+        await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=1, today=day(0))
 
 
 async def test_date_before_the_material_start_is_rejected(lookups):
     with pytest.raises(ValueError, match="^Date 2024-03-04 is before the material start"):
-        await db.check_record_correct(material_id=MATERIAL_ID, date=day(-6), count=1)
+        await db.check_record_correct(material_id=MATERIAL_ID, date=day(-6), count=1, today=day(0))
 
 
 async def test_date_of_start_is_compared_without_time_of_day(lookups):
@@ -186,7 +201,7 @@ async def test_date_of_start_is_compared_without_time_of_day(lookups):
         _reading_material(started_at=midnight(-5).replace(hour=18)),
     ]
 
-    result = await db.check_record_correct(material_id=MATERIAL_ID, date=day(-5), count=1)
+    result = await db.check_record_correct(material_id=MATERIAL_ID, date=day(-5), count=1, today=day(0))
 
     assert result is None
     lookups.list_first_reading_records.assert_awaited_once_with(material_id=MATERIAL_ID)
@@ -201,12 +216,12 @@ async def test_more_pages_than_remain_is_rejected(lookups, count):
             "total pages read 90, material pages 100$"
         ),
     ):
-        await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=count)
+        await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=count, today=day(0))
 
 
 async def test_record_for_an_already_logged_date_is_accepted_current_behaviour(lookups):
     """The (material_id, date) uniqueness is left to the `uix_reading_log` constraint."""
-    result = await db.check_record_correct(material_id=MATERIAL_ID, date=day(-1), count=1)
+    result = await db.check_record_correct(material_id=MATERIAL_ID, date=day(-1), count=1, today=day(0))
 
     assert result is None
     lookups.list_first_reading_records.assert_awaited_once_with(material_id=MATERIAL_ID)

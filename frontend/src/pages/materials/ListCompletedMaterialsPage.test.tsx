@@ -89,6 +89,9 @@ function stubFetch(
     if (path === COMPLETED_PATH) {
       return json(completed);
     }
+    if (path === "/api/v1/materials/rereading-titles") {
+      return json({ items: {} });
+    }
     if (path === ANALYTICS_PATH) {
       return json({ statistics });
     }
@@ -192,6 +195,33 @@ describe("ListCompletedMaterialsPage analytics", () => {
       "Could not load the analytics: The lookup is down",
     );
     expect(factValues("Completed")).toEqual(["2026-01-12"]);
+  });
+});
+
+describe("ListCompletedMaterialsPage reread", () => {
+  const OTHER = {
+    ...MATERIAL,
+    material_id: "22222222-2222-4222-8222-222222222222",
+    title: "The Art of Computer Programming",
+    material_type: "book",
+  };
+
+  it("asks for the start date of any material in one dialog", async () => {
+    const showModal = vi.fn();
+    HTMLDialogElement.prototype.showModal = showModal;
+    stubFetch(undefined, { ...FOUND, items: [MATERIAL, OTHER], total_count: 2 });
+    renderPage();
+    await screen.findByRole("heading", { name: OTHER.title });
+    expect(document.querySelectorAll("dialog")).toHaveLength(1);
+
+    await waitFor(() => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Actions" }).slice(-1)[0]!);
+      expect(screen.getByRole("menuitem", { name: "Re-read" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Re-read" }));
+
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Re-read: start date")).toBeTruthy();
   });
 });
 
