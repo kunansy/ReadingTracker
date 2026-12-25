@@ -246,6 +246,43 @@ def _reread_record(*, date: datetime.date) -> db.LogRecord:
     return db.LogRecord(material_id=uid(7), count=5, date=date, reread_id=uid(70))
 
 
+@pytest.mark.parametrize(
+    ("first_reading_id", "first_reading_date", "reread_date", "expected"),
+    [
+        (uid(2), day(-1), None, uid(2)),
+        (None, None, None, None),
+        (None, None, day(-3), uid(7)),
+        (None, day(-1), day(-3), uid(7)),
+        (uid(2), None, day(-3), uid(7)),
+        (uid(2), day(-1), day(0), uid(7)),
+        (uid(2), day(-1), day(-1), uid(2)),
+        (uid(2), day(-1), day(-2), uid(2)),
+    ],
+    ids=[
+        "no-reread",
+        "nothing",
+        "only-the-reread",
+        "first-readings-are-completed",
+        "first-reading-without-records",
+        "reread-is-later",
+        "same-day",
+        "first-reading-is-later",
+    ],
+)
+def test_pick_reading_now(first_reading_id, first_reading_date, reread_date, expected):
+    reread_record = None
+    if reread_date is not None:
+        reread_record = _reread_record(date=reread_date)
+
+    reading_now = db._pick_reading_now(
+        first_reading_id=first_reading_id,
+        first_reading_date=first_reading_date,
+        reread_record=reread_record,
+    )
+
+    assert reading_now == expected
+
+
 async def test_nothing_is_read_now_when_the_log_is_empty(mocker, reading_now):
     reading_now.is_log_empty.return_value = True
     data = mocker.patch.object(db, "data")

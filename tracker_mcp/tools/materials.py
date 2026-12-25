@@ -58,7 +58,65 @@ def _iso_date(day: dt.date | None) -> str | None:
     return day.isoformat()
 
 
-def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901, PLR0915
+def _register_rereads(tools: ToolRegistry, api: TrackerClient) -> None:
+    @tools.tool(annotations=READ_ONLY)
+    async def list_rereading(
+        *,
+        page_size: PageSize = DEFAULT_PAGE_SIZE,
+        next_token: NextToken = None,
+        order: Order = None,
+    ) -> dict[str, Any]:
+        """List the completed materials being read once more, with their open rereads.
+
+        Every item carries the id and the start date of the reread, and the pages and
+        the percent read in it. A reread leaves the list when it is finished.
+        """
+        return await api.get(
+            "/materials/rereading",
+            params=page_params(page_size=page_size, next_token=next_token, order=order),
+        )
+
+    @tools.tool(annotations=ADDITIVE)
+    async def start_reread(
+        *,
+        material_id: UUID,
+        started_at: dt.date | None = None,
+    ) -> dict[str, Any]:
+        """Start reading a completed material once more; started_at is today if omitted.
+
+        The reply holds the id of the reread. A material has one open reread at most.
+        The tracker refuses a date in the future, before the completion of the material
+        or before the end of its last reread. Log the reread with log_reading.
+        """
+        reread = await api.post(
+            f"/materials/{material_id}/rereads",
+            json={"started_at": _iso_date(started_at)},
+        )
+        return {"material_id": str(material_id), **reread}
+
+    @tools.tool(annotations=ADDITIVE)
+    async def finish_reread(
+        *,
+        material_id: UUID,
+        completed_at: dt.date | None = None,
+    ) -> dict[str, Any]:
+        """Finish the open reread of a material; completed_at is today when omitted.
+
+        Use it to stop a reread before its end: the record that reads the reread to
+        the end finishes it itself. A reread without records is deleted instead and is
+        not counted. The tracker refuses a date in the future or before the last
+        record of the reread.
+        """
+        await api.post(
+            f"/materials/{material_id}/rereads/complete",
+            json={"completed_at": _iso_date(completed_at)},
+        )
+        return {"material_id": str(material_id), "is_rereading": False}
+
+
+def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
+    _register_rereads(tools, api)
+
     @tools.tool(annotations=READ_ONLY)
     async def list_material_titles(
         *,
@@ -117,23 +175,6 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901, PL
         """
         return await api.get(
             "/materials/reading",
-            params=page_params(page_size=page_size, next_token=next_token, order=order),
-        )
-
-    @tools.tool(annotations=READ_ONLY)
-    async def list_rereading(
-        *,
-        page_size: PageSize = DEFAULT_PAGE_SIZE,
-        next_token: NextToken = None,
-        order: Order = None,
-    ) -> dict[str, Any]:
-        """List the completed materials being read once more, with their open rereads.
-
-        Every item carries the id and the start date of the reread, and the pages and
-        the percent read in it. A reread leaves the list when it is finished.
-        """
-        return await api.get(
-            "/materials/rereading",
             params=page_params(page_size=page_size, next_token=next_token, order=order),
         )
 
@@ -332,43 +373,6 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901, PL
             },
         )
         return {"material_id": str(material_id), "is_completed": True}
-
-    @tools.tool(annotations=ADDITIVE)
-    async def start_reread(
-        *,
-        material_id: UUID,
-        started_at: dt.date | None = None,
-    ) -> dict[str, Any]:
-        """Start reading a completed material once more; started_at is today if omitted.
-
-        The reply holds the id of the reread. A material has one open reread at most.
-        The tracker refuses a date in the future, before the completion of the material
-        or before the end of its last reread. Log the reread with log_reading.
-        """
-        reread = await api.post(
-            f"/materials/{material_id}/rereads",
-            json={"started_at": _iso_date(started_at)},
-        )
-        return {"material_id": str(material_id), **reread}
-
-    @tools.tool(annotations=ADDITIVE)
-    async def finish_reread(
-        *,
-        material_id: UUID,
-        completed_at: dt.date | None = None,
-    ) -> dict[str, Any]:
-        """Finish the open reread of a material; completed_at is today when omitted.
-
-        Use it to stop a reread before its end: the record that reads the reread to
-        the end finishes it itself. A reread without records is deleted instead and is
-        not counted. The tracker refuses a date in the future or before the last
-        record of the reread.
-        """
-        await api.post(
-            f"/materials/{material_id}/rereads/complete",
-            json={"completed_at": _iso_date(completed_at)},
-        )
-        return {"material_id": str(material_id), "is_rereading": False}
 
     @tools.tool(annotations=ADDITIVE)
     async def outline_material(material_id: UUID) -> dict[str, Any]:

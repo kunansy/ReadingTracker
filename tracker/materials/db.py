@@ -109,7 +109,7 @@ class MaterialStatistics(CustomBaseModel):
     # according to mean read pages count
     would_be_completed: dt.date | None = None
     # completed rereads of a completed material
-    rereads_count: int = 0
+    rereads_count: int
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -410,7 +410,7 @@ def _get_material_statistics(
     type_mean: Decimal | None,
     log_stat: logs_statistics.LogStatistics | None,
     today: dt.date,
-    rereads_count: int = 0,
+    rereads_count: int,
 ) -> MaterialStatistics:
     """Calculate statistics for reading or completed material."""
     if (started_at := material.started_at) is None:

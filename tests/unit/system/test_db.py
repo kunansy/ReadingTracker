@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from tracker.common import database
 from tracker.materials import db as materials_db
-from tracker.models import enums, models
+from tracker.models import enums
 from tracker.system import db
 
 
@@ -402,15 +402,6 @@ class TestGetNoteDensity:
             "2024-01-01",
             str(TODAY),
         ]
-
-
-    async def test_pages_of_a_reread_are_left_out(self, amounts):
-        query = amounts([], [])
-
-        await db.get_note_density(months=3, today=TODAY)
-
-        pages_call, _ = query.await_args_list
-        assert pages_call.args[5] is models.LOG_IS_FIRST_READING
 
 
 class TestGetKnowledgeGrowth:

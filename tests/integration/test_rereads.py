@@ -6,6 +6,7 @@ from uuid import UUID
 import pytest
 
 from tests.integration import factories, helpers, helpers_materials as h
+from tracker.achievements import service as achievements
 from tracker.common import database
 from tracker.common.pagination import PageParams
 from tracker.materials import db as materials_db
@@ -235,6 +236,19 @@ async def test_material_has_one_record_a_day_whatever_the_reading(clock, taken_b
     assert row["completed_at"] is None
 
 
+@pytest.mark.parametrize("reading", ["first reading", "reread"])
+async def test_day_with_a_record_of_any_reading_is_taken(clock, reading):
+    material_id = await _completed(clock)
+    reread_id = await materials_db.start_reread(material_id=material_id, started_at=day(-19))
+    if reading == "reread":
+        await _reread_record(reread_id, material_id, count=10, date=day(-5))
+    taken = {"first reading": day(-19), "reread": day(-5)}[reading]
+
+    assert await logs_db.has_record(material_id=material_id, date=taken)
+    assert not await logs_db.has_record(material_id=material_id, date=day(-4))
+    assert not await logs_db.has_record(material_id=h.MISSING_ID, date=taken)
+
+
 async def test_records_are_listed_by_reading(clock):
     material_id = await _completed(clock)
     first = await materials_db.start_reread(material_id=material_id, started_at=day(-9))
@@ -350,6 +364,8 @@ async def test_reread_is_counted_in_the_tracker_statistics_and_achievements(cloc
     assert after.max_log_record.log_id == max_log_id
     assert pages == pages_before | {day(-5): 70, day(-3): 30}
     assert total_read.series[enums.MaterialTypesEnum.book][-1] == h.BOOK_PAGES + 100
+    activity = await achievements._read_activity(today=day(0))
+    assert activity.pages == pages
 
 
 # the material read now

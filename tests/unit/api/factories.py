@@ -112,6 +112,7 @@ def material_statistics(**fields: Any) -> materials_db.MaterialStatistics:
         "total": 650,
         "mean": 33,
         "notes_count": 4,
+        "rereads_count": 0,
     }
     return materials_db.MaterialStatistics(**{**defaults, **fields})
 

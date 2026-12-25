@@ -49,28 +49,12 @@ def _list_log_records_stmt(
     return stmt
 
 
-async def list_log_records(
-    *,
-    material_id: UUID | None = None,
-    from_date: dt.date | None = None,
-    to_date: dt.date | None = None,
-) -> list[LogRecord]:
-    logger.debug("Getting all log records")
-
-    stmt = _list_log_records_stmt(
-        material_id=material_id,
-        from_date=from_date,
-        to_date=to_date,
-    )
-
+async def _fetch_log_records(stmt: sa.Select) -> list[LogRecord]:
     async with database.session() as ses:
-        records = [
+        return [
             LogRecord.model_validate(row, from_attributes=True)
             for row in (await ses.execute(stmt)).all()
         ]
-
-    logger.debug("%s log records got", len(records))
-    return records
 
 
 async def list_first_reading_records(
@@ -81,23 +65,26 @@ async def list_first_reading_records(
     stmt = _list_log_records_stmt(material_id=material_id).where(
         models.LOG_IS_FIRST_READING,
     )
-
-    async with database.session() as ses:
-        return [
-            LogRecord.model_validate(row, from_attributes=True)
-            for row in (await ses.execute(stmt)).all()
-        ]
+    return await _fetch_log_records(stmt)
 
 
 async def list_reread_records(*, reread_id: UUID) -> list[LogRecord]:
     """List the records of the reread, the last day first."""
     stmt = _list_log_records_stmt().where(models.ReadingLog.c.reread_id == reread_id)
+    return await _fetch_log_records(stmt)
+
+
+async def has_record(*, material_id: UUID, date: dt.date) -> bool:
+    """Whether the material has a record on the date, of any of its readings."""
+    stmt = (
+        sa.select(models.ReadingLog.c.log_id)
+        .where(models.ReadingLog.c.material_id == material_id)
+        .where(models.ReadingLog.c.date == date)
+        .limit(1)
+    )
 
     async with database.session() as ses:
-        return [
-            LogRecord.model_validate(row, from_attributes=True)
-            for row in (await ses.execute(stmt)).all()
-        ]
+        return (await ses.execute(stmt)).first() is not None
 
 
 async def get_rereads_pages_read(*, reread_ids: Sequence[UUID]) -> dict[UUID, int]:
@@ -289,6 +276,26 @@ async def is_log_empty() -> bool:
     return is_empty
 
 
+def _pick_reading_now(
+    *,
+    first_reading_id: UUID | None,
+    first_reading_date: dt.date | None,
+    reread_record: LogRecord | None,
+) -> UUID | None:
+    """Choose between the last material of the first readings and the open reread.
+
+    `first_reading_date` is the day of the last record of the first readings;
+    the reread wins when its last record is later.
+    """
+    if reread_record is None:
+        return first_reading_id
+    if first_reading_id is None:
+        return reread_record.material_id
+    if first_reading_date is None or reread_record.date > first_reading_date:
+        return reread_record.material_id
+    return first_reading_id
+
+
 async def get_material_reading_now() -> UUID | None:
     logger.debug("Getting material reading now")
 
@@ -296,27 +303,22 @@ async def get_material_reading_now() -> UUID | None:
         logger.warning("Reading log is empty, no materials reading")
         return None
 
-    last_material_id = None
-    last_record_date = None
+    first_reading_id = None
+    first_reading_date = None
     async for date, info in data():
-        last_material_id = info.material_id
+        first_reading_id = info.material_id
         if info.log_id is not None:
-            last_record_date = date
+            first_reading_date = date
 
     reread_record = await get_last_open_reread_record()
-    if reread_record is not None and (
-        last_record_date is None or reread_record.date > last_record_date
-    ):
-        logger.debug("Now %s is being reread", reread_record.material_id)
-        return reread_record.material_id
-
-    if last_material_id is not None:
-        logger.debug("Now %s is reading", last_material_id)
-        return last_material_id
-
-    if reread_record is not None:
-        logger.debug("Only %s is being reread", reread_record.material_id)
-        return reread_record.material_id
+    reading_now = _pick_reading_now(
+        first_reading_id=first_reading_id,
+        first_reading_date=first_reading_date,
+        reread_record=reread_record,
+    )
+    if reading_now is not None:
+        logger.debug("Now %s is reading", reading_now)
+        return reading_now
 
     logger.debug("Reading material not found")
 

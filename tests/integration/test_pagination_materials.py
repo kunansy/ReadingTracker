@@ -625,7 +625,7 @@ async def test_cards_token_is_rejected_for_another_material(clock):
 
 async def test_logs_page_walks_only_the_logs_of_the_material(clock):
     await seed_logs(clock, 8)
-    logs = await logs_db.list_log_records()
+    logs = await logs_db.list_first_reading_records()
     material_id = logs[0].material_id
     expected = [log.log_id for log in logs if log.material_id == material_id]
 
