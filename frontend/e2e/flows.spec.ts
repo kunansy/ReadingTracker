@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
+import type { ListRereadingMaterialsResponse } from "../src/api/schema";
 import { mockApi, mockUuid } from "./support/mockApi";
 
 const MATERIAL_ID = mockUuid("material", 0);
@@ -207,6 +208,25 @@ async function mockNoRereads(page: Page): Promise<void> {
   );
 }
 
+/** Only a reread that is read to the end can be completed. */
+const FINISHED_REREADS: ListRereadingMaterialsResponse = {
+  items: [
+    {
+      reread_id: mockUuid("reread", 0),
+      material_id: MATERIAL_ID,
+      title: "SICP",
+      authors: "Harold Abelson",
+      material_type: "book",
+      pages: 657,
+      started_at: "2026-11-01",
+      pages_read: 657,
+      percent_read: 100,
+    },
+  ],
+  total_count: 1,
+  next_token: null,
+};
+
 test.describe("rereading", () => {
   // Playwright scrolls to a button that is still moving, and a scroll closes the menu.
   test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
@@ -267,6 +287,9 @@ test.describe("rereading", () => {
 
   test("completes a reread on the chosen date and reloads the list", async ({ page }) => {
     await mockApi(page);
+    await page.route(/\/api\/v1\/materials\/rereading(\?|$)/, (route) =>
+      route.fulfill({ json: FINISHED_REREADS }),
+    );
     await page.goto("/materials/rereading");
 
     await page.getByRole("button", { name: "Complete" }).first().click();

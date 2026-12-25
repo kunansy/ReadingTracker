@@ -374,16 +374,19 @@ count the completed rereads, each of them read to the end: "Re-read 2 times".
 A reread is completed by the same rule as a material: only when the pages read in it equal the pages
 of the material.
 
-- A reread without a record is cancelled: it is removed and not counted.
-- A partly read reread is not completed by hand. It stays open until its last page is logged;
-  a record of the reading log is not deleted.
+- A reread without a record is cancelled with `Cancel reread`: it is removed and not counted.
+- A reread that read exactly the pages the material has now is completed with `Complete`. It is still open
+  only when the pages of the material were reduced after its last record.
+- A partly read reread is not completed by hand, so it has no button to end it. It stays open until
+  its last page is logged; a record of the reading log is not deleted.
 - A reread that read more pages than the material has now (its pages were reduced since) is not
-  completed either, as a material in that state.
+  completed either, as a material in that state, and has no button.
 
 `POST /materials/{material_id}/rereads/complete` answers `200` with
 `{"is_deleted": bool, "completed_at": date | null}`: `is_deleted` is `true` and `completed_at` is
 `null` for a cancelled reread, and `completed_at` is the completion date of a closed one. A refusal
-is `400` with the reason, and `409` when the material has no open reread.
+is `400` with the reason, and `409` when the material has no open reread or when a record was added
+to the reread while it was being cancelled.
 
 What a record of a reread changes:
 
@@ -392,6 +395,11 @@ What a record of a reread changes:
 | Pages per day, totals, streaks, achievements | Analytics of the material: pages, days, mean, percent stay as the first reading left them |
 | Mean of a day by material type, the forecasts that use it | Lost days of the material being read |
 | The material read now, offered in the reading log form | Notes per 100 pages |
+
+The material read now is the one of the last record, a first reading before a reread on the same day.
+When no material of the first readings is current, the material started last is offered instead of
+the open reread, if it was started on the day of the last record of the reread or later: an abandoned
+reread does not hide a new material that has no records yet.
 
 The repeat queue above does not depend on the rereads.
 

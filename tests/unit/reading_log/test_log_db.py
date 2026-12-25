@@ -249,12 +249,22 @@ def reading_now(mocker):
             "get_last_material_started",
             mocker.AsyncMock(return_value=uid(9)),
         ),
+        get_material=mocker.patch.object(
+            materials_db,
+            "get_material",
+            mocker.AsyncMock(return_value=_started_material(-1)),
+        ),
         get_last_open_reread_record=mocker.patch.object(
             db,
             "get_last_open_reread_record",
             mocker.AsyncMock(return_value=None),
         ),
     )
+
+
+def _started_material(days: int) -> materials_db.Material:
+    """Started late in the day, so that a comparison with the time of day is seen."""
+    return make_material(material_id=uid(9), started_at=midnight(days).replace(hour=18))
 
 
 def _reread_record(*, date: datetime.date) -> db.LogRecord:
@@ -293,9 +303,42 @@ def test_pick_reading_now(first_reading_id, first_reading_date, reread_date, exp
         first_reading_id=first_reading_id,
         first_reading_date=first_reading_date,
         reread_record=reread_record,
+        last_started=None,
     )
 
     assert reading_now == expected
+
+
+@pytest.mark.parametrize(
+    ("started", "first_reading_id", "expected"),
+    [
+        (-2, None, uid(9)),
+        (-3, None, uid(9)),
+        (-4, None, uid(7)),
+        (-2, uid(2), uid(7)),
+    ],
+    ids=["later", "same-day", "earlier", "first-reading-is-current"],
+)
+def test_pick_reading_now_with_a_started_material(started, first_reading_id, expected):
+    reading_now = db._pick_reading_now(
+        first_reading_id=first_reading_id,
+        first_reading_date=day(-5),
+        reread_record=_reread_record(date=day(-3)),
+        last_started=_started_material(started),
+    )
+
+    assert reading_now == expected
+
+
+def test_pick_reading_now_ignores_a_material_without_a_start_date():
+    reading_now = db._pick_reading_now(
+        first_reading_id=None,
+        first_reading_date=None,
+        reread_record=_reread_record(date=day(-3)),
+        last_started=make_material(started_at=None),
+    )
+
+    assert reading_now == uid(7)
 
 
 async def test_nothing_is_read_now_when_the_log_is_empty(mocker, reading_now):
@@ -322,6 +365,8 @@ async def test_material_reread_after_the_last_first_reading_is_read_now(
     reading_now.get_last_open_reread_record.return_value = _reread_record(date=day(0))
 
     assert await db.get_material_reading_now() == uid(7)
+    reading_now.get_last_material_started.assert_not_awaited()
+    reading_now.get_material.assert_not_awaited()
 
 
 async def test_first_reading_wins_the_day_it_shares_with_a_reread(mocker, reading_now):
@@ -337,9 +382,31 @@ async def test_reread_material_is_read_now_when_nothing_else_is_logged(
 ):
     mocker.patch.object(db, "data", _data_of())
     reading_now.get_last_open_reread_record.return_value = _reread_record(date=day(-3))
+    reading_now.get_last_material_started.return_value = None
 
     assert await db.get_material_reading_now() == uid(7)
-    reading_now.get_last_material_started.assert_not_awaited()
+    reading_now.get_last_material_started.assert_awaited_once_with()
+    reading_now.get_material.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("started", "expected"),
+    [(-2, uid(9)), (-3, uid(9)), (-4, uid(7))],
+    ids=["later", "same-day", "earlier"],
+)
+async def test_started_material_competes_with_the_open_reread(
+    mocker,
+    reading_now,
+    started,
+    expected,
+):
+    mocker.patch.object(db, "data", _data_of(uid(1), None))
+    reading_now.get_last_open_reread_record.return_value = _reread_record(date=day(-3))
+    reading_now.get_material.return_value = _started_material(started)
+
+    assert await db.get_material_reading_now() == expected
+    reading_now.get_last_material_started.assert_awaited_once_with()
+    reading_now.get_material.assert_awaited_once_with(material_id=uid(9))
 
 
 async def test_reread_material_is_read_now_when_the_later_material_is_completed(
@@ -349,9 +416,10 @@ async def test_reread_material_is_read_now_when_the_later_material_is_completed(
     """`data()` gives no material once the one logged last is completed."""
     mocker.patch.object(db, "data", _data_of(uid(1), None))
     reading_now.get_last_open_reread_record.return_value = _reread_record(date=day(-9))
+    reading_now.get_last_material_started.return_value = None
 
     assert await db.get_material_reading_now() == uid(7)
-    reading_now.get_last_material_started.assert_not_awaited()
+    reading_now.get_last_material_started.assert_awaited_once_with()
 
 
 async def test_last_started_material_is_assumed_when_no_day_is_yielded(mocker, reading_now):
@@ -359,6 +427,7 @@ async def test_last_started_material_is_assumed_when_no_day_is_yielded(mocker, r
 
     assert await db.get_material_reading_now() == uid(9)
     reading_now.get_last_material_started.assert_awaited_once_with()
+    reading_now.get_material.assert_not_awaited()
 
 
 async def test_nothing_is_read_now_when_nothing_was_started(mocker, reading_now):

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,6 +49,7 @@ const STATISTICS: MaterialStatistics = {
   percent_completed: 100,
   rereads_count: 0,
 };
+const TITLES_PATH = "/api/v1/materials/rereading-titles";
 const REREADS_PATH = `/api/v1/materials/${MATERIAL_ID}/rereads`;
 const TODAY = "2026-03-15T12:00:00";
 
@@ -64,19 +65,27 @@ interface Replies {
   rereadingTitles?: Route;
 }
 
+const COMPLETED_ROUTE = (
+  <Route path="/materials/completed/:materialId" element={withToaster(<CompletedMaterialPage />)} />
+);
+
 const PAGE = (
   <ContextMenuProvider>
     <Routes>
-      <Route
-        path="/materials/completed/:materialId"
-        element={withToaster(<CompletedMaterialPage />)}
-      />
+      {COMPLETED_ROUTE}
       <Route path="/materials/rereading" element={<p>Rereading page</p>} />
     </Routes>
   </ContextMenuProvider>
 );
 
-function renderPage({
+/** The page stays mounted wherever a started reread leads. */
+const PINNED_PAGE = (
+  <ContextMenuProvider>
+    <Routes location={`/materials/completed/${MATERIAL_ID}`}>{COMPLETED_ROUTE}</Routes>
+  </ContextMenuProvider>
+);
+
+function stubPage({
   materialId = MATERIAL_ID,
   material = { body: { material: MATERIAL } },
   analytics = { body: { statistics: STATISTICS } },
@@ -84,14 +93,18 @@ function renderPage({
   reread = { status: 201, body: { reread_id: "22222222-2222-4222-8222-222222222222" } },
   rereadingTitles = { body: { items: {} } },
 }: Replies & { materialId?: string } = {}) {
-  const fetchMock = stubApi({
+  return stubApi({
     [`/api/v1/materials/${materialId}`]: material,
     [`/api/v1/materials/${materialId}/analytics`]: analytics,
     [`POST /api/v1/materials/${materialId}/outline`]: outline,
     [`POST /api/v1/materials/${materialId}/rereads`]: reread,
-    "/api/v1/materials/rereading-titles": rereadingTitles,
+    [TITLES_PATH]: rereadingTitles,
   });
-  renderAt(PAGE, `/materials/completed/${materialId}`);
+}
+
+function renderPage(options: Parameters<typeof stubPage>[0] = {}) {
+  const fetchMock = stubPage(options);
+  renderAt(PAGE, `/materials/completed/${options.materialId ?? MATERIAL_ID}`);
   return fetchMock;
 }
 
@@ -328,19 +341,74 @@ describe("CompletedMaterialPage", () => {
   });
 
   it("does not offer the reread when the rereading titles did not load", async () => {
-    const fetchMock = renderPage({
-      rereadingTitles: { status: 500, body: { detail: "Database error" } },
-    });
+    renderPage({ rereadingTitles: { status: 500, body: { detail: "Database error" } } });
     await screen.findByRole("heading", { name: MATERIAL.title });
-    await waitFor(() =>
-      expect(requestsTo(fetchMock, "/api/v1/materials/rereading-titles")).toHaveLength(1),
-    );
 
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Could not load the rereads: Database error",
+    );
     await openMenu();
 
     expect(screen.getByRole("menuitem", { name: "Edit" })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Re-read" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Open the reread" })).toBeNull();
+  });
+
+  it("keeps offering the reread when the rereading titles fail to refresh", async () => {
+    const replies: Reply[] = [{ body: { items: {} } }];
+    stubPage({
+      rereadingTitles: () => replies.shift() ?? { status: 500, body: { detail: "Database error" } },
+    });
+    const queryClient = renderAt(PAGE, `/materials/completed/${MATERIAL_ID}`);
+    await screen.findByRole("heading", { name: MATERIAL.title });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(materialKeys.rereadingTitles)?.status).toBe("success"),
+    );
+
+    await act(() => queryClient.invalidateQueries({ queryKey: materialKeys.rereadingTitles }));
+
+    expect(queryClient.getQueryState(materialKeys.rereadingTitles)?.status).toBe("error");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await openMenu();
+    expect(screen.getByRole("menuitem", { name: "Re-read" })).toBeTruthy();
+  });
+
+  it("offers to open the reread once it has started", async () => {
+    const titles: Record<string, string> = {};
+    const fetchMock = stubPage({
+      reread: () => {
+        titles[MATERIAL_ID] = MATERIAL.title;
+        return { status: 201, body: { reread_id: "22222222-2222-4222-8222-222222222222" } };
+      },
+      rereadingTitles: () => ({ body: { items: titles } }),
+    });
+    renderAt(PINNED_PAGE, `/materials/completed/${MATERIAL_ID}`);
+    await openRereadDialog();
+    expect(requestsTo(fetchMock, TITLES_PATH)).toHaveLength(1);
+
+    fireEvent.click(dialogButton("Re-read"));
+
+    await waitFor(() => expect(requestsTo(fetchMock, TITLES_PATH)).toHaveLength(2));
+    await waitFor(async () => {
+      await openMenu();
+      expect(screen.getByRole("menuitem", { name: "Open the reread" })).toBeTruthy();
+    });
+    expect(screen.queryByRole("menuitem", { name: "Re-read" })).toBeNull();
+  });
+
+  it("asks for nothing again after a refused reread", async () => {
+    const detail = "Material already has an open reread";
+    const fetchMock = renderPage({ reread: { status: 400, body: { detail } } });
+    await screen.findByText("Total duration");
+    await openRereadDialog();
+    fetchMock.mockClear();
+
+    fireEvent.click(dialogButton("Re-read"));
+    await screen.findByText(detail);
+
+    expect(fetchMock.mock.calls.map(([sent]) => new URL(sent.url).pathname)).toEqual([
+      REREADS_PATH,
+    ]);
   });
 
   it("opens the reread when the dialog is closed before the server answers", async () => {

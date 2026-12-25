@@ -1,6 +1,6 @@
 import { useParams } from "react-router-dom";
 
-import { ApiError } from "../../api/client";
+import { ApiError, errorMessage } from "../../api/client";
 import type { CompletedItem, GetMaterialItem } from "../../api/schema";
 import { useMaterial, useMaterialAnalytics } from "../../materials/queries";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
@@ -52,6 +52,11 @@ function CompletedMaterial({ material }: { material: CompletedItem }) {
 
   return (
     <>
+      {rereadDialog.titlesError ? (
+        <p className="error" role="alert">
+          Could not load the rereads: {errorMessage(rereadDialog.titlesError)}
+        </p>
+      ) : null}
       <CompletedMaterialCard
         material={material}
         isAnalyticsOpen

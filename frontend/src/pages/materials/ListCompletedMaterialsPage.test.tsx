@@ -34,6 +34,7 @@ function json(body: unknown, status = 200): Promise<Response> {
 const NOTHING_FOUND = { items: [], next_token: null, total_count: 0 };
 
 const MATERIAL_ID = "11111111-1111-1111-1111-111111111111";
+const TITLES_PATH = "/api/v1/materials/rereading-titles";
 const ANALYTICS_PATH = `/api/v1/materials/${MATERIAL_ID}/analytics`;
 
 const MATERIAL = {
@@ -89,7 +90,7 @@ function stubFetch(
     if (path === COMPLETED_PATH) {
       return json(completed);
     }
-    if (path === "/api/v1/materials/rereading-titles") {
+    if (path === TITLES_PATH) {
       return json({ items: {} });
     }
     if (path === ANALYTICS_PATH) {
@@ -222,6 +223,20 @@ describe("ListCompletedMaterialsPage reread", () => {
 
     expect(showModal).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Re-read: start date")).toBeTruthy();
+  });
+
+  it("says why no reread is offered when the rereading titles did not load", async () => {
+    stubFetch(TITLES_PATH, FOUND);
+    renderPage();
+    await screen.findByRole("heading", { name: MATERIAL.title });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Could not load the rereads: The lookup is down",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Re-watch" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Open the reread" })).toBeNull();
   });
 });
 

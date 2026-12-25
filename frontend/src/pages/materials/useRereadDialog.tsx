@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import type { CompletedItem } from "../../api/schema";
 import { rereadActionLabel } from "../../materials/format";
-import { NO_TITLES, useRereadingMaterialTitles, useStartReread } from "../../materials/queries";
+import { useRereadingMaterialTitles, useStartReread } from "../../materials/queries";
 import { REREADING_HEADER_PATH } from "../../materials/routes";
 import { dateInputValue } from "../../utils/dateInputValue";
 import { DateDialog } from "./DateDialog";
@@ -11,6 +11,8 @@ import { DateDialog } from "./DateDialog";
 interface RereadDialog {
   /** Whether the material has an open reread; `undefined` until the server has said so. */
   isRereading: (materialId: string) => boolean | undefined;
+  /** Why it is not known which materials have an open reread; `null` while the titles are cached. */
+  titlesError: Error | null;
   /** Asks for the start date of the reread; `opener` gets the focus back when the dialog closes. */
   open: (material: CompletedItem, opener: HTMLElement | null) => void;
   /** The dialog itself: render it once on the page. */
@@ -26,11 +28,11 @@ export function useRereadDialog(): RereadDialog {
   const [date, setDate] = useState("");
   const rereadMut = useStartReread();
   const titlesQ = useRereadingMaterialTitles();
-  const rereadingTitles = titlesQ.data?.items ?? NO_TITLES;
+  const rereadingTitles = titlesQ.data?.items;
   const label = target ? rereadActionLabel(target.material_type) : "";
 
   const isRereading = (materialId: string): boolean | undefined => {
-    if (!titlesQ.isSuccess) {
+    if (rereadingTitles === undefined) {
       return undefined;
     }
     return materialId in rereadingTitles;
@@ -75,5 +77,7 @@ export function useRereadDialog(): RereadDialog {
     />
   );
 
-  return { isRereading, open, dialog };
+  const titlesError = rereadingTitles === undefined ? titlesQ.error : null;
+
+  return { isRereading, titlesError, open, dialog };
 }

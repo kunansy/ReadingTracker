@@ -84,7 +84,7 @@ const STATISTICS = {
   rereads_count: 0,
 };
 
-type Reply = () => Promise<Response>;
+type Reply = (request: Request) => Promise<Response>;
 
 const never: Reply = () => new Promise(() => undefined);
 const failing: Reply = () =>
@@ -129,7 +129,7 @@ function stubFetch({
   };
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname;
-    return replies[path]?.() ?? Promise.reject(new Error(`unexpected request: ${path}`));
+    return replies[path]?.(request) ?? Promise.reject(new Error(`unexpected request: ${path}`));
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -217,6 +217,25 @@ describe("ListReadingMaterialsPage", () => {
     const link = await screen.findByRole("link", { name: "Pick the next one from the queue" });
 
     expect(link.getAttribute("href")).toBe("/materials/queue");
+  });
+
+  it("keeps the way back from a page that became empty", async () => {
+    stubFetch({
+      list: (request) =>
+        Promise.resolve(
+          new URL(request.url).searchParams.get("next_token") === "page-2"
+            ? json({ items: [], next_token: null, total_count: 2 })
+            : json({ items: READING_ITEMS, next_token: "page-2", total_count: 2 }),
+        ),
+    });
+    renderPage();
+    await screen.findByText(/War and Peace/);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Next »" })[0]!);
+
+    expect(await screen.findByText("No reading materials found")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "« Prev" }));
+    expect(await screen.findByText(/War and Peace/)).toBeTruthy();
   });
 });
 

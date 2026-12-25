@@ -280,19 +280,33 @@ def _pick_reading_now(
     first_reading_id: UUID | None,
     first_reading_date: dt.date | None,
     reread_record: LogRecord | None,
+    last_started: materials_db.Material | None,
 ) -> UUID | None:
     """Choose between the last material of the first readings and the open reread.
 
     `first_reading_date` is the day of the last record of the first readings;
-    the reread wins when its last record is later.
+    the reread wins when its last record is later. Without a material of the first
+    readings the reread gives way to `last_started`, the material started
+    on the day of its last record or later.
     """
     if reread_record is None:
         return first_reading_id
     if first_reading_id is None:
+        if last_started is None or last_started.started_at is None:
+            return reread_record.material_id
+        if last_started.started_at.date() >= reread_record.date:
+            return last_started.material_id
         return reread_record.material_id
     if first_reading_date is None or reread_record.date > first_reading_date:
         return reread_record.material_id
     return first_reading_id
+
+
+async def _get_last_started_material() -> materials_db.Material | None:
+    material_id = await materials_db.get_last_material_started()
+    if material_id is None:
+        return None
+    return await materials_db.get_material(material_id=material_id)
 
 
 async def get_material_reading_now() -> UUID | None:
@@ -310,10 +324,15 @@ async def get_material_reading_now() -> UUID | None:
             first_reading_date = date
 
     reread_record = await get_last_open_reread_record()
+    last_started = None
+    if first_reading_id is None and reread_record is not None:
+        last_started = await _get_last_started_material()
+
     reading_now = _pick_reading_now(
         first_reading_id=first_reading_id,
         first_reading_date=first_reading_date,
         reread_record=reread_record,
+        last_started=last_started,
     )
     if reading_now is not None:
         logger.debug("Now %s is reading", reading_now)
@@ -380,8 +399,9 @@ async def insert_reread_record(
         date=date,
         reread_id=reread_id,
     )
-    # Runs for every record: it locks the open reread against a concurrent
-    # completion or removal, and writes NULL back when the reread stays open.
+    # Runs for every record: it refuses one of a reread already completed or removed,
+    # and writes NULL back when the reread stays open. The sum of the pages is not
+    # checked again: two parallel records may exceed the size of the material.
     guard_stmt = materials_db.complete_reread_stmt(
         reread_id=reread_id,
         completed_at=reread_completed_at,

@@ -195,6 +195,31 @@ async def test_completed_reread_is_not_deleted(clock):
     assert await factories.count_rows(models.Rereads) == 1
 
 
+async def test_reread_with_a_record_is_not_deleted(clock):
+    material_id = await _completed(clock)
+    reread_id = await materials_db.start_reread(material_id=material_id, started_at=day(-5))
+    log_id = await _reread_record(reread_id, material_id, count=40, date=day(-4))
+
+    with pytest.raises(database.ConflictException, match="is not open or has records"):
+        await materials_db.delete_open_reread(reread_id=reread_id)
+
+    assert (await factories.fetch_row(models.Rereads, reread_id))["completed_at"] is None
+    assert (await factories.fetch_row(models.ReadingLog, log_id))["reread_id"] == reread_id
+
+
+async def test_records_of_other_rereads_do_not_keep_an_empty_one(clock):
+    material_id = await _completed(clock)
+    other_id = await _completed(clock)
+    reread_id = await materials_db.start_reread(material_id=material_id, started_at=day(-5))
+    other = await materials_db.start_reread(material_id=other_id, started_at=day(-5))
+    await _reread_record(other, other_id, count=40, date=day(-4))
+
+    await materials_db.delete_open_reread(reread_id=reread_id)
+
+    assert await materials_db.get_open_reread(material_id=material_id) is None
+    assert (await materials_db.get_open_reread(material_id=other_id)).reread_id == other
+
+
 # records
 
 
@@ -477,6 +502,30 @@ async def test_first_reading_logged_after_the_reread_is_read_now(clock):
     assert await logs_db.get_material_reading_now() == history.article
 
 
+@pytest.mark.parametrize(
+    ("reread_on", "is_started_read"),
+    [(-8, True), (-2, True), (-1, False)],
+    ids=["abandoned-before-the-start", "on-the-day-of-the-start", "after-the-start"],
+)
+async def test_started_material_is_read_now_unless_reread_later(
+    clock, reread_on, is_started_read
+):
+    reread_material = await _completed(clock)
+    reread_id = await materials_db.start_reread(
+        material_id=reread_material, started_at=day(-10)
+    )
+    finished = await h.reading(clock, started=day(-9), pages=10)
+    await logs_db.insert_log_record(material_id=finished, count=10, date=day(-3))
+    await materials_db.complete_material(material_id=finished, completed_at=day(-3))
+    started = await h.reading(clock, started=day(-2))
+    await _reread_record(reread_id, reread_material, count=1, date=day(reread_on))
+
+    expected = reread_material
+    if is_started_read:
+        expected = started
+    assert await logs_db.get_material_reading_now() == expected
+
+
 # listing
 
 
@@ -753,6 +802,27 @@ async def test_empty_reread_is_not_deleted_with_a_date_in_the_future(clock):
         "Completion date must not be in the future",
     )
     assert (await materials_db.get_open_reread(material_id=material_id)).reread_id == reread_id
+
+
+async def test_reread_is_not_deleted_when_a_record_appears_after_the_check(clock, monkeypatch):
+    material_id = await _completed(clock)
+    reread_id = await _start(material_id, day(-5))
+    list_reread_records = logs_db.list_reread_records
+    log_ids = []
+
+    async def _list_then_log(*, reread_id: UUID) -> list[logs_db.LogRecord]:
+        records = await list_reread_records(reread_id=reread_id)
+        log_ids.append(await _reread_record(reread_id, material_id, count=40, date=day(-4)))
+        return records
+
+    monkeypatch.setattr(logs_db, "list_reread_records", _list_then_log)
+
+    with pytest.raises(database.ConflictException, match="is not open or has records"):
+        await _finish(material_id)
+
+    [log_id] = log_ids
+    assert (await materials_db.get_open_reread(material_id=material_id)).reread_id == reread_id
+    assert (await factories.fetch_row(models.ReadingLog, log_id))["reread_id"] == reread_id
 
 
 @pytest.mark.parametrize("reread_number", [1, 2], ids=["first", "second"])

@@ -967,18 +967,24 @@ async def complete_reread(*, reread_id: UUID, completed_at: dt.date) -> None:
 
 
 async def delete_open_reread(*, reread_id: UUID) -> None:
+    """Delete the reread if it is open and has no records."""
     logger.debug("Deleting open reread_id=%s", reread_id)
 
+    has_records = sa.exists().where(models.ReadingLog.c.reread_id == reread_id)
     stmt = (
         models.Rereads.delete()
         .where(models.Rereads.c.reread_id == reread_id)
         .where(models.REREAD_IS_OPEN)
+        .where(~has_records)
     )
 
     async with database.session() as ses:
         result = await ses.execute(stmt)
 
-    database.check_state_changed(result, msg=f"Reread id={reread_id!r} is not open")
+    database.check_state_changed(
+        result,
+        msg=f"Reread id={reread_id!r} is not open or has records",
+    )
 
     logger.debug("Reread deleted")
 
@@ -1024,7 +1030,12 @@ async def get_rereading_page(
     page = await pagination.fetch_page(
         stmt,
         key=pagination.cursor(models.Rereads.c.sort_key),
-        request=pagination.page_request(params, default_order=pagination.Order.DESC),
+        # without it a token of the reading materials, bound to the same params, passes
+        request=pagination.page_request(
+            params,
+            default_order=pagination.Order.DESC,
+            listing="rereading",
+        ),
         to_item=lambda row: row,
     )
 
