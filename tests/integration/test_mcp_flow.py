@@ -246,7 +246,9 @@ async def test_a_reread_logged_to_the_end_is_finished_and_counted(user):
         )
         reread_id = started["reread_id"]
         assert started["material_id"] == material_id
-        assert "HTTP 409" in await tools.error("start_reread", material_id=material_id)
+        assert "HTTP 400: Material already has an open reread" in await tools.error(
+            "start_reread", material_id=material_id
+        )
         assert (await tools("list_material_titles", scope="rereading"))["items"] == {
             material_id: "The Book",
         }
@@ -286,6 +288,62 @@ async def test_a_reread_logged_to_the_end_is_finished_and_counted(user):
         )
         statistics = (await tools("get_tracker_statistics"))["tracker_statistics"]
         assert statistics["total_pages_read"] == 40
+
+
+async def test_a_reread_takes_no_record_on_a_day_the_material_is_logged(user):
+    today = database.utc_today()
+    yesterday = today - dt.timedelta(days=1)
+
+    async with Client(build_server(_api(), is_read_only=False)) as client:
+        tools = Tools(client)
+        material_id = await _completed_material(tools, pages=10, day=yesterday)
+        await tools("start_reread", material_id=material_id, started_at=yesterday.isoformat())
+
+        refusal = await tools.error(
+            "log_reading", material_id=material_id, count=10, date=yesterday.isoformat()
+        )
+        assert f"HTTP 400: Material already has a record on {yesterday}" in refusal
+        assert (await tools("list_rereading"))["items"][0]["pages_read"] == 0
+
+        # the reread ends today, and the next one may start the same day
+        await tools("log_reading", material_id=material_id, count=10, date=today.isoformat())
+        await tools("start_reread", material_id=material_id, started_at=today.isoformat())
+        refusal = await tools.error(
+            "log_reading", material_id=material_id, count=1, date=today.isoformat()
+        )
+        assert f"HTTP 400: Material already has a record on {today}" in refusal
+
+
+async def test_a_material_shortened_below_the_pages_reread_is_finished_by_hand(user):
+    today = database.utc_today()
+    yesterday = today - dt.timedelta(days=1)
+
+    async with Client(build_server(_api(), is_read_only=False)) as client:
+        tools = Tools(client)
+        material_id = await _completed_material(
+            tools, pages=100, day=today - dt.timedelta(days=2)
+        )
+        await tools("start_reread", material_id=material_id, started_at=yesterday.isoformat())
+        await tools(
+            "log_reading", material_id=material_id, count=50, date=yesterday.isoformat()
+        )
+
+        await tools("update_material", material_id=material_id, pages=40)
+
+        rereading = (await tools("list_rereading"))["items"]
+        assert [(item["pages"], item["pages_read"]) for item in rereading] == [(40, 50)]
+        assert rereading[0]["percent_read"] == 125.0
+        material = await tools("get_material", material_id=material_id)
+        assert material["progress"]["pages_read"] == 50
+        assert "HTTP 400: There are more pages than the reread remains" in await tools.error(
+            "log_reading", material_id=material_id, count=1, date=today.isoformat()
+        )
+
+        await tools("finish_reread", material_id=material_id)
+
+        assert (await tools("list_rereading"))["items"] == []
+        analytics = await tools("get_material_analytics", material_id=material_id)
+        assert analytics["statistics"]["rereads_count"] == 1
 
 
 async def test_finishing_a_reread_without_records_removes_it(user):

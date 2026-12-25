@@ -1,3 +1,4 @@
+import asyncio
 import datetime as dt
 from typing import Annotated
 from uuid import UUID
@@ -48,13 +49,17 @@ async def _create_reread_record(
     reread: materials_db.Reread,
     today: dt.date,
 ) -> UUID:
-    material = await materials_db.get_material(material_id=log.material_id)
-    records = await db.list_reread_records(reread_id=reread.reread_id)
+    material, records, has_record_on_date = await asyncio.gather(
+        materials_db.get_material(material_id=log.material_id),
+        db.list_reread_records(reread_id=reread.reread_id),
+        db.has_record(material_id=log.material_id, date=log.date),
+    )
     pages = material.pages
     pages_read = sum(record.count for record in records)
     try:
         rereads.check_record(
             reread_started_at=reread.started_at,
+            has_record_on_date=has_record_on_date,
             pages=pages,
             pages_read=pages_read,
             date=log.date,

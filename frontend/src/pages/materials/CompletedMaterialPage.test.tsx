@@ -61,6 +61,7 @@ interface Replies {
   analytics?: Route;
   outline?: Route;
   reread?: Route;
+  rereadingTitles?: Route;
 }
 
 const PAGE = (
@@ -81,12 +82,14 @@ function renderPage({
   analytics = { body: { statistics: STATISTICS } },
   outline = { status: 204 },
   reread = { status: 201, body: { reread_id: "22222222-2222-4222-8222-222222222222" } },
+  rereadingTitles = { body: { items: {} } },
 }: Replies & { materialId?: string } = {}) {
   const fetchMock = stubApi({
     [`/api/v1/materials/${materialId}`]: material,
     [`/api/v1/materials/${materialId}/analytics`]: analytics,
     [`POST /api/v1/materials/${materialId}/outline`]: outline,
     [`POST /api/v1/materials/${materialId}/rereads`]: reread,
+    "/api/v1/materials/rereading-titles": rereadingTitles,
   });
   renderAt(PAGE, `/materials/completed/${materialId}`);
   return fetchMock;
@@ -268,8 +271,9 @@ describe("CompletedMaterialPage", () => {
   });
 
   it.each([
-    { status: 409, detail: "The material is already being reread" },
-    { status: 400, detail: "The reread starts before the material was completed" },
+    { status: 400, detail: "Material already has an open reread" },
+    { status: 400, detail: "Start date must not be before the material completion" },
+    { status: 409, detail: "AlreadyExistsError: The record already exists" },
   ])("says why the reread was refused with $status", async ({ status, detail }) => {
     renderPage({ reread: { status, body: { detail } } });
     await openRereadDialog();
@@ -278,6 +282,29 @@ describe("CompletedMaterialPage", () => {
 
     expect((await screen.findByText(detail)).closest("dialog")).not.toBeNull();
     expect(screen.queryByText("Rereading page")).toBeNull();
+  });
+
+  it("opens the reread of a material being reread instead of starting one", async () => {
+    renderPage({ rereadingTitles: { body: { items: { [MATERIAL_ID]: MATERIAL.title } } } });
+    await screen.findByRole("heading", { name: MATERIAL.title });
+    await waitFor(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+      expect(screen.getByRole("menuitem", { name: "Open the reread" })).toBeTruthy();
+    });
+    expect(screen.queryByRole("menuitem", { name: "Re-read" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open the reread" }));
+
+    expect(await screen.findByText("Rereading page")).toBeTruthy();
+    expect(showModal).not.toHaveBeenCalled();
+  });
+
+  it("still offers the reread when the rereading titles did not load", async () => {
+    renderPage({ rereadingTitles: { status: 500, body: { detail: "Database error" } } });
+
+    await openRereadDialog();
+
+    expect(showModal).toHaveBeenCalledTimes(1);
   });
 
   it("does not take a second reread while the first one is being saved", async () => {

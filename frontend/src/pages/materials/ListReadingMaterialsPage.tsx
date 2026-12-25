@@ -1,10 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
-import type { MenuItem } from "../../contexts/ContextMenuContext";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { dateInputValue } from "../../utils/dateInputValue";
@@ -23,7 +22,7 @@ import { MaterialCardHeader } from "./card/MaterialCardHeader";
 import { MaterialFacts } from "./card/MaterialFacts";
 import { linkFacts } from "./card/MaterialLink";
 import { MaterialTags } from "./card/MaterialTags";
-import { useEditMenuItem } from "./card/useEditMenuItem";
+import { useReadingMenuItems } from "./card/useReadingMenuItems";
 
 interface CompleteRequest {
   materialId: string;
@@ -39,8 +38,7 @@ export function ListReadingMaterialsPage() {
   const [dateStr, setDateStr] = useState("");
   const [withOutline, setWithOutline] = useState(false);
   const navigate = useNavigate();
-  const location = useLocation();
-  const editMenuItem = useEditMenuItem();
+  const materialMenuItems = useReadingMenuItems();
   const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
   const nextToken = pagination.cursor;
 
@@ -80,39 +78,6 @@ export function ListReadingMaterialsPage() {
     },
   });
 
-  const materialMenuItems = useCallback(
-    (materialId: string): MenuItem[] => [
-      editMenuItem(materialId),
-      {
-        label: "Open notes",
-        action: () => {
-          navigate(`/notes?material_id=${materialId}`);
-        },
-      },
-      {
-        label: "Open reading log",
-        action: () => {
-          navigate(`/reading_logs?material_id=${materialId}#header`);
-        },
-      },
-      {
-        label: "Add note",
-        action: () => {
-          navigate(`/notes/add?material_id=${materialId}`);
-        },
-      },
-      {
-        label: "Add reading log",
-        action: () => {
-          navigate(`/reading_logs/add?material_id=${materialId}#header`, {
-            state: { from: location.pathname + location.search },
-          });
-        },
-      },
-    ],
-    [editMenuItem, navigate, location.pathname, location.search],
-  );
-
   const setToday = () => {
     setDateStr(dateInputValue());
   };
@@ -134,10 +99,13 @@ export function ListReadingMaterialsPage() {
   const items = q.data?.items;
   if (!items?.length) {
     return (
-      <NotFoundMaterials
-        kind="reading materials"
-        action={{ text: "Pick the next one from the queue", to: "/materials/queue" }}
-      />
+      <>
+        {pagination.hasPrev ? <PageNav pagination={pagination} nextToken={null} /> : null}
+        <NotFoundMaterials
+          kind="reading materials"
+          action={{ text: "Pick the next one from the queue", to: "/materials/queue" }}
+        />
+      </>
     );
   }
 

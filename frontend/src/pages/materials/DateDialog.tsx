@@ -37,9 +37,12 @@ export function DateDialog({
       ref={ref}
       id={`${idPrefix}-dialog`}
       className="complete-material-dialog"
+      aria-labelledby={`${idPrefix}-title`}
       onClose={onClose}
     >
-      <p className="complete-material-dialog__title">{title}</p>
+      <p id={`${idPrefix}-title`} className="complete-material-dialog__title">
+        {title}
+      </p>
       <p>
         <label className="complete-material-dialog__label">
           Date{" "}

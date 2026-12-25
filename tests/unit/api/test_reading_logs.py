@@ -248,6 +248,11 @@ def reread_db(mocker, log_db):
             "list_reread_records",
             mocker.AsyncMock(return_value=records),
         ),
+        "has_record": mocker.patch.object(
+            reading_log_db,
+            "has_record",
+            mocker.AsyncMock(return_value=False),
+        ),
     }
 
 
@@ -329,7 +334,23 @@ async def test_invalid_record_of_a_reread_is_rejected(client, reread_db, patch, 
     reread_db["insert_reread"].assert_not_awaited()
 
 
-async def test_record_of_a_reread_on_a_logged_day_is_409(client, reread_db):
+async def test_record_of_a_reread_on_a_day_the_material_is_logged_is_rejected(
+    client, reread_db
+):
+    reread_db["has_record"].return_value = True
+
+    response = await client.post(URL, json=_body())
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Material already has a record on 2026-03-10"}
+    reread_db["has_record"].assert_awaited_once_with(
+        material_id=factories.MATERIAL_ID,
+        date=datetime.date(2026, 3, 10),
+    )
+    reread_db["insert_reread"].assert_not_awaited()
+
+
+async def test_record_of_a_reread_logged_concurrently_on_the_day_is_409(client, reread_db):
     reread_db["insert_reread"].side_effect = database.AlreadyExistsException("Record exists")
 
     response = await client.post(URL, json=_body())

@@ -75,7 +75,7 @@ async def test_insert_log_record_rejects_a_second_log_of_the_material_on_the_sam
     with pytest.raises(database.AlreadyExistsException):
         await db.insert_log_record(material_id=material_id, count=2, date=helpers.day(-1))
 
-    assert await db.list_log_records() == [
+    assert await db.list_first_reading_records() == [
         db.LogRecord(log_id=log_id, date=helpers.day(-1), count=1, material_id=material_id),
     ]
 
@@ -139,7 +139,7 @@ async def test_reading_log_date_column_default_stores_a_date(clock):
     assert before <= row["date"] <= models._utc_now().date()
 
 
-# list_log_records, get_log_record
+# list_first_reading_records, get_log_record
 
 
 @pytest.fixture
@@ -164,18 +164,18 @@ async def logs(clock: h.Clock) -> dict[str, UUID]:
     }
 
 
-async def test_list_log_records_is_empty_without_logs():
-    assert await db.list_log_records() == []
-    assert await db.list_log_records(material_id=h.MISSING_ID) == []
+async def test_list_first_reading_records_is_empty_without_logs():
+    assert await db.list_first_reading_records() == []
+    assert await db.list_first_reading_records(material_id=h.MISSING_ID) == []
 
 
-async def test_list_log_records_returns_records_from_the_latest_date(clock):
+async def test_list_first_reading_records_returns_records_from_the_latest_date(clock):
     material_id = await h.reading(clock, started=helpers.day(-9))
     old = await db.insert_log_record(material_id=material_id, count=5, date=helpers.day(-5))
     new = await db.insert_log_record(material_id=material_id, count=1, date=helpers.day(-1))
     middle = await db.insert_log_record(material_id=material_id, count=3, date=helpers.day(-3))
 
-    assert await db.list_log_records() == [
+    assert await db.list_first_reading_records() == [
         db.LogRecord(log_id=new, date=helpers.day(-1), count=1, material_id=material_id),
         db.LogRecord(log_id=middle, date=helpers.day(-3), count=3, material_id=material_id),
         db.LogRecord(log_id=old, date=helpers.day(-5), count=5, material_id=material_id),
@@ -183,51 +183,18 @@ async def test_list_log_records_returns_records_from_the_latest_date(clock):
 
 
 @pytest.mark.parametrize(
-    ("filters", "expected"),
+    ("material", "expected"),
     [
-        ({}, ["first day1", "first day3", "second day3", "first day5"]),
-        ({"material_id": "first"}, ["first day1", "first day3", "first day5"]),
-        ({"material_id": "second"}, ["second day3"]),
-        ({"from_date": helpers.day(-3)}, ["first day1", "first day3", "second day3"]),
-        ({"from_date": helpers.day(-2)}, ["first day1"]),
-        ({"from_date": helpers.day(0)}, []),
-        ({"to_date": helpers.day(-3)}, ["first day3", "second day3", "first day5"]),
-        ({"to_date": helpers.day(-4)}, ["first day5"]),
-        ({"to_date": helpers.day(-6)}, []),
-        ({"from_date": helpers.day(-3), "to_date": helpers.day(-3)}, ["first day3", "second day3"]),
-        (
-            {"from_date": helpers.day(-5), "to_date": helpers.day(-1)},
-            ["first day1", "first day3", "second day3", "first day5"],
-        ),
-        ({"from_date": helpers.day(-1), "to_date": helpers.day(-5)}, []),
-        (
-            {"material_id": "first", "from_date": helpers.day(-4), "to_date": helpers.day(-2)},
-            ["first day3"],
-        ),
-        ({"material_id": "second", "from_date": helpers.day(-2)}, []),
+        (None, ["first day1", "first day3", "second day3", "first day5"]),
+        ("first", ["first day1", "first day3", "first day5"]),
+        ("second", ["second day3"]),
     ],
-    ids=[
-        "no filters",
-        "first material",
-        "second material",
-        "from a date with logs, inclusive",
-        "from the day after",
-        "from today",
-        "to a date with logs, inclusive",
-        "to the day before",
-        "to a date before every log",
-        "one-day range",
-        "whole range",
-        "reversed range",
-        "material and range",
-        "material without logs in the range",
-    ],
+    ids=["every material", "first material", "second material"],
 )
-async def test_list_log_records_filters(logs, filters, expected):
-    if "material_id" in filters:
-        filters = filters | {"material_id": logs[filters["material_id"]]}
+async def test_list_first_reading_records_filters_by_material(logs, material, expected):
+    material_id = logs.get(material)
 
-    records = await db.list_log_records(**filters)
+    records = await db.list_first_reading_records(material_id=material_id)
 
     assert sorted(record.log_id for record in records) == sorted(
         logs[n] for n in expected
@@ -237,7 +204,7 @@ async def test_list_log_records_filters(logs, filters, expected):
 
 
 async def test_list_log_records_page_returns_the_same_records(logs):
-    records = await db.list_log_records(material_id=logs["first"])
+    records = await db.list_first_reading_records(material_id=logs["first"])
 
     page = await db.list_log_records_page(
         material_id=logs["first"], from_date=None, to_date=None, params=PageParams()

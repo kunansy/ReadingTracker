@@ -1,3 +1,4 @@
+import asyncio
 import datetime as dt
 from typing import Annotated
 from uuid import UUID
@@ -358,17 +359,21 @@ async def start_reread(
     body: Annotated[schemas.StartRereadRequest, Body()],
     today: Annotated[dt.date, Depends(database.utc_today)],
 ):
-    material = await db.get_material(material_id=material_id)
-    material_rereads = await db.list_rereads(material_id=material_id)
+    material, material_rereads = await asyncio.gather(
+        db.get_material(material_id=material_id),
+        db.list_rereads(material_id=material_id),
+    )
 
     started_at = body.started_at or today
     material_completed_at = None
     if material.completed_at is not None:
         material_completed_at = material.completed_at.date()
+    has_open_reread = db.find_open_reread(material_rereads) is not None
     last_reread_completed_at = db.get_last_reread_completion(material_rereads)
     try:
         rereads.check_start(
             material_completed_at=material_completed_at,
+            has_open_reread=has_open_reread,
             last_reread_completed_at=last_reread_completed_at,
             started_at=started_at,
             today=today,
@@ -419,8 +424,10 @@ async def complete_reread(
     description="Pages read in the first reading, or in the reread while one is open",
 )
 async def get_material_completion_info(material_id: UUID):
-    material = await db.get_material(material_id=material_id)
-    reread = await db.get_open_reread(material_id=material_id)
+    material, reread = await asyncio.gather(
+        db.get_material(material_id=material_id),
+        db.get_open_reread(material_id=material_id),
+    )
     if reread is None:
         reading_logs = await logs_db.list_first_reading_records(material_id=material_id)
     else:

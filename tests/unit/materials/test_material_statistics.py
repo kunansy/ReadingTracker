@@ -33,6 +33,7 @@ def _statistics(**overrides) -> db.MaterialStatistics:
         "total": 40,
         "mean": 20,
         "notes_count": 0,
+        "rereads_count": 0,
     }
     return db.MaterialStatistics(**(fields | overrides))
 
@@ -75,6 +76,7 @@ def test_statistics_of_not_started_material_is_rejected():
             type_mean=Decimal(1),
             log_stat=None,
         today=TODAY,
+        rereads_count=0,
         )
 
 
@@ -87,9 +89,11 @@ def test_statistics_of_reading_material_without_log_uses_overall_mean(frozen_now
         type_mean=Decimal("33.4"),
         log_stat=None,
         today=TODAY,
+        rereads_count=0,
     )
 
     assert result == db.MaterialStatistics(
+        rereads_count=0,
         material=material,
         started_at=TODAY,
         completed_at=None,
@@ -116,6 +120,7 @@ def test_statistics_of_reading_material_with_log(frozen_now):
         type_mean=Decimal(999),
         log_stat=_log_stat(),
         today=TODAY,
+        rereads_count=0,
     )
 
     assert result.mean == 20
@@ -139,6 +144,7 @@ def test_statistics_of_fully_read_but_not_completed_material(frozen_now):
         type_mean=Decimal(1),
         log_stat=_log_stat(),
         today=TODAY,
+        rereads_count=0,
     )
 
     assert result.remaining_pages == 0
@@ -160,6 +166,7 @@ def test_statistics_of_completed_material_has_no_forecast(mocker):
         type_mean=Decimal(1),
         log_stat=_log_stat(),
         today=TODAY,
+        rereads_count=0,
     )
 
     assert result.completed_at == day(-1)
@@ -180,6 +187,7 @@ def test_statistics_of_completed_material_without_log():
         type_mean=Decimal("0.2"),
         log_stat=None,
         today=TODAY,
+        rereads_count=0,
     )
 
     assert result.mean == 0
@@ -196,6 +204,7 @@ def test_more_pages_read_than_material_has_leaves_nothing_to_read(frozen_now):
         type_mean=Decimal(1),
         log_stat=_log_stat(),
         today=TODAY,
+        rereads_count=0,
     )
 
     assert result.remaining_pages == 0
@@ -222,6 +231,7 @@ def test_zero_mean_of_reading_material_has_no_forecast(frozen_now, type_mean, lo
         type_mean=type_mean,
         log_stat=log_stat,
         today=TODAY,
+        rereads_count=0,
     )
 
     assert result.mean == 0
@@ -238,6 +248,7 @@ def test_log_of_empty_records_goes_by_the_overall_mean(frozen_now):
         type_mean=Decimal(50),
         log_stat=_log_stat(total=0, duration=0, lost_time=3),
         today=TODAY,
+        rereads_count=0,
     )
 
     assert (result.mean, result.remaining_days, result.lost_time) == (50, 2, 3)
@@ -255,6 +266,7 @@ def test_start_with_time_of_day_is_rejected_by_statistics_model_current_behaviou
             type_mean=Decimal(1),
             log_stat=None,
         today=TODAY,
+        rereads_count=0,
         )
 
 

@@ -10,7 +10,7 @@ import {
   MatchedTitle,
   type MaterialSearchMatch,
 } from "../../materials/SearchMatch";
-import { materialKeys, useStartReread } from "../../materials/queries";
+import { materialKeys, useRereadingMaterialTitles, useStartReread } from "../../materials/queries";
 import type { CompletedItem } from "../../api/schema";
 import { useCelebration } from "../../motivation/useCelebration";
 import { dateInputValue } from "../../utils/dateInputValue";
@@ -66,18 +66,25 @@ export function CompletedMaterialCard({
   const rereadMut = useStartReread();
   const resetReread = rereadMut.reset;
   const rereadLabel = rereadActionLabel(material.material_type);
+  const rereadingTitles = useRereadingMaterialTitles();
+  const isRereading = material.material_id in (rereadingTitles.data?.items ?? {});
 
   const materialMenuItems = useCallback(
     (materialId: string): MenuItem[] => [
       editMenuItem(materialId),
-      {
-        label: rereadLabel,
-        action: () => {
-          setRereadDate(dateInputValue());
-          resetReread();
-          rereadDialogRef.current?.showModal();
-        },
-      },
+      isRereading
+        ? {
+            label: "Open the reread",
+            action: async () => navigate("/materials/rereading#header"),
+          }
+        : {
+            label: rereadLabel,
+            action: () => {
+              setRereadDate(dateInputValue());
+              resetReread();
+              rereadDialogRef.current?.showModal();
+            },
+          },
       {
         label: "Open notes",
         action: async () => navigate(`/notes?material_id=${materialId}`),
@@ -87,7 +94,7 @@ export function CompletedMaterialCard({
         action: async () => navigate(`/notes/add?material_id=${materialId}`),
       },
     ],
-    [editMenuItem, navigate, rereadLabel, resetReread],
+    [editMenuItem, isRereading, navigate, rereadLabel, resetReread],
   );
 
   let badge: string | undefined;

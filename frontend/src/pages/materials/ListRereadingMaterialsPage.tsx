@@ -1,17 +1,16 @@
-import { useCallback, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useRef, useState } from "react";
 
 import type { ReadingProgressItem, RereadingItem } from "../../api/schema";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { PageLoadError } from "../../components/PageLoadError";
 import { PageNav } from "../../components/PageNav";
 import { ScrollArrows } from "../../components/ScrollArrows";
-import type { MenuItem } from "../../contexts/ContextMenuContext";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { PAGE_SIZE } from "../../api/client";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { useCompleteReread, useRereadingMaterials } from "../../materials/queries";
 import { dateInputValue } from "../../utils/dateInputValue";
+import { focusMain } from "../../utils/focusMain";
 import { formatDate } from "../../utils/formatDate";
 import { DateDialog } from "./DateDialog";
 import { ReadingProgress } from "./ReadingProgress";
@@ -19,6 +18,7 @@ import { MaterialCard, materialTitleId } from "./card/MaterialCard";
 import { MaterialCardFooter } from "./card/MaterialCardFooter";
 import { MaterialCardHeader } from "./card/MaterialCardHeader";
 import { MaterialFacts } from "./card/MaterialFacts";
+import { useReadingMenuItems } from "./card/useReadingMenuItems";
 
 /** The reread in the shape of a reading progress; how many days are left is not known for it. */
 function rereadProgress(material: RereadingItem): ReadingProgressItem {
@@ -32,43 +32,16 @@ function rereadProgress(material: RereadingItem): ReadingProgressItem {
 
 export function ListRereadingMaterialsPage() {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [completeId, setCompleteId] = useState<string | null>(null);
+  const [completing, setCompleting] = useState<RereadingItem | null>(null);
   const [dateStr, setDateStr] = useState("");
-  const navigate = useNavigate();
-  const location = useLocation();
+  const materialMenuItems = useReadingMenuItems();
   const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
 
   const q = useRereadingMaterials(pagination.cursor, pagination.order);
   const completeMut = useCompleteReread();
 
-  const materialMenuItems = useCallback(
-    (materialId: string): MenuItem[] => [
-      {
-        label: "Open notes",
-        action: () => {
-          navigate(`/notes?material_id=${materialId}`);
-        },
-      },
-      {
-        label: "Open reading log",
-        action: () => {
-          navigate(`/reading_logs?material_id=${materialId}#header`);
-        },
-      },
-      {
-        label: "Add reading log",
-        action: () => {
-          navigate(`/reading_logs/add?material_id=${materialId}#header`, {
-            state: { from: location.pathname + location.search },
-          });
-        },
-      },
-    ],
-    [navigate, location.pathname, location.search],
-  );
-
-  const openComplete = (materialId: string) => {
-    setCompleteId(materialId);
+  const openComplete = (material: RereadingItem) => {
+    setCompleting(material);
     setDateStr(dateInputValue());
     completeMut.reset();
     dialogRef.current?.showModal();
@@ -83,10 +56,13 @@ export function ListRereadingMaterialsPage() {
   const items = q.data?.items;
   if (!items?.length) {
     return (
-      <NotFoundMaterials
-        kind="rereading materials"
-        action={{ text: "Pick a completed one to go through again", to: "/materials/completed" }}
-      />
+      <>
+        {pagination.hasPrev ? <PageNav pagination={pagination} nextToken={null} /> : null}
+        <NotFoundMaterials
+          kind="rereading materials"
+          action={{ text: "Pick a completed one to go through again", to: "/materials/completed" }}
+        />
+      </>
     );
   }
 
@@ -126,10 +102,7 @@ export function ListRereadingMaterialsPage() {
               facts={[
                 { label: unit, value: material.pages },
                 { label: "Started", value: formatDate(material.started_at, "UTC") },
-                {
-                  label: `${unit} completed`,
-                  value: `${material.pages_read} of ${material.pages} · ${material.percent_read}%`,
-                },
+                { label: `${unit} completed`, value: material.pages_read },
               ]}
             />
             <MaterialCardFooter>
@@ -138,7 +111,7 @@ export function ListRereadingMaterialsPage() {
                 className="submit-button"
                 aria-describedby={materialTitleId(material.material_id)}
                 onClick={() => {
-                  openComplete(material.material_id);
+                  openComplete(material);
                 }}
               >
                 Complete
@@ -163,22 +136,25 @@ export function ListRereadingMaterialsPage() {
         error={completeMut.error}
         isPending={completeMut.isPending}
         onClose={() => {
-          setCompleteId(null);
+          setCompleting(null);
         }}
         onConfirm={() => {
-          if (!completeId || !dateStr) {
+          if (!completing || !dateStr) {
             return;
           }
           completeMut.mutate(
-            { materialId: completeId, completedAt: dateStr },
+            { materialId: completing.material_id, completedAt: dateStr },
             {
               onSuccess: () => {
                 dialogRef.current?.close();
+                // The card of the reread leaves the list with the button that was focused.
+                focusMain();
               },
             },
           );
         }}
       >
+        {completing ? <p>{completing.title}</p> : null}
         <p>A reread without reading log records is removed instead.</p>
       </DateDialog>
       <ScrollArrows />

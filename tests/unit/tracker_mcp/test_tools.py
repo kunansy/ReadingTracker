@@ -707,7 +707,7 @@ async def test_start_reread_returns_the_id_of_the_reread(tracker, api, arguments
 @pytest.mark.parametrize(
     ("name", "path", "status", "detail"),
     [
-        ("start_reread", "rereads", 409, "Material already has an open reread"),
+        ("start_reread", "rereads", 400, "Material already has an open reread"),
         ("start_reread", "rereads", 400, "Material is not completed"),
         ("finish_reread", "rereads/complete", 409, "Material has no open reread"),
     ],

@@ -1594,7 +1594,22 @@ async def test_reread_of_a_missing_material_is_404(
     start_reread.assert_not_awaited()
 
 
-async def test_second_open_reread_is_409(
+async def test_reread_of_a_material_with_an_open_one_is_rejected(
+    client, today, completed_material, list_rereads, start_reread
+):
+    list_rereads.return_value = [
+        factories.reread(completed_at=datetime.date(2026, 2, 10)),
+        factories.reread(started_at=datetime.date(2026, 2, 15)),
+    ]
+
+    response = await client.post(f"{MATERIAL_URL}/rereads", json={})
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Material already has an open reread"}
+    start_reread.assert_not_awaited()
+
+
+async def test_reread_opened_concurrently_is_409(
     client, today, completed_material, list_rereads, start_reread
 ):
     start_reread.side_effect = database.AlreadyExistsException("The record already exists")

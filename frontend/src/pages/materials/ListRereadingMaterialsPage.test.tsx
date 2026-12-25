@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ListRereadingMaterialsResponse, RereadingItem } from "../../api/schema";
@@ -40,13 +40,18 @@ function page(items: RereadingItem[] = [item()]): ListRereadingMaterialsResponse
   return { items, total_count: items.length, next_token: null };
 }
 
+function AddReadingLogStub() {
+  const { from } = useLocation().state as { from: string };
+  return <p>Add reading log page, back to {from}</p>;
+}
+
 function renderPage(routes: Parameters<typeof stubApi>[0]) {
   const fetchMock = stubApi(routes);
   renderAt(
     <ContextMenuProvider>
       <Routes>
         <Route path="/materials/rereading" element={<ListRereadingMaterialsPage />} />
-        <Route path="/reading_logs/add" element={<p>Add reading log page</p>} />
+        <Route path="/reading_logs/add" element={<AddReadingLogStub />} />
       </Routes>
     </ContextMenuProvider>,
     "/materials/rereading",
@@ -103,7 +108,7 @@ describe("ListRereadingMaterialsPage", () => {
     expect(screen.getByText("1 / 1")).toBeTruthy();
     expect(factValues("Pages")).toEqual(["1200"]);
     expect(factValues("Started")).toEqual(["2026-03-01"]);
-    expect(factValues("Pages completed")).toEqual(["300 of 1200 · 25%"]);
+    expect(factValues("Pages completed")).toEqual(["300"]);
   });
 
   it("shows the progress of the reread and what is left of it", async () => {
@@ -121,7 +126,7 @@ describe("ListRereadingMaterialsPage", () => {
 
     await screen.findByRole("heading", { name: "War and Peace" });
 
-    expect(factValues("Minutes completed")).toEqual(["30 of 90 · 33%"]);
+    expect(factValues("Minutes completed")).toEqual(["30"]);
     expect(screen.getByText("60 minutes left.")).toBeTruthy();
   });
 
@@ -167,7 +172,50 @@ describe("ListRereadingMaterialsPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Add reading log" }));
 
-    expect(await screen.findByText("Add reading log page")).toBeTruthy();
+    expect(
+      await screen.findByText("Add reading log page, back to /materials/rereading"),
+    ).toBeTruthy();
+  });
+
+  it("offers the same menu as a material being read", async () => {
+    renderPage({ [LIST_PATH]: { body: page() } });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Actions" }));
+
+    expect(screen.getAllByRole("menuitem").map((menuItem) => menuItem.textContent)).toEqual([
+      "Edit",
+      "Open notes",
+      "Open reading log",
+      "Add note",
+      "Add reading log",
+    ]);
+  });
+
+  it("names the dialog and the material it completes", async () => {
+    renderPage({ [LIST_PATH]: { body: page() } });
+
+    await openComplete();
+
+    const dialog = document.querySelector("dialog");
+    const titleId = dialog?.getAttribute("aria-labelledby") ?? "";
+    expect(document.getElementById(titleId)?.textContent).toBe("Reread completion date");
+    expect(dialog?.textContent).toContain("War and Peace");
+  });
+
+  it("keeps the way back from a page that became empty", async () => {
+    renderPage({
+      [LIST_PATH]: (request) =>
+        new URL(request.url).searchParams.get("next_token") === "page-2"
+          ? { body: { items: [], total_count: 1, next_token: null } }
+          : { body: { items: [item()], total_count: 1, next_token: "page-2" } },
+    });
+    await screen.findByRole("heading", { name: "War and Peace" });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Next »" })[0]!);
+
+    expect(await screen.findByText("No rereading materials found")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "« Prev" }));
+    expect(await screen.findByRole("heading", { name: "War and Peace" })).toBeTruthy();
   });
 
   it("warns that a reread without records is removed", async () => {

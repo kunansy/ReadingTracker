@@ -1219,6 +1219,7 @@ def article_material(history: h.ReadingHistory) -> db.Material:
 
 def book_statistics(history: h.ReadingHistory, *, notes_count: int = 0):
     return db.MaterialStatistics(
+        rereads_count=0,
         material=book_material(history),
         started_at=helpers.day(-10),
         completed_at=helpers.day(-7),
@@ -1236,6 +1237,7 @@ def book_statistics(history: h.ReadingHistory, *, notes_count: int = 0):
 
 def article_statistics(history: h.ReadingHistory, *, notes_count: int = 0):
     return db.MaterialStatistics(
+        rereads_count=0,
         material=article_material(history),
         started_at=helpers.day(-9),
         completed_at=None,
@@ -1296,6 +1298,7 @@ async def test_completed_statistics_of_a_material_without_logs(clock):
     )
 
     assert statistics == db.MaterialStatistics(
+        rereads_count=0,
         material=expected_material(
             material_id,
             added_at=seconds_after_now(2),

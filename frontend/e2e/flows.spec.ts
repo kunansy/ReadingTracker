@@ -200,6 +200,13 @@ test.describe("reading", () => {
   });
 });
 
+/** The mocked titles list every material as being reread: here none is. */
+async function mockNoRereads(page: Page): Promise<void> {
+  await page.route("**/api/v1/materials/rereading-titles", (route) =>
+    route.fulfill({ json: { items: {} } }),
+  );
+}
+
 test.describe("rereading", () => {
   // Playwright scrolls to a button that is still moving, and a scroll closes the menu.
   test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
@@ -208,6 +215,7 @@ test.describe("rereading", () => {
     page,
   }) => {
     await mockApi(page);
+    await mockNoRereads(page);
     await page.goto(`/materials/completed/${MATERIAL_ID}`);
     // A font that arrives later moves the text, and the scroll that follows closes the menu.
     await page.evaluate(() => document.fonts.ready);
@@ -228,6 +236,7 @@ test.describe("rereading", () => {
     page,
   }) => {
     await mockApi(page);
+    await mockNoRereads(page);
     await page.goto(`/materials/completed/${MATERIAL_ID}`);
     await page.evaluate(() => document.fonts.ready);
 
@@ -244,7 +253,19 @@ test.describe("rereading", () => {
     await expect(actions).toBeFocused();
   });
 
-  test("completes a reread on the chosen date", async ({ page }) => {
+  test("opens the reread of a material that is being reread", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/materials/completed/${MATERIAL_ID}`);
+    await page.evaluate(() => document.fonts.ready);
+
+    await page.getByRole("button", { name: "Actions" }).first().click();
+    await expect(page.getByRole("menuitem", { name: "Re-read" })).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "Open the reread" }).click();
+
+    await expect(page).toHaveURL(/\/materials\/rereading#header$/);
+  });
+
+  test("completes a reread on the chosen date and reloads the list", async ({ page }) => {
     await mockApi(page);
     await page.goto("/materials/rereading");
 
@@ -252,14 +273,19 @@ test.describe("rereading", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("A reread without reading log records is removed")).toBeVisible();
     await dialog.getByLabel("Date").fill("2026-11-23");
-    const completed = await sent(
-      page,
-      "POST",
-      `/api/v1/materials/${MATERIAL_ID}/rereads/complete`,
-      () => dialog.getByRole("button", { name: "Complete" }).click(),
+    const completing = sent(page, "POST", `/api/v1/materials/${MATERIAL_ID}/rereads/complete`, () =>
+      dialog.getByRole("button", { name: "Complete" }).click(),
     );
 
+    const reloaded = page.waitForRequest(
+      (request) =>
+        request.method() === "GET" &&
+        new URL(request.url()).pathname === "/api/v1/materials/rereading",
+    );
+    const completed = await completing;
+
     expect(completed.postDataJSON()).toEqual({ completed_at: "2026-11-23" });
+    await reloaded;
     await expect(dialog).toBeHidden();
   });
 });

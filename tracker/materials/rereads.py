@@ -6,12 +6,15 @@ import datetime as dt
 def check_start(
     *,
     material_completed_at: dt.date | None,
+    has_open_reread: bool,
     last_reread_completed_at: dt.date | None,
     started_at: dt.date,
     today: dt.date,
 ) -> None:
     if material_completed_at is None:
         raise ValueError("Material is not completed")
+    if has_open_reread:
+        raise ValueError("Material already has an open reread")
     if started_at > today:
         raise ValueError("Start date must not be in the future")
     if started_at < material_completed_at:
@@ -23,6 +26,7 @@ def check_start(
 def check_record(
     *,
     reread_started_at: dt.date,
+    has_record_on_date: bool,
     pages: int,
     pages_read: int,
     date: dt.date,
@@ -33,6 +37,8 @@ def check_record(
         raise ValueError("Date could not be in the future")
     if date < reread_started_at:
         raise ValueError(f"Date {date} is before the reread start {reread_started_at}")
+    if has_record_on_date:
+        raise ValueError(f"Material already has a record on {date}")
     if pages_read + count > pages:
         raise ValueError(
             "There are more pages than the reread remains: "
