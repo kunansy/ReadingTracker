@@ -130,9 +130,15 @@ ReadingLog = Table(
     Column("material_id", UUID, index=True),
     Column("count", Integer),
     Column("date", Date, default=_utc_now),
+    Column("reread_id", UUID, nullable=True, comment="Null in the first reading"),
     SortKey(),
     UniqueConstraint("material_id", "date", name="uix_reading_log"),
     Index("ix_reading_log_date_sort_key", "date", "sort_key"),
+    Index(
+        "ix_reading_log_reread_id",
+        "reread_id",
+        postgresql_where=sqlalchemy.text("reread_id IS NOT NULL"),
+    ),
 )
 
 Notes = Table(
@@ -185,6 +191,26 @@ Repeats = Table(
     Column("material_id", UUID, index=True),
     Column("repeated_at", DateTime, default=_utc_now),
 )
+
+Rereads = Table(
+    "rereads",
+    metadata,
+    PrimaryKey("reread_id"),
+    Column("material_id", UUID),
+    Column("started_at", Date),
+    Column("completed_at", Date, nullable=True),
+    SortKey(),
+    Index("ix_rereads_material_id_started_at", "material_id", "started_at"),
+    Index(
+        "uix_rereads_open",
+        "material_id",
+        unique=True,
+        postgresql_where=sqlalchemy.text("completed_at IS NULL"),
+    ),
+)
+
+REREAD_IS_OPEN: Final = Rereads.c.completed_at.is_(None)
+LOG_IS_FIRST_READING: Final = ReadingLog.c.reread_id.is_(None)
 
 NoteRepeatsHistory = Table(
     "note_repeats_history",

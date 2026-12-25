@@ -10,6 +10,7 @@ import {
   materialKeys,
   useMaterialReadingNow,
   useReadingMaterialTitles,
+  useRereadingMaterialTitles,
 } from "../../materials/queries";
 import { readingLogKeys } from "../../reading_log/queries";
 import { statePath } from "../../utils/statePath";
@@ -74,6 +75,7 @@ export function AddReadingLogPage() {
   });
 
   const readingMaterialsTitlesQ = useReadingMaterialTitles();
+  const rereadingMaterialsTitlesQ = useRereadingMaterialTitles();
 
   const materialCompletionInfo = completionQ.data;
   const readingMaterialsTitles = readingMaterialsTitlesQ.data;
@@ -125,15 +127,37 @@ export function AddReadingLogPage() {
   const remainsHint =
     pagesRemain === undefined || pagesRemain <= 0 ? undefined : String(pagesRemain);
 
-  const titles = readingMaterialsTitles?.items ?? NO_TITLES;
+  const readingTitles = readingMaterialsTitles?.items ?? NO_TITLES;
+  const rereadingTitles = rereadingMaterialsTitlesQ.data?.items ?? NO_TITLES;
+  const titles = useMemo(
+    () => ({ ...readingTitles, ...rereadingTitles }),
+    [readingTitles, rereadingTitles],
+  );
   const materialOptions = useMemo(() => {
     return Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? ""));
   }, [titles]);
+  const optionLabel = (id: string): string => {
+    const title = titles[id] || id;
+    if (id in rereadingTitles) {
+      return `${title} (reread)`;
+    }
+    return title;
+  };
+  const isReread = materialId != null && materialId in rereadingTitles;
 
-  if (materialReadingNowQ.isLoading || completionQ.isLoading || readingMaterialsTitlesQ.isLoading) {
+  if (
+    materialReadingNowQ.isLoading ||
+    completionQ.isLoading ||
+    readingMaterialsTitlesQ.isLoading ||
+    rereadingMaterialsTitlesQ.isLoading
+  ) {
     return <p>Loading…</p>;
   }
-  const hasError = materialReadingNowQ.error || readingMaterialsTitlesQ.error || completionQ.error;
+  const hasError =
+    materialReadingNowQ.error ||
+    readingMaterialsTitlesQ.error ||
+    rereadingMaterialsTitlesQ.error ||
+    completionQ.error;
   if (hasError) {
     return <p className="error">{hasError.message || "Failed to load data"}</p>;
   }
@@ -155,7 +179,7 @@ export function AddReadingLogPage() {
             <legend className="legend"> Add reading log </legend>
             <ComboboxRoot
               options={materialOptions}
-              getOptionLabel={(id) => titles[id] || id}
+              getOptionLabel={optionLabel}
               value={materialId || ""}
               onChange={setMaterialId}
             >
@@ -171,6 +195,7 @@ export function AddReadingLogPage() {
             {materialCompletionInfo && materialCompletionInfo.material_pages > 0 ? (
               <p className="little-text" id="reading-info" key="reading-info">
                 {" "}
+                {isReread ? "Reread: " : null}
                 {materialCompletionInfo.pages_read} of {materialCompletionInfo.material_pages},{" "}
                 {Math.ceil(
                   (materialCompletionInfo.pages_read / materialCompletionInfo.material_pages) * 100,

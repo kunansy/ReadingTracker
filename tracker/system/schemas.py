@@ -27,6 +27,7 @@ class TablesCountResponse(CustomBaseModel):
     notes_count: NonNegativeInt
     cards_count: NonNegativeInt
     repeats_count: NonNegativeInt
+    rereads_count: NonNegativeInt
     note_repeats_history_count: NonNegativeInt
     users_count: NonNegativeInt
     achievements_count: NonNegativeInt

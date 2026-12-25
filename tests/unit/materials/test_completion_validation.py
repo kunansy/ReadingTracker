@@ -28,9 +28,9 @@ def lookups(mocker, frozen_now):
                 return_value=make_material(pages=100, started_at=midnight(-5)),
             ),
         ),
-        list_log_records=mocker.patch.object(
+        list_first_reading_records=mocker.patch.object(
             log_db,
-            "list_log_records",
+            "list_first_reading_records",
             mocker.AsyncMock(return_value=_logs(60, 40)),
         ),
     )
@@ -48,7 +48,7 @@ async def test_fully_read_material_can_be_completed(lookups, completed_at):
     )
 
     lookups.get_material.assert_awaited_once_with(material_id=MATERIAL_ID)
-    lookups.list_log_records.assert_awaited_once_with(material_id=MATERIAL_ID)
+    lookups.list_first_reading_records.assert_awaited_once_with(material_id=MATERIAL_ID)
 
 
 async def test_material_started_later_today_can_be_completed_today(lookups):
@@ -110,7 +110,7 @@ async def test_completion_before_the_start_is_rejected(lookups):
 
 
 async def test_material_without_reading_logs_is_rejected(lookups):
-    lookups.list_log_records.return_value = []
+    lookups.list_first_reading_records.return_value = []
 
     with pytest.raises(ValueError, match="^Reading logs not found$"):
         await db.is_completion_request_valid(material_id=MATERIAL_ID)
@@ -118,7 +118,7 @@ async def test_material_without_reading_logs_is_rejected(lookups):
 
 @pytest.mark.parametrize("counts", [(60, 39), (60, 41), (1,)], ids=["one-less", "one-more", "few"])
 async def test_material_with_unread_or_extra_pages_is_rejected(lookups, counts):
-    lookups.list_log_records.return_value = _logs(*counts)
+    lookups.list_first_reading_records.return_value = _logs(*counts)
 
     with pytest.raises(ValueError, match="^Invalid pages count, something is unread$"):
         await db.is_completion_request_valid(material_id=MATERIAL_ID)

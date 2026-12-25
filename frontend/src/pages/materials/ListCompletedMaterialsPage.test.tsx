@@ -66,6 +66,7 @@ const STATISTICS = {
   remaining_days: null,
   would_be_completed: null,
   percent_completed: 100,
+  rereads_count: 0,
 };
 const NUDGE = "2 notes written: the outline is one step away.";
 

@@ -45,6 +45,11 @@ const ListRepeatMaterialsPage = lazy(() =>
     default: m.ListRepeatMaterialsPage,
   })),
 );
+const ListRereadingMaterialsPage = lazy(() =>
+  import("./pages/materials/ListRereadingMaterialsPage").then((m) => ({
+    default: m.ListRereadingMaterialsPage,
+  })),
+);
 const UpdateMaterialPage = lazy(() =>
   import("./pages/materials/UpdateMaterialPage").then((m) => ({ default: m.UpdateMaterialPage })),
 );
@@ -128,6 +133,7 @@ export function App({ queryClient = defaultQueryClient }: AppProps) {
                   <Route path="completed" element={<ListCompletedMaterialsPage />} />
                   <Route path="completed/:materialId" element={<CompletedMaterialPage />} />
                   <Route path="repeat" element={<ListRepeatMaterialsPage />} />
+                  <Route path="rereading" element={<ListRereadingMaterialsPage />} />
                   <Route path="add" element={<AddMaterialPage />} />
                   <Route path="update" element={<UpdateMaterialPage />} />
                 </Route>

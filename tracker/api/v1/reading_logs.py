@@ -4,7 +4,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from tracker.common import database
 from tracker.common.pagination import PageParams
+from tracker.materials import (
+    db as materials_db,
+    rereads,
+)
 from tracker.reading_log import db, schemas
 
 
@@ -37,8 +42,60 @@ async def list_reading_logs(
     }
 
 
-@router.post("/", status_code=201, response_model=schemas.CreateReadingLogsResponse)
-async def create_log_record(log: schemas.CreateReadingLogsRequest):
+async def _create_reread_record(
+    log: schemas.CreateReadingLogsRequest,
+    *,
+    reread: materials_db.Reread,
+    today: dt.date,
+) -> UUID:
+    material = await materials_db.get_material(material_id=log.material_id)
+    records = await db.list_reread_records(reread_id=reread.reread_id)
+    pages = material.pages
+    pages_read = sum(record.count for record in records)
+    try:
+        rereads.check_record(
+            reread_started_at=reread.started_at,
+            pages=pages,
+            pages_read=pages_read,
+            date=log.date,
+            count=log.count,
+            today=today,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+
+    reread_completed_at = None
+    if rereads.is_read_to_the_end(pages=pages, pages_read=pages_read + log.count):
+        record_dates = [log.date, *(record.date for record in records)]
+        reread_completed_at = max(record_dates)
+
+    return await db.insert_reread_record(
+        reread_id=reread.reread_id,
+        material_id=log.material_id,
+        date=log.date,
+        count=log.count,
+        reread_completed_at=reread_completed_at,
+    )
+
+
+@router.post(
+    "/",
+    status_code=201,
+    response_model=schemas.CreateReadingLogsResponse,
+    description=(
+        "Log a material being read, or the open reread of a completed one; "
+        "the record that reads the reread to the end completes it"
+    ),
+)
+async def create_log_record(
+    log: schemas.CreateReadingLogsRequest,
+    today: Annotated[dt.date, Depends(database.utc_today)],
+):
+    reread = await materials_db.get_open_reread(material_id=log.material_id)
+    if reread is not None:
+        log_id = await _create_reread_record(log, reread=reread, today=today)
+        return {"log_id": log_id}
+
     try:
         await db.check_record_correct(
             material_id=log.material_id,

@@ -276,6 +276,11 @@ def statistics_sources(mocker):
             "calculate_material_stat",
             mocker.AsyncMock(return_value=_log_stat()),
         ),
+        list_rereads=mocker.patch.object(
+            db,
+            "list_rereads",
+            mocker.AsyncMock(return_value=[]),
+        ),
     )
 
 

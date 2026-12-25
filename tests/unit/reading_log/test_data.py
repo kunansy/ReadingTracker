@@ -46,9 +46,9 @@ def db_lookups(mocker):
 
     `data()` treats an empty `completion_dates` as "not passed" and loads them itself.
     """
-    list_log_records = mocker.patch.object(
+    list_first_reading_records = mocker.patch.object(
         db,
-        "list_log_records",
+        "list_first_reading_records",
         mocker.AsyncMock(return_value=[]),
     )
     get_completion_dates = mocker.patch.object(
@@ -56,7 +56,7 @@ def db_lookups(mocker):
         "get_completion_dates",
         mocker.AsyncMock(return_value={}),
     )
-    return list_log_records, get_completion_dates
+    return list_first_reading_records, get_completion_dates
 
 
 async def test_single_log_today_gives_one_day(db_lookups):
@@ -228,28 +228,28 @@ async def test_long_gap_is_filled_day_by_day(db_lookups):
 
 
 async def test_logs_and_completion_dates_are_loaded_when_not_passed(db_lookups):
-    list_log_records, get_completion_dates = db_lookups
-    list_log_records.return_value = [_log(A, -2), _log(B, -1)]
+    list_first_reading_records, get_completion_dates = db_lookups
+    list_first_reading_records.return_value = [_log(A, -2), _log(B, -1)]
     get_completion_dates.return_value = {B: midnight(-1)}
 
     days = await _days(None, None)
 
     assert days == [(day(-2), A, 10), (day(-1), B, 10), (day(0), A, 0)]
-    list_log_records.assert_awaited_once_with()
+    list_first_reading_records.assert_awaited_once_with()
     get_completion_dates.assert_awaited_once_with()
 
 
 async def test_passed_logs_and_completion_dates_are_not_loaded(db_lookups):
-    list_log_records, get_completion_dates = db_lookups
+    list_first_reading_records, get_completion_dates = db_lookups
 
     await _days([_log(A, -1), _log(B, 0)], {B: midnight(0)})
 
-    list_log_records.assert_not_awaited()
+    list_first_reading_records.assert_not_awaited()
     get_completion_dates.assert_not_awaited()
 
 
 async def test_empty_log_in_the_database_gives_nothing(db_lookups):
-    list_log_records, get_completion_dates = db_lookups
+    list_first_reading_records, get_completion_dates = db_lookups
 
     assert await _days(None, None) == []
     get_completion_dates.assert_not_awaited()
@@ -264,13 +264,13 @@ async def test_failed_completion_dates_lookup_is_propagated(db_lookups):
 
 
 async def test_explicit_empty_log_gives_nothing_without_reading_the_database(db_lookups):
-    list_log_records, _ = db_lookups
-    list_log_records.return_value = [_log(A, 0)]
+    list_first_reading_records, _ = db_lookups
+    list_first_reading_records.return_value = [_log(A, 0)]
 
     days = await _days([], {})
 
     assert days == []
-    list_log_records.assert_not_awaited()
+    list_first_reading_records.assert_not_awaited()
 
 
 async def test_explicit_empty_completion_dates_are_not_replaced_by_the_database(db_lookups):

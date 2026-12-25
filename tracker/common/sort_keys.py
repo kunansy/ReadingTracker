@@ -48,6 +48,10 @@ def reading_log_sort_key(
     return join(str(material_id), date.strftime(DATE_FORMAT), str(log_id))
 
 
+def reread_sort_key(*, started_at: dt.date, reread_id: UUID | str) -> str:
+    return join(started_at.strftime(DATE_FORMAT), str(reread_id))
+
+
 def card_sort_key(*, added_at: dt.datetime, card_id: UUID | str) -> str:
     return join(added_at.strftime(DATETIME_FORMAT), str(card_id))
 

@@ -81,6 +81,7 @@ const STATISTICS = {
   completed_at: null,
   notes_count: 0,
   mean: 130,
+  rereads_count: 0,
 };
 
 type Reply = () => Promise<Response>;

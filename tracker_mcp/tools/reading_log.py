@@ -46,7 +46,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:
 
         from_date and to_date keep the days of a span. The records hold the id of
         their material; titles maps the ids of the page to the titles, and holds
-        no id of a material deleted since.
+        no id of a material deleted since. reread_id is null in a record of the first
+        reading, and the id of the reread in a record of reading the material once more.
         """
         page = await api.get(
             "/reading_logs/",
@@ -67,10 +68,13 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:
         count: Annotated[int, Field(ge=1, description="Pages read that day")],
         date: dt.date,
     ) -> dict[str, Any]:
-        """Record the pages read on a date for a material being read.
+        """Record the pages read on a date for a material being read or reread.
 
+        A record of a completed material goes to its open reread, which start_reread
+        opens; the record that reads the reread to the end finishes it.
         The tracker keeps one record per material and date, and refuses a date in the
-        future or before the start of the material, and more pages than remain.
+        future, before the start of the material or of the reread, and more pages than
+        remain.
         """
         return await api.post(
             "/reading_logs/",

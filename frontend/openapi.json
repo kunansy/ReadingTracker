@@ -176,6 +176,11 @@
             "title": "Repeats Count",
             "type": "integer"
           },
+          "rereads_count": {
+            "minimum": 0.0,
+            "title": "Rereads Count",
+            "type": "integer"
+          },
           "users_count": {
             "minimum": 0.0,
             "title": "Users Count",
@@ -188,6 +193,7 @@
           "notes_count",
           "cards_count",
           "repeats_count",
+          "rereads_count",
           "note_repeats_history_count",
           "users_count",
           "achievements_count"
@@ -257,6 +263,25 @@
           }
         },
         "title": "CompleteMaterialRequest",
+        "type": "object"
+      },
+      "CompleteRereadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "title": "CompleteRereadRequest",
         "type": "object"
       },
       "CompletedItem": {
@@ -1700,6 +1725,40 @@
         "title": "ListRepeatingQueueResponse",
         "type": "object"
       },
+      "ListRereadingMaterialsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RereadingItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Token"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "next_token",
+          "total_count",
+          "items"
+        ],
+        "title": "ListRereadingMaterialsResponse",
+        "type": "object"
+      },
       "ListSimilarNotesItem": {
         "additionalProperties": false,
         "properties": {
@@ -1896,6 +1955,11 @@
             ],
             "title": "Remaining Pages"
           },
+          "rereads_count": {
+            "minimum": 0.0,
+            "title": "Rereads Count",
+            "type": "integer"
+          },
           "started_at": {
             "format": "date",
             "title": "Started At",
@@ -1937,7 +2001,8 @@
           "total",
           "mean",
           "notes_count",
-          "percent_completed"
+          "percent_completed",
+          "rereads_count"
         ],
         "title": "MaterialStatistics",
         "type": "object"
@@ -2703,6 +2768,65 @@
         "title": "RepeatingQueueItem",
         "type": "object"
       },
+      "RereadingItem": {
+        "additionalProperties": false,
+        "properties": {
+          "authors": {
+            "title": "Authors",
+            "type": "string"
+          },
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "material_type": {
+            "$ref": "#/components/schemas/MaterialTypesEnum"
+          },
+          "pages": {
+            "minimum": 0.0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "pages_read": {
+            "minimum": 0.0,
+            "title": "Pages Read",
+            "type": "integer"
+          },
+          "percent_read": {
+            "minimum": 0.0,
+            "title": "Percent Read",
+            "type": "number"
+          },
+          "reread_id": {
+            "format": "uuid",
+            "title": "Reread Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date",
+            "title": "Started At",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reread_id",
+          "material_id",
+          "title",
+          "authors",
+          "material_type",
+          "pages",
+          "started_at",
+          "pages_read",
+          "percent_read"
+        ],
+        "title": "RereadingItem",
+        "type": "object"
+      },
       "RestoreResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2741,6 +2865,11 @@
             "title": "Repeats Count",
             "type": "integer"
           },
+          "rereads_count": {
+            "minimum": 0.0,
+            "title": "Rereads Count",
+            "type": "integer"
+          },
           "users_count": {
             "minimum": 0.0,
             "title": "Users Count",
@@ -2753,6 +2882,7 @@
           "notes_count",
           "cards_count",
           "repeats_count",
+          "rereads_count",
           "note_repeats_history_count",
           "users_count",
           "achievements_count"
@@ -2990,6 +3120,40 @@
           }
         },
         "title": "StartMaterialRequest",
+        "type": "object"
+      },
+      "StartRereadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          }
+        },
+        "title": "StartRereadRequest",
+        "type": "object"
+      },
+      "StartRereadResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "reread_id": {
+            "format": "uuid",
+            "title": "Reread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reread_id"
+        ],
+        "title": "StartRereadResponse",
         "type": "object"
       },
       "Streak": {
@@ -3492,6 +3656,18 @@
             "format": "uuid",
             "title": "Material Id",
             "type": "string"
+          },
+          "reread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reread Id"
           }
         },
         "required": [
@@ -5886,6 +6062,277 @@
         ]
       }
     },
+    "/api/v1/materials/rereading": {
+      "get": {
+        "description": "Completed materials being read once more",
+        "operationId": "list_rereading_materials_api_v1_materials_rereading_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "next_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Token"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Order"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListRereadingMaterialsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "List Rereading Materials",
+        "tags": [
+          "materials-api"
+        ]
+      }
+    },
+    "/api/v1/materials/rereading-titles": {
+      "get": {
+        "description": "List titles of completed materials being read once more",
+        "operationId": "list_rereading_materials_titles_api_v1_materials_rereading_titles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListMaterialTitlesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "List Rereading Materials Titles",
+        "tags": [
+          "materials-api"
+        ]
+      }
+    },
     "/api/v1/materials/tags": {
       "get": {
         "operationId": "get_tags_api_v1_materials_tags_get",
@@ -6745,6 +7192,7 @@
     },
     "/api/v1/materials/{material_id}/completion-info": {
       "get": {
+        "description": "Pages read in the first reading, or in the reread while one is open",
         "operationId": "get_material_completion_info_api_v1_materials__material_id__completion_info_get",
         "parameters": [
           {
@@ -7093,6 +7541,267 @@
           }
         },
         "summary": "Repeat Material",
+        "tags": [
+          "materials-api"
+        ]
+      }
+    },
+    "/api/v1/materials/{material_id}/rereads": {
+      "post": {
+        "description": "Start reading a completed material once more",
+        "operationId": "start_reread_api_v1_materials__material_id__rereads_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRereadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartRereadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Start Reread",
+        "tags": [
+          "materials-api"
+        ]
+      }
+    },
+    "/api/v1/materials/{material_id}/rereads/complete": {
+      "post": {
+        "description": "Complete the open reread; one without records is deleted",
+        "operationId": "complete_reread_api_v1_materials__material_id__rereads_complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteRereadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is refused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict with the stored state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is invalid"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service the server depends on failed"
+          }
+        },
+        "summary": "Complete Reread",
         "tags": [
           "materials-api"
         ]
@@ -9359,6 +10068,7 @@
         ]
       },
       "post": {
+        "description": "Log a material being read, or the open reread of a completed one; the record that reads the reread to the end completes it",
         "operationId": "create_log_record_api_v1_reading_logs__post",
         "requestBody": {
           "content": {

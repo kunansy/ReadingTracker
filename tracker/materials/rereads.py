@@ -1,0 +1,58 @@
+"""Rules of a reread: a reading of a completed material once more."""
+
+import datetime as dt
+
+
+def check_start(
+    *,
+    material_completed_at: dt.date | None,
+    last_reread_completed_at: dt.date | None,
+    started_at: dt.date,
+    today: dt.date,
+) -> None:
+    if material_completed_at is None:
+        raise ValueError("Material is not completed")
+    if started_at > today:
+        raise ValueError("Start date must not be in the future")
+    if started_at < material_completed_at:
+        raise ValueError("Start date must not be before the material completion")
+    if last_reread_completed_at is not None and started_at < last_reread_completed_at:
+        raise ValueError("Start date must not be before the end of the last reread")
+
+
+def check_record(
+    *,
+    reread_started_at: dt.date,
+    pages: int,
+    pages_read: int,
+    date: dt.date,
+    count: int,
+    today: dt.date,
+) -> None:
+    if date > today:
+        raise ValueError("Date could not be in the future")
+    if date < reread_started_at:
+        raise ValueError(f"Date {date} is before the reread start {reread_started_at}")
+    if pages_read + count > pages:
+        raise ValueError(
+            "There are more pages than the reread remains: "
+            f"total pages reread {pages_read}, "
+            f"material pages {pages}",
+        )
+
+
+def check_completion(
+    *,
+    last_record_date: dt.date | None,
+    completed_at: dt.date,
+    today: dt.date,
+) -> None:
+    """`last_record_date` is None when the reread has no records."""
+    if completed_at > today:
+        raise ValueError("Completion date must not be in the future")
+    if last_record_date is not None and completed_at < last_record_date:
+        raise ValueError("Completion date must not be before the last record")
+
+
+def is_read_to_the_end(*, pages: int, pages_read: int) -> bool:
+    return pages_read >= pages

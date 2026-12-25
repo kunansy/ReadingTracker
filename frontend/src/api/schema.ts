@@ -286,6 +286,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/materials/rereading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rereading Materials
+         * @description Completed materials being read once more
+         */
+        get: operations["list_rereading_materials_api_v1_materials_rereading_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/materials/rereading-titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rereading Materials Titles
+         * @description List titles of completed materials being read once more
+         */
+        get: operations["list_rereading_materials_titles_api_v1_materials_rereading_titles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/materials/tags": {
         parameters: {
             query?: never;
@@ -405,7 +445,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Material Completion Info */
+        /**
+         * Get Material Completion Info
+         * @description Pages read in the first reading, or in the reread while one is open
+         */
         get: operations["get_material_completion_info_api_v1_materials__material_id__completion_info_get"];
         put?: never;
         post?: never;
@@ -443,6 +486,46 @@ export interface paths {
         put?: never;
         /** Repeat Material */
         post: operations["repeat_material_api_v1_materials__material_id__repeat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/materials/{material_id}/rereads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Reread
+         * @description Start reading a completed material once more
+         */
+        post: operations["start_reread_api_v1_materials__material_id__rereads_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/materials/{material_id}/rereads/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Reread
+         * @description Complete the open reread; one without records is deleted
+         */
+        post: operations["complete_reread_api_v1_materials__material_id__rereads_complete_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -691,7 +774,10 @@ export interface paths {
         /** List Reading Logs */
         get: operations["list_reading_logs_api_v1_reading_logs__get"];
         put?: never;
-        /** Create Log Record */
+        /**
+         * Create Log Record
+         * @description Log a material being read, or the open reread of a completed one; the record that reads the reread to the end completes it
+         */
         post: operations["create_log_record_api_v1_reading_logs__post"];
         delete?: never;
         options?: never;
@@ -1041,6 +1127,8 @@ export interface components {
             reading_log_count: number;
             /** Repeats Count */
             repeats_count: number;
+            /** Rereads Count */
+            rereads_count: number;
             /** Users Count */
             users_count: number;
         };
@@ -1069,6 +1157,11 @@ export interface components {
              * @default false
              */
             is_outlined: boolean;
+        };
+        /** CompleteRereadRequest */
+        CompleteRereadRequest: {
+            /** Completed At */
+            completed_at?: string | null;
         };
         /** CompletedItem */
         CompletedItem: {
@@ -1533,6 +1626,15 @@ export interface components {
             /** Total Count */
             total_count: number;
         };
+        /** ListRereadingMaterialsResponse */
+        ListRereadingMaterialsResponse: {
+            /** Items */
+            items: components["schemas"]["RereadingItem"][];
+            /** Next Token */
+            next_token: string | null;
+            /** Total Count */
+            total_count: number;
+        };
         /** ListSimilarNotesItem */
         ListSimilarNotesItem: {
             /** Chapter */
@@ -1597,6 +1699,8 @@ export interface components {
             remaining_days?: number | null;
             /** Remaining Pages */
             remaining_pages?: number | null;
+            /** Rereads Count */
+            rereads_count: number;
             /**
              * Started At
              * Format: date
@@ -1901,6 +2005,35 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** RereadingItem */
+        RereadingItem: {
+            /** Authors */
+            authors: string;
+            /**
+             * Material Id
+             * Format: uuid
+             */
+            material_id: string;
+            material_type: components["schemas"]["MaterialTypesEnum"];
+            /** Pages */
+            pages: number;
+            /** Pages Read */
+            pages_read: number;
+            /** Percent Read */
+            percent_read: number;
+            /**
+             * Reread Id
+             * Format: uuid
+             */
+            reread_id: string;
+            /**
+             * Started At
+             * Format: date
+             */
+            started_at: string;
+            /** Title */
+            title: string;
+        };
         /** RestoreResponse */
         RestoreResponse: {
             /** Achievements Count */
@@ -1917,6 +2050,8 @@ export interface components {
             reading_log_count: number;
             /** Repeats Count */
             repeats_count: number;
+            /** Rereads Count */
+            rereads_count: number;
             /** Users Count */
             users_count: number;
         };
@@ -1996,6 +2131,19 @@ export interface components {
         StartMaterialRequest: {
             /** Started At */
             started_at?: string | null;
+        };
+        /** StartRereadRequest */
+        StartRereadRequest: {
+            /** Started At */
+            started_at?: string | null;
+        };
+        /** StartRereadResponse */
+        StartRereadResponse: {
+            /**
+             * Reread Id
+             * Format: uuid
+             */
+            reread_id: string;
         };
         /** Streak */
         Streak: {
@@ -2206,6 +2354,8 @@ export interface components {
              * Format: uuid
              */
             material_id: string;
+            /** Reread Id */
+            reread_id?: string | null;
         };
     };
     responses: never;
@@ -2223,6 +2373,7 @@ export type BackupResponse = components['schemas']['BackupResponse'];
 export type Chapter = components['schemas']['Chapter'];
 export type ClosestMaterial = components['schemas']['ClosestMaterial'];
 export type CompleteMaterialRequest = components['schemas']['CompleteMaterialRequest'];
+export type CompleteRereadRequest = components['schemas']['CompleteRereadRequest'];
 export type CompletedItem = components['schemas']['CompletedItem'];
 export type CreateCardRequest = components['schemas']['CreateCardRequest'];
 export type CreateCardResponse = components['schemas']['CreateCardResponse'];
@@ -2266,6 +2417,7 @@ export type ListReadingLogsResponse = components['schemas']['ListReadingLogsResp
 export type ListReadingMaterialsResponse = components['schemas']['ListReadingMaterialsResponse'];
 export type ListReadingProgressResponse = components['schemas']['ListReadingProgressResponse'];
 export type ListRepeatingQueueResponse = components['schemas']['ListRepeatingQueueResponse'];
+export type ListRereadingMaterialsResponse = components['schemas']['ListRereadingMaterialsResponse'];
 export type ListSimilarNotesItem = components['schemas']['ListSimilarNotesItem'];
 export type ListSimilarNotesResponse = components['schemas']['ListSimilarNotesResponse'];
 export type LoginRequest = components['schemas']['LoginRequest'];
@@ -2294,6 +2446,7 @@ export type QueueItem = components['schemas']['QueueItem'];
 export type ReadingItem = components['schemas']['ReadingItem'];
 export type ReadingProgressItem = components['schemas']['ReadingProgressItem'];
 export type RepeatingQueueItem = components['schemas']['RepeatingQueueItem'];
+export type RereadingItem = components['schemas']['RereadingItem'];
 export type RestoreResponse = components['schemas']['RestoreResponse'];
 export type SearchMode = components['schemas']['SearchMode'];
 export type SearchNotesItem = components['schemas']['SearchNotesItem'];
@@ -2301,6 +2454,8 @@ export type SearchNotesResponse = components['schemas']['SearchNotesResponse'];
 export type SessionResponse = components['schemas']['SessionResponse'];
 export type SpanStatsResponse = components['schemas']['SpanStatsResponse'];
 export type StartMaterialRequest = components['schemas']['StartMaterialRequest'];
+export type StartRereadRequest = components['schemas']['StartRereadRequest'];
+export type StartRereadResponse = components['schemas']['StartRereadResponse'];
 export type Streak = components['schemas']['Streak'];
 export type Tag = components['schemas']['Tag'];
 export type Tags = components['schemas']['Tags'];
@@ -4087,6 +4242,212 @@ export interface operations {
             };
         };
     };
+    list_rereading_materials_api_v1_materials_rereading_get: {
+        parameters: {
+            query?: {
+                next_token?: string | null;
+                page_size?: number;
+                order?: components["schemas"]["Order"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListRereadingMaterialsResponse"];
+                };
+            };
+            /** @description The request is refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict with the stored state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A service the server depends on failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_rereading_materials_titles_api_v1_materials_rereading_titles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListMaterialTitlesResponse"];
+                };
+            };
+            /** @description The request is refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict with the stored state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A service the server depends on failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_tags_api_v1_materials_tags_get: {
         parameters: {
             query?: never;
@@ -5023,6 +5384,218 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict with the stored state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A service the server depends on failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    start_reread_api_v1_materials__material_id__rereads_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                material_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartRereadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartRereadResponse"];
+                };
+            };
+            /** @description The request is refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict with the stored state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A service the server depends on failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    complete_reread_api_v1_materials__material_id__rereads_complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                material_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteRereadRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

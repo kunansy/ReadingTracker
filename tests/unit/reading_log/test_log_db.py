@@ -14,7 +14,7 @@ from tracker.reading_log import db
 MATERIAL_ID = uid(1)
 LOG_COLUMNS = (
     "SELECT reading_log.log_id, reading_log.material_id, reading_log.count, "
-    "reading_log.date, reading_log.sort_key FROM reading_log"
+    "reading_log.date, reading_log.reread_id, reading_log.sort_key FROM reading_log"
 )
 
 
@@ -110,9 +110,9 @@ def lookups(mocker, frozen_now):
                 ],
             ),
         ),
-        list_log_records=mocker.patch.object(
+        list_first_reading_records=mocker.patch.object(
             db,
-            "list_log_records",
+            "list_first_reading_records",
             mocker.AsyncMock(return_value=_logs(60, 30)),
         ),
     )
@@ -127,17 +127,17 @@ async def test_valid_record_is_accepted(lookups, date, count):
     await db.check_record_correct(material_id=MATERIAL_ID, date=date, count=count)
 
     lookups.get_reading_materials.assert_awaited_once_with()
-    lookups.list_log_records.assert_awaited_once_with(material_id=MATERIAL_ID)
+    lookups.list_first_reading_records.assert_awaited_once_with(material_id=MATERIAL_ID)
 
 
 async def test_first_record_may_cover_the_whole_material(lookups):
-    lookups.list_log_records.return_value = []
+    lookups.list_first_reading_records.return_value = []
 
     result = await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=100)
 
     assert result is None
     lookups.get_reading_materials.assert_awaited_once_with()
-    lookups.list_log_records.assert_awaited_once_with(material_id=MATERIAL_ID)
+    lookups.list_first_reading_records.assert_awaited_once_with(material_id=MATERIAL_ID)
 
 
 @pytest.mark.parametrize("offset", [1, 400], ids=["tomorrow", "far-future"])
@@ -146,7 +146,7 @@ async def test_future_date_is_rejected_before_any_lookup(lookups, offset):
         await db.check_record_correct(material_id=MATERIAL_ID, date=day(offset), count=1)
 
     lookups.get_reading_materials.assert_not_awaited()
-    lookups.list_log_records.assert_not_awaited()
+    lookups.list_first_reading_records.assert_not_awaited()
 
 
 @pytest.mark.parametrize("count", [0, -1, -100])
@@ -189,7 +189,7 @@ async def test_date_of_start_is_compared_without_time_of_day(lookups):
     result = await db.check_record_correct(material_id=MATERIAL_ID, date=day(-5), count=1)
 
     assert result is None
-    lookups.list_log_records.assert_awaited_once_with(material_id=MATERIAL_ID)
+    lookups.list_first_reading_records.assert_awaited_once_with(material_id=MATERIAL_ID)
 
 
 @pytest.mark.parametrize("count", [11, 1000], ids=["one-page-over", "far-over"])
@@ -209,13 +209,14 @@ async def test_record_for_an_already_logged_date_is_accepted_current_behaviour(l
     result = await db.check_record_correct(material_id=MATERIAL_ID, date=day(-1), count=1)
 
     assert result is None
-    lookups.list_log_records.assert_awaited_once_with(material_id=MATERIAL_ID)
+    lookups.list_first_reading_records.assert_awaited_once_with(material_id=MATERIAL_ID)
 
 
 def _data_of(*material_ids):
     async def _data():
         for index, material_id in enumerate(material_ids):
-            yield day(index - len(material_ids)), SimpleNamespace(material_id=material_id)
+            date = day(index - len(material_ids))
+            yield date, SimpleNamespace(material_id=material_id, log_id=uid(100 + index))
 
     return _data
 
@@ -233,7 +234,16 @@ def reading_now(mocker):
             "get_last_material_started",
             mocker.AsyncMock(return_value=uid(9)),
         ),
+        get_last_open_reread_record=mocker.patch.object(
+            db,
+            "get_last_open_reread_record",
+            mocker.AsyncMock(return_value=None),
+        ),
     )
+
+
+def _reread_record(*, date: datetime.date) -> db.LogRecord:
+    return db.LogRecord(material_id=uid(7), count=5, date=date, reread_id=uid(70))
 
 
 async def test_nothing_is_read_now_when_the_log_is_empty(mocker, reading_now):
@@ -249,6 +259,46 @@ async def test_material_of_the_last_log_day_is_read_now(mocker, reading_now):
     mocker.patch.object(db, "data", _data_of(uid(1), uid(2), uid(3)))
 
     assert await db.get_material_reading_now() == uid(3)
+    reading_now.get_last_material_started.assert_not_awaited()
+
+
+async def test_material_reread_after_the_last_first_reading_is_read_now(
+    mocker,
+    reading_now,
+):
+    mocker.patch.object(db, "data", _data_of(uid(1), uid(2)))
+    reading_now.get_last_open_reread_record.return_value = _reread_record(date=day(0))
+
+    assert await db.get_material_reading_now() == uid(7)
+
+
+async def test_first_reading_wins_the_day_it_shares_with_a_reread(mocker, reading_now):
+    mocker.patch.object(db, "data", _data_of(uid(1), uid(2)))
+    reading_now.get_last_open_reread_record.return_value = _reread_record(date=day(-1))
+
+    assert await db.get_material_reading_now() == uid(2)
+
+
+async def test_reread_material_is_read_now_when_nothing_else_is_logged(
+    mocker,
+    reading_now,
+):
+    mocker.patch.object(db, "data", _data_of())
+    reading_now.get_last_open_reread_record.return_value = _reread_record(date=day(-3))
+
+    assert await db.get_material_reading_now() == uid(7)
+    reading_now.get_last_material_started.assert_not_awaited()
+
+
+async def test_reread_material_is_read_now_when_the_later_material_is_completed(
+    mocker,
+    reading_now,
+):
+    """`data()` gives no material once the one logged last is completed."""
+    mocker.patch.object(db, "data", _data_of(uid(1), None))
+    reading_now.get_last_open_reread_record.return_value = _reread_record(date=day(-9))
+
+    assert await db.get_material_reading_now() == uid(7)
     reading_now.get_last_material_started.assert_not_awaited()
 
 

@@ -1,7 +1,7 @@
 import asyncio
 import datetime as dt
 from collections import defaultdict
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from decimal import Decimal
 from uuid import UUID
 
@@ -21,6 +21,8 @@ class LogRecord(CustomBaseModel):
     # None on an empty day when no material is being read
     material_id: UUID | None
     material_title: str | None = None
+    # None in the first reading
+    reread_id: UUID | None = None
 
 
 def _safe_list_get[T](lst: list[T], index: int, default: T | None = None) -> T | None:
@@ -69,6 +71,72 @@ async def list_log_records(
 
     logger.debug("%s log records got", len(records))
     return records
+
+
+async def list_first_reading_records(
+    *,
+    material_id: UUID | None = None,
+) -> list[LogRecord]:
+    """List the records of the first reading: the ones of a reread are left out."""
+    stmt = _list_log_records_stmt(material_id=material_id).where(
+        models.LOG_IS_FIRST_READING,
+    )
+
+    async with database.session() as ses:
+        return [
+            LogRecord.model_validate(row, from_attributes=True)
+            for row in (await ses.execute(stmt)).all()
+        ]
+
+
+async def list_reread_records(*, reread_id: UUID) -> list[LogRecord]:
+    """List the records of the reread, the last day first."""
+    stmt = _list_log_records_stmt().where(models.ReadingLog.c.reread_id == reread_id)
+
+    async with database.session() as ses:
+        return [
+            LogRecord.model_validate(row, from_attributes=True)
+            for row in (await ses.execute(stmt)).all()
+        ]
+
+
+async def get_rereads_pages_read(*, reread_ids: Sequence[UUID]) -> dict[UUID, int]:
+    """Pages read in each of the rereads; a reread without records is absent."""
+    if not reread_ids:
+        return {}
+
+    stmt = (
+        sa.select(
+            models.ReadingLog.c.reread_id,
+            sa.func.sum(models.ReadingLog.c.count).label("pages_read"),
+        )
+        .where(models.ReadingLog.c.reread_id.in_([str(id_) for id_ in reread_ids]))
+        .group_by(models.ReadingLog.c.reread_id)
+    )
+
+    async with database.session() as ses:
+        return {row.reread_id: row.pages_read for row in (await ses.execute(stmt)).all()}
+
+
+async def get_last_open_reread_record() -> LogRecord | None:
+    """Get the latest record of the rereads that are still open."""
+    stmt = (
+        sa.select(models.ReadingLog)
+        .join(
+            models.Rereads,
+            models.Rereads.c.reread_id == models.ReadingLog.c.reread_id,
+        )
+        .where(models.REREAD_IS_OPEN)
+        .order_by(models.ReadingLog.c.date.desc(), models.ReadingLog.c.sort_key.desc())
+        .limit(1)
+    )
+
+    async with database.session() as ses:
+        row = (await ses.execute(stmt)).first()
+
+    if row is None:
+        return None
+    return LogRecord.model_validate(row, from_attributes=True)
 
 
 async def list_log_records_page(
@@ -142,16 +210,17 @@ async def data(
     log_records: list[LogRecord] | None = None,
     completion_dates: dict[UUID | None, dt.datetime] | None = None,
 ) -> AsyncGenerator[tuple[dt.date, LogRecord]]:
-    """Get pairs: (date, info) of all days from start to stop.
+    """Get pairs: (date, info) of all days of the first readings from start to stop.
 
     If the day is empty, material_id is supposed
     as the material_id of the last not empty day,
     or None when every earlier material is completed.
+    A day with only a reread record is empty.
     """
     logger.debug("Getting logging data")
 
     if log_records is None:
-        log_records = await list_log_records()
+        log_records = await list_first_reading_records()
     if not log_records:
         return
     completion_dates = (
@@ -228,12 +297,26 @@ async def get_material_reading_now() -> UUID | None:
         return None
 
     last_material_id = None
-    async for _, info in data():
+    last_record_date = None
+    async for date, info in data():
         last_material_id = info.material_id
+        if info.log_id is not None:
+            last_record_date = date
+
+    reread_record = await get_last_open_reread_record()
+    if reread_record is not None and (
+        last_record_date is None or reread_record.date > last_record_date
+    ):
+        logger.debug("Now %s is being reread", reread_record.material_id)
+        return reread_record.material_id
 
     if last_material_id is not None:
         logger.debug("Now %s is reading", last_material_id)
         return last_material_id
+
+    if reread_record is not None:
+        logger.debug("Only %s is being reread", reread_record.material_id)
+        return reread_record.material_id
 
     logger.debug("Reading material not found")
 
@@ -243,6 +326,76 @@ async def get_material_reading_now() -> UUID | None:
     logger.debug("So, assume the last inserted material is reading: %s", material_id)
 
     return material_id
+
+
+def _insert_log_record_stmt(
+    *,
+    log_id: str,
+    material_id: str | UUID,
+    count: int,
+    date: dt.date,
+    reread_id: UUID | None = None,
+) -> sa.Insert:
+    values = {
+        "log_id": log_id,
+        "sort_key": sort_keys.reading_log_sort_key(
+            material_id=material_id,
+            date=date,
+            log_id=log_id,
+        ),
+        "material_id": str(material_id),
+        "count": count,
+        "date": date,
+        "reread_id": reread_id,
+    }
+    return models.ReadingLog.insert().values(values)
+
+
+async def insert_reread_record(
+    *,
+    reread_id: UUID,
+    material_id: UUID,
+    count: int,
+    date: dt.date,
+    reread_completed_at: dt.date | None,
+) -> UUID:
+    """Insert a record of the reread, which must be open.
+
+    `reread_completed_at` is given when the record reads the material to the end:
+    the reread is completed with it in the same transaction.
+    """
+    logger.debug(
+        "Inserting reread log reread_id=%s, count=%s, date=%s",
+        reread_id,
+        count,
+        date,
+    )
+
+    log_id = models.generate_id()
+    insert_stmt = _insert_log_record_stmt(
+        log_id=log_id,
+        material_id=material_id,
+        count=count,
+        date=date,
+        reread_id=reread_id,
+    )
+    # Runs for every record: it locks the open reread against a concurrent
+    # completion or removal, and writes NULL back when the reread stays open.
+    guard_stmt = (
+        models.Rereads.update()
+        .values(completed_at=reread_completed_at)
+        .where(models.Rereads.c.reread_id == reread_id)
+        .where(models.REREAD_IS_OPEN)
+    )
+
+    async with database.transaction() as ses:
+        result = await ses.execute(guard_stmt)
+        database.check_state_changed(result, msg=f"Reread id={reread_id!r} is not open")
+        result = await ses.execute(insert_stmt)
+        database.check_inserted_one(result, entity="Reading log")
+
+    logger.debug("Reread log record inserted, id=%s", log_id)
+    return UUID(log_id)
 
 
 async def insert_log_record(
@@ -259,18 +412,12 @@ async def insert_log_record(
     )
 
     log_id = models.generate_id()
-    values = {
-        "log_id": log_id,
-        "sort_key": sort_keys.reading_log_sort_key(
-            material_id=material_id,
-            date=date,
-            log_id=log_id,
-        ),
-        "material_id": str(material_id),
-        "count": count,
-        "date": date,
-    }
-    stmt = models.ReadingLog.insert().values(values)
+    stmt = _insert_log_record_stmt(
+        log_id=log_id,
+        material_id=material_id,
+        count=count,
+        date=date,
+    )
 
     async with database.session() as ses:
         result = await ses.execute(stmt)
@@ -294,7 +441,9 @@ async def check_record_correct(
 
     async with asyncio.TaskGroup() as tg:
         reading_materials_task = tg.create_task(materials_db.get_reading_materials())
-        log_records_task = tg.create_task(list_log_records(material_id=material_id))
+        log_records_task = tg.create_task(
+            list_first_reading_records(material_id=material_id),
+        )
 
     materials = [
         material

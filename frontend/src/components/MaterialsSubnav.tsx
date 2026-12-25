@@ -5,6 +5,7 @@ const links: { name: string; to: string; className: string }[] = [
   { name: "Reading", to: "reading", className: "reading-nav" },
   { name: "Completed", to: "completed", className: "completed-nav" },
   { name: "Repeat", to: "repeat", className: "repeat-nav" },
+  { name: "Rereading", to: "rereading", className: "rereading-nav" },
   { name: "Add material", to: "add", className: "add material-nav" },
 ];
 

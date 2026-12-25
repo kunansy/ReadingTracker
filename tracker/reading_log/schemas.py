@@ -13,6 +13,8 @@ class _ListLogRecordItem(CustomBaseModel):
     # because of 'without material' notes
     count: NonNegativeInt
     date: dt.date
+    # Null in the first reading.
+    reread_id: UUID | None = None
 
 
 class ListReadingLogsResponse(PageResponse):

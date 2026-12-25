@@ -86,6 +86,20 @@ class MaterialStatistics(CustomBaseModel):
     # according to mean read pages count
     would_be_completed: dt.date | None = None
     percent_completed: float
+    # Completed rereads of a completed material.
+    rereads_count: NonNegativeInt
+
+
+class RereadingItem(CustomBaseModel):
+    reread_id: UUID
+    material_id: UUID
+    title: str
+    authors: str
+    material_type: enums.MaterialTypesEnum
+    pages: NonNegativeInt
+    started_at: dt.date
+    pages_read: NonNegativeInt
+    percent_read: NonNegativeFloat
 
 
 class RepeatingQueueItem(CustomBaseModel):
@@ -127,6 +141,10 @@ class ListCompletedMaterialsResponse(PageResponse):
 
 class ListRepeatingQueueResponse(PageResponse):
     repeating_queue: list[RepeatingQueueItem]
+
+
+class ListRereadingMaterialsResponse(PageResponse):
+    items: list[RereadingItem]
 
 
 class GetMaterialResponse(CustomBaseModel):
@@ -212,6 +230,18 @@ class StartMaterialRequest(CustomBaseModel):
 class CompleteMaterialRequest(CustomBaseModel):
     completed_at: dt.date | None = None
     is_outlined: bool = False
+
+
+class StartRereadRequest(CustomBaseModel):
+    started_at: dt.date | None = None
+
+
+class StartRereadResponse(CustomBaseModel):
+    reread_id: UUID
+
+
+class CompleteRereadRequest(CustomBaseModel):
+    completed_at: dt.date | None = None
 
 
 class ParseLinkRequest(CustomBaseModel):

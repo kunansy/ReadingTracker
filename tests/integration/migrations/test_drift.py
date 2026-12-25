@@ -110,6 +110,7 @@ async def test_sort_key_columns_use_the_c_collation_and_are_unique():
         ("materials", "C"),
         ("notes", "C"),
         ("reading_log", "C"),
+        ("rereads", "C"),
     ]
-    for table in ("cards", "materials", "notes", "reading_log"):
+    for table in ("cards", "materials", "notes", "reading_log", "rereads"):
         assert schema[table]["unique"][f"{table}_sort_key_key"] == ("sort_key",)

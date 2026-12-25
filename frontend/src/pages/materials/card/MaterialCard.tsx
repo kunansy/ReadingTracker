@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { ActionsButton } from "../../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../../contexts/ContextMenuContext";
@@ -11,6 +11,7 @@ interface MaterialCardProps {
   /** 0-based position on the page; staggers the entrance. */
   staggerIndex: number;
   getMenuItems: () => MenuItem[];
+  actionsButtonRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
 }
 
@@ -20,6 +21,7 @@ export function MaterialCard({
   className = "",
   staggerIndex,
   getMenuItems,
+  actionsButtonRef,
   children,
 }: MaterialCardProps) {
   const { triggers } = useContextMenu();
@@ -30,7 +32,7 @@ export function MaterialCard({
       style={staggerStyle(staggerIndex)}
       {...triggers(getMenuItems)}
     >
-      <ActionsButton getItems={getMenuItems} />
+      <ActionsButton ref={actionsButtonRef} getItems={getMenuItems} />
       {children}
     </div>
   );

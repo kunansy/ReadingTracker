@@ -12,6 +12,7 @@ export const APP_ROUTES: readonly AppRoute[] = [
   { name: "materials-completed", path: "/materials/completed" },
   { name: "materials-completed-one", path: `/materials/completed/${MATERIAL_ID}` },
   { name: "materials-repeat", path: "/materials/repeat" },
+  { name: "materials-rereading", path: "/materials/rereading" },
   { name: "materials-add", path: "/materials/add" },
   { name: "materials-update", path: `/materials/update?material_id=${MATERIAL_ID}` },
   { name: "notes-search", path: "/notes" },

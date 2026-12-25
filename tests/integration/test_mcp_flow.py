@@ -212,6 +212,106 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         assert notes_trend["summary"]["total"] == 2
 
 
+async def _completed_material(tools: Tools, *, pages: int, day: dt.date) -> str:
+    material_id = (
+        await tools(
+            "create_material",
+            title="The Book",
+            authors="An Author",
+            pages=pages,
+            material_type="book",
+        )
+    )["material_id"]
+    await tools("start_material", material_id=material_id, started_at=day.isoformat())
+    await tools("log_reading", material_id=material_id, count=pages, date=day.isoformat())
+    await tools("complete_material", material_id=material_id, completed_at=day.isoformat())
+    return material_id
+
+
+async def test_a_reread_logged_to_the_end_is_finished_and_counted(user):
+    today = database.utc_today()
+    completed_at = today - dt.timedelta(days=3)
+    reread_started_at = (today - dt.timedelta(days=2)).isoformat()
+    yesterday = (today - dt.timedelta(days=1)).isoformat()
+
+    async with Client(build_server(_api(), is_read_only=False)) as client:
+        tools = Tools(client)
+        material_id = await _completed_material(tools, pages=20, day=completed_at)
+        assert "HTTP 400" in await tools.error(
+            "log_reading", material_id=material_id, count=1, date=yesterday
+        )
+
+        started = await tools(
+            "start_reread", material_id=material_id, started_at=reread_started_at
+        )
+        reread_id = started["reread_id"]
+        assert started["material_id"] == material_id
+        assert "HTTP 409" in await tools.error("start_reread", material_id=material_id)
+        assert (await tools("list_material_titles", scope="rereading"))["items"] == {
+            material_id: "The Book",
+        }
+
+        await tools(
+            "log_reading", material_id=material_id, count=12, date=reread_started_at
+        )
+        rereading = await tools("list_rereading")
+        assert [
+            (item["reread_id"], item["material_id"], item["started_at"])
+            for item in rereading["items"]
+        ] == [(reread_id, material_id, reread_started_at)]
+        assert rereading["items"][0]["pages_read"] == 12
+        assert rereading["items"][0]["percent_read"] == 60.0
+        material = await tools("get_material", material_id=material_id)
+        assert material["progress"]["pages_read"] == 12
+        assert material["progress"]["read_days"] == 1
+        analytics = await tools("get_material_analytics", material_id=material_id)
+        assert analytics["statistics"]["rereads_count"] == 0
+
+        await tools("log_reading", material_id=material_id, count=8, date=yesterday)
+
+        assert (await tools("list_rereading"))["items"] == []
+        assert (await tools("list_material_titles", scope="rereading"))["items"] == {}
+        analytics = await tools("get_material_analytics", material_id=material_id)
+        assert analytics["statistics"]["rereads_count"] == 1
+        assert analytics["statistics"]["percent_completed"] == 100.0
+        assert analytics["statistics"]["total"] == 20
+        log = await tools("list_reading_log", material_id=material_id, order="asc")
+        assert [(r["count"], r["reread_id"]) for r in log["items"]] == [
+            (20, None),
+            (12, reread_id),
+            (8, reread_id),
+        ]
+        assert "HTTP 409: Material has no open reread" in await tools.error(
+            "finish_reread", material_id=material_id
+        )
+        statistics = (await tools("get_tracker_statistics"))["tracker_statistics"]
+        assert statistics["total_pages_read"] == 40
+
+
+async def test_finishing_a_reread_without_records_removes_it(user):
+    today = database.utc_today()
+
+    async with Client(build_server(_api(), is_read_only=False)) as client:
+        tools = Tools(client)
+        material_id = await _completed_material(
+            tools, pages=10, day=today - dt.timedelta(days=1)
+        )
+        await tools("start_reread", material_id=material_id)
+        rereading = await tools("list_rereading")
+        assert [item["pages_read"] for item in rereading["items"]] == [0]
+
+        finished = await tools("finish_reread", material_id=material_id)
+
+        assert finished == {"material_id": material_id, "is_rereading": False}
+        assert (await tools("list_rereading"))["items"] == []
+        analytics = await tools("get_material_analytics", material_id=material_id)
+        assert analytics["statistics"]["rereads_count"] == 0
+        log = await tools("list_reading_log", material_id=material_id)
+        assert [r["reread_id"] for r in log["items"]] == [None]
+        # the removed reread does not stand in the way of a new one
+        await tools("start_reread", material_id=material_id)
+
+
 async def test_pages_of_a_listing_are_walked_with_the_next_token(user):
     async with Client(build_server(_api(), is_read_only=False)) as client:
         tools = Tools(client)
@@ -316,6 +416,10 @@ async def test_a_read_only_server_reads_as_a_read_only_user(user):
         assert (await tools("list_queue"))["items"] == []
         log = await tools("list_reading_log", from_date="2026-01-01")
         assert (log["items"], log["titles"]) == ([], {})
+        assert (await tools("list_rereading"))["items"] == []
+        assert "Unknown tool: start_reread" in await tools.error(
+            "start_reread", material_id=MISSING_ID
+        )
         assert "Unknown tool: add_note" in await tools.error(
             "add_note", material_id=MISSING_ID, content="A note"
         )

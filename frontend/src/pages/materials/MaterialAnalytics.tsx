@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 
 import { errorMessage } from "../../api/client";
 import type { MaterialStatistics } from "../../api/schema";
-import { itemsLabel, itemsLabelLower } from "../../materials/format";
+import { itemsLabel, itemsLabelLower, rereadDoneLabel, timesLabel } from "../../materials/format";
 import { useMaterialAnalytics } from "../../materials/queries";
 import { outlineNudge } from "../../motivation/pageHints";
 import { MaterialCardFooter } from "./card/MaterialCardFooter";
@@ -12,6 +12,13 @@ function readingFacts(ms: MaterialStatistics): MaterialFact[] {
   const il = itemsLabel(ms.material.material_type);
   const ill = itemsLabelLower(ms.material.material_type);
   const isCompleted = ms.completed_at != null;
+  const rereads: MaterialFact[] = [];
+  if (ms.rereads_count > 0) {
+    rereads.push({
+      label: rereadDoneLabel(ms.material.material_type),
+      value: timesLabel(ms.rereads_count),
+    });
+  }
   return [
     { label: isCompleted ? "Was being read" : "Is being read", value: `${ms.duration} days` },
     { label: "Total duration", value: ms.total_reading_duration },
@@ -19,6 +26,7 @@ function readingFacts(ms: MaterialStatistics): MaterialFact[] {
     { label: "Notes", value: ms.notes_count },
     { label: "Mean", value: `${ms.mean} ${ill} per day` },
     { label: "Lost time", value: `${ms.lost_time} days` },
+    ...rereads,
   ];
 }
 

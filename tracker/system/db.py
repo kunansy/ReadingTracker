@@ -117,7 +117,10 @@ async def get_material_pages_by_day(*, material_id: UUID) -> dict[dt.date, int]:
     stmt = sa.select(
         models.ReadingLog.c.date,
         models.ReadingLog.c.count.label("cnt"),
-    ).where(models.ReadingLog.c.material_id == material_id)
+    ).where(
+        models.ReadingLog.c.material_id == material_id,
+        models.LOG_IS_FIRST_READING,
+    )
 
     return await _get_amounts_by_day(stmt)
 
@@ -462,6 +465,7 @@ async def get_note_density(*, months: int, today: dt.date) -> NoteDensity:
                 models.ReadingLog.c.material_id,
                 models.ReadingLog.c.date >= start,
                 models.ReadingLog.c.date <= today,
+                models.LOG_IS_FIRST_READING,
             ),
         )
         notes_task = tg.create_task(

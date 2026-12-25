@@ -6,7 +6,14 @@ import pytest
 from mcp import Client
 
 from tests.unit.tracker_mcp.conftest import call_tool
-from tests.unit.tracker_mcp.samples import LINK_ID, MATERIAL, MATERIAL_ID, NOTE, NOTE_ID
+from tests.unit.tracker_mcp.samples import (
+    LINK_ID,
+    MATERIAL,
+    MATERIAL_ID,
+    NOTE,
+    NOTE_ID,
+    REREAD_ID,
+)
 from tracker.api.v1 import notes as notes_api
 from tracker.notes import schemas as notes_schemas
 from tracker_mcp.tools import notes as notes_tools
@@ -22,6 +29,7 @@ READ_TOOLS = {
     "list_material_titles",
     "list_queue",
     "list_reading",
+    "list_rereading",
     "list_reading_progress",
     "get_material_analytics",
     "list_completed",
@@ -44,6 +52,8 @@ ADDITIVE_TOOLS = {
     "create_material",
     "start_material",
     "complete_material",
+    "start_reread",
+    "finish_reread",
     "outline_material",
     "repeat_material",
     "add_note",
@@ -143,6 +153,7 @@ async def test_every_tool_and_argument_is_described(api):
         ("all", "/api/v1/materials/titles"),
         ("started", "/api/v1/materials/read-titles"),
         ("reading", "/api/v1/materials/reading-titles"),
+        ("rereading", "/api/v1/materials/rereading-titles"),
         ("with_cards", "/api/v1/materials/with-cards-titles"),
     ],
 )
@@ -182,6 +193,7 @@ async def test_list_material_titles_defaults_to_all(tracker, api):
             },
         ),
         ("list_reading", "/api/v1/materials/reading", {}, {}),
+        ("list_rereading", "/api/v1/materials/rereading", {}, {}),
         ("list_completed", "/api/v1/materials/completed", {}, {}),
         (
             "list_completed",
@@ -273,7 +285,14 @@ async def test_listing_sends_its_filters_and_a_page_of_ten(
 
 @pytest.mark.parametrize(
     "name",
-    ["list_queue", "list_reading", "list_completed", "list_repeat_queue", "search_notes"],
+    [
+        "list_queue",
+        "list_reading",
+        "list_rereading",
+        "list_completed",
+        "list_repeat_queue",
+        "search_notes",
+    ],
 )
 async def test_listing_passes_the_page_arguments(tracker, api, name):
     await call_tool(
@@ -295,7 +314,13 @@ TITLES_PATH = "/api/v1/materials/titles"
 
 
 def _log(material_id: str) -> dict[str, object]:
-    return {"log_id": LINK_ID, "material_id": material_id, "count": 3, "date": "2026-12-01"}
+    return {
+        "log_id": LINK_ID,
+        "material_id": material_id,
+        "count": 3,
+        "date": "2026-12-01",
+        "reread_id": None,
+    }
 
 
 def _material_id(number: int) -> str:
@@ -334,7 +359,11 @@ async def test_list_reading_log_adds_the_titles_of_its_materials(
 ):
     other_id = _material_id(9)
     page = {
-        "items": [_log(MATERIAL_ID), _log(other_id), _log(MATERIAL_ID)],
+        "items": [
+            _log(MATERIAL_ID),
+            _log(other_id),
+            {**_log(MATERIAL_ID), "reread_id": REREAD_ID},
+        ],
         "next_token": "next",
         "total_count": 11,
     }
@@ -598,6 +627,20 @@ async def test_update_material_does_not_write_when_the_material_is_missing(track
             {"completed_at": "2026-12-02", "is_outlined": True},
             {"is_completed": True},
         ),
+        (
+            "finish_reread",
+            {},
+            "rereads/complete",
+            {"completed_at": None},
+            {"is_rereading": False},
+        ),
+        (
+            "finish_reread",
+            {"completed_at": "2026-12-04"},
+            "rereads/complete",
+            {"completed_at": "2026-12-04"},
+            {"is_rereading": False},
+        ),
         ("outline_material", {}, "outline", None, {"is_outlined": True}),
         ("repeat_material", {}, "repeat", None, {"is_repeated": True}),
     ],
@@ -637,6 +680,68 @@ async def test_a_refused_transition_is_a_tool_error_with_the_reason(tracker, api
     assert result.content[0].text.endswith(
         "HTTP 400: Invalid pages count, something is unread",
     )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "body"),
+    [
+        ({}, {"started_at": None}),
+        ({"started_at": "2026-12-03"}, {"started_at": "2026-12-03"}),
+    ],
+)
+async def test_start_reread_returns_the_id_of_the_reread(tracker, api, arguments, body):
+    route = f"/api/v1/materials/{MATERIAL_ID}/rereads"
+    tracker.respond("POST", route, json={"reread_id": REREAD_ID}, status=201)
+
+    result = await call_tool(api, "start_reread", {"material_id": MATERIAL_ID, **arguments})
+
+    request = tracker.calls[0]
+    assert (request.method, request.url.path) == ("POST", route)
+    assert _body(request) == body
+    assert result.structured_content == {
+        "material_id": MATERIAL_ID,
+        "reread_id": REREAD_ID,
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "path", "status", "detail"),
+    [
+        ("start_reread", "rereads", 409, "Material already has an open reread"),
+        ("start_reread", "rereads", 400, "Material is not completed"),
+        ("finish_reread", "rereads/complete", 409, "Material has no open reread"),
+    ],
+)
+async def test_a_refused_reread_is_a_tool_error_with_the_reason(
+    tracker, api, name, path, status, detail
+):
+    tracker.respond(
+        "POST",
+        f"/api/v1/materials/{MATERIAL_ID}/{path}",
+        status=status,
+        json={"detail": detail},
+    )
+
+    result = await call_tool(api, name, {"material_id": MATERIAL_ID})
+
+    assert result.is_error
+    assert result.structured_content is None
+    assert result.content[0].text.endswith(f"HTTP {status}: {detail}")
+
+
+@pytest.mark.parametrize("name", ["start_reread", "finish_reread"])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"material_id": "not-an-id"},
+        {"material_id": MATERIAL_ID, "started_at": "yesterday", "completed_at": "soon"},
+    ],
+)
+async def test_a_reread_refuses_a_bad_id_or_date(tracker, api, name, arguments):
+    result = await call_tool(api, name, arguments)
+
+    assert result.is_error
+    assert tracker.requests == []
 
 
 async def test_get_note_reads_the_note(tracker, api):
