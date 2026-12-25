@@ -26,6 +26,7 @@ TABLES_STAT = {
     "notes_count": 0,
     "cards_count": 3,
     "repeats_count": 2,
+    "rereads_count": 1,
     "note_repeats_history_count": 1,
     "users_count": 1,
     "achievements_count": 4,

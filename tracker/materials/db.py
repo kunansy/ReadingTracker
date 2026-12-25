@@ -108,11 +108,35 @@ class MaterialStatistics(CustomBaseModel):
     # date when the material would be completed
     # according to mean read pages count
     would_be_completed: dt.date | None = None
+    # completed rereads of a completed material
+    rereads_count: int = 0
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def percent_completed(self) -> float:
         return pace.percent_read(pages_read=self.total, pages=self.material.pages)
+
+
+class Reread(CustomBaseModel):
+    reread_id: UUID
+    material_id: UUID
+    started_at: dt.date
+    # None while the reread is open
+    completed_at: dt.date | None
+
+
+class RereadingMaterial(CustomBaseModel):
+    """A completed material with an open reread and the progress of the reread."""
+
+    reread_id: UUID
+    material_id: UUID
+    title: str
+    authors: str
+    material_type: enums.MaterialTypesEnum
+    pages: int
+    started_at: dt.date
+    pages_read: int
+    percent_read: float
 
 
 class RepeatAnalytics(CustomBaseModel):
@@ -386,6 +410,7 @@ def _get_material_statistics(
     type_mean: Decimal | None,
     log_stat: logs_statistics.LogStatistics | None,
     today: dt.date,
+    rereads_count: int = 0,
 ) -> MaterialStatistics:
     """Calculate statistics for reading or completed material."""
     if (started_at := material.started_at) is None:
@@ -425,6 +450,7 @@ def _get_material_statistics(
         remaining_pages=remaining_pages,
         remaining_days=remaining_days,
         would_be_completed=would_be_completed,
+        rereads_count=rereads_count,
     )
 
 
@@ -499,7 +525,9 @@ async def get_material_statistics(
         log_stats_task = tg.create_task(
             logs_statistics.calculate_material_stat(material_id=material_id),
         )
+        rereads_task = tg.create_task(list_rereads(material_id=material_id))
 
+    rereads_count = count_completed_rereads(rereads_task.result())
     notes_count = notes_count_task.result()
     type_mean = means_task.result().get(material.material_type)
     log_stat = log_stats_task.result()
@@ -509,6 +537,7 @@ async def get_material_statistics(
         type_mean=type_mean,
         log_stat=log_stat,
         today=today,
+        rereads_count=rereads_count,
     )
 
     exec_time = round(time.perf_counter() - start, 2)
@@ -759,7 +788,7 @@ async def is_completion_request_valid(
     completed_at: dt.date | None = None,
 ) -> None:
     reading_logs, material = await asyncio.gather(
-        logs_db.list_log_records(material_id=material_id),
+        logs_db.list_first_reading_records(material_id=material_id),
         get_material(material_id=material_id),
     )
     completed_at = completed_at or database.utc_today()
@@ -841,6 +870,174 @@ async def repeat_material(*, material_id: UUID) -> None:
     database.check_inserted_one(result, entity="Repeat")
 
     logger.debug("Material repeated")
+
+
+async def list_rereads(*, material_id: UUID) -> list[Reread]:
+    """Rereads of the material from the first one, the open one included."""
+    stmt = (
+        sa.select(models.Rereads)
+        .where(models.Rereads.c.material_id == material_id)
+        .order_by(models.Rereads.c.started_at, models.Rereads.c.sort_key)
+    )
+
+    async with database.session() as ses:
+        return [
+            Reread.model_validate(row, from_attributes=True)
+            for row in (await ses.execute(stmt)).all()
+        ]
+
+
+def find_open_reread(rereads: Sequence[Reread]) -> Reread | None:
+    for reread in rereads:
+        if reread.completed_at is None:
+            return reread
+    return None
+
+
+def count_completed_rereads(rereads: Sequence[Reread]) -> int:
+    return sum(1 for reread in rereads if reread.completed_at is not None)
+
+
+def get_last_reread_completion(rereads: Sequence[Reread]) -> dt.date | None:
+    completion_dates = [
+        reread.completed_at for reread in rereads if reread.completed_at is not None
+    ]
+    return max(completion_dates, default=None)
+
+
+async def get_open_reread(*, material_id: UUID) -> Reread | None:
+    return find_open_reread(await list_rereads(material_id=material_id))
+
+
+async def start_reread(*, material_id: UUID, started_at: dt.date) -> UUID:
+    """Open a reread; `uix_rereads_open` refuses a second open one of the material."""
+    logger.debug("Starting a reread of material_id=%s", material_id)
+
+    reread_id = models.generate_id()
+    values = {
+        "reread_id": reread_id,
+        "material_id": str(material_id),
+        "started_at": started_at,
+        "sort_key": sort_keys.reread_sort_key(started_at=started_at, reread_id=reread_id),
+    }
+    stmt = models.Rereads.insert().values(values)
+
+    async with database.session() as ses:
+        result = await ses.execute(stmt)
+
+    database.check_inserted_one(result, entity="Reread")
+
+    logger.debug("Reread started, id=%s", reread_id)
+    return UUID(reread_id)
+
+
+async def complete_reread(*, reread_id: UUID, completed_at: dt.date) -> None:
+    logger.debug("Completing reread_id=%s", reread_id)
+
+    stmt = (
+        models.Rereads.update()
+        .values(completed_at=completed_at)
+        .where(models.Rereads.c.reread_id == reread_id)
+        .where(models.REREAD_IS_OPEN)
+    )
+
+    async with database.session() as ses:
+        result = await ses.execute(stmt)
+
+    database.check_state_changed(result, msg=f"Reread id={reread_id!r} is not open")
+
+    logger.debug("Reread completed at %s", completed_at)
+
+
+async def delete_open_reread(*, reread_id: UUID) -> None:
+    logger.debug("Deleting open reread_id=%s", reread_id)
+
+    stmt = (
+        models.Rereads.delete()
+        .where(models.Rereads.c.reread_id == reread_id)
+        .where(models.REREAD_IS_OPEN)
+    )
+
+    async with database.session() as ses:
+        result = await ses.execute(stmt)
+
+    database.check_state_changed(result, msg=f"Reread id={reread_id!r} is not open")
+
+    logger.debug("Reread deleted")
+
+
+def _to_rereading_material(row: Row, *, pages_read: int) -> RereadingMaterial:
+    percent_read = pace.percent_read(pages_read=pages_read, pages=row.pages)
+    return RereadingMaterial(
+        reread_id=row.reread_id,
+        material_id=row.material_id,
+        title=row.title,
+        authors=row.authors,
+        material_type=row.material_type,
+        pages=row.pages,
+        started_at=row.started_at,
+        pages_read=pages_read,
+        percent_read=percent_read,
+    )
+
+
+async def get_rereading_page(
+    *,
+    params: pagination.PageParams,
+) -> pagination.Page[RereadingMaterial]:
+    """Materials with an open reread, the last started first."""
+    logger.info("Getting the rereading materials page")
+
+    stmt = (
+        sa.select(
+            models.Rereads.c.reread_id,
+            models.Rereads.c.started_at,
+            models.Materials.c.material_id,
+            models.Materials.c.title,
+            models.Materials.c.authors,
+            models.Materials.c.material_type,
+            models.Materials.c.pages,
+        )
+        .join(
+            models.Materials,
+            models.Materials.c.material_id == models.Rereads.c.material_id,
+        )
+        .where(models.REREAD_IS_OPEN)
+    )
+    page = await pagination.fetch_page(
+        stmt,
+        key=pagination.cursor(models.Rereads.c.sort_key),
+        request=pagination.page_request(params, default_order=pagination.Order.DESC),
+        to_item=lambda row: row,
+    )
+
+    reread_ids = [row.reread_id for row in page.items]
+    pages_read = await logs_db.get_rereads_pages_read(reread_ids=reread_ids)
+    items = [
+        _to_rereading_material(row, pages_read=pages_read.get(row.reread_id, 0))
+        for row in page.items
+    ]
+
+    return pagination.Page(
+        items=items,
+        next_token=page.next_token,
+        total_count=page.total_count,
+    )
+
+
+async def get_rereading_material_titles() -> dict[UUID, str]:
+    """Titles of the materials with an open reread."""
+    stmt = (
+        sa.select(models.Materials.c.material_id, models.Materials.c.title)
+        .join(
+            models.Rereads,
+            models.Rereads.c.material_id == models.Materials.c.material_id,
+        )
+        .where(models.REREAD_IS_OPEN)
+    )
+
+    async with database.session() as ses:
+        return {row.material_id: row.title for row in (await ses.execute(stmt)).all()}
 
 
 def _to_queue_item(

@@ -107,6 +107,7 @@ COUNTERS = {
     "notes_count": 3,
     "cards_count": 4,
     "repeats_count": 5,
+    "rereads_count": 1,
     "note_repeats_history_count": 0,
     "users_count": 1,
     "achievements_count": 6,

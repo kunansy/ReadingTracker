@@ -7,6 +7,8 @@ MATERIAL_ID = "018f4e3a-0000-7000-8000-000000000001"
 NOTE_ID = "018f4e3a-0000-7000-8000-000000000002"
 LINK_ID = "018f4e3a-0000-7000-8000-000000000003"
 
+REREAD_ID = "018f4e3a-0000-7000-8000-000000000004"
+
 MATERIAL = {
     "material_id": MATERIAL_ID,
     "title": "Old title",
@@ -61,6 +63,7 @@ SAMPLES: dict[str, Sample] = {
         },
     ),
     "list_reading": Sample(_PAGE),
+    "list_rereading": Sample(_PAGE),
     "list_reading_progress": Sample({}),
     "get_material_analytics": Sample({"material_id": MATERIAL_ID}),
     "list_completed": Sample(
@@ -94,6 +97,17 @@ SAMPLES: dict[str, Sample] = {
     "complete_material": Sample(
         {"material_id": MATERIAL_ID, "completed_at": "2026-12-02", "is_outlined": True},
     ),
+    "start_reread": Sample(
+        {"material_id": MATERIAL_ID, "started_at": "2026-12-03"},
+        (
+            Reply(
+                "POST",
+                f"/api/v1/materials/{MATERIAL_ID}/rereads",
+                {"reread_id": REREAD_ID},
+            ),
+        ),
+    ),
+    "finish_reread": Sample({"material_id": MATERIAL_ID, "completed_at": "2026-12-04"}),
     "outline_material": Sample({"material_id": MATERIAL_ID}),
     "repeat_material": Sample({"material_id": MATERIAL_ID}),
     "search_notes": Sample(
@@ -135,7 +149,10 @@ SAMPLES: dict[str, Sample] = {
             Reply(
                 "GET",
                 "/api/v1/reading_logs/",
-                {"items": [{"material_id": MATERIAL_ID}], "next_token": None},
+                {
+                    "items": [{"material_id": MATERIAL_ID, "reread_id": REREAD_ID}],
+                    "next_token": None,
+                },
             ),
             Reply("GET", "/api/v1/materials/titles", {"items": {MATERIAL_ID: "Title"}}),
         ),

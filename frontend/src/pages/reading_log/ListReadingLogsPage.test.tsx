@@ -63,6 +63,18 @@ describe("ListReadingLogsPage", () => {
     expect(screen.getAllByText("Title: «War and Peace»")).toHaveLength(PAGE_SIZE);
   });
 
+  it("marks only the records of a reread", async () => {
+    const reread = { ...log("2026-03-02", 40, logId(1)), reread_id: logId(99) };
+    const first = { ...log("2026-01-02", 30, logId(2)), reread_id: null };
+    stub({ body: { items: [reread, first], total_count: 2, next_token: null } });
+    renderAt(<ListReadingLogsPage />, "/reading_log");
+
+    const marked = (await screen.findByText("Date: 2026-03-02")).closest(".record");
+
+    expect(marked?.querySelector(".material-card__badge")?.textContent).toBe("reread");
+    expect(document.querySelectorAll(".material-card__badge")).toHaveLength(1);
+  });
+
   it("continues the numbering on the next page", async () => {
     const fetchMock = stub((request) =>
       new URL(request.url).searchParams.get("next_token") === "page-2"

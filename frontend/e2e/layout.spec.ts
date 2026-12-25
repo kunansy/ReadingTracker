@@ -99,6 +99,7 @@ const MATERIAL_LISTS = [
   "/materials/reading",
   "/materials/completed",
   "/materials/repeat",
+  "/materials/rereading",
 ];
 
 interface ActionGap {

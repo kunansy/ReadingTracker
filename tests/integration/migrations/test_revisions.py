@@ -25,6 +25,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0015,
     REVISION_0016,
     REVISION_0017,
+    REVISION_0018,
     in_rolled_back_migration,
 )
 from tests.link_cases import CANONICAL_LINK_CASES
@@ -1202,3 +1203,82 @@ async def test_0017_upgrade_over_an_existing_extension_is_a_no_op():
         return _has_pg_trgm(conn)
 
     assert await in_rolled_back_migration(check) is True
+
+
+INSERT_LOG_RECORD = sa.text(
+    "INSERT INTO reading_log (log_id, material_id, count, date, reread_id, sort_key) "
+    "VALUES (gen_random_uuid(), :material_id, :count, :date, :reread_id, :sort_key)",
+)
+LOG_COUNTS = sa.text("SELECT count FROM reading_log ORDER BY count")
+REREADS_SCHEMA = sa.text(
+    "SELECT table_name, column_name FROM information_schema.columns "
+    "WHERE (table_name = 'rereads' OR column_name = 'reread_id') "
+    "AND table_schema = current_schema() ORDER BY table_name, ordinal_position",
+)
+
+
+async def test_0018_downgrade_deletes_the_records_of_the_rereads():
+    """Without the mark they would count as pages of the first reading."""
+    material_id = uuid.uuid4()
+
+    def check(conn: Connection) -> tuple[list[tuple], list[tuple], list[tuple]]:
+        records = [
+            {"count": 100, "date": datetime.date(2024, 3, 1), "reread_id": None},
+            {"count": 40, "date": datetime.date(2024, 3, 5), "reread_id": uuid.uuid4()},
+        ]
+        for record in records:
+            conn.execute(
+                INSERT_LOG_RECORD,
+                record | {"material_id": material_id, "sort_key": str(record["count"])},
+            )
+        REVISION_0018.downgrade()
+        schema_at_0017 = _rows(conn, REREADS_SCHEMA)
+        counts = _rows(conn, LOG_COUNTS)
+        REVISION_0018.upgrade()
+        return schema_at_0017, counts, _rows(conn, REREADS_SCHEMA)
+
+    schema_at_0017, counts, schema = await in_rolled_back_migration(check)
+
+    assert schema_at_0017 == []
+    assert counts == [(100,)]
+    assert schema == [
+        ("reading_log", "reread_id"),
+        ("rereads", "reread_id"),
+        ("rereads", "material_id"),
+        ("rereads", "started_at"),
+        ("rereads", "completed_at"),
+        ("rereads", "sort_key"),
+    ]
+
+
+async def test_0018_downgrade_is_repeatable():
+    def check(conn: Connection) -> list[tuple]:
+        REVISION_0018.downgrade()
+        REVISION_0018.downgrade()
+        return _rows(conn, REREADS_SCHEMA)
+
+    assert await in_rolled_back_migration(check) == []
+
+
+async def test_0018_a_material_has_one_open_reread():
+    material_id = uuid.uuid4()
+    insert = sa.text(
+        "INSERT INTO rereads (reread_id, material_id, started_at, completed_at, sort_key) "
+        "VALUES (gen_random_uuid(), :material_id, '2024-03-01', :completed_at, :sort_key)",
+    )
+
+    def check(conn: Connection) -> None:
+        REVISION_0018.downgrade()
+        REVISION_0018.upgrade()
+        closed = {"completed_at": datetime.date(2024, 3, 2)}
+        conn.execute(insert, closed | {"material_id": material_id, "sort_key": "1"})
+        conn.execute(insert, closed | {"material_id": material_id, "sort_key": "2"})
+        conn.execute(
+            insert, {"completed_at": None, "material_id": material_id, "sort_key": "3"}
+        )
+        conn.execute(
+            insert, {"completed_at": None, "material_id": material_id, "sort_key": "4"}
+        )
+
+    with pytest.raises(IntegrityError, match="uix_rereads_open"):
+        await in_rolled_back_migration(check)

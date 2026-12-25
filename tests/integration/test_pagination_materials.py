@@ -111,6 +111,22 @@ async def add_last_queued(clock: h.Clock) -> UUID:
     return await h.queued(clock)
 
 
+async def _start_reread(clock: h.Clock, *, days_ago: int) -> UUID:
+    material_id = await h.completed(clock, started=ago(300), finished=ago(250))
+    return await materials_db.start_reread(material_id=material_id, started_at=ago(days_ago))
+
+
+async def seed_rereading(clock: h.Clock, count: int) -> list[UUID]:
+    """Start dates are shared by pairs of rereads, so the id in the sort key breaks the tie."""
+    return [
+        await _start_reread(clock, days_ago=200 - number // 2) for number in range(count)
+    ]
+
+
+async def add_last_rereading(clock: h.Clock) -> UUID:
+    return await _start_reread(clock, days_ago=0)
+
+
 LISTINGS = {
     "cards": Listing(
         fetch=lambda params: cards_db.get_cards_page(material_id=None, params=params),
@@ -151,6 +167,13 @@ LISTINGS = {
         add_last=add_last_completed,
         get_id=lambda item: item.material_id,
         default_order=Order.ASC,
+    ),
+    "rereading materials": Listing(
+        fetch=lambda params: materials_db.get_rereading_page(params=params),
+        seed=seed_rereading,
+        add_last=add_last_rereading,
+        get_id=lambda item: item.reread_id,
+        default_order=Order.DESC,
     ),
     "queue": Listing(
         fetch=lambda params: materials_db.get_queue_page(today=ago(0), params=params),
@@ -774,6 +797,7 @@ async def test_repeating_queue_follows_the_repeat_date_not_the_completion_date(c
         ("cards", "cards_sort_key_key"),
         ("queue", "materials_sort_key_key"),
         ("searched queue", "materials_sort_key_key"),
+        ("rereading materials", "rereads_sort_key_key"),
     ],
 )
 @both_orders

@@ -14,6 +14,7 @@
   - [Reading](#reading)
   - [Completed](#completed)
   - [Repeat](#repeat)
+  - [Rereading](#rereading)
   - [Reading log](#reading-log)
   - [Notes](#notes)
     - [Notes graph](#notes-graph)
@@ -360,9 +361,31 @@ This page contains materials you want to reread (typically a month later or more
 The priority equals the number of months since the material was last read/repeated.
 ![Repeat](docs/repeat.png)
 
+## Rereading
+A completed material can be read, watched or listened to once more. `Re-read` in the menu of a completed
+material opens a reread, and this page lists the materials with an open one and its progress.
+A material has one open reread at most, and a reread starts no earlier than the material was completed
+or its previous reread ended.
+
+While the reread is open, the reading log takes records for the material again, up to its size.
+The record that reads the material to the end completes the reread; `Complete` ends it earlier,
+and a reread without a record is removed instead. The analytics of the material count the completed
+rereads: "Re-read 2 times".
+
+What a record of a reread changes:
+
+| Counts the record | Does not count it |
+|---|---|
+| Pages per day, totals, streaks, achievements | Analytics of the material: pages, days, mean, percent stay as the first reading left them |
+| Mean of a day by material type, the forecasts that use it | Lost days of the material being read |
+| The material read now, offered in the reading log form | Notes per 100 pages |
+
+The repeat queue above does not depend on the rereads.
+
 ## Reading log
 This page shows your reading log. A day is red if you read fewer pages than your average,
-and green if you read more.
+and green if you read more. A record of a [reread](#rereading) is marked.
+A material has one record a day, whether of the first reading or of a reread.
 ![Reading log](docs/reading_log.png)
 
 ## Notes
@@ -458,7 +481,7 @@ be linked to.
 |---|---|---|
 | Reading | Pages per day | Bars by day (by week or month on a long span), the typical day, the days a material was completed on |
 | Reading | Total read by type | A line for every material type: the growth in the period, or the all-time total on a logarithmic scale |
-| Reading | Reading progress | The total completed of one material by day against its size |
+| Reading | Reading progress | The total completed of one material by day against its size, the first reading only |
 | Reading | Activity calendar | The last year by weeks: the more pages, the darker the day; a dot marks a day with a note |
 | Notes | Notes per day | Bars by day |
 | Notes | Knowledge base growth | Notes, linked notes and cards added in the period |

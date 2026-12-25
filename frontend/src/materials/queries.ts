@@ -1,7 +1,13 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
-import { api, unwrap } from "../api/client";
-import type { ListReadingProgressResponse, ReadingProgressItem } from "../api/schema";
+import { api, PAGE_SIZE, unwrap, unwrapEmpty } from "../api/client";
+import type { ListReadingProgressResponse, Order, ReadingProgressItem } from "../api/schema";
 import type { MaterialFilters } from "./search";
 
 const LOOKUP_STALE_TIME_MS = 5 * 60 * 1000;
@@ -19,12 +25,15 @@ export const materialKeys = {
   readTitles: ["materials", "read_titles"],
   readingNow: ["materials", "reading_now"],
   readingTitles: ["materials", "reading_titles"],
+  rereadingTitles: ["materials", "rereading_titles"],
   withCardsTitles: ["materials", "with_cards_titles"],
   queueList: (filters: MaterialFilters, nextToken: string | undefined, order: string) =>
     ["materials", "queue", filters, nextToken, order] as const,
   readingList: (nextToken: string | undefined, order: string) =>
     ["materials", "reading", "list", nextToken, order] as const,
   readingProgress: ["materials", "reading", "progress"],
+  rereadingList: (nextToken: string | undefined, order: string) =>
+    ["materials", "rereading", "list", nextToken, order] as const,
   analyticsAll: ["materials", "analytics"],
   analytics: (materialId: string) => ["materials", "analytics", materialId] as const,
   byId: (materialId: string) => ["materials", materialId] as const,
@@ -80,6 +89,15 @@ export function useReadingMaterialTitles() {
   });
 }
 
+/** The titles of the completed materials that are being read once more. */
+export function useRereadingMaterialTitles() {
+  return useQuery({
+    queryKey: materialKeys.rereadingTitles,
+    queryFn: () => unwrap(api.GET("/api/v1/materials/rereading-titles")),
+    staleTime: LOOKUP_STALE_TIME_MS,
+  });
+}
+
 export function useMaterialsWithCardsTitles() {
   return useQuery({
     queryKey: materialKeys.withCardsTitles,
@@ -129,5 +147,63 @@ export function useMaterialAnalytics(materialId: string | null) {
             }),
           )
       : skipToken,
+  });
+}
+
+/** A page of the completed materials that are being read once more. */
+export function useRereadingMaterials(nextToken: string | undefined, order: Order) {
+  return useQuery({
+    queryKey: materialKeys.rereadingList(nextToken, order),
+    placeholderData: keepPreviousData,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/materials/rereading", {
+          params: { query: { next_token: nextToken, page_size: PAGE_SIZE, order } },
+        }),
+      ),
+  });
+}
+
+interface StartRereadVariables {
+  materialId: string;
+  startedAt: string;
+}
+
+/** Starts reading a completed material once more. */
+export function useStartReread() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ materialId, startedAt }: StartRereadVariables) =>
+      unwrap(
+        api.POST("/api/v1/materials/{material_id}/rereads", {
+          params: { path: { material_id: materialId } },
+          body: { started_at: startedAt },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: materialKeys.all });
+    },
+  });
+}
+
+interface CompleteRereadVariables {
+  materialId: string;
+  completedAt: string;
+}
+
+/** Closes the open reread of a material; the server removes a reread that has no records. */
+export function useCompleteReread() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ materialId, completedAt }: CompleteRereadVariables) =>
+      unwrapEmpty(
+        api.POST("/api/v1/materials/{material_id}/rereads/complete", {
+          params: { path: { material_id: materialId } },
+          body: { completed_at: completedAt },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: materialKeys.all });
+    },
   });
 }

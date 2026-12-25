@@ -7,7 +7,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from tracker.common import database
 from tracker.common.logger import logger
 from tracker.common.pagination import PageParams
-from tracker.materials import db, links, schemas
+from tracker.materials import db, links, rereads, schemas
 from tracker.models import enums
 lazy from tracker.reading_log import db as logs_db
 
@@ -97,6 +97,20 @@ async def list_repeating_queue(
     }
 
 
+@router.get(
+    "/rereading",
+    response_model=schemas.ListRereadingMaterialsResponse,
+    description="Completed materials being read once more",
+)
+async def list_rereading_materials(params: Annotated[PageParams, Depends()]):
+    page = await db.get_rereading_page(params=params)
+    return {
+        "items": page.items,
+        "next_token": page.next_token,
+        "total_count": page.total_count,
+    }
+
+
 @router.get("/authors", response_model=schemas.GetAuthorsResponse)
 async def get_authors():
     authors = await db.get_authors()
@@ -154,6 +168,18 @@ async def list_read_materials_titles():
 )
 async def list_reading_materials_titles():
     items = await db.get_reading_material_titles()
+    return {
+        "items": items,
+    }
+
+
+@router.get(
+    "/rereading-titles",
+    response_model=schemas.ListMaterialTitlesResponse,
+    description="List titles of completed materials being read once more",
+)
+async def list_rereading_materials_titles():
+    items = await db.get_rereading_material_titles()
     return {
         "items": items,
     }
@@ -321,17 +347,89 @@ async def repeat_material(material_id: UUID):
     await db.repeat_material(material_id=material_id)
 
 
+@router.post(
+    "/{material_id}/rereads",
+    status_code=201,
+    response_model=schemas.StartRereadResponse,
+    description="Start reading a completed material once more",
+)
+async def start_reread(
+    material_id: UUID,
+    body: Annotated[schemas.StartRereadRequest, Body()],
+    today: Annotated[dt.date, Depends(database.utc_today)],
+):
+    material = await db.get_material(material_id=material_id)
+    material_rereads = await db.list_rereads(material_id=material_id)
+
+    started_at = body.started_at or today
+    material_completed_at = None
+    if material.completed_at is not None:
+        material_completed_at = material.completed_at.date()
+    last_reread_completed_at = db.get_last_reread_completion(material_rereads)
+    try:
+        rereads.check_start(
+            material_completed_at=material_completed_at,
+            last_reread_completed_at=last_reread_completed_at,
+            started_at=started_at,
+            today=today,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+
+    reread_id = await db.start_reread(material_id=material_id, started_at=started_at)
+    return {"reread_id": reread_id}
+
+
+@router.post(
+    "/{material_id}/rereads/complete",
+    status_code=204,
+    description="Complete the open reread; one without records is deleted",
+)
+async def complete_reread(
+    material_id: UUID,
+    body: Annotated[schemas.CompleteRereadRequest, Body()],
+    today: Annotated[dt.date, Depends(database.utc_today)],
+):
+    reread = await db.get_open_reread(material_id=material_id)
+    if reread is None:
+        raise HTTPException(status_code=409, detail="Material has no open reread")
+
+    records = await logs_db.list_reread_records(reread_id=reread.reread_id)
+    completed_at = body.completed_at or today
+    last_record_date = max((record.date for record in records), default=None)
+    try:
+        rereads.check_completion(
+            last_record_date=last_record_date,
+            completed_at=completed_at,
+            today=today,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+
+    if not records:
+        await db.delete_open_reread(reread_id=reread.reread_id)
+        return
+
+    await db.complete_reread(reread_id=reread.reread_id, completed_at=completed_at)
+
+
 @router.get(
     "/{material_id}/completion-info",
     response_model=schemas.GetMaterialCompletionInfoResponse,
+    description="Pages read in the first reading, or in the reread while one is open",
 )
 async def get_material_completion_info(material_id: UUID):
     material = await db.get_material(material_id=material_id)
-    reading_logs = await logs_db.list_log_records(material_id=material_id)
+    reread = await db.get_open_reread(material_id=material_id)
+    if reread is None:
+        reading_logs = await logs_db.list_first_reading_records(material_id=material_id)
+    else:
+        reading_logs = await logs_db.list_reread_records(reread_id=reread.reread_id)
+    pages_read = sum(record.count for record in reading_logs)
 
     return {
         "material_pages": material.pages,
         "material_type": material.material_type,
-        "pages_read": sum(record.count for record in reading_logs),
+        "pages_read": pages_read,
         "read_days": len(reading_logs),
     }

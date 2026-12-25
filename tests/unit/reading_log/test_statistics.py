@@ -190,7 +190,7 @@ async def test_filler_days_of_the_real_log_are_lost_days_of_the_last_material(
 ):
     mocker.patch.object(
         db,
-        "list_log_records",
+        "list_first_reading_records",
         mocker.AsyncMock(
             return_value=[
                 _log(A, -6, 10, log_id=1),

@@ -158,7 +158,8 @@ export function ListReadingLogsPage() {
                 >
                   <p className="little-text">
                     {" "}
-                    {pagination.offset + index + 1} / {logsQ.data?.total_count ?? 0}
+                    {pagination.offset + index + 1} / {logsQ.data?.total_count ?? 0}{" "}
+                    {item.reread_id ? <span className="material-card__badge">reread</span> : null}
                   </p>
                   <p> Date: {item.date} </p>
                   <p> Title: «{title}» </p>

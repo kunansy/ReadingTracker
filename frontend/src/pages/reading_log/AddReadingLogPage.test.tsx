@@ -23,6 +23,7 @@ vi.mock("../../api/client", async (importOriginal) => {
 
 const READING_NOW_ID = "11111111-1111-1111-1111-111111111111";
 const CHOSEN_ID = "22222222-2222-2222-2222-222222222222";
+const REREAD_ID = "33333333-3333-3333-3333-333333333333";
 const COMPLETION_INFO_PATH = /^\/api\/v1\/materials\/([^/]+)\/completion-info$/;
 
 function json(status: number, body: unknown): Promise<Response> {
@@ -43,6 +44,9 @@ function stubFetch(
     }
     if (path === "/api/v1/materials/reading-titles") {
       return json(200, { items: { [READING_NOW_ID]: "Reading now", [CHOSEN_ID]: "Chosen" } });
+    }
+    if (path === "/api/v1/materials/rereading-titles") {
+      return json(200, { items: { [REREAD_ID]: "Read again" } });
     }
     if (overviewBody && path === "/api/v1/system/analytics/overview") {
       return json(200, overviewBody);
@@ -128,6 +132,28 @@ describe("AddReadingLogPage material selection", () => {
     expect(completionInfoMaterialIds(fetchMock)).toEqual([CHOSEN_ID]);
   });
 
+  it("offers the materials being reread and says so", async () => {
+    stubFetch(READING_NOW_ID);
+    renderPage();
+    const input = await screen.findByDisplayValue("Reading now");
+
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "" } });
+
+    const options = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual(["Chosen", "Read again (reread)", "Reading now"]);
+    expect(screen.getByText(/10 of 100/).textContent).not.toContain("Reread");
+  });
+
+  it("tells that the progress is of the reread", async () => {
+    const fetchMock = stubFetch(null);
+    renderPage(`/reading_logs/add-view?material_id=${REREAD_ID}`);
+
+    expect(await screen.findByDisplayValue("Read again (reread)")).toBeTruthy();
+    expect(screen.getByText(/10 of 100/).textContent).toContain("Reread: 10 of 100, 10%");
+    expect(completionInfoMaterialIds(fetchMock)).toEqual([REREAD_ID]);
+  });
+
   it("reloads what depends on the reading progress once a log is added", async () => {
     const fetchMock = stubFetch(READING_NOW_ID);
     renderPage();
@@ -135,6 +161,7 @@ describe("AddReadingLogPage material selection", () => {
 
     await waitFor(() => {
       expect(requestCount(fetchMock, "/api/v1/materials/reading-titles")).toBe(2);
+      expect(requestCount(fetchMock, "/api/v1/materials/rereading-titles")).toBe(2);
       expect(requestCount(fetchMock, "/api/v1/reading_logs/material-reading-now")).toBe(2);
     });
   });

@@ -1395,10 +1395,22 @@ async def test_repeat_of_a_missing_material_is_404(client, mocker, get_material)
 
 
 @pytest.fixture
-def list_log_records(mocker):
+def first_reading_records(mocker):
     return mocker.patch.object(
-        reading_log_db, "list_log_records", mocker.AsyncMock(return_value=[])
+        reading_log_db, "list_first_reading_records", mocker.AsyncMock(return_value=[])
     )
+
+
+@pytest.fixture
+def reread_records(mocker):
+    return mocker.patch.object(
+        reading_log_db, "list_reread_records", mocker.AsyncMock(return_value=[])
+    )
+
+
+@pytest.fixture
+def open_reread(mocker):
+    return _patch(mocker, "get_open_reread", return_value=None)
 
 
 @pytest.mark.parametrize(
@@ -1406,10 +1418,10 @@ def list_log_records(mocker):
     [([], 0), ([90], 90), ([1, 0, 1299], 1300), ([700, 700], 1400)],
     ids=["no-logs", "one-day", "with-zero-day", "more-than-material-pages"],
 )
-async def test_completion_info_sums_the_logs(
-    client, get_material, list_log_records, counts, pages_read
+async def test_completion_info_sums_the_logs_of_the_first_reading(
+    client, get_material, open_reread, first_reading_records, reread_records, counts, pages_read
 ):
-    list_log_records.return_value = [
+    first_reading_records.return_value = [
         factories.log_record(count=count, date=datetime.date(2026, 1, day))
         for day, count in enumerate(counts, 1)
     ]
@@ -1424,11 +1436,34 @@ async def test_completion_info_sums_the_logs(
         "read_days": len(counts),
     }
     get_material.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
-    list_log_records.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
+    first_reading_records.assert_awaited_once_with(material_id=factories.MATERIAL_ID)
+    reread_records.assert_not_awaited()
+
+
+async def test_completion_info_of_an_open_reread_sums_its_logs(
+    client, get_material, open_reread, first_reading_records, reread_records
+):
+    open_reread.return_value = factories.reread()
+    reread_records.return_value = [
+        factories.log_record(count=100, date=datetime.date(2026, 2, 2)),
+        factories.log_record(count=50, date=datetime.date(2026, 2, 3)),
+    ]
+
+    response = await client.get(f"{MATERIAL_URL}/completion-info")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "material_pages": 1300,
+        "material_type": "book",
+        "pages_read": 150,
+        "read_days": 2,
+    }
+    reread_records.assert_awaited_once_with(reread_id=factories.REREAD_ID)
+    first_reading_records.assert_not_awaited()
 
 
 async def test_completion_info_of_a_missing_material_is_404(
-    client, get_material, list_log_records
+    client, get_material, open_reread, first_reading_records
 ):
     get_material.side_effect = NOT_FOUND
 
@@ -1436,7 +1471,284 @@ async def test_completion_info_of_a_missing_material_is_404(
 
     assert response.status_code == 404
     assert response.json() == NOT_FOUND_BODY
-    list_log_records.assert_not_awaited()
+    first_reading_records.assert_not_awaited()
+
+
+COMPLETED_AT = datetime.datetime(2026, 1, 30, 12, 0)
+
+
+@pytest.fixture
+def completed_material(get_material):
+    get_material.return_value = factories.material(
+        started_at=datetime.datetime(2026, 1, 10),
+        completed_at=COMPLETED_AT,
+    )
+    return get_material
+
+
+@pytest.fixture
+def list_rereads(mocker):
+    return _patch(mocker, "list_rereads", return_value=[])
+
+
+@pytest.fixture
+def start_reread(mocker):
+    return _patch(mocker, "start_reread", return_value=factories.REREAD_ID)
+
+
+@pytest.mark.parametrize(
+    ("body", "started_at"),
+    [
+        ({}, factories.TODAY),
+        ({"started_at": "2026-01-30"}, datetime.date(2026, 1, 30)),
+        ({"started_at": "2026-03-10"}, factories.TODAY),
+    ],
+    ids=["today-by-default", "on-the-completion-day", "today"],
+)
+async def test_reread_of_a_completed_material_is_started(
+    client, today, completed_material, list_rereads, start_reread, body, started_at
+):
+    response = await client.post(f"{MATERIAL_URL}/rereads", json=body)
+
+    assert response.status_code == 201
+    assert response.json() == {"reread_id": str(factories.REREAD_ID)}
+    start_reread.assert_awaited_once_with(
+        material_id=factories.MATERIAL_ID,
+        started_at=started_at,
+    )
+
+
+async def test_reread_may_start_the_day_the_last_one_was_completed(
+    client, today, completed_material, list_rereads, start_reread
+):
+    list_rereads.return_value = [
+        factories.reread(completed_at=datetime.date(2026, 2, 10)),
+        factories.reread(completed_at=datetime.date(2026, 2, 20)),
+    ]
+
+    response = await client.post(
+        f"{MATERIAL_URL}/rereads", json={"started_at": "2026-02-20"}
+    )
+
+    assert response.status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        ({"started_at": "2026-03-11"}, "Start date must not be in the future"),
+        (
+            {"started_at": "2026-01-29"},
+            "Start date must not be before the material completion",
+        ),
+        (
+            {"started_at": "2026-02-19"},
+            "Start date must not be before the end of the last reread",
+        ),
+    ],
+    ids=["future", "before-the-completion", "before-the-last-reread"],
+)
+async def test_reread_with_an_invalid_start_date_is_rejected(
+    client, today, completed_material, list_rereads, start_reread, body, detail
+):
+    list_rereads.return_value = [
+        factories.reread(completed_at=datetime.date(2026, 2, 20)),
+    ]
+
+    response = await client.post(f"{MATERIAL_URL}/rereads", json=body)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": detail}
+    start_reread.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "material",
+    [
+        factories.material(),
+        factories.material(started_at=datetime.datetime(2026, 1, 10)),
+    ],
+    ids=["queued", "reading"],
+)
+async def test_reread_of_a_material_that_is_not_completed_is_rejected(
+    client, today, get_material, list_rereads, start_reread, material
+):
+    get_material.return_value = material
+
+    response = await client.post(f"{MATERIAL_URL}/rereads", json={})
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Material is not completed"}
+    start_reread.assert_not_awaited()
+
+
+async def test_reread_of_a_missing_material_is_404(
+    client, today, get_material, list_rereads, start_reread
+):
+    get_material.side_effect = NOT_FOUND
+
+    response = await client.post(f"{MATERIAL_URL}/rereads", json={})
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND_BODY
+    start_reread.assert_not_awaited()
+
+
+async def test_second_open_reread_is_409(
+    client, today, completed_material, list_rereads, start_reread
+):
+    start_reread.side_effect = database.AlreadyExistsException("The record already exists")
+
+    response = await client.post(f"{MATERIAL_URL}/rereads", json={})
+
+    assert response.status_code == 409
+
+
+@pytest.fixture
+def reread_closing(mocker, open_reread, reread_records):
+    open_reread.return_value = factories.reread()
+    # the last day first, as `list_reread_records` returns them
+    reread_records.return_value = [
+        factories.log_record(count=50, date=datetime.date(2026, 2, 5)),
+        factories.log_record(count=100, date=datetime.date(2026, 2, 2)),
+    ]
+    return {
+        "open_reread": open_reread,
+        "records": reread_records,
+        "complete": _patch(mocker, "complete_reread", return_value=None),
+        "delete": _patch(mocker, "delete_open_reread", return_value=None),
+    }
+
+
+@pytest.mark.parametrize(
+    ("body", "completed_at"),
+    [
+        ({}, factories.TODAY),
+        ({"completed_at": "2026-02-05"}, datetime.date(2026, 2, 5)),
+    ],
+    ids=["today-by-default", "on-the-last-record-day"],
+)
+async def test_open_reread_is_completed(client, today, reread_closing, body, completed_at):
+    response = await client.post(f"{MATERIAL_URL}/rereads/complete", json=body)
+
+    assert response.status_code == 204
+    reread_closing["complete"].assert_awaited_once_with(
+        reread_id=factories.REREAD_ID,
+        completed_at=completed_at,
+    )
+    reread_closing["delete"].assert_not_awaited()
+
+
+async def test_open_reread_without_records_is_deleted(client, today, reread_closing):
+    reread_closing["records"].return_value = []
+
+    response = await client.post(f"{MATERIAL_URL}/rereads/complete", json={})
+
+    assert response.status_code == 204
+    reread_closing["delete"].assert_awaited_once_with(reread_id=factories.REREAD_ID)
+    reread_closing["complete"].assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        (
+            {"completed_at": "2026-03-11"},
+            "Completion date must not be in the future",
+        ),
+        (
+            {"completed_at": "2026-02-04"},
+            "Completion date must not be before the last record",
+        ),
+    ],
+    ids=["future", "before-the-last-record"],
+)
+async def test_reread_with_an_invalid_completion_date_is_rejected(
+    client, today, reread_closing, body, detail
+):
+    response = await client.post(f"{MATERIAL_URL}/rereads/complete", json=body)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": detail}
+    reread_closing["complete"].assert_not_awaited()
+
+
+async def test_future_completion_date_of_a_reread_without_records_is_rejected(
+    client, today, reread_closing
+):
+    reread_closing["records"].return_value = []
+
+    response = await client.post(
+        f"{MATERIAL_URL}/rereads/complete", json={"completed_at": "2026-03-11"}
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Completion date must not be in the future"}
+    reread_closing["delete"].assert_not_awaited()
+
+
+async def test_completion_without_an_open_reread_is_409(client, today, reread_closing):
+    reread_closing["open_reread"].return_value = None
+
+    response = await client.post(f"{MATERIAL_URL}/rereads/complete", json={})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Material has no open reread"}
+    reread_closing["records"].assert_not_awaited()
+
+
+async def test_rereading_materials_are_listed(client, mocker):
+    item = materials_db.RereadingMaterial(
+        reread_id=factories.REREAD_ID,
+        material_id=factories.MATERIAL_ID,
+        title="Война и мир",
+        authors="Лев Толстой",
+        material_type=enums.MaterialTypesEnum.book,
+        pages=1300,
+        started_at=datetime.date(2026, 2, 1),
+        pages_read=650,
+        percent_read=50.0,
+    )
+    get_page = _patch(
+        mocker,
+        "get_rereading_page",
+        return_value=pagination.Page(items=[item], next_token="next", total_count=2),
+    )
+
+    response = await client.get(f"{BASE}/rereading", params={"page_size": 10})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "reread_id": str(factories.REREAD_ID),
+                "material_id": str(factories.MATERIAL_ID),
+                "title": "Война и мир",
+                "authors": "Лев Толстой",
+                "material_type": "book",
+                "pages": 1300,
+                "started_at": "2026-02-01",
+                "pages_read": 650,
+                "percent_read": 50.0,
+            },
+        ],
+        "next_token": "next",
+        "total_count": 2,
+    }
+    get_page.assert_awaited_once_with(params=pagination.PageParams(page_size=10))
+
+
+async def test_rereading_titles_are_listed(client, mocker):
+    _patch(
+        mocker,
+        "get_rereading_material_titles",
+        return_value={factories.MATERIAL_ID: "Война и мир"},
+    )
+
+    response = await client.get(f"{BASE}/rereading-titles")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": {str(factories.MATERIAL_ID): "Война и мир"}}
 
 
 def test_static_routes_are_declared_before_the_material_id_route():
@@ -1447,6 +1759,8 @@ def test_static_routes_are_declared_before_the_material_id_route():
         "reading",
         "completed",
         "repeat",
+        "rereading",
+        "rereading-titles",
         "authors",
         "tags",
         "titles",
@@ -1462,6 +1776,8 @@ def test_requests_forbid_extra_fields():
         schemas.UpdateMaterialRequest,
         schemas.StartMaterialRequest,
         schemas.CompleteMaterialRequest,
+        schemas.StartRereadRequest,
+        schemas.CompleteRereadRequest,
         schemas.ParseLinkRequest,
     ):
         assert model.model_config["extra"] == "forbid"

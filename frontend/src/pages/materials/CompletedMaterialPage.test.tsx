@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CompletedItem, MaterialStatistics } from "../../api/schema";
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
@@ -47,7 +47,10 @@ const STATISTICS: MaterialStatistics = {
   total_reading_duration: "1 months, 10 days",
   would_be_completed: null,
   percent_completed: 100,
+  rereads_count: 0,
 };
+const REREADS_PATH = `/api/v1/materials/${MATERIAL_ID}/rereads`;
+const TODAY = "2026-03-15T12:00:00";
 
 type Route = Parameters<typeof stubApi>[0][string];
 
@@ -57,6 +60,7 @@ interface Replies {
   material?: Route;
   analytics?: Route;
   outline?: Route;
+  reread?: Route;
 }
 
 const PAGE = (
@@ -66,6 +70,7 @@ const PAGE = (
         path="/materials/completed/:materialId"
         element={withToaster(<CompletedMaterialPage />)}
       />
+      <Route path="/materials/rereading" element={<p>Rereading page</p>} />
     </Routes>
   </ContextMenuProvider>
 );
@@ -75,21 +80,55 @@ function renderPage({
   material = { body: { material: MATERIAL } },
   analytics = { body: { statistics: STATISTICS } },
   outline = { status: 204 },
+  reread = { status: 201, body: { reread_id: "22222222-2222-4222-8222-222222222222" } },
 }: Replies & { materialId?: string } = {}) {
   const fetchMock = stubApi({
     [`/api/v1/materials/${materialId}`]: material,
     [`/api/v1/materials/${materialId}/analytics`]: analytics,
     [`POST /api/v1/materials/${materialId}/outline`]: outline,
+    [`POST /api/v1/materials/${materialId}/rereads`]: reread,
   });
   renderAt(PAGE, `/materials/completed/${materialId}`);
   return fetchMock;
 }
 
+const showModal = vi.fn();
+
+beforeEach(() => {
+  showModal.mockClear();
+  HTMLDialogElement.prototype.showModal = showModal;
+  HTMLDialogElement.prototype.close = vi.fn();
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
+
+async function openRereadDialog(label = "Re-read") {
+  fireEvent.click(await screen.findByRole("button", { name: "Actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: label }));
+}
+
+function dialogButton(name: string): HTMLButtonElement {
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>("dialog button")).find(
+    (candidate) => candidate.textContent === name,
+  );
+  if (!button) {
+    throw new Error(`dialog button not found: ${name}`);
+  }
+  return button;
+}
+
+function rereadDate(): HTMLInputElement {
+  const input = document.querySelector<HTMLInputElement>("dialog input[type=date]");
+  if (!input) {
+    throw new Error("date input not found");
+  }
+  return input;
+}
 
 describe("CompletedMaterialPage", () => {
   it("shows the material and how it was read", async () => {
@@ -180,6 +219,102 @@ describe("CompletedMaterialPage", () => {
 
     expect(await screen.findByText("Outlined")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Outline" })).toBeNull();
+  });
+
+  it.each([
+    { materialType: "book", label: "Re-read" },
+    { materialType: "article", label: "Re-read" },
+    { materialType: "lecture", label: "Re-watch" },
+    { materialType: "course", label: "Re-watch" },
+    { materialType: "audiobook", label: "Re-listen" },
+  ] as const)("offers to $label a $materialType", async ({ materialType, label }) => {
+    renderPage({
+      material: { body: { material: { ...MATERIAL, material_type: materialType } } },
+    });
+
+    await openRereadDialog(label);
+
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(dialogButton(label)).toBeTruthy();
+  });
+
+  it("starts a reread today unless another date is chosen", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(TODAY) });
+    const fetchMock = renderPage();
+    await openRereadDialog();
+    expect(rereadDate().value).toBe("2026-03-15");
+
+    fireEvent.click(dialogButton("Re-read"));
+
+    expect(await screen.findByText("Rereading page")).toBeTruthy();
+    const request = fetchMock.mock.calls
+      .map(([sent]) => sent)
+      .find((sent) => sent.method === "POST" && new URL(sent.url).pathname === REREADS_PATH);
+    expect(await request?.json()).toEqual({ started_at: "2026-03-15" });
+  });
+
+  it("starts a reread on the chosen date", async () => {
+    const fetchMock = renderPage();
+    await openRereadDialog();
+
+    fireEvent.change(rereadDate(), { target: { value: "2026-03-01" } });
+    fireEvent.click(dialogButton("Re-read"));
+
+    await screen.findByText("Rereading page");
+    const request = fetchMock.mock.calls
+      .map(([sent]) => sent)
+      .find((sent) => sent.method === "POST" && new URL(sent.url).pathname === REREADS_PATH);
+    expect(await request?.json()).toEqual({ started_at: "2026-03-01" });
+  });
+
+  it.each([
+    { status: 409, detail: "The material is already being reread" },
+    { status: 400, detail: "The reread starts before the material was completed" },
+  ])("says why the reread was refused with $status", async ({ status, detail }) => {
+    renderPage({ reread: { status, body: { detail } } });
+    await openRereadDialog();
+
+    fireEvent.click(dialogButton("Re-read"));
+
+    expect((await screen.findByText(detail)).closest("dialog")).not.toBeNull();
+    expect(screen.queryByText("Rereading page")).toBeNull();
+  });
+
+  it("does not take a second reread while the first one is being saved", async () => {
+    renderPage({ reread: never });
+    await openRereadDialog();
+    const confirm = dialogButton("Re-read");
+
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(confirm.disabled).toBe(true));
+  });
+
+  it.each([
+    { materialType: "book", count: 1, label: "Re-read", value: "1 time" },
+    { materialType: "lecture", count: 2, label: "Re-watched", value: "2 times" },
+    { materialType: "audiobook", count: 3, label: "Re-listened", value: "3 times" },
+  ] as const)(
+    "says a $materialType was gone through again $value",
+    async ({ materialType, count, label, value }) => {
+      const material = { ...MATERIAL, material_type: materialType };
+      renderPage({
+        material: { body: { material } },
+        analytics: { body: { statistics: { ...STATISTICS, material, rereads_count: count } } },
+      });
+
+      await screen.findByText("Total duration");
+
+      expect(factValues(label)).toEqual([value]);
+    },
+  );
+
+  it("says nothing about rereads of a material read once", async () => {
+    renderPage();
+
+    await screen.findByText("Total duration");
+
+    expect(factValues("Re-read")).toEqual([]);
   });
 
   it("says the material is not found on 404", async () => {

@@ -158,6 +158,7 @@ def test_metadata_tables():
         "notes",
         "reading_log",
         "repeats",
+        "rereads",
         "users",
     ]
 
@@ -170,6 +171,7 @@ def test_metadata_tables():
         (models.Notes, "note_id"),
         (models.Cards, "card_id"),
         (models.Repeats, "repeat_id"),
+        (models.Rereads, "reread_id"),
         (models.NoteRepeatsHistory, "repeat_id"),
         (models.Users, "user_id"),
         (models.Achievements, "achievement_id"),
@@ -185,7 +187,7 @@ def test_every_table_has_a_generated_uuid_primary_key(table, primary_key):
 
 @pytest.mark.parametrize(
     "table",
-    [models.Materials, models.ReadingLog, models.Notes, models.Cards],
+    [models.Materials, models.ReadingLog, models.Notes, models.Cards, models.Rereads],
     ids=lambda table: table.name,
 )
 def test_listed_tables_have_unique_c_collated_sort_key(table):
@@ -208,6 +210,8 @@ def test_nullable_columns():
         "materials.link",
         "materials.started_at",
         "materials.completed_at",
+        "reading_log.reread_id",
+        "rereads.completed_at",
         "notes.link_id",
         "notes.title",
         "cards.answer",
@@ -246,11 +250,43 @@ def test_reading_log_table_ddl():
         "material_id UUID NOT NULL, "
         "count INTEGER NOT NULL, "
         "date DATE NOT NULL, "
+        "reread_id UUID, "
         'sort_key VARCHAR(512) COLLATE "C" NOT NULL, '
         "PRIMARY KEY (log_id), "
         "CONSTRAINT uix_reading_log UNIQUE (material_id, date), "
         "UNIQUE (sort_key) )"
     )
+
+
+def test_reading_log_indexes_cover_the_records_of_a_reread():
+    assert _create_index_sql(models.ReadingLog) == {
+        "CREATE INDEX ix_reading_log_date_sort_key ON reading_log (date, sort_key)",
+        "CREATE INDEX ix_reading_log_material_id ON reading_log (material_id)",
+        "CREATE INDEX ix_reading_log_reread_id ON reading_log (reread_id) "
+        "WHERE reread_id IS NOT NULL",
+    }
+
+
+def test_rereads_table_ddl():
+    assert compile_sql(CreateTable(models.Rereads)) == (
+        "CREATE TABLE rereads ( "
+        "reread_id UUID NOT NULL, "
+        "material_id UUID NOT NULL, "
+        "started_at DATE NOT NULL, "
+        "completed_at DATE, "
+        'sort_key VARCHAR(512) COLLATE "C" NOT NULL, '
+        "PRIMARY KEY (reread_id), "
+        "UNIQUE (sort_key) )"
+    )
+
+
+def test_rereads_indexes_allow_one_open_reread_of_a_material():
+    assert _create_index_sql(models.Rereads) == {
+        "CREATE INDEX ix_rereads_material_id_started_at ON rereads "
+        "(material_id, started_at)",
+        "CREATE UNIQUE INDEX uix_rereads_open ON rereads (material_id) "
+        "WHERE completed_at IS NULL",
+    }
 
 
 def _create_index_sql(table: sqlalchemy.Table) -> set[str]:
@@ -266,13 +302,6 @@ def test_materials_indexes():
         "CREATE UNIQUE INDEX uix_materials_link ON materials (link)",
         "CREATE UNIQUE INDEX uix_materials_type_authors_title ON materials "
         "(material_type, authors, title) WHERE link IS NULL",
-    }
-
-
-def test_reading_log_listing_index():
-    assert _create_index_sql(models.ReadingLog) == {
-        "CREATE INDEX ix_reading_log_material_id ON reading_log (material_id)",
-        "CREATE INDEX ix_reading_log_date_sort_key ON reading_log (date, sort_key)",
     }
 
 

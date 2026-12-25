@@ -45,6 +45,7 @@ async def test_insert_log_record_stores_every_column(clock, mocker):
         "material_id": material_id,
         "count": 17,
         "date": datetime.date(2024, 3, 14),
+        "reread_id": None,
         "sort_key": f"{material_id}$$2024-03-14$${FIXED_ID}",
     }
 

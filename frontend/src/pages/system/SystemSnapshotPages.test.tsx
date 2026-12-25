@@ -26,6 +26,7 @@ const COUNTS = {
   notes_count: 4,
   cards_count: 5,
   repeats_count: 6,
+  rereads_count: 8,
   note_repeats_history_count: 7,
 };
 
@@ -104,7 +105,8 @@ describe("system snapshot pages", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Create a backup" }));
 
-    expect(await screen.findByText(/Backup was created successfully/)).toBeTruthy();
+    const message = await screen.findByText(/Backup was created successfully/);
+    expect(message.textContent).toContain("6 repeats, 8 rereads, 7 note repeats");
     expect(requestedPaths(fetchMock)).toEqual(["/api/v1/system/backup"]);
   });
 

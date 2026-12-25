@@ -39,6 +39,7 @@ TABLES_AT_HEAD = [
     "notes",
     "reading_log",
     "repeats",
+    "rereads",
     "users",
 ]
 

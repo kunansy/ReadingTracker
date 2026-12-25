@@ -200,6 +200,70 @@ test.describe("reading", () => {
   });
 });
 
+test.describe("rereading", () => {
+  // Playwright scrolls to a button that is still moving, and a scroll closes the menu.
+  test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
+
+  test("starts a reread of a completed material on the chosen date and lists it", async ({
+    page,
+  }) => {
+    await mockApi(page);
+    await page.goto(`/materials/completed/${MATERIAL_ID}`);
+    // A font that arrives later moves the text, and the scroll that follows closes the menu.
+    await page.evaluate(() => document.fonts.ready);
+
+    await page.getByRole("button", { name: "Actions" }).first().click();
+    await page.getByRole("menuitem", { name: "Re-read" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Date").fill("2026-11-22");
+    const started = await sent(page, "POST", `/api/v1/materials/${MATERIAL_ID}/rereads`, () =>
+      dialog.getByRole("button", { name: "Re-read" }).click(),
+    );
+
+    expect(started.postDataJSON()).toEqual({ started_at: "2026-11-22" });
+    await expect(page).toHaveURL(/\/materials\/rereading#header$/);
+  });
+
+  test("returns focus to the actions button when the reread dialog is cancelled", async ({
+    page,
+  }) => {
+    await mockApi(page);
+    await page.goto(`/materials/completed/${MATERIAL_ID}`);
+    await page.evaluate(() => document.fonts.ready);
+
+    const actions = page.getByRole("button", { name: "Actions" }).first();
+    await actions.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Re-read" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Re-read" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(actions).toBeFocused();
+  });
+
+  test("completes a reread on the chosen date", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/materials/rereading");
+
+    await page.getByRole("button", { name: "Complete" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("A reread without reading log records is removed")).toBeVisible();
+    await dialog.getByLabel("Date").fill("2026-11-23");
+    const completed = await sent(
+      page,
+      "POST",
+      `/api/v1/materials/${MATERIAL_ID}/rereads/complete`,
+      () => dialog.getByRole("button", { name: "Complete" }).click(),
+    );
+
+    expect(completed.postDataJSON()).toEqual({ completed_at: "2026-11-23" });
+    await expect(dialog).toBeHidden();
+  });
+});
+
 test.describe("cards", () => {
   test("creates a card from a note and returns to the cards", async ({ page }) => {
     await mockApi(page);

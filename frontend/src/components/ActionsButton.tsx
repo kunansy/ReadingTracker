@@ -1,15 +1,19 @@
+import type { Ref } from "react";
+
 import { useContextMenu, type MenuItem } from "../contexts/ContextMenuContext";
 
 interface ActionsButtonProps {
   getItems: () => MenuItem[];
   label?: string;
+  ref?: Ref<HTMLButtonElement>;
 }
 
-export function ActionsButton({ getItems, label = "Actions" }: ActionsButtonProps) {
+export function ActionsButton({ getItems, label = "Actions", ref }: ActionsButtonProps) {
   const { open } = useContextMenu();
 
   return (
     <button
+      ref={ref}
       type="button"
       className="actions-button"
       aria-haspopup="menu"

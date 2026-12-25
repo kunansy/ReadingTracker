@@ -8,6 +8,7 @@ const LIST_PAGES = [
   { path: "/materials/reading", item: ".material.reading" },
   { path: "/materials/completed", item: ".material" },
   { path: "/materials/repeat", item: ".repeat" },
+  { path: "/materials/rereading", item: ".material.rereading" },
   { path: "/notes", item: ".note" },
   { path: "/reading_logs", item: ".record" },
   { path: "/cards", item: ".card" },

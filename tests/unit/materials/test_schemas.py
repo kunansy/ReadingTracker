@@ -44,6 +44,7 @@ def _statistics_payload(**overrides):
         "mean": 3,
         "notes_count": 0,
         "percent_completed": 50.0,
+        "rereads_count": 0,
     } | overrides
 
 
@@ -399,8 +400,9 @@ def test_queue_item_accepts_one_day():
         (schemas.ReadingItem, db.Material),
         (schemas.CompletedItem, db.Material),
         (schemas.ReadingProgressItem, db.ReadingProgress),
+        (schemas.RereadingItem, db.RereadingMaterial),
     ],
-    ids=["material", "queue", "reading", "completed", "reading-progress"],
+    ids=["material", "queue", "reading", "completed", "reading-progress", "rereading"],
 )
 def test_item_has_the_fields_of_its_source(schema, source):
     assert set(schema.model_fields) == set(source.model_fields)
@@ -444,7 +446,14 @@ def test_material_statistics_accepts_boundary_zeroes():
 
 @pytest.mark.parametrize(
     "field",
-    ["lost_time", "mean", "notes_count", "remaining_pages", "remaining_days"],
+    [
+        "lost_time",
+        "mean",
+        "notes_count",
+        "remaining_pages",
+        "remaining_days",
+        "rereads_count",
+    ],
 )
 def test_material_statistics_rejects_negative_counter(field):
     with pytest.raises(ValidationError) as exc_info:

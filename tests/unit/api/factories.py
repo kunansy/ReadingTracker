@@ -19,6 +19,7 @@ CARD_ID = UUID("55555555-5555-4555-8555-555555555555")
 LOG_ID = UUID("66666666-6666-4666-8666-666666666666")
 ADDED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)
 TODAY = datetime.date(2026, 3, 10)
+REREAD_ID = UUID("77777777-7777-4777-8777-777777777777")
 
 
 def page(
@@ -130,6 +131,7 @@ def material_statistics_json(**fields: Any) -> dict[str, Any]:
         "total_reading_duration": None,
         "would_be_completed": None,
         "percent_completed": 50.0,
+        "rereads_count": 0,
     }
     return {**defaults, **fields}
 
@@ -170,6 +172,16 @@ def card_json(**fields: Any) -> dict[str, Any]:
         "material_type": "book",
     }
     return {**defaults, **fields}
+
+
+def reread(**fields: Any) -> materials_db.Reread:
+    defaults: dict[str, Any] = {
+        "reread_id": REREAD_ID,
+        "material_id": MATERIAL_ID,
+        "started_at": datetime.date(2026, 2, 1),
+        "completed_at": None,
+    }
+    return materials_db.Reread(**{**defaults, **fields})
 
 
 def log_record(**fields: Any) -> reading_log_db.LogRecord:
