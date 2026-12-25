@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { api, PAGE_SIZE, unwrap } from "../../api/client";
+import { api, errorMessage, PAGE_SIZE, unwrap } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
@@ -166,6 +166,11 @@ export function ListCompletedMaterialsPage() {
             nextToken={q.data?.next_token}
             isBusy={q.isPlaceholderData}
           />
+          {items.length > 0 && rereadDialog.titlesError ? (
+            <p className="error" role="alert">
+              Could not load the rereads: {errorMessage(rereadDialog.titlesError)}
+            </p>
+          ) : null}
           {!items.length ? (
             <NotFoundMaterials kind="completed materials" />
           ) : (

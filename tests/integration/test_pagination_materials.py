@@ -602,6 +602,26 @@ async def test_logs_listing_rejects_a_token_of_the_cards_listing(clock):
         )
 
 
+@pytest.mark.parametrize(
+    ("issuer", "reader"),
+    [
+        ("reading materials", "rereading materials"),
+        ("rereading materials", "reading materials"),
+    ],
+    ids=["reading-to-rereading", "rereading-to-reading"],
+)
+async def test_reading_and_rereading_listings_reject_the_tokens_of_each_other(
+    clock, issuer, reader
+):
+    await LISTINGS[issuer].seed(clock, 2)
+    await LISTINGS[reader].seed(clock, 2)
+    page = await LISTINGS[issuer].fetch(PageParams(page_size=1))
+    assert page.next_token is not None
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        await LISTINGS[reader].fetch(PageParams(page_size=1, next_token=page.next_token))
+
+
 async def test_cards_page_walks_only_the_cards_of_the_material(clock):
     await seed_cards(clock, 2)
     ids = await seed_cards(clock, 4)

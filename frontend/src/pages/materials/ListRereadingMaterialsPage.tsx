@@ -39,12 +39,18 @@ const CANCEL_TEXTS: EndingTexts = {
   note: "The reread has no reading log records: it is removed.",
 };
 
-/** The server removes a reread without records instead of completing it. */
-function endingTexts(material: RereadingItem | null): EndingTexts {
-  if (material?.pages_read === 0) {
+/**
+ * How a reread can be ended now, if at all. The server removes a reread without records
+ * and completes only the one that is read exactly to the end.
+ */
+function endingTexts(material: RereadingItem): EndingTexts | null {
+  if (material.pages_read === 0) {
     return CANCEL_TEXTS;
   }
-  return COMPLETE_TEXTS;
+  if (material.pages_read === material.pages) {
+    return COMPLETE_TEXTS;
+  }
+  return null;
 }
 
 /** How many days are left is not known for a reread. */
@@ -67,7 +73,7 @@ export function ListRereadingMaterialsPage() {
     close: closeDialog,
     clearTarget,
   } = useDateDialog<RereadingItem>();
-  const dialogTexts = endingTexts(ending);
+  const dialogTexts = (ending && endingTexts(ending)) ?? COMPLETE_TEXTS;
   const materialMenuItems = useReadingMenuItems();
   const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
 
@@ -107,6 +113,7 @@ export function ListRereadingMaterialsPage() {
       />
       {items.map((material, idx) => {
         const unit = itemsLabel(material.material_type);
+        const texts = endingTexts(material);
         return (
           <MaterialCard
             key={material.reread_id}
@@ -137,18 +144,20 @@ export function ListRereadingMaterialsPage() {
                 { label: `${unit} completed`, value: material.pages_read },
               ]}
             />
-            <MaterialCardFooter>
-              <button
-                type="button"
-                className="submit-button"
-                aria-describedby={materialTitleId(material.material_id)}
-                onClick={() => {
-                  openEnding(material);
-                }}
-              >
-                {endingTexts(material).action}
-              </button>
-            </MaterialCardFooter>
+            {texts ? (
+              <MaterialCardFooter>
+                <button
+                  type="button"
+                  className="submit-button"
+                  aria-describedby={materialTitleId(material.material_id)}
+                  onClick={() => {
+                    openEnding(material);
+                  }}
+                >
+                  {texts.action}
+                </button>
+              </MaterialCardFooter>
+            ) : null}
           </MaterialCard>
         );
       })}
