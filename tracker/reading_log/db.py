@@ -76,15 +76,14 @@ async def list_reread_records(*, reread_id: UUID) -> list[LogRecord]:
 
 async def has_record(*, material_id: UUID, date: dt.date) -> bool:
     """Whether the material has a record on the date, of any of its readings."""
-    stmt = (
-        sa.select(models.ReadingLog.c.log_id)
+    stmt = sa.select(
+        sa.exists()
         .where(models.ReadingLog.c.material_id == material_id)
-        .where(models.ReadingLog.c.date == date)
-        .limit(1)
+        .where(models.ReadingLog.c.date == date),
     )
 
     async with database.session() as ses:
-        return (await ses.execute(stmt)).first() is not None
+        return await ses.scalar(stmt) or False
 
 
 async def get_rereads_pages_read(*, reread_ids: Sequence[UUID]) -> dict[UUID, int]:
