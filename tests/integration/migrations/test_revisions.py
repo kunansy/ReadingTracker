@@ -1251,6 +1251,38 @@ async def test_0018_downgrade_deletes_the_records_of_the_rereads():
     ]
 
 
+REREADS_INDEXES = sa.text(
+    "SELECT indexname, indexdef FROM pg_indexes "
+    "WHERE tablename = 'rereads' AND schemaname = current_schema() ORDER BY indexname",
+)
+
+
+async def test_0018_indexes_the_rereads_of_a_material_and_the_open_ones():
+    def check(conn: Connection) -> dict[str, str]:
+        REVISION_0018.downgrade()
+        REVISION_0018.upgrade()
+        return dict(_rows(conn, REREADS_INDEXES))
+
+    indexes = await in_rolled_back_migration(check)
+
+    assert sorted(indexes) == [
+        "ix_rereads_material_id_sort_key",
+        "ix_rereads_open_sort_key",
+        "rereads_pkey",
+        "rereads_sort_key_key",
+        "uix_rereads_open",
+    ]
+    assert indexes["ix_rereads_material_id_sort_key"].endswith(
+        "USING btree (material_id, sort_key)"
+    )
+    assert indexes["ix_rereads_open_sort_key"].endswith(
+        "USING btree (sort_key) WHERE (completed_at IS NULL)"
+    )
+    assert indexes["uix_rereads_open"].endswith(
+        "USING btree (material_id) WHERE (completed_at IS NULL)"
+    )
+
+
 async def test_0018_downgrade_is_repeatable():
     def check(conn: Connection) -> list[tuple]:
         REVISION_0018.downgrade()

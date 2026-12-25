@@ -11,6 +11,7 @@ import { ScrollArrows } from "../../components/ScrollArrows";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useUrlState } from "../../hooks/useUrlState";
 import { CompletedMaterialCard } from "./CompletedMaterialCard";
+import { useRereadDialog } from "./useRereadDialog";
 import { MaterialSearchFields } from "../../materials/MaterialSearchFields";
 import { SimilarTitlesNotice } from "../../materials/SearchMatch";
 import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
@@ -75,6 +76,7 @@ export function ListCompletedMaterialsPage() {
   });
   const materialTagsQ = useMaterialTags();
   const materialAuthorsQ = useMaterialAuthors();
+  const rereadDialog = useRereadDialog();
 
   const updateURL = useCallback(
     (state: CompletedSearch) => {
@@ -174,6 +176,8 @@ export function ListCompletedMaterialsPage() {
                 position={{ index: pagination.offset + idx + 1, total: q.data?.total_count ?? 0 }}
                 staggerIndex={idx}
                 match={match}
+                isRereading={rereadDialog.isRereading(material.material_id)}
+                onReread={rereadDialog.open}
               />
             ))
           )}
@@ -184,6 +188,7 @@ export function ListCompletedMaterialsPage() {
           />
         </>
       )}
+      {rereadDialog.dialog}
       <ScrollArrows />
     </>
   );

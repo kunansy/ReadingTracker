@@ -368,9 +368,22 @@ A material has one open reread at most, and a reread starts no earlier than the 
 or its previous reread ended.
 
 While the reread is open, the reading log takes records for the material again, up to its size.
-The record that reads the material to the end completes the reread; `Complete` ends it earlier,
-and a reread without a record is removed instead. The analytics of the material count the completed
-rereads: "Re-read 2 times".
+The record that reads the material to the end completes the reread. The analytics of the material
+count the completed rereads, each of them read to the end: "Re-read 2 times".
+
+A reread is completed by the same rule as a material: only when the pages read in it equal the pages
+of the material.
+
+- A reread without a record is cancelled: it is removed and not counted.
+- A partly read reread is not completed by hand. It stays open until its last page is logged;
+  a record of the reading log is not deleted.
+- A reread that read more pages than the material has now (its pages were reduced since) is not
+  completed either, as a material in that state.
+
+`POST /materials/{material_id}/rereads/complete` answers `200` with
+`{"is_deleted": bool, "completed_at": date | null}`: `is_deleted` is `true` and `completed_at` is
+`null` for a cancelled reread, and `completed_at` is the completion date of a closed one. A refusal
+is `400` with the reason, and `409` when the material has no open reread.
 
 What a record of a reread changes:
 

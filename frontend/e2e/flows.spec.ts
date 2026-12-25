@@ -271,7 +271,7 @@ test.describe("rereading", () => {
 
     await page.getByRole("button", { name: "Complete" }).first().click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByText("A reread without reading log records is removed")).toBeVisible();
+    await expect(dialog.getByText("Reread completion date")).toBeVisible();
     await dialog.getByLabel("Date").fill("2026-11-23");
     const completing = sent(page, "POST", `/api/v1/materials/${MATERIAL_ID}/rereads/complete`, () =>
       dialog.getByRole("button", { name: "Complete" }).click(),

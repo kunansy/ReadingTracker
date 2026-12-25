@@ -100,18 +100,21 @@ def _register_rereads(tools: ToolRegistry, api: TrackerClient) -> None:
         material_id: UUID,
         completed_at: dt.date | None = None,
     ) -> dict[str, Any]:
-        """Finish the open reread of a material; completed_at is today when omitted.
+        """Cancel the open reread of a material that has no records, or close a read one.
 
-        Use it to stop a reread before its end: the record that reads the reread to
-        the end finishes it itself. A reread without records is deleted instead and is
-        not counted. The tracker refuses a date in the future or before the last
-        record of the reread.
+        A reread without records is deleted and is not counted: is_deleted is true and
+        completed_at is null. A reread read exactly to the end is closed on
+        completed_at, today when omitted; the record that reads a reread to the end
+        closes it itself, so this is needed only after the pages of the material were
+        changed. The tracker refuses with HTTP 400 a reread read partly or over the
+        pages of the material: it stays open until log_reading reads it to the end.
+        It also refuses a date in the future or before the last record of the reread.
         """
-        await api.post(
+        reply = await api.post(
             f"/materials/{material_id}/rereads/complete",
             json={"completed_at": _iso_date(completed_at)},
         )
-        return {"material_id": str(material_id), "is_rereading": False}
+        return {"material_id": str(material_id), "is_rereading": False, **reply}
 
 
 def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
@@ -242,7 +245,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     async def get_material(material_id: UUID) -> dict[str, Any]:
         """Get a material and its reading progress: pages read and days of reading.
 
-        While a reread of the material is open, the progress is of the reread.
+        While a reread of the material is open, the progress is of the reread and
+        reread_id holds its id; reread_id is null in the first reading.
         """
         material, progress = await asyncio.gather(
             api.get(f"/materials/{material_id}"),

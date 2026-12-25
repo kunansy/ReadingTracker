@@ -74,13 +74,20 @@ async def _create_reread_record(
         record_dates = [log.date, *(record.date for record in records)]
         reread_completed_at = max(record_dates)
 
-    return await db.insert_reread_record(
-        reread_id=reread.reread_id,
-        material_id=log.material_id,
-        date=log.date,
-        count=log.count,
-        reread_completed_at=reread_completed_at,
-    )
+    try:
+        return await db.insert_reread_record(
+            reread_id=reread.reread_id,
+            material_id=log.material_id,
+            date=log.date,
+            count=log.count,
+            reread_completed_at=reread_completed_at,
+        )
+    except database.AlreadyExistsException:
+        # a record logged since the check above: `uix_reading_log` refused this one
+        raise HTTPException(
+            status_code=409,
+            detail=f"Material already has a record on {log.date}",
+        ) from None
 
 
 @router.post(
@@ -106,6 +113,7 @@ async def create_log_record(
             material_id=log.material_id,
             date=log.date,
             count=log.count,
+            today=today,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None

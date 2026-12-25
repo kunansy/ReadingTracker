@@ -544,14 +544,44 @@ def test_completion_info_accepts_zeroes():
         material_type="course",
         pages_read=0,
         read_days=0,
+        reread_id=None,
     )
 
     assert info.material_type is enums.MaterialTypesEnum.course
+    assert info.reread_id is None
+
+
+def test_completion_info_names_the_open_reread_or_null():
+    payload = {"material_pages": 1, "material_type": "book", "pages_read": 1, "read_days": 1}
+
+    info = schemas.GetMaterialCompletionInfoResponse(**payload, reread_id=str(uid(3)))
+
+    assert info.reread_id == uid(3)
+    with pytest.raises(ValidationError) as exc_info:
+        schemas.GetMaterialCompletionInfoResponse(**payload)
+    assert exc_info.value.errors()[0]["loc"] == ("reread_id",)
+
+
+def test_complete_reread_response_holds_the_outcome():
+    deleted = schemas.CompleteRereadResponse(is_deleted=True, completed_at=None)
+    completed = schemas.CompleteRereadResponse(is_deleted=False, completed_at="2026-03-10")
+
+    assert deleted.model_dump(mode="json") == {"is_deleted": True, "completed_at": None}
+    assert completed.model_dump(mode="json") == {
+        "is_deleted": False,
+        "completed_at": "2026-03-10",
+    }
 
 
 @pytest.mark.parametrize("field", ["material_pages", "pages_read", "read_days"])
 def test_completion_info_rejects_negative_counter(field):
-    payload = {"material_pages": 1, "material_type": "book", "pages_read": 1, "read_days": 1}
+    payload = {
+        "material_pages": 1,
+        "material_type": "book",
+        "pages_read": 1,
+        "read_days": 1,
+        "reread_id": None,
+    }
 
     with pytest.raises(ValidationError) as exc_info:
         schemas.GetMaterialCompletionInfoResponse(**(payload | {field: -1}))

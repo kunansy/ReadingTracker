@@ -523,7 +523,7 @@ export interface paths {
         put?: never;
         /**
          * Complete Reread
-         * @description Complete the open reread; one without records is deleted
+         * @description Complete the open reread read to the end; one without records is deleted, and one read partly or over the material pages is refused
          */
         post: operations["complete_reread_api_v1_materials__material_id__rereads_complete_post"];
         delete?: never;
@@ -1163,6 +1163,13 @@ export interface components {
             /** Completed At */
             completed_at?: string | null;
         };
+        /** CompleteRereadResponse */
+        CompleteRereadResponse: {
+            /** Completed At */
+            completed_at: string | null;
+            /** Is Deleted */
+            is_deleted: boolean;
+        };
         /** CompletedItem */
         CompletedItem: {
             /**
@@ -1327,6 +1334,8 @@ export interface components {
             pages_read: number;
             /** Read Days */
             read_days: number;
+            /** Reread Id */
+            reread_id: string | null;
         };
         /** GetMaterialItem */
         GetMaterialItem: {
@@ -2374,6 +2383,7 @@ export type Chapter = components['schemas']['Chapter'];
 export type ClosestMaterial = components['schemas']['ClosestMaterial'];
 export type CompleteMaterialRequest = components['schemas']['CompleteMaterialRequest'];
 export type CompleteRereadRequest = components['schemas']['CompleteRereadRequest'];
+export type CompleteRereadResponse = components['schemas']['CompleteRereadResponse'];
 export type CompletedItem = components['schemas']['CompletedItem'];
 export type CreateCardRequest = components['schemas']['CreateCardRequest'];
 export type CreateCardResponse = components['schemas']['CreateCardResponse'];
@@ -5598,11 +5608,13 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CompleteRereadResponse"];
+                };
             };
             /** @description The request is refused */
             400: {

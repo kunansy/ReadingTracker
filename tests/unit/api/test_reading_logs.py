@@ -190,7 +190,7 @@ async def test_create_log_record_checks_then_inserts(client, log_db):
         "date": datetime.date(2026, 3, 10),
         "count": 1,
     }
-    log_db["check"].assert_awaited_once_with(**expected)
+    log_db["check"].assert_awaited_once_with(**expected, today=factories.TODAY)
     log_db["insert"].assert_awaited_once_with(**expected)
     log_db["open_reread"].assert_awaited_once_with(material_id=factories.MATERIAL_ID)
     log_db["insert_reread"].assert_not_awaited()
@@ -356,6 +356,7 @@ async def test_record_of_a_reread_logged_concurrently_on_the_day_is_409(client, 
     response = await client.post(URL, json=_body())
 
     assert response.status_code == 409
+    assert response.json() == {"detail": "Material already has a record on 2026-03-10"}
 
 
 @pytest.mark.parametrize(

@@ -8,6 +8,7 @@ import { overview } from "../motivation/testData";
 import { Toaster, ToasterProvider, useToast } from "../motion/Toaster";
 import { systemKeys } from "../system/queries";
 import { stubApi } from "../test/api";
+import { focusMain } from "../utils/focusMain";
 import { AppShell } from "./AppShell";
 
 function SavePage() {
@@ -44,6 +45,16 @@ afterEach(() => {
 });
 
 describe("AppShell", () => {
+  test("lets a page move the focus to the main region, which stays out of the tab order", () => {
+    renderShell();
+    const main = screen.getByRole("main");
+
+    focusMain();
+
+    expect(main.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(main);
+  });
+
   test("restarts the entrance of the main region when the path changes", async () => {
     renderShell();
     const main = screen.getByRole("main");

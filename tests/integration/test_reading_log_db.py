@@ -565,7 +565,7 @@ async def test_record_is_correct_for_a_reading_material(clock, date, count):
     material_id = await h.reading(clock, started=helpers.day(-5), pages=100)
 
     result = await db.check_record_correct(
-        material_id=material_id, date=date, count=count
+        material_id=material_id, date=date, count=count, today=helpers.TODAY
     )
 
     assert result is None
@@ -577,7 +577,7 @@ async def test_record_is_correct_when_it_reads_exactly_the_remaining_pages(clock
     await db.insert_log_record(material_id=material_id, count=30, date=helpers.day(-3))
 
     assert (
-        await db.check_record_correct(material_id=material_id, date=helpers.day(-2), count=10)
+        await db.check_record_correct(material_id=material_id, date=helpers.day(-2), count=10, today=helpers.TODAY)
     ) is None
 
 
@@ -593,14 +593,14 @@ async def test_record_exceeding_the_remaining_pages_is_rejected(clock):
         match=r"^There are more pages than the material remains: "
         r"total pages read 90, material pages 100$",
     ):
-        await db.check_record_correct(material_id=material_id, date=helpers.day(-2), count=11)
+        await db.check_record_correct(material_id=material_id, date=helpers.day(-2), count=11, today=helpers.TODAY)
 
 
 async def test_record_in_the_future_is_rejected(clock):
     material_id = await h.reading(clock, started=helpers.day(-5))
 
     with pytest.raises(ValueError, match=r"^Date could not be in the future$"):
-        await db.check_record_correct(material_id=material_id, date=helpers.day(1), count=1)
+        await db.check_record_correct(material_id=material_id, date=helpers.day(1), count=1, today=helpers.TODAY)
 
 
 @pytest.mark.parametrize("count", [0, -1], ids=["zero", "negative"])
@@ -608,7 +608,7 @@ async def test_record_without_a_positive_count_is_rejected(clock, count):
     material_id = await h.reading(clock, started=helpers.day(-5))
 
     with pytest.raises(ValueError, match=r"^Count must be greater than 0$"):
-        await db.check_record_correct(material_id=material_id, date=helpers.day(-1), count=count)
+        await db.check_record_correct(material_id=material_id, date=helpers.day(-1), count=count, today=helpers.TODAY)
 
 
 @pytest.mark.parametrize("state", ["missing", "queued", "completed"])
@@ -623,7 +623,7 @@ async def test_record_of_a_material_not_being_read_is_rejected(clock, state):
     with pytest.raises(
         ValueError, match=rf"^No reading material id={material_id} found$"
     ):
-        await db.check_record_correct(material_id=material_id, date=helpers.day(-1), count=1)
+        await db.check_record_correct(material_id=material_id, date=helpers.day(-1), count=1, today=helpers.TODAY)
 
 
 async def test_record_before_the_material_start_is_rejected(clock):
@@ -633,4 +633,4 @@ async def test_record_before_the_material_start_is_rejected(clock):
         ValueError,
         match=r"^Date 2024-03-09 is before the material start 2024-03-10 00:00:00$",
     ):
-        await db.check_record_correct(material_id=material_id, date=helpers.day(-6), count=1)
+        await db.check_record_correct(material_id=material_id, date=helpers.day(-6), count=1, today=helpers.TODAY)

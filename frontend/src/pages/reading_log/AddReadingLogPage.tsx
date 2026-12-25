@@ -12,6 +12,7 @@ import {
   useReadingMaterialTitles,
   useRereadingMaterialTitles,
 } from "../../materials/queries";
+import { REREADING_PATH } from "../../materials/routes";
 import { readingLogKeys } from "../../reading_log/queries";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
@@ -19,6 +20,8 @@ import { READING_LOG_COUNT_MIN } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
 import { logHint } from "../../motivation/pageHints";
 import { useOverview } from "../../system/queries";
+
+const READING_PATH = "/materials/reading";
 
 interface HintButtonProps {
   label: string;
@@ -57,7 +60,6 @@ export function AddReadingLogPage() {
   const qc = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
-  const from = statePath(location.state, "/materials/reading");
 
   const materialReadingNowQ = useMaterialReadingNow();
 
@@ -111,7 +113,7 @@ export function AddReadingLogPage() {
 
       void qc.invalidateQueries({ queryKey: readingLogKeys.all });
       void qc.invalidateQueries({ queryKey: materialKeys.all });
-      navigate(from);
+      navigate(statePath(location.state, fallbackPath));
     },
     onError: (e: unknown) => {
       setError(errorMessage(e));
@@ -144,6 +146,10 @@ export function AddReadingLogPage() {
     return title;
   };
   const isReread = materialId != null && materialId in rereadingTitles;
+  let fallbackPath = READING_PATH;
+  if (isReread) {
+    fallbackPath = REREADING_PATH;
+  }
 
   if (
     materialReadingNowQ.isLoading ||

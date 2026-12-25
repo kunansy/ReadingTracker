@@ -1,12 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
+import type { ReadingProgressItem } from "../../api/schema";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { ScrollArrows } from "../../components/ScrollArrows";
-import { dateInputValue } from "../../utils/dateInputValue";
 import { formatDate } from "../../utils/formatDate";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
@@ -16,13 +16,14 @@ import { useCelebration } from "../../motivation/useCelebration";
 import { completeAction } from "../../motivation/describeEffect";
 import { DateDialog } from "./DateDialog";
 import { MaterialAnalytics } from "./MaterialAnalytics";
-import { ReadingProgress } from "./ReadingProgress";
+import { ReadingProgress, type ReadingProgressValue } from "./ReadingProgress";
 import { MaterialCard, materialTitleId } from "./card/MaterialCard";
 import { MaterialCardHeader } from "./card/MaterialCardHeader";
 import { MaterialFacts } from "./card/MaterialFacts";
 import { linkFacts } from "./card/MaterialLink";
 import { MaterialTags } from "./card/MaterialTags";
 import { useReadingMenuItems } from "./card/useReadingMenuItems";
+import { useDateDialog } from "./useDateDialog";
 
 interface CompleteRequest {
   materialId: string;
@@ -31,11 +32,28 @@ interface CompleteRequest {
   notesCount: number;
 }
 
+function progressValue(item: ReadingProgressItem | undefined): ReadingProgressValue | undefined {
+  if (!item) {
+    return undefined;
+  }
+  return {
+    percent: item.percent_completed,
+    remainingPages: item.remaining_pages,
+    remainingDays: item.remaining_days,
+  };
+}
+
 export function ListReadingMaterialsPage() {
   const qc = useQueryClient();
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const [completeId, setCompleteId] = useState<string | null>(null);
-  const [dateStr, setDateStr] = useState("");
+  const {
+    ref: dialogRef,
+    target: completeId,
+    date: dateStr,
+    setDate: setDateStr,
+    open: openDialog,
+    close: closeDialog,
+    clearTarget,
+  } = useDateDialog<string>();
   const [withOutline, setWithOutline] = useState(false);
   const navigate = useNavigate();
   const materialMenuItems = useReadingMenuItems();
@@ -78,16 +96,10 @@ export function ListReadingMaterialsPage() {
     },
   });
 
-  const setToday = () => {
-    setDateStr(dateInputValue());
-  };
-
   const openComplete = (materialId: string) => {
-    setCompleteId(materialId);
-    setToday();
     setWithOutline(false);
     completeMut.reset();
-    dialogRef.current?.showModal();
+    openDialog(materialId);
   };
 
   if (q.isLoading) {
@@ -138,7 +150,7 @@ export function ListReadingMaterialsPage() {
           <ReadingProgress
             title={material.title}
             unit={itemsLabelLower(material.material_type)}
-            progress={progressQ.data?.get(material.material_id)}
+            progress={progressValue(progressQ.data?.get(material.material_id))}
           />
           <MaterialFacts
             facts={[
@@ -179,9 +191,7 @@ export function ListReadingMaterialsPage() {
         onDateChange={setDateStr}
         error={completeMut.error}
         isPending={completeMut.isPending}
-        onClose={() => {
-          setCompleteId(null);
-        }}
+        onClose={clearTarget}
         onConfirm={() => {
           if (!completeId || !dateStr) {
             return;
@@ -195,7 +205,7 @@ export function ListReadingMaterialsPage() {
             },
             {
               onSuccess: () => {
-                dialogRef.current?.close();
+                closeDialog();
                 navigate(`/materials/completed/${completeId}`);
               },
             },

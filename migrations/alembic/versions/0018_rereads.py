@@ -56,9 +56,16 @@ def upgrade() -> None:
         if_not_exists=True,
     )
     op.create_index(
-        "ix_rereads_material_id_started_at",
+        "ix_rereads_material_id_sort_key",
         TABLE_NAME,
-        ["material_id", "started_at"],
+        ["material_id", "sort_key"],
+        if_not_exists=True,
+    )
+    op.create_index(
+        "ix_rereads_open_sort_key",
+        TABLE_NAME,
+        ["sort_key"],
+        postgresql_where=sa.text("completed_at IS NULL"),
         if_not_exists=True,
     )
     op.create_index(

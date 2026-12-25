@@ -877,7 +877,8 @@ async def list_rereads(*, material_id: UUID) -> list[Reread]:
     stmt = (
         sa.select(models.Rereads)
         .where(models.Rereads.c.material_id == material_id)
-        .order_by(models.Rereads.c.started_at, models.Rereads.c.sort_key)
+        # the sort key begins with the start date
+        .order_by(models.Rereads.c.sort_key)
     )
 
     async with database.session() as ses:
@@ -906,7 +907,18 @@ def get_last_reread_completion(rereads: Sequence[Reread]) -> dt.date | None:
 
 
 async def get_open_reread(*, material_id: UUID) -> Reread | None:
-    return find_open_reread(await list_rereads(material_id=material_id))
+    stmt = (
+        sa.select(models.Rereads)
+        .where(models.Rereads.c.material_id == material_id)
+        .where(models.REREAD_IS_OPEN)
+    )
+
+    async with database.session() as ses:
+        row = (await ses.execute(stmt)).one_or_none()
+
+    if row is None:
+        return None
+    return Reread.model_validate(row, from_attributes=True)
 
 
 async def start_reread(*, material_id: UUID, started_at: dt.date) -> UUID:
@@ -931,15 +943,20 @@ async def start_reread(*, material_id: UUID, started_at: dt.date) -> UUID:
     return UUID(reread_id)
 
 
-async def complete_reread(*, reread_id: UUID, completed_at: dt.date) -> None:
-    logger.debug("Completing reread_id=%s", reread_id)
-
-    stmt = (
+def complete_reread_stmt(*, reread_id: UUID, completed_at: dt.date | None) -> sa.Update:
+    """Set the completion date of the reread if it is open; None keeps it open."""
+    return (
         models.Rereads.update()
         .values(completed_at=completed_at)
         .where(models.Rereads.c.reread_id == reread_id)
         .where(models.REREAD_IS_OPEN)
     )
+
+
+async def complete_reread(*, reread_id: UUID, completed_at: dt.date) -> None:
+    logger.debug("Completing reread_id=%s", reread_id)
+
+    stmt = complete_reread_stmt(reread_id=reread_id, completed_at=completed_at)
 
     async with database.session() as ses:
         result = await ses.execute(stmt)

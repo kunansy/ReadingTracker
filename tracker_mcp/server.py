@@ -13,7 +13,7 @@ INSTRUCTIONS: Final[str] = (
     "repetition cards. A material goes from the queue to reading, then to completed, "
     "then to the repeat queue. A completed material can be read once more: "
     "start_reread opens a reread, log_reading logs it, and it ends with the record that "
-    "reads it to the end or with finish_reread. "
+    "reads it to the end; finish_reread cancels a reread that has no records. "
     "Materials and notes are addressed by UUID: find the id "
     "of a material with list_material_titles, or with title_query and author of "
     "list_queue and list_completed, and of a note with search_notes. "

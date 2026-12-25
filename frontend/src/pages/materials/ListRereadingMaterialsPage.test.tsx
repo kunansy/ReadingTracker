@@ -20,6 +20,9 @@ const LIST_PATH = "/api/v1/materials/rereading";
 const COMPLETE_PATH = `/api/v1/materials/${MATERIAL_ID}/rereads/complete`;
 const COMPLETE = `POST ${COMPLETE_PATH}`;
 const TODAY = "2026-03-15T12:00:00";
+const COMPLETED = { body: { is_deleted: false, completed_at: "2026-03-15" } };
+const DELETED = { body: { is_deleted: true, completed_at: null } };
+const NOT_READ_TO_THE_END = "Reread is not read to the end: pages reread 300, material pages 1200";
 
 function item(fields: Partial<RereadingItem> = {}): RereadingItem {
   return {
@@ -81,6 +84,16 @@ async function openComplete() {
   fireEvent.click(await screen.findByRole("button", { name: "Complete" }));
 }
 
+async function openCancel() {
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel reread" }));
+}
+
+function completeRequest(fetchMock: ReturnType<typeof stubApi>): Request | undefined {
+  return fetchMock.mock.calls
+    .map(([sent]) => sent)
+    .find((sent) => new URL(sent.url).pathname === COMPLETE_PATH);
+}
+
 const showModal = vi.fn();
 const close = vi.fn();
 
@@ -118,6 +131,16 @@ describe("ListRereadingMaterialsPage", () => {
 
     expect(bar.getAttribute("aria-valuetext")).toBe("25% read");
     expect(screen.getByText("900 pages left.")).toBeTruthy();
+  });
+
+  it("promises nothing left of a reread that went past the end of the material", async () => {
+    const shortened = item({ pages: 40, pages_read: 50, percent_read: 125 });
+    renderPage({ [LIST_PATH]: { body: page([shortened]) } });
+
+    const bar = await screen.findByRole("progressbar", { name: "Read: War and Peace" });
+
+    expect(bar.getAttribute("aria-valuetext")).toBe("125% read");
+    expect(screen.queryByText(/left/)).toBeNull();
   });
 
   it("counts a lecture in minutes", async () => {
@@ -218,48 +241,81 @@ describe("ListRereadingMaterialsPage", () => {
     expect(await screen.findByRole("heading", { name: "War and Peace" })).toBeTruthy();
   });
 
-  it("warns that a reread without records is removed", async () => {
+  it("does not call the end of a reread with records a removal", async () => {
     renderPage({ [LIST_PATH]: { body: page() } });
 
     await openComplete();
 
     expect(showModal).toHaveBeenCalledTimes(1);
-    expect(
-      screen.getByText("A reread without reading log records is removed instead."),
-    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Cancel reread" })).toBeNull();
+    expect(document.querySelector("dialog")?.textContent).not.toContain("removed");
+  });
+
+  it("offers to cancel a reread without records instead of completing it", async () => {
+    renderPage({ [LIST_PATH]: { body: page([item({ pages_read: 0, percent_read: 0 })]) } });
+
+    await openCancel();
+
+    const dialog = document.querySelector("dialog");
+    const titleId = dialog?.getAttribute("aria-labelledby") ?? "";
+    expect(screen.queryByRole("button", { name: "Complete" })).toBeNull();
+    expect(document.getElementById(titleId)?.textContent).toBe("Cancel the reread");
+    expect(dialog?.textContent).toContain("War and Peace");
+    expect(dialog?.textContent).toContain("The reread has no reading log records: it is removed.");
+    expect(dialogButton("Keep the reread")).toBeTruthy();
+  });
+
+  it("cancels a reread without records and reloads the list", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(TODAY) });
+    const fetchMock = renderPage({
+      [LIST_PATH]: { body: page([item({ pages_read: 0, percent_read: 0 })]) },
+      [COMPLETE]: DELETED,
+    });
+    await openCancel();
+
+    fireEvent.click(dialogButton("Cancel reread"));
+
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(await completeRequest(fetchMock)?.json()).toEqual({ completed_at: "2026-03-15" });
+    await waitFor(() => expect(requestsTo(fetchMock, LIST_PATH)).toHaveLength(2));
+  });
+
+  it("takes a completion that came back without a reply as a failure", async () => {
+    renderPage({ [LIST_PATH]: { body: page() }, [COMPLETE]: { status: 204 } });
+    await openComplete();
+
+    fireEvent.click(dialogButton("Complete"));
+
+    expect((await screen.findByText("Empty response body")).closest("dialog")).not.toBeNull();
+    expect(close).not.toHaveBeenCalled();
   });
 
   it("completes the reread today unless another date is chosen", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(TODAY) });
-    const fetchMock = renderPage({ [LIST_PATH]: { body: page() }, [COMPLETE]: { status: 204 } });
+    const fetchMock = renderPage({ [LIST_PATH]: { body: page() }, [COMPLETE]: COMPLETED });
     await openComplete();
     expect(completionDate().value).toBe("2026-03-15");
 
     fireEvent.click(dialogButton("Complete"));
 
     await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
-    const request = fetchMock.mock.calls
-      .map(([sent]) => sent)
-      .find((sent) => new URL(sent.url).pathname === COMPLETE_PATH);
-    expect(await request?.json()).toEqual({ completed_at: "2026-03-15" });
+    expect(await completeRequest(fetchMock)?.json()).toEqual({ completed_at: "2026-03-15" });
   });
 
   it("completes the reread on the chosen date and reloads the list", async () => {
-    const fetchMock = renderPage({ [LIST_PATH]: { body: page() }, [COMPLETE]: { status: 204 } });
+    const fetchMock = renderPage({ [LIST_PATH]: { body: page() }, [COMPLETE]: COMPLETED });
     await openComplete();
 
     fireEvent.change(completionDate(), { target: { value: "2026-03-10" } });
     fireEvent.click(dialogButton("Complete"));
 
     await waitFor(() => expect(requestsTo(fetchMock, LIST_PATH)).toHaveLength(2));
-    const request = fetchMock.mock.calls
-      .map(([sent]) => sent)
-      .find((sent) => new URL(sent.url).pathname === COMPLETE_PATH);
-    expect(await request?.json()).toEqual({ completed_at: "2026-03-10" });
+    expect(await completeRequest(fetchMock)?.json()).toEqual({ completed_at: "2026-03-10" });
   });
 
   it.each([
     { status: 400, detail: "The reread ends before its last record" },
+    { status: 400, detail: NOT_READ_TO_THE_END },
     { status: 409, detail: "The material is not being reread" },
   ])("says why the completion was refused with $status", async ({ status, detail }) => {
     renderPage({ [LIST_PATH]: { body: page() }, [COMPLETE]: { status, body: { detail } } });

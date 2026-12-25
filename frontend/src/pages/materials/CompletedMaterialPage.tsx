@@ -7,6 +7,7 @@ import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { isUuid } from "../../utils/isUuid";
 import { CompletedMaterialCard } from "./CompletedMaterialCard";
+import { useRereadDialog } from "./useRereadDialog";
 
 const HTTP_NOT_FOUND = 404;
 
@@ -40,8 +41,24 @@ export function CompletedMaterialPage() {
 
   return (
     <>
-      <CompletedMaterialCard key={material.material_id} material={material} isAnalyticsOpen />
+      <CompletedMaterial key={material.material_id} material={material} />
       <ScrollArrows />
+    </>
+  );
+}
+
+function CompletedMaterial({ material }: { material: CompletedItem }) {
+  const rereadDialog = useRereadDialog();
+
+  return (
+    <>
+      <CompletedMaterialCard
+        material={material}
+        isAnalyticsOpen
+        isRereading={rereadDialog.isRereading(material.material_id)}
+        onReread={rereadDialog.open}
+      />
+      {rereadDialog.dialog}
     </>
   );
 }

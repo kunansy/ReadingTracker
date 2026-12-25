@@ -107,7 +107,16 @@ SAMPLES: dict[str, Sample] = {
             ),
         ),
     ),
-    "finish_reread": Sample({"material_id": MATERIAL_ID, "completed_at": "2026-12-04"}),
+    "finish_reread": Sample(
+        {"material_id": MATERIAL_ID, "completed_at": "2026-12-04"},
+        (
+            Reply(
+                "POST",
+                f"/api/v1/materials/{MATERIAL_ID}/rereads/complete",
+                {"is_deleted": False, "completed_at": "2026-12-04"},
+            ),
+        ),
+    ),
     "outline_material": Sample({"material_id": MATERIAL_ID}),
     "repeat_material": Sample({"material_id": MATERIAL_ID}),
     "search_notes": Sample(

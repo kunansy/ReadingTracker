@@ -50,14 +50,30 @@ def check_record(
 def check_completion(
     *,
     last_record_date: dt.date | None,
+    pages: int,
+    pages_read: int,
     completed_at: dt.date,
     today: dt.date,
 ) -> None:
-    """`last_record_date` is None when the reread has no records."""
+    """Refuse to complete a reread that is not read exactly to the end.
+
+    `last_record_date` is None when the reread has no records: the pages are not
+    checked then, the caller deletes such a reread. A partly read reread stays open
+    until its last page is logged, and one that read more pages than the material
+    has now is not completed at all, as a material in the same state.
+    """
     if completed_at > today:
         raise ValueError("Completion date must not be in the future")
-    if last_record_date is not None and completed_at < last_record_date:
+    if last_record_date is None:
+        return
+    if completed_at < last_record_date:
         raise ValueError("Completion date must not be before the last record")
+    if pages_read != pages:
+        raise ValueError(
+            "Reread is not read to the end: "
+            f"pages reread {pages_read}, "
+            f"material pages {pages}",
+        )
 
 
 def is_read_to_the_end(*, pages: int, pages_read: int) -> bool:
