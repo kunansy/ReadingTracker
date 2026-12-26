@@ -46,6 +46,7 @@ REVISION_0016 = load("0016_achievements.py")
 REVISION_0017 = load("0017_pg_trgm.py")
 REVISION_0018 = load("0018_rereads.py")
 REVISION_0019 = load("0019_notes_markdown.py")
+REVISION_0020 = load("0020_notes_formulas.py")
 ALL_REVISIONS = (
     REVISION_0001,
     REVISION_0002,
@@ -66,6 +67,7 @@ ALL_REVISIONS = (
     REVISION_0017,
     REVISION_0018,
     REVISION_0019,
+    REVISION_0020,
 )
 
 

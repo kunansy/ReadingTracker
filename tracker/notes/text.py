@@ -52,7 +52,6 @@ _MARKUP: Final = re.compile(
     |\\(?=\r?\n)
     |!?\[(?P<label>[^\[\]\n]*+)\]\((?:[^()\s]|\([^()\s]*+\))*+(?:[ ]"[^"\n]*+")?+\)
     |(?P<url>(?i:https?)://[^\s*<>()\[\]]++)
-    |(?P<sup><sup>)|</sup>|</?sub>
     |^[ \t]*+(?:>[ ]?)++
     |(?P<entity>&\#?[0-9a-zA-Z]{{1,31}};)
     |(?P<blank_line>\n[ \t\r]*+(?=\n))
@@ -192,8 +191,6 @@ def _unmark(match: re.Match[str]) -> str:
         return match["escaped_tick"]
     if match["entity"]:
         return html.unescape(match["entity"])
-    if match["sup"]:
-        return "^"
     return match["formula"] or match["escaped"] or match["url"] or ""
 
 

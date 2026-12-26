@@ -416,10 +416,9 @@ This page contains your notes (key ideas from what you read).
 You can full-text search via Manticoresearch and filter notes by material or tags.
 
 #### Format
-A note and a card are Markdown, with formulas between `$…$` or `$$…$$`; a formula is shown as its source for now.
-HTML is not a format: a tag is shown as text, so `<ip>` and `vector<int>` need no escaping.
-The only exceptions are `<sup>` and `<sub>` without attributes; one without a pair in its paragraph is shown as text
-too. A line break is shown as it is typed.
+A note and a card are Markdown, with formulas between `$…$` or `$$…$$`.
+HTML is not a format: any tag is shown as text, so `<ip>` and `vector<int>` need no escaping.
+A line break is shown as it is typed.
 A poem or a dialogue is a quote: start its lines with `> `.
 
 The tracker trims the spaces and line breaks around a note and a card when it saves them, the indentation of the first
@@ -431,6 +430,22 @@ line included. It changes two more things in a note:
 
 Code is saved as it is: a block between ` ``` ` or `~~~`, and a span between backticks. Code without backticks is text,
 on the page too: an indented line is not a block of code.
+A block is highlighted when its language is `python`, `rust`, `cpp` (or `c++`) or `latex`. A block in another language,
+without a language or a very long one is shown plain.
+
+Formulas are LaTeX, rendered with [KaTeX](https://katex.org/docs/supported) to MathML: `$…$` stays in the line, `$$…$$`
+takes its own. Upper and lower indexes are formulas too: `$10^{25}$`, `$\mathrm{H_2O}$`; `x^2` and `\inf` outside
+a formula are plain text. The source is shown instead of a formula when:
+* KaTeX can not read it;
+* it defines macros (`\def`, `\newcommand`, `\let`) or holds links, images or HTML (`\href`, `\url`,
+  `\includegraphics`, `\htmlClass`), `\raisebox` or `\verb`;
+* it is very long or nested very deep, or the note holds hundreds of formulas before it.
+
+Known limits: `\cancel`, `\tag`, `\phase` and the lines of tables are drawn incompletely. A formula does not
+wrap: one wider than the note scrolls. For several lines use `\begin{aligned}` or `\begin{gathered}`.
+
+In the forms of notes and cards Alt+Up writes an upper index and Alt+Down a lower one: `1025` with `25` selected becomes
+`$10^{25}$`. Without a selection the word before the cursor is the base; inside a formula only `^{…}` or `_{…}` is added.
 
 The typography belongs to the display, the stored note keeps the typed characters:
 
@@ -439,18 +454,13 @@ The typography belongs to the display, the stored note keeps the typed character
 | `"a"` | «a»; a quote without a pair stays |
 | ` -> `, ` <- `, ` <-> ` | →, ←, ↔ |
 | ` -- `, ` – ` | — |
-| `\inf` | ∞ |
-| `x^2` before a space or at the end of a line | x<sup>2</sup> |
-
-The punctuation and a `)` without a pair at the end of an index are not raised: `O(n^2).` is O(n<sup>2</sup>).
 
 Code, links and formulas are shown without the typography. To keep a character elsewhere, put the text in backticks or a
 backslash before the character: `\"` is a straight quote. A backslash works before ASCII punctuation only: put `–` in backticks.
 
 The graph of the notes shows the text without the typography and without the marks of emphasis, quotes and code
 and without the `#` of headings; a link `[text](address)` is shown as its text. An entity such as `&amp;` is shown as
-its character and an upper index as `^`: 10<sup>9</sup> is `10^9`.
-Formulas, list markers and tables stay as they are typed.
+its character. Formulas, list markers and tables stay as they are typed: `$10^{9}$` is shown with its dollars.
 
 #### Search by meaning
 A note is also found by what it is about, when its words are not remembered. Manticore embeds the content of

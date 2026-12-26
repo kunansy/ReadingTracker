@@ -1,6 +1,8 @@
 """Alembic and schema helpers for the migration tests."""
 
 import asyncio
+import datetime
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -8,14 +10,17 @@ import sqlalchemy.sql as sa
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect
+from sqlalchemy.engine import Connection
 
 from tests.integration import helpers
 from tracker.common import database
+from tracker.models import models
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_INI = str(REPO_ROOT / "alembic.ini")
-HEAD_REVISION = "0019"
+HEAD_REVISION = "0020"
+ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30)  # noqa: DTZ001
 
 
 def alembic_config(**kwargs: Any) -> Config:
@@ -80,3 +85,52 @@ async def schema_snapshot() -> dict[str, Any]:
 
     async with database.engine.connect() as conn:
         return await conn.run_sync(snapshot)
+
+
+def insert_note(
+    conn: Connection,
+    content: str,
+    *,
+    note_id: uuid.UUID | None = None,
+    is_deleted: bool = False,
+) -> uuid.UUID:
+    note_id = note_id or uuid.uuid4()
+    conn.execute(
+        models.Notes.insert().values(
+            note_id=note_id,
+            material_id=uuid.uuid4(),
+            content=content,
+            chapter="1",
+            page=1,
+            tags=[],
+            is_deleted=is_deleted,
+            sort_key=str(note_id),
+        ),
+    )
+    return note_id
+
+
+def insert_card(conn: Connection, question: str, answer: str | None) -> uuid.UUID:
+    card_id = uuid.uuid4()
+    conn.execute(
+        models.Cards.insert().values(
+            card_id=card_id,
+            material_id=uuid.uuid4(),
+            note_id=uuid.uuid4(),
+            question=question,
+            answer=answer,
+            added_at=ADDED_AT,
+            sort_key=str(card_id),
+        ),
+    )
+    return card_id
+
+
+def notes(conn: Connection) -> dict[uuid.UUID, str]:
+    rows = conn.execute(sa.text("SELECT note_id, content FROM notes"))
+    return {row.note_id: row.content for row in rows}
+
+
+def cards(conn: Connection) -> dict[uuid.UUID, tuple[str, str | None]]:
+    rows = conn.execute(sa.text("SELECT card_id, question, answer FROM cards"))
+    return {row.card_id: (row.question, row.answer) for row in rows}
