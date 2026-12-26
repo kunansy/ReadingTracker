@@ -417,15 +417,18 @@ You can full-text search via Manticoresearch and filter notes by material or tag
 #### Format
 A note and a card are Markdown, with formulas between `$…$` or `$$…$$`; a formula is shown as its source for now.
 HTML is not a format: a tag is shown as text, so `<ip>` and `vector<int>` need no escaping.
-The only exceptions are `<sup>` and `<sub>` without attributes. A line break is shown as it is typed.
+The only exceptions are `<sup>` and `<sub>` without attributes; one without a pair in its paragraph is shown as text
+too. A line break is shown as it is typed.
 A poem or a dialogue is a quote: start its lines with `> `.
 
 The tracker trims the spaces and line breaks around a note and a card when it saves them, the indentation of the first
 line included. It changes two more things in a note:
-* the first character is capitalized, so a note that starts with `**`, `"` or `> ` stays as it is;
-* repeated spaces become one, except in the indentation of a line.
+* the first character is capitalized, so a note that starts with `**`, `"` or `> ` stays as it is, and so does
+  one that starts with a link, `https://…`;
+* repeated spaces become one, except in the indentation of a line. A formula is not an exception.
 
-Code is saved as it is: a block between ` ``` ` or `~~~`, and a span between backticks. Code without backticks is text.
+Code is saved as it is: a block between ` ``` ` or `~~~`, and a span between backticks. Code without backticks is text,
+on the page too: an indented line is not a block of code.
 
 The typography belongs to the display, the stored note keeps the typed characters:
 
@@ -441,7 +444,8 @@ Code, links and formulas are shown without it. To keep a character elsewhere, pu
 before the character: `\"` is a straight quote. A backslash works before ASCII punctuation only: put `–` in backticks.
 
 The graph of the notes shows the text without the typography and without the marks of emphasis, links, headings, quotes
-and code. Formulas, list markers and tables stay as they are typed.
+and code. An entity such as `&amp;` is shown as its character and an upper index as `^`: 10<sup>9</sup> is `10^9`.
+Formulas, list markers and tables stay as they are typed.
 
 #### Search by meaning
 A note is also found by what it is about, when its words are not remembered. Manticore embeds the content of

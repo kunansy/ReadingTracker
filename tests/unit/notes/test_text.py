@@ -1,6 +1,8 @@
 import time
+from pathlib import Path
 from textwrap import dedent
 
+import orjson
 import pytest
 
 from tracker.models.models import MAX_NOTE_CONTENT_LENGTH
@@ -15,8 +17,12 @@ PYTHON_BLOCK = dedent('''\
                 "b":  2}
     ```''')
 
-# A linear pass takes a fraction of a second, a quadratic one takes minutes.
-MAX_SECONDS = 5
+# The slowest input takes a fraction of a second, a quadratic pass takes minutes.
+MAX_SECONDS = 2
+# The cases frontend/src/utils/formula.test.ts reads too.
+FORMULA_CASES = orjson.loads(
+    (Path(__file__).parents[2] / "fixtures" / "formulas.json").read_bytes(),
+)
 
 
 @pytest.mark.parametrize(
@@ -32,6 +38,9 @@ MAX_SECONDS = 5
         ("ŉa", "ŉa"),
         ("ﬁx", "ﬁx"),
         ("ǆa", "Ǆa"),
+        ("https://e.com/_a_/ x", "https://e.com/_a_/ x"),
+        ("HTTP://e.com", "HTTP://e.com"),
+        ("https is a protocol", "Https is a protocol"),
     ],
     ids=[
         "empty",
@@ -44,6 +53,9 @@ MAX_SECONDS = 5
         "upper-with-apostrophe",
         "ligature",
         "digraph",
+        "url",
+        "url-in-upper-case",
+        "not-a-url",
     ],
 )
 def test_the_first_letter_is_capitalized(content, expected):
@@ -227,7 +239,25 @@ def test_an_inline_code_span_is_kept(content, expected):
 
 
 def _all_samples() -> list[str]:
-    pieces = ["a  b", "`", "``", "```", "~~~", "\n", "\r\n", "> ", "- ", "    ", "\\", "#  "]
+    pieces = [
+        "a  b",
+        "`",
+        "``",
+        "```",
+        "~~~",
+        "\n",
+        "\r\n",
+        "> ",
+        "- ",
+        "    ",
+        "\\",
+        "#  ",
+        "\t",
+        "1. ",
+        "| ",
+        "$",
+        "*a* ",
+    ]
     return [
         first + second + third + fourth
         for first in pieces
@@ -244,6 +274,19 @@ def test_normalization_is_idempotent_and_never_lengthens():
         assert text.normalize_content(normalized) == normalized, content
         assert len(normalized) <= len(content)
         assert normalized.replace(" ", "").lower() == content.replace(" ", "").lower()
+
+
+def test_plain_text_never_lengthens():
+    for content in _all_samples():
+        assert len(text.plain_text(content)) <= len(content), content
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["a  b_c_ *d*", "x = [a](b)  # **c**\n  $y$ &amp; <sup>"],
+)
+def test_plain_text_keeps_what_is_inside_a_fence(content):
+    assert text.plain_text(f"```\n{content}\n```") == content
 
 
 @pytest.mark.parametrize(
@@ -265,6 +308,12 @@ def test_normalization_is_idempotent_and_never_lengthens():
         ("```py\nx  = a_b_  # **c**\n```\nafter", "x  = a_b_  # **c**\nafter"),
         ("# Title\ntext", "Title\ntext"),
         ("#tag", "#tag"),
+        ("> # Title\n> *text*", "Title\ntext"),
+        ("- # Title", "- Title"),
+        ("   # Title", "Title"),
+        ("    # install deps", "# install deps"),
+        ("text\n\n\t# x", "text\n\n\t# x"),
+        ("text\n## *Title* `c`\n*more*", "text\nTitle c\nmore"),
         ("> quote\n> > nested\n\nafter", "quote\nnested\n\nafter"),
         ("- a\n  - *b*\n1. c", "- a\n  - b\n1. c"),
         ("[text](https://e.com/a_b_c) x", "text x"),
@@ -278,6 +327,8 @@ def test_normalization_is_idempotent_and_never_lengthens():
         (r"\*a\* \_b\_ \inf \[c\](d)", r"*a* _b_ \inf [c](d)"),
         ("a &lt; b &amp;lt; &#x41; &unknown;", "a < b &lt; A &unknown;"),
         ("`&lt;`", "&lt;"),
+        ("&Eacute; &AMP; &#X41; &#xD7;", "É & A ×"),
+        ("Https://e.com/_a_/ and HTTP://e.com/_b_", "Https://e.com/_a_/ and HTTP://e.com/_b_"),
         ("a\r\n**b**\r\n", "a\r\nb"),
         ("10<sup>-23</sup> m", "10^-23 m"),
         ("int *p = &x;", "int *p = &x;"),
@@ -305,6 +356,8 @@ def test_plain_text_drops_the_markup(content, expected):
         r"$$a \\ b\, c$$",
         "$$\n\\sum_{i} *x*\n$$",
         r"$a \$ *b*$",
+        "$$\n*a* `x` *b*\n$$",
+        "text\n   $$ *a* `x` $$  \n*b*".replace("*b*", "b"),
     ],
 )
 def test_plain_text_keeps_a_formula(content):
@@ -323,6 +376,8 @@ def test_plain_text_keeps_a_formula(content):
         ("$$ $$ *a*", "$$ $$ a"),
         ("$$a\n\n*b*$$", "$$a\n\nb$$"),
         ("*a $x_1$ b*", "a $x_1$ b"),
+        ("$a\\\n*b* c$", "$a\\\nb c$"),
+        ("a $$*b* `x`$$", "a $$b x$$"),
     ],
     ids=[
         "prices",
@@ -334,6 +389,8 @@ def test_plain_text_keeps_a_formula(content):
         "empty",
         "blank-line",
         "inside-emphasis",
+        "backslash-before-a-line-break",
+        "tick-in-a-formula-inside-a-line",
     ],
 )
 def test_plain_text_next_to_dollars_is_unmarked(content, expected):
@@ -397,10 +454,23 @@ HOSTILE = [
 ]
 
 
+@pytest.mark.parametrize("case", FORMULA_CASES, ids=lambda case: repr(case["src"]))
+def test_formulas_are_found_as_on_the_frontend(case):
+    found = [
+        match["formula"].strip()
+        for match in text._MARKUP.finditer(case["src"])
+        if match["formula"]
+    ]
+
+    assert found == case["formulas"]
+
+
+@pytest.mark.parametrize("content", HOSTILE, ids=range(len(HOSTILE)))
 @pytest.mark.parametrize("transform", [text.normalize_content, text.plain_text])
-def test_hostile_content_is_processed_in_linear_time(transform):
-    for content in HOSTILE:
-        assert len(content) <= _N
-        started = time.perf_counter()
-        transform(content)
-        assert time.perf_counter() - started < MAX_SECONDS, content[:20]
+def test_hostile_content_is_not_processed_in_quadratic_time(transform, content):
+    assert len(content) <= _N
+
+    started = time.perf_counter()
+    transform(content)
+
+    assert time.perf_counter() - started < MAX_SECONDS

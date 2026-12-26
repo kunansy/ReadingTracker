@@ -1,9 +1,12 @@
 """Rewrite the HTML of the notes and the cards to Markdown, their only format from now on.
 
-Outside code `<pre>` becomes a quote and `<span class="font-weight-bold">` becomes `**`.
-Inside fenced code `&lt;` and `&gt;` become the characters: they were escaped for the HTML
-of the old pages. Any other tag stays as it is; the rows where `<pre>`, `<span>` or `<br>`
-is left outside code are logged. A repeated upgrade changes nothing.
+Outside code `<pre>` becomes a quote, `<span class="font-weight-bold">` becomes `**` and
+`<br>` becomes a line break. Inside fenced code `&lt;` and `&gt;` become the characters:
+they were escaped for the HTML of the old pages; inline code stays as it is typed. Any
+other tag stays as it is. The rows to check by hand are logged: those where a tag of HTML
+is left outside code, and those where `**` does not make the text bold.
+
+A repeated upgrade changes nothing, unless `<pre>` or the bold spans were nested.
 
 The downgrade changes nothing: the original HTML is not restored, and the older version
 reads Markdown too.
@@ -17,7 +20,7 @@ Create Date: 2026-12-26
 
 import re
 from collections.abc import Sequence
-from typing import Final
+from typing import Final, NamedTuple
 
 import sqlalchemy as sa
 from alembic import op
@@ -30,10 +33,17 @@ down_revision: str | None = "0018"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+# The limits at this revision, copied on purpose: a migration does not follow the models.
 MAX_NOTE_CONTENT_LENGTH: Final[int] = 65_536
+MAX_CARD_TEXT_LENGTH: Final[int] = 65_536
 
-# Whatever may need a rewrite; the code around it is told apart below.
-CANDIDATE_PATTERN: Final[str] = r"<(pre|span|br)|&[lg]t;"
+# The tags the old pages rendered and the new ones show as text, except <sup> and <sub>.
+_TAG_NAMES: Final[str] = (
+    "pre|span|br|b|i|u|s|em|strong|a|img|code|kbd|mark|del|p|div|hr|ul|ol|li"
+    "|table|tr|td|th|h[1-6]|blockquote|details|summary|font|center"
+)
+# Whatever may need a rewrite or a look; the code around it is told apart below.
+CANDIDATE_PATTERN: Final[str] = rf"</?({_TAG_NAMES})[\s/>]|&[lg]t;"
 SELECT_NOTES = sa.text(
     "SELECT note_id, content FROM notes WHERE content ~* :pattern ORDER BY note_id",
 )
@@ -55,20 +65,104 @@ class RowNotUpdatedError(Exception):
     pass
 
 
-_HTML: Final = re.compile(
-    r"""
+_BOLD_OPENER: Final[str] = r'<span[ ]class="font-weight-bold">'
+_BR: Final[str] = r"(?i:<br\s*/?>)"
+_FENCED_CODE: Final[str] = r"""
     (?P<fenced>^[ \t>]*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})
      .*?(?:^[ \t>]*(?P=fence)[`~]*[ \t\r]*$|\Z))
-    |(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)
-    |\s*<pre>(?P<pre>.*?)</pre>\s*
-    |<span[ ]class="font-weight-bold">\s*(?P<bold>[^<]*?)\s*</span>
+"""
+_CODE_SPAN: Final[str] = (
+    r"(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)"
+)
+# The code is matched to be left alone, or to be dropped before a search for the tags.
+_CODE_OR_OLD_HTML: Final = re.compile(
+    rf"""
+    {_FENCED_CODE}
+    |{_CODE_SPAN}
+    # The spaces are taken from the first one only: from each one it is quadratic.
+    |(?:(?<!\s)\s+)?<pre>(?P<pre>.*?)</pre>\s*
+    |(?P<bold>(?:{_BOLD_OPENER}(?:[^<]|{_BR})*?</span>)+)
+    |(?P<br>{_BR})
     """,
     re.VERBOSE | re.DOTALL | re.MULTILINE,
 )
+# What the lines of `<pre>` keep as it is: there a backslash would be shown.
+_CODE_OR_FORMULA: Final = re.compile(
+    rf"{_FENCED_CODE}|{_CODE_SPAN}|\$\$.*?\$\$",
+    re.VERBOSE | re.DOTALL | re.MULTILINE,
+)
+_BOLD_TAG: Final = re.compile(rf"{_BOLD_OPENER}|</span>")
+_LINE_BREAK_TAG: Final = re.compile(_BR)
+_BLANK_LINE: Final = re.compile(r"\n[ \t]*\n")
+# After a space the old pages showed these next to the bold text all the same.
+_CLOSING_PUNCTUATION: Final[str] = ".,;:!?)]}»…"
+_OLD_HTML: Final = re.compile(rf"</?(?:{_TAG_NAMES})(?:\s[^<>]*)?/?>", re.IGNORECASE)
+_PUNCTUATION: Final = re.compile(r"[^\w\s]")
+# The start of a line Markdown takes for a list item, a heading, a quote or a rule.
+_BLOCK_MARKER: Final = re.compile(
+    r"""
+    ^(?P<before>[ \t]*(?:[0-9]{1,9}(?=[.)][ \t]))?)
+    (?=[-+*][ \t]|\#{1,6}[ \t]|>|(?<=[0-9])[.)]|(?:[-*_][ \t]*){3,}$|=+[ \t]*$)
+    """,
+    re.VERBOSE | re.MULTILINE,
+)
 
 
-# The old pages rendered these tags, the new ones show them as text.
-_OLD_HTML: Final = re.compile(r"<(?:pre|span|br)(?:\s[^<>]*)?/?>", re.IGNORECASE)
+class _Bold(NamedTuple):
+    leading_spaces: str
+    text: str
+    trailing_spaces: str
+    char_before: str
+    char_after: str
+
+    def to_markdown(self) -> str:
+        if not self.text:
+            return f"{self.leading_spaces}{self.trailing_spaces}"
+        if self.char_after and self.char_after in _CLOSING_PUNCTUATION:
+            return f"{self.leading_spaces}**{self.text}**"
+        return f"{self.leading_spaces}**{self.text}**{self.trailing_spaces}"
+
+    def is_shown_bold(self) -> bool:
+        """Whether Markdown takes the `**` around the text for an emphasis."""
+        if _BLANK_LINE.search(self.text):
+            return False
+        opens = (
+            self.leading_spaces
+            or not self.char_before.isalnum()
+            or not _PUNCTUATION.match(self.text[:1])
+        )
+        closes = (
+            self.trailing_spaces
+            or not self.char_after.isalnum()
+            or not _PUNCTUATION.match(self.text[-1:])
+        )
+        return bool(opens and closes)
+
+
+def _to_bold(match: re.Match[str]) -> _Bold:
+    """Adjacent spans make one: `**a****b**` is not bold."""
+    inner = _LINE_BREAK_TAG.sub("\n", _BOLD_TAG.sub("", match["bold"]))
+    text = inner.strip()
+    stripped_left = inner.lstrip()
+    return _Bold(
+        leading_spaces=inner[: len(inner) - len(stripped_left)],
+        text=text,
+        trailing_spaces=stripped_left[len(text) :],
+        char_before=match.string[max(match.start() - 1, 0) : match.start()],
+        char_after=match.string[match.end() : match.end() + 1],
+    )
+
+
+def _escape_block_markers(text: str) -> str:
+    """Keep the lines of `<pre>` text, code and formulas apart: "- a" was no list item."""
+    parts = []
+    end = 0
+    for match in _CODE_OR_FORMULA.finditer(text):
+        parts.append(_BLOCK_MARKER.sub(r"\g<before>\\", text[end : match.start()]))
+        parts.append(match[0])
+        end = match.end()
+    parts.append(_BLOCK_MARKER.sub(r"\g<before>\\", text[end:]))
+    return "".join(parts)
 
 
 def _quote(text: str) -> str:
@@ -79,15 +173,17 @@ def _to_markdown(match: re.Match[str]) -> str:
     if match["fenced"]:
         return match["fenced"].replace("&lt;", "<").replace("&gt;", ">")
     if match["pre"]:
-        body = _HTML.sub(_to_markdown, match["pre"])
-        return f"\n\n{_quote(body)}\n\n"
+        body = _CODE_OR_OLD_HTML.sub(_to_markdown, match["pre"])
+        return f"\n\n{_quote(_escape_block_markers(body))}\n\n"
     if match["bold"]:
-        return f"**{match['bold']}**"
+        return _to_bold(match).to_markdown()
+    if match["br"]:
+        return "\n"
     return match[0]
 
 
 def to_markdown(content: str) -> str:
-    converted = _HTML.sub(_to_markdown, content.replace("\r\n", "\n"))
+    converted = _CODE_OR_OLD_HTML.sub(_to_markdown, content.replace("\r\n", "\n"))
     if "\r\n" in content:
         converted = converted.replace("\n", "\r\n")
     return converted.strip()
@@ -100,8 +196,40 @@ def _drop_code(match: re.Match[str]) -> str:
 
 
 def has_old_html(content: str) -> bool:
-    text = _HTML.sub(_drop_code, content.replace("\r\n", "\n"))
+    text = _CODE_OR_OLD_HTML.sub(_drop_code, content.replace("\r\n", "\n"))
     return _OLD_HTML.search(text) is not None
+
+
+def has_broken_bold(content: str) -> bool:
+    """Whether a bold span of the HTML becomes `**` that Markdown shows as it is."""
+    for match in _CODE_OR_OLD_HTML.finditer(content.replace("\r\n", "\n")):
+        if match["pre"] and has_broken_bold(match["pre"]):
+            return True
+        if match["bold"] and not _to_bold(match).is_shown_bold():
+            return True
+    return False
+
+
+class _Converted(NamedTuple):
+    text: str
+    is_to_check: bool
+
+
+def _convert(value: str) -> _Converted:
+    converted = to_markdown(value)
+    is_to_check = has_old_html(converted) or has_broken_bold(value)
+    return _Converted(converted, is_to_check)
+
+
+def _report(kind: str, updated: list[str], to_check: list[str]) -> None:
+    if to_check:
+        logger.warning(
+            "Check %s %s by hand, HTML or a broken ** is left: %s",
+            len(to_check),
+            kind,
+            to_check,
+        )
+    logger.info("%s %s rewritten to Markdown: %s", len(updated), kind, updated)
 
 
 def _update_one(
@@ -117,48 +245,53 @@ def _update_one(
 def _upgrade_notes(bind: sa.Connection) -> None:
     rows = bind.execute(SELECT_NOTES, {"pattern": CANDIDATE_PATTERN}).all()
     updated = []
-    left = []
+    to_check = []
     for note_id, content in rows:
-        converted = to_markdown(content)
-        if has_old_html(converted):
-            left.append(str(note_id))
-        if converted == content:
+        converted = _convert(content)
+        if converted.is_to_check:
+            to_check.append(str(note_id))
+        if converted.text == content:
             continue
-        if len(converted) > MAX_NOTE_CONTENT_LENGTH:
+        if len(converted.text) > MAX_NOTE_CONTENT_LENGTH:
             raise TooLongNoteError(
-                f"Note {note_id} takes {len(converted)} characters in Markdown, "
+                f"Note {note_id} takes {len(converted.text)} characters in Markdown, "
                 f"at most {MAX_NOTE_CONTENT_LENGTH} fit: shorten it first",
             )
-        _update_one(bind, UPDATE_NOTE, {"note_id": note_id, "content": converted})
+        _update_one(bind, UPDATE_NOTE, {"note_id": note_id, "content": converted.text})
         updated.append(str(note_id))
-    if left:
-        logger.warning("HTML is left in %s notes: %s", len(left), left)
-    logger.info("%s notes rewritten to Markdown: %s", len(updated), updated)
+    _report("notes", updated, to_check)
 
 
 def _upgrade_cards(bind: sa.Connection) -> None:
     rows = bind.execute(SELECT_CARDS, {"pattern": CANDIDATE_PATTERN}).all()
     updated = []
-    left = []
+    to_check = []
     for card_id, question, answer in rows:
-        converted_question = to_markdown(question)
-        converted_answer = answer
-        if answer is not None:
-            converted_answer = to_markdown(answer)
-        if has_old_html(converted_question) or has_old_html(converted_answer or ""):
-            left.append(str(card_id))
-        if (converted_question, converted_answer) == (question, answer):
+        converted_question = _convert(question)
+        # A card without an answer keeps NULL.
+        converted_answer = _convert(answer or "")
+        new_answer = answer and converted_answer.text
+        if converted_question.is_to_check or converted_answer.is_to_check:
+            to_check.append(str(card_id))
+        if (converted_question.text, new_answer) == (question, answer):
             continue
+        longest = max(len(converted_question.text), len(converted_answer.text))
+        # Nothing reads a card through the limit, so the migration goes on.
+        if longest > MAX_CARD_TEXT_LENGTH:
+            logger.warning(
+                "Card %s takes %s characters in Markdown, the limit is %s",
+                card_id,
+                longest,
+                MAX_CARD_TEXT_LENGTH,
+            )
         values = {
             "card_id": card_id,
-            "question": converted_question,
-            "answer": converted_answer,
+            "question": converted_question.text,
+            "answer": new_answer,
         }
         _update_one(bind, UPDATE_CARD, values)
         updated.append(str(card_id))
-    if left:
-        logger.warning("HTML is left in %s cards: %s", len(left), left)
-    logger.info("%s cards rewritten to Markdown: %s", len(updated), updated)
+    _report("cards", updated, to_check)
 
 
 def upgrade() -> None:

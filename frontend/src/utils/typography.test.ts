@@ -153,7 +153,6 @@ describe("text without typography", () => {
 
   it.each([
     ["fenced", `\`\`\`python\n${SAMPLE}\n\`\`\``],
-    ["indented", `    ${SAMPLE}`],
     ["quoted", `> \`\`\`\n> ${SAMPLE}\n> \`\`\``],
   ])("is the %s code block", (_name, src) => {
     expect(render(src).querySelector("pre code")?.textContent.trim()).toBe(SAMPLE);

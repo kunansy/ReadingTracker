@@ -11,6 +11,8 @@ function render(src: string): HTMLDivElement {
   return host;
 }
 
+const text = (src: string): string => render(src).textContent.trim();
+
 describe("parseMarkdown", () => {
   it("renders markdown", () => {
     const host = render("**bold** and `code`");
@@ -31,6 +33,49 @@ describe("parseMarkdown", () => {
 
     expect(host.querySelector("sub")?.textContent).toBe("2");
     expect(host.querySelector("sup")?.textContent).toBe("2");
+  });
+
+  it.each([
+    ["a closing tag", "a </sub> b </sup> c"],
+    ["an opening tag", "a <sup> b"],
+    ["a closing tag after a tag with an attribute", "x<sup onclick=1>y</sup>"],
+  ])("shows %s without a pair as text", (_name, src) => {
+    expect(text(src)).toBe(src);
+  });
+
+  it("shows a closing tag before a pair as text", () => {
+    const host = render("a </sub> b <sub>c</sub>");
+
+    expect(host.textContent.trim()).toBe("a </sub> b c");
+    expect(host.querySelector("sub")?.textContent).toBe("c");
+  });
+
+  it("shows a tag closed in another paragraph as text", () => {
+    const host = render("a <sup>b\n\nc</sup>");
+
+    expect(host.querySelector("sup")).toBeNull();
+    expect(Array.from(host.children, (child) => child.textContent)).toEqual([
+      "a <sup>b",
+      "c</sup>",
+    ]);
+  });
+
+  it("keeps a pair of indexes inside another pair", () => {
+    const host = render("a<sup>b<sub>c</sub><sup>d</sup></sup> </sup>");
+
+    expect(host.querySelectorAll("sup")).toHaveLength(2);
+    expect(host.querySelectorAll("sub")).toHaveLength(1);
+    expect(host.textContent.trim()).toBe("abcd </sup>");
+  });
+
+  it.each([
+    ["after a paragraph", "text\n\n    code  x"],
+    ["in a list item", "- item\n\n      code  x"],
+  ])("takes an indented line %s for text, as the backend does", (_name, src) => {
+    const host = render(src);
+
+    expect(host.querySelector("pre, code")).toBeNull();
+    expect(host.textContent).toContain("code  x");
   });
 
   it("links an address in angle brackets", () => {
