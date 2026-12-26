@@ -150,7 +150,7 @@ describe("SearchNotesPage query", () => {
     stubFetch();
     renderPage();
     const input = await screen.findByRole<HTMLInputElement>("combobox", { name: "Query" });
-    expect(document.querySelectorAll("p.note-content:not([data-link-id])")).toHaveLength(2);
+    expect(document.querySelectorAll("div.note-content")).toHaveLength(2);
     vi.mocked(parseMarkdown).mockClear();
 
     fireEvent.change(input, { target: { value: "word" } });

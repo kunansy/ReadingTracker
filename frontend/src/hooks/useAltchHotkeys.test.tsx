@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -7,10 +7,15 @@ import { useAltchHotkeys } from "./useAltchHotkeys";
 
 const NOTE_ID = "11111111-1111-1111-1111-111111111111";
 
-function Field({ onError }: { onError?: (message: string) => void }) {
+interface FieldProps {
+  onError?: (message: string) => void;
+  isMarkdown?: boolean;
+}
+
+function Field({ onError, isMarkdown }: FieldProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [value, setValue] = useState("text");
-  useAltchHotkeys(ref, value, setValue, { onError });
+  useAltchHotkeys(ref, value, setValue, { onError, isMarkdown });
   return <textarea ref={ref} value={value} onChange={(e) => setValue(e.target.value)} />;
 }
 
@@ -63,5 +68,48 @@ describe("useAltchHotkeys Ctrl+K", () => {
     pressCtrlK();
 
     await waitFor(() => expect(onError).toHaveBeenCalledWith("Cannot read the clipboard: denied"));
+  });
+});
+
+describe("useAltchHotkeys Alt+Arrow", () => {
+  const field = () => screen.getByRole<HTMLTextAreaElement>("textbox");
+
+  function press(init: KeyboardEventInit): boolean {
+    field().setSelectionRange(2, 4);
+    return !fireEvent.keyDown(field(), { altKey: true, ...init });
+  }
+
+  it.each([
+    ["ArrowUp", "$te^{xt}$"],
+    ["ArrowDown", "$te_{xt}$"],
+  ])("makes an index with %s and keeps it selected", async (key, expected) => {
+    render(<Field isMarkdown />);
+
+    expect(press({ key })).toBe(true);
+
+    expect(field().value).toBe(expected);
+    await waitFor(() => expect([field().selectionStart, field().selectionEnd]).toEqual([5, 7]));
+  });
+
+  it.each(["ctrlKey", "metaKey", "shiftKey"])("leaves the arrow with %s to the browser", (key) => {
+    render(<Field isMarkdown />);
+
+    expect(press({ key: "ArrowUp", [key]: true })).toBe(false);
+    expect(field().value).toBe("text");
+  });
+
+  it("leaves the arrow of a field without Markdown to the browser", () => {
+    render(<Field />);
+
+    expect(press({ key: "ArrowUp" })).toBe(false);
+    expect(field().value).toBe("text");
+  });
+
+  it("changes nothing where no index can be", () => {
+    render(<Field isMarkdown />);
+    fireEvent.change(field(), { target: { value: "a`b`" } });
+
+    expect(press({ key: "ArrowUp" })).toBe(true);
+    expect(field().value).toBe("a`b`");
   });
 });

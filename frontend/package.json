@@ -18,6 +18,8 @@
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
     "dompurify": "^3.5.1",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.2",
     "marked": "^18.4.1",
     "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",

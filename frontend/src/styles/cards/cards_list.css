@@ -21,17 +21,17 @@ div.card {
     font-size: var(--text-lg);
     margin: 0;
 }
-p.question {
+.question.note-content {
     font-size: var(--text-xl);
     text-align: center;
     margin-bottom: var(--space-lg);
 }
-p.answer {
+.answer.note-content {
     text-align: center;
     font-size: var(--text-lg);
     margin: 0;
 }
-p.note-answer {
+.note-answer.note-content {
     margin-top: var(--space-lg);
 }
 p.material-title {

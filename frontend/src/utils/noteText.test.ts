@@ -8,8 +8,10 @@ describe("noteText", () => {
     expect(noteText('**"a"** -> `"b"` and [c](https://example.com)')).toBe('«a» → "b" and c');
   });
 
-  it("keeps an upper index apart from its base", () => {
-    expect(noteText("10^9 and 10<sup>25</sup> and `<sup>`")).toBe("10^9 and 10^25 and <sup>");
+  it("shows the source of a formula", () => {
+    expect(noteText(String.raw`10^9 and $10^{25}$ and $$\frac{a}{b}$$`)).toBe(
+      String.raw`10^9 and $10^{25}$ and $$\frac{a}{b}$$`,
+    );
   });
 
   it("keeps what looks like HTML", () => {
@@ -50,8 +52,18 @@ describe("noteQuery", () => {
   });
 
   it("drops the markup and keeps the characters as typed", () => {
-    expect(noteQuery('**"a"** -> \\inf\n`x^2` y^2 -- <int> 10<sup>25</sup> z')).toBe(
-      '"a" -> \\inf x^2 y^2 -- <int> 10^25 z',
+    expect(noteQuery('**"a"** -> \\inf\n`x^2` y^2 -- <int> z')).toBe(
+      '"a" -> \\inf x^2 y^2 -- <int> z',
+    );
+  });
+
+  it("drops the marks of a hit that ends in a formula", () => {
+    expect(noteQuery("about **mass $m**$ is")).toBe("about mass $m$ is");
+  });
+
+  it("drops the marks of a search hit in a formula", () => {
+    expect(noteQuery("**mass** $10^{**25**}$ and `a ** b ** c`")).toBe(
+      "mass $10^{25}$ and a ** b ** c",
     );
   });
 });

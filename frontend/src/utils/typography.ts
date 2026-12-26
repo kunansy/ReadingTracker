@@ -8,16 +8,7 @@ const SYMBOLS: ReadonlyMap<string, string> = new Map([
   ["--", "—"],
   ["–", "—"],
 ]);
-const INFINITY = /\\inf(?!\p{L})/gu;
-const SPACES = /(\s+)/;
 const WORD = /[\p{L}\p{N}]/u;
-const INDEX_TAIL = '.,;:!?»…"';
-const ENTITY = /&#?\w+;/y;
-
-const SUP_OPEN = { type: "html", raw: "", text: "<sup>" };
-const SUP_CLOSE = { type: "html", raw: "", text: "</sup>" };
-
-const plainText = (text: string): Token => ({ type: "text", raw: text, text });
 
 /** Stands in the text of a block for a token whose text is not touched. */
 const OPAQUE = "x";
@@ -35,7 +26,6 @@ function flatten(tokens: Token[]): string {
           return flatten(token.tokens);
         case "br":
           return "\n";
-        case "html":
         case "checkbox":
           return "";
         default:
@@ -91,89 +81,23 @@ function curlQuotes(tokens: Token[], paired: ReadonlyMap<number, string>, start 
 }
 
 function replaceSymbols(text: string): string {
-  const words = text.replace(INFINITY, "∞").split(" ");
+  const words = text.split(" ");
   const last = words.length - 1;
   return words.map((word, i) => (i > 0 && i < last ? (SYMBOLS.get(word) ?? word) : word)).join(" ");
 }
 
-/** The place after the index: the punctuation and the unpaired brackets at its end are not of it. */
-function findIndexEnd(text: string, start: number): number {
-  let end = start;
-  let openBrackets = 0;
-  for (let at = start; at < text.length; at += 1) {
-    const char = text.charAt(at);
-    ENTITY.lastIndex = at;
-    // The semicolon of an entity is not a punctuation.
-    if (ENTITY.test(text)) {
-      end = ENTITY.lastIndex;
-      at = end - 1;
-      continue;
-    }
-    if (char === ")" && openBrackets === 0) {
-      continue;
-    }
-    if (char === "(") {
-      openBrackets += 1;
-    } else if (char === ")") {
-      openBrackets -= 1;
-    }
-    if (!INDEX_TAIL.includes(char)) {
-      end = at + 1;
-    }
-  }
-  return end;
-}
-
-/**
- * `x^2` before a space or at the end of its block becomes an upper index; the index is a text
- * token, so it stays escaped.
- */
-function raiseIndexes(text: string, isBeforeSpace: boolean): Token[] {
-  if (!text.includes("^")) {
-    return [plainText(text)];
-  }
-  const parts = text.split(SPACES);
-  const last = parts.length - 1;
-  const tokens: Token[] = [];
-  let pending: string[] = [];
-  for (const [i, part] of parts.entries()) {
-    const caret = part.indexOf("^", 1);
-    const start = caret + 1;
-    const end = findIndexEnd(part, start);
-    const isIndex = caret !== -1 && end > start && (i < last || isBeforeSpace);
-    if (!isIndex) {
-      pending.push(part);
-      continue;
-    }
-    tokens.push(
-      plainText(pending.join("") + part.slice(0, caret)),
-      SUP_OPEN,
-      plainText(part.slice(start, end)),
-      SUP_CLOSE,
-    );
-    pending = [part.slice(end)];
-  }
-  return [...tokens, plainText(pending.join(""))];
-}
-
-function startsWithSpace(token: Token): boolean {
-  return token.type === "br" || (token.type === "text" && /^\s/.test(token.raw));
-}
-
-function replaceInText(tokens: Token[], isBeforeSpace: boolean): Token[] {
-  return tokens.flatMap((anyToken, i): Token[] => {
+function replaceInText(tokens: Token[]): Token[] {
+  return tokens.map((anyToken) => {
     const token = anyToken as MarkedToken;
-    const next = tokens[i + 1];
-    const isNextSpace = next ? startsWithSpace(next) : isBeforeSpace;
     switch (token.type) {
       case "text":
-        return raiseIndexes(replaceSymbols(token.text), isNextSpace);
+        return { ...token, text: replaceSymbols(token.text) };
       case "strong":
       case "em":
       case "del":
-        return [{ ...token, tokens: replaceInText(token.tokens, isNextSpace) }];
+        return { ...token, tokens: replaceInText(token.tokens) };
       default:
-        return [token];
+        return token;
     }
   });
 }
@@ -181,7 +105,7 @@ function replaceInText(tokens: Token[], isBeforeSpace: boolean): Token[] {
 function typesetInline(tokens: Token[]): Token[] {
   const paired = pairQuotes(flatten(tokens));
   const quoted = paired.size === 0 ? tokens : curlQuotes(tokens, paired);
-  return replaceInText(quoted, true);
+  return replaceInText(quoted);
 }
 
 const typesetCell = (cell: Tokens.TableCell): Tokens.TableCell => ({
@@ -214,8 +138,8 @@ function typesetBlock(token: MarkedToken): Token {
 }
 
 /**
- * Russian quotes, arrows, dashes, infinity and upper indexes in the text of a lexed note. Code,
- * links, images, formulas and escaped characters keep what was written.
+ * Russian quotes, arrows and dashes in the text of a lexed note. Code, links, images, formulas and
+ * escaped characters keep what was written.
  */
 export function typeset(tokens: Token[]): Token[] {
   return tokens.map((token) => typesetBlock(token as MarkedToken));

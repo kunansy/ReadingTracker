@@ -3,15 +3,15 @@ import { marked } from "marked";
 import { describe, expect, it } from "vitest";
 
 import { NOTE_CONTENT_MAX_LENGTH as CONTENT_LIMIT } from "../api/constraints";
+import { highlightCode } from "./highlightCode";
 import { parseMarkdown } from "./parseMarkdown";
+import { renderFormula } from "./renderFormula";
 
 function render(src: string): HTMLDivElement {
   const host = document.createElement("div");
   host.innerHTML = parseMarkdown(src);
   return host;
 }
-
-const text = (src: string): string => render(src).textContent.trim();
 
 describe("parseMarkdown", () => {
   it("renders markdown", () => {
@@ -26,54 +26,6 @@ describe("parseMarkdown", () => {
 
     expect(host.querySelectorAll("p")).toHaveLength(2);
     expect(host.querySelectorAll("br")).toHaveLength(1);
-  });
-
-  it("keeps the upper and lower indexes the editor inserts", () => {
-    const host = render("H<sub>2</sub>O, x<sup>2</sup>");
-
-    expect(host.querySelector("sub")?.textContent).toBe("2");
-    expect(host.querySelector("sup")?.textContent).toBe("2");
-  });
-
-  it.each([
-    ["a closing tag", "a </sub> b </sup> c"],
-    ["an opening tag", "a <sup> b"],
-    ["a closing tag after a tag with an attribute", "x<sup onclick=1>y</sup>"],
-  ])("shows %s without a pair as text", (_name, src) => {
-    expect(text(src)).toBe(src);
-  });
-
-  it("shows a closing tag before a pair as text", () => {
-    const host = render("a </sub> b <sub>c</sub>");
-
-    expect(host.textContent.trim()).toBe("a </sub> b c");
-    expect(host.querySelector("sub")?.textContent).toBe("c");
-  });
-
-  it("shows a tag without a pair as text in a list and in a table", () => {
-    expect(render("- a </sub> b").querySelector("li")?.textContent).toBe("a </sub> b");
-
-    const table = render("| a </sup> |\n|---|\n| <sup> b |");
-    expect(table.querySelector("th")?.textContent).toBe("a </sup>");
-    expect(table.querySelector("td")?.textContent).toBe("<sup> b");
-  });
-
-  it("shows a tag closed in another paragraph as text", () => {
-    const host = render("a <sup>b\n\nc</sup>");
-
-    expect(host.querySelector("sup")).toBeNull();
-    expect(Array.from(host.children, (child) => child.textContent)).toEqual([
-      "a <sup>b",
-      "c</sup>",
-    ]);
-  });
-
-  it("keeps a pair of indexes inside another pair", () => {
-    const host = render("a<sup>b<sub>c</sub><sup>d</sup></sup> </sup>");
-
-    expect(host.querySelectorAll("sup")).toHaveLength(2);
-    expect(host.querySelectorAll("sub")).toHaveLength(1);
-    expect(host.textContent.trim()).toBe("abcd </sup>");
   });
 
   it.each([
@@ -115,9 +67,8 @@ describe("HTML in a note", () => {
     "<?php echo 1 ?>",
     "<![CDATA[x]]>",
     "<!DOCTYPE html>",
+    "H<sub>2</sub>O, x<sup>2</sup>",
     '<sup class="x">2</sup',
-    "<SUP>2",
-    "<SUB>2",
     '<img src="x" onerror="window.hacked = true">',
     "<svg/onload=alert(1)>",
     '<a href="javascript:alert(1)">x</a>',
@@ -183,10 +134,7 @@ describe("a note of the maximum length", () => {
     ["ordinary text", LINE_NOTE],
     ["quotes", 'a "b '],
     ["quotes in nested emphasis", '**a "b** *c" d* '],
-    ["carets", "x^"],
-    ["indexes", "x^2 "],
     ["arrows", "-> "],
-    ["infinities", "\\inf"],
     ["dollars", "$"],
     ["unclosed formulas", "$a "],
     ["unclosed formulas with emphasis", "$a *b* "],
@@ -200,7 +148,6 @@ describe("a note of the maximum length", () => {
     ["paragraphs", "a\n\n"],
     ["emphasis without dollars", "*a* "],
     ["angle brackets", "<a "],
-    ["indexes of the editor", "<sup>2</sup> "],
     ["spaces", "a" + " ".repeat(CONTENT_LIMIT / 2 - 1)],
     ["runs of spaces", " ".repeat(200) + "b"],
   ])("is rendered in linear time: %s", (_name, piece) => {
@@ -208,6 +155,25 @@ describe("a note of the maximum length", () => {
     const startedAt = performance.now();
 
     parseMarkdown(src);
+
+    expect(performance.now() - startedAt).toBeLessThan(LIMIT_MS);
+  });
+
+  it.each([
+    ["short formulas", "$a_1$ "],
+    ["formulas of a line", String.raw`$\int_0^\infty \frac{x^2}{\sqrt{1 + y}} dx = \mathbf{v}$ `],
+    ["invalid formulas", String.raw`$\frac{1$ `],
+    ["the longest formulas", `$$${"x_1 + ".repeat(300)}y$$\n\n`],
+    ["code", "```python\n" + 'def f(x): return "a" + 1  # b\n'.repeat(20) + "```\n"],
+    [
+      "the longest code",
+      "```cpp\n" + 'int f(int x) { return "a" + 1; } // b\n'.repeat(500) + "```\n",
+    ],
+  ])("is rendered in time with the libraries: %s", (_name, piece) => {
+    const src = fill(piece);
+    const startedAt = performance.now();
+
+    parseMarkdown(src, { formula: renderFormula, highlight: highlightCode });
 
     expect(performance.now() - startedAt).toBeLessThan(LIMIT_MS);
   });

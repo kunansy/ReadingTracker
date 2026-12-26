@@ -43,7 +43,7 @@ const TAGS = ["architecture", "databases", "распределённые-сис�
 const FENCE = "```";
 /** A note of every kind of block: text, a poem in a quote, code and formulas. */
 export const NOTE_SOURCE = String.raw`**"Replication"** keeps a copy -> on several machines, see vector<int>
-The second line, x^2 and $a_1 * b_2 * c$
+The second line, x^2 and $a_1 * b_2 * c$, it costs $5 and $10
 
 > Мороз и солнце; день чудесный!
 > Ещё ты дремлешь, друг прелестный —
@@ -52,12 +52,17 @@ The second line, x^2 and $a_1 * b_2 * c$
 > > – Не сейчас
 
 ${FENCE}python
-def log(position: int) -> str:
+# A comment, "a string" and 42
+def log(position: int = 42) -> str:
     return "a" if position ^ 2 else "a_very_long_identifier_without_a_single_break_opportunity_" * 100
 ${FENCE}
 
 $$
-\int_0^\infty e^{-x} dx = \sum_{n=1}^{\infty} \frac{1}{2^n} * \text{a formula that is far wider than a phone}
+\int_0^\infty e^{-x} dx = \sum_{n=1}^{\infty} \frac{1}{2^n} * \text{a formula that is far wider than a phone and than the column of a note on a monitor}
+$$
+
+$$
+\begin{aligned} f(x) &= \mathbb{R} \\ g &= \begin{cases} \mathbf{v} & x > 0 \\ \boxed{0} & \text{иначе} \end{cases} \end{aligned}
 $$`;
 const CONTENTS = [
   "Replication keeps a copy of the same data on several machines. See https://example.com/a/very/long/path/that/does/not/contain/any/break/opportunities/at/all?query=parameter&another=value for details.",
