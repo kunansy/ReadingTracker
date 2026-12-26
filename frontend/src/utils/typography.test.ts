@@ -76,7 +76,7 @@ describe("quotes", () => {
     expect(text(String.raw`\"a\"`)).toBe('"a"');
   });
 
-  it("survives the marks of a search hit", () => {
+  it("survives the bold inside and around the quotes", () => {
     expect(text('"**a** b"')).toBe("«a b»");
     expect(text('**"a"**')).toBe("«a»");
     expect(text('"b **a**"')).toBe("«b a»");

@@ -415,6 +415,7 @@ A material has one record a day, whether of the first reading or of a reread.
 This page contains your notes (key ideas from what you read).
 You can full-text search via Manticoresearch and filter notes by material or tags.
 The words a note is found by are marked in its text; code, formulas and addresses are shown without the marks.
+A phrase in quotes finds the notes with the whole phrase, but each of its words is marked everywhere in the text.
 
 #### Format
 A note and a card are Markdown, with formulas between `$…$` or `$$…$$`.
