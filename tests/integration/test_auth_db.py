@@ -206,7 +206,7 @@ async def test_migrating_again_after_a_restore_of_an_older_backup_keeps_the_user
 
         await database.create_db()
 
-        assert await migration_helpers.current_revision() == "0019"
+        assert await migration_helpers.current_revision() == "0020"
         assert await auth_db.find_user(username="reader") is not None
     finally:
         await migration_helpers.reset_schema_to_head()

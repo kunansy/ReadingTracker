@@ -262,6 +262,15 @@ async def test_search_highlights_the_whole_content_of_a_long_note(manticore):
     assert found.content == expected
 
 
+async def test_search_highlights_inside_a_formula(manticore):
+    # The page drops these marks before it renders the formula.
+    await _insert("About $10^{25}$ dogs.")
+
+    [found] = await _hits(NotesFilter(query="25"))
+
+    assert found.content == "About $10^{**25**}$ dogs."
+
+
 async def test_search_without_a_query_returns_the_content_as_stored(manticore):
     await _insert("Dogs **already bold**.")
 

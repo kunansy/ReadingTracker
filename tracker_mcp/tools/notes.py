@@ -60,8 +60,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
 
         Every filter is optional; without any it lists all notes. A note must carry
         every given tag. The content is Markdown as it is stored; with a query the
-        words it matched are wrapped in ** (in code too), so take the content to edit
-        from get_note.
+        words it matched are wrapped in ** (in code and formulas too), so take the
+        content to edit from get_note.
         A query that finds nothing is searched with its typos fixed: corrected_query
         then holds the query the notes belong to. Keep passing the query as it was.
 
@@ -166,9 +166,11 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     ) -> dict[str, Any]:
         """Add a note to a material.
 
-        The content is Markdown. HTML is not a format: a tag is shown as text, except
-        <sup> and <sub> without attributes. A line break is shown as it is typed. Write
-        code in backticks, a formula in $...$ or $$...$$, a poem as a quote ('> ').
+        The content is Markdown. HTML is not a format: any tag is shown as text. A line
+        break is shown as it is typed. Write code in backticks (name the language of a
+        block: python, rust, cpp and latex are highlighted), a poem as a quote ('> ').
+        Write a formula, an index too, in the LaTeX of KaTeX: $10^{25}$ or $$...$$. The
+        page shows the source of a formula that defines macros or holds links.
 
         The tracker stores the content as it is given, except that it trims it,
         capitalizes the first character (not a letter after '**', '"' or '> ', and
