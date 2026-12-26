@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import type { Page, Route } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
 
 import { ACHIEVEMENTS, mockAnalytics } from "./analyticsMocks";
 
@@ -223,8 +223,8 @@ async function fulfill(route: Route): Promise<void> {
   });
 }
 
-/** Answers every API call with data generated from the OpenAPI schema. */
-export async function mockApi(page: Page): Promise<void> {
+/** Answers every API call with data generated from the OpenAPI schema; a context covers new tabs. */
+export async function mockApi(page: Page | BrowserContext): Promise<void> {
   await page.route("**/api/**", fulfill);
   await page.route("https://speller.yandex.net/**", (route) => route.fulfill({ json: [] }));
 }

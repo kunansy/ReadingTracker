@@ -1,7 +1,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { mockApi } from "./support/mockApi";
+import { mockApi, mockUuid } from "./support/mockApi";
 import { APP_ROUTES } from "./support/routes";
 
 const THEMES = ["light", "dark"] as const;
@@ -26,6 +26,19 @@ test.describe("colour contrast", () => {
         expect(await contrastFailures(page)).toEqual([]);
       });
     }
+
+    test(`notes-add with the created note ${theme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await mockApi(page);
+      await page.goto(`/notes/add?material_id=${mockUuid("material", 0)}`);
+      await page.getByLabel("Content").fill("A thought worth keeping");
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(
+        page.locator(".add-note-alert").getByRole("button", { name: "Actions" }),
+      ).toBeVisible();
+
+      expect(await contrastFailures(page)).toEqual([]);
+    });
 
     for (const { name, path } of [
       { name: "materials-reading", path: "/materials/reading" },

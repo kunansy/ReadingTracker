@@ -1,3 +1,14 @@
+.add-note-alert {
+    position: relative;
+    align-items: center;
+    justify-content: center;
+    /* The actions button and the gap around it, so that the alert keeps its height without it. */
+    min-height: calc(var(--tap-min) + 2 * var(--space-xs));
+    padding-inline: calc(var(--tap-min) + 2 * var(--space-xs));
+    overflow-wrap: anywhere;
+    -webkit-touch-callout: none;
+}
+
 .spell-textarea {
     display: flex;
     flex-direction: column;
