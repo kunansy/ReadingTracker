@@ -57,13 +57,16 @@ describe("quotes", () => {
     ["a heading", '# "a"', "h1"],
     ["a list item", '- "a"', "li"],
     ["an item of a loose list", '- "a"\n\n- b', "li"],
-    ["an item of a task list", '- [ ] "a"', "li"],
-    ["an item of a loose task list", '- [ ] "a"\n\n- [x] b', "li"],
     ["a nested list item", '- x\n  - "a"', "li li"],
     ["a block quote", '> "a"', "blockquote"],
     ["a table cell", '| x |\n|---|\n| "a" |', "td"],
   ])("replaces them in %s", (_name, src, selector) => {
     expect(render(src).querySelector(selector)?.textContent.trim()).toBe("«a»");
+  });
+
+  it("replaces them in the items of a task list", () => {
+    expect(text('- [ ] "a"')).toBe("☐ «a»");
+    expect(render('- [ ] "a"\n\n- [x] b').querySelector("li")?.textContent.trim()).toBe("☐ «a»");
   });
 
   it("leaves an escaped one straight and does not count it", () => {
@@ -124,12 +127,15 @@ describe("upper index", () => {
     ["x^2\nnext line", ["2"]],
     ["x^2\n\nnext paragraph", ["2"]],
     ["**x^2** and", ["2"]],
-    ["- x^2\n- y", ["2"]],
+    ["- x^2\n- y^3", ["2", "3"]],
+    ["x^2", ["2"]],
+    ["> x^2", ["2"]],
+    ["**x^2**", ["2"]],
   ])("is made of the rest of the word: %s", (src, expected) => {
     expect(indexes(src)).toEqual(expected);
   });
 
-  it.each(["x^2", "x^ 2", "^2 x", "`x^2 ` y", String.raw`x\^2 y`, "x^2**b** c"])(
+  it.each(["x^ 2", "^2 x", "`x^2 ` y", String.raw`x\^2 y`, "x^2**b** c"])(
     "is not made of %s",
     (src) => {
       expect(indexes(src)).toEqual([]);

@@ -243,28 +243,6 @@ div.not-found p.message {
     text-align: center;
 }
 
-span.sub {
-    vertical-align: sub;
-}
-span.sup {
-    vertical-align: super;
-}
-
-span.font-italic {
-    font-style: italic;
-    padding: 0.05em;
-}
-span.font-weight-bold {
-    font-weight: 500;
-}
-span.font-code {
-    background-color: var(--color-code-surface);
-    font-family: var(--font-mono);
-    font-size: 0.85em;
-    border-radius: 3px;
-    padding: 0.15em 0.3em;
-}
-
 /* A button or a link that looks like the text around it; :where keeps every other class stronger. */
 :where(.plain-button) {
     display: inline;

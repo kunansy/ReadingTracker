@@ -76,7 +76,7 @@ function findDisplayFormulaEnd(src: string, at: number): number | undefined {
  * The end of the formula, `$…$` or `$$…$$`, opened by the dollar at `at`. A backtick ends the
  * search: code wins. Mirrored by `_FORMULA` in tracker/notes/text.py.
  */
-export function findFormulaEnd(src: string, at: number): number | undefined {
+function findFormulaEnd(src: string, at: number): number | undefined {
   if (src.startsWith(DISPLAY_DELIMITER, at)) {
     return findDisplayFormulaEnd(src, at);
   }

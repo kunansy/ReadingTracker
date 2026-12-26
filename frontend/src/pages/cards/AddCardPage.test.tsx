@@ -7,7 +7,10 @@ import type { SearchNotesItem } from "../../api/schema";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { noteKeys } from "../../notes/queries";
+import { parseMarkdown } from "../../utils/parseMarkdown";
 import { AddCardPage } from "./AddCardPage";
+
+vi.mock("../../utils/parseMarkdown", { spy: true });
 
 vi.mock("../../api/client", async (importOriginal) => {
   const { withAbsoluteApi } = await import("../../test/apiClient");
@@ -151,6 +154,17 @@ describe("AddCardPage notes", () => {
     await screen.findByRole("button", { name: "Chosen" });
 
     expect(question().value).toBe("My own question");
+  });
+
+  it("does not render the notes again while a question is typed", async () => {
+    renderPage();
+    await screen.findByText("Search notes | 2 items");
+    vi.mocked(parseMarkdown).mockClear();
+
+    fireEvent.change(question(), { target: { value: "Why?" } });
+
+    expect(question().value).toBe("Why?");
+    expect(parseMarkdown).not.toHaveBeenCalled();
   });
 
   it("shows why the notes did not load and keeps the form", async () => {

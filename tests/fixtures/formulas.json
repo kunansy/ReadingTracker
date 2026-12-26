@@ -83,5 +83,33 @@
     "formulas": [
       "$$\nx\n$$"
     ]
+  },
+  {
+    "src": "a $$x + y$$ b",
+    "formulas": [
+      "$$x + y$$"
+    ]
+  },
+  {
+    "src": "($n$)",
+    "formulas": [
+      "$n$"
+    ]
+  },
+  {
+    "src": "$5-$10",
+    "formulas": []
+  },
+  {
+    "src": "$$",
+    "formulas": []
+  },
+  {
+    "src": "$$$$",
+    "formulas": []
+  },
+  {
+    "src": "a $ b",
+    "formulas": []
   }
 ]

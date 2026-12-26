@@ -94,7 +94,10 @@ function replaceSymbols(text: string): string {
   return words.map((word, i) => (i > 0 && i < last ? (SYMBOLS.get(word) ?? word) : word)).join(" ");
 }
 
-/** `x^2` before a space becomes an upper index; the index is a text token, so it stays escaped. */
+/**
+ * `x^2` before a space or at the end of its block becomes an upper index; the index is a text
+ * token, so it stays escaped.
+ */
 function raiseIndexes(text: string, isBeforeSpace: boolean): Token[] {
   if (!text.includes("^")) {
     return [plainText(text)];
@@ -143,32 +146,28 @@ function replaceInText(tokens: Token[], isBeforeSpace: boolean): Token[] {
   });
 }
 
-function typesetInline(tokens: Token[], isBeforeSpace: boolean): Token[] {
+function typesetInline(tokens: Token[]): Token[] {
   const paired = pairQuotes(flatten(tokens));
   const quoted = paired.size === 0 ? tokens : curlQuotes(tokens, paired);
-  return replaceInText(quoted, isBeforeSpace);
+  return replaceInText(quoted, true);
 }
 
 const typesetCell = (cell: Tokens.TableCell): Tokens.TableCell => ({
   ...cell,
-  tokens: typesetInline(cell.tokens, true),
+  tokens: typesetInline(cell.tokens),
 });
 
-function typesetBlock(token: MarkedToken, isBeforeSpace: boolean): Token {
+function typesetBlock(token: MarkedToken): Token {
   switch (token.type) {
     case "paragraph":
     case "heading":
-      return { ...token, tokens: typesetInline(token.tokens, isBeforeSpace) };
+      return { ...token, tokens: typesetInline(token.tokens) };
     case "text":
-      return { ...token, tokens: typesetInline(token.tokens ?? [token], isBeforeSpace) };
+      return { ...token, tokens: typesetInline(token.tokens ?? [token]) };
     case "blockquote":
-      return { ...token, tokens: typesetBlocks(token.tokens, isBeforeSpace) };
+      return { ...token, tokens: typeset(token.tokens) };
     case "list": {
-      const last = token.items.length - 1;
-      const items = token.items.map((item, i) => ({
-        ...item,
-        tokens: typesetBlocks(item.tokens, isBeforeSpace || i < last),
-      }));
+      const items = token.items.map((item) => ({ ...item, tokens: typeset(item.tokens) }));
       return { ...token, items };
     }
     case "table":
@@ -182,13 +181,10 @@ function typesetBlock(token: MarkedToken, isBeforeSpace: boolean): Token {
   }
 }
 
-function typesetBlocks(tokens: Token[], isBeforeSpace: boolean): Token[] {
-  const last = tokens.length - 1;
-  return tokens.map((token, i) => typesetBlock(token as MarkedToken, isBeforeSpace || i < last));
-}
-
 /**
  * Russian quotes, arrows, dashes, infinity and upper indexes in the text of a lexed note. Code,
  * links, images, formulas and escaped characters keep what was written.
  */
-export const typeset = (tokens: Token[]): Token[] => typesetBlocks(tokens, false);
+export function typeset(tokens: Token[]): Token[] {
+  return tokens.map((token) => typesetBlock(token as MarkedToken));
+}

@@ -261,7 +261,8 @@ The same operations are available from the command line:
 `docker exec -it tracker-app python3 -m tracker.backup.main --backup|--restore|--get-last-dump`
 
 A restore from the System page (`POST /api/v1/system/restore`) restarts the tracker workers itself, so none of them keeps
-connections to the replaced tables. After `--restore` from the command line, run `docker compose restart tracker-app`.
+connections to the replaced tables. Run `docker compose restart tracker-app` after `--restore` from the command line, and
+after any restore of a backup made by an older version: the migrations run only when the container starts.
 
 ### Optional: MCP server
 `tracker_mcp` lets an MCP client such as Claude Code read and write the tracker: the queue, the reading log,
@@ -438,7 +439,7 @@ The typography belongs to the display, the stored note keeps the typed character
 | ` -> `, ` <- `, ` <-> ` | →, ←, ↔ |
 | ` -- `, ` – ` | — |
 | `\inf` | ∞ |
-| `x^2 ` | x<sup>2</sup> |
+| `x^2` before a space or at the end of a line | x<sup>2</sup> |
 
 Code, links and formulas are shown without it. To keep a character elsewhere, put the text in backticks or a backslash
 before the character: `\"` is a straight quote. A backslash works before ASCII punctuation only: put `–` in backticks.
