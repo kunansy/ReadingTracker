@@ -5,16 +5,18 @@ on:
     branches: [master]
     paths:
       - '**.md'
-      - '!.claude/**'
       - 'docs/**'
       - '.github/workflows/docs.yml'
+      # Keep last: a positive pattern after it includes the path again.
+      - '!.claude/**'
   pull_request:
     branches: [master]
     paths:
       - '**.md'
-      - '!.claude/**'
       - 'docs/**'
       - '.github/workflows/docs.yml'
+      # Keep last: a positive pattern after it includes the path again.
+      - '!.claude/**'
 
 permissions:
   contents: read
