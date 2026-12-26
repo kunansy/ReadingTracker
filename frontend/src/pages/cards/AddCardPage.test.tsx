@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SearchNotesItem } from "../../api/schema";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
+import { noteKeys } from "../../notes/queries";
 import { AddCardPage } from "./AddCardPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -31,6 +32,7 @@ function note(noteId: string, content: string): SearchNotesItem {
     chapter_int: 1,
     page: 7,
     links_count: 0,
+    cards_count: 0,
   };
 }
 
@@ -58,7 +60,7 @@ const ROUTES: Record<string, Reply> = {
 
 function renderPage(routes: Record<string, Reply> = {}, url = "/cards/add") {
   const fetchMock = stubApi({ ...ROUTES, ...routes });
-  renderAt(
+  const queryClient = renderAt(
     withToaster(
       <Routes>
         <Route path="/cards/add" element={<AddCardPage />} />
@@ -67,7 +69,7 @@ function renderPage(routes: Record<string, Reply> = {}, url = "/cards/add") {
     ),
     url,
   );
-  return fetchMock;
+  return Object.assign(fetchMock, { queryClient });
 }
 
 function sentCards(fetchMock: ReturnType<typeof stubApi>): Promise<unknown>[] {
@@ -170,6 +172,24 @@ describe("AddCardPage form", () => {
 
     await waitFor(() => expect(requestsTo(fetchMock, AWARD_PATH)).toHaveLength(1));
     expect(toastLines()).toEqual(["Card added."]);
+  });
+
+  it("refreshes the notes, which carry the count of their cards", async () => {
+    const fetchMock = renderPage(
+      { [ADD_CARD]: { status: 201, body: { card_id: NOTE_ID } } },
+      `/cards/add?material_id=${MATERIAL_ID}&note_id=${NOTE_ID}`,
+    );
+    await screen.findByText("Search notes | 2 items");
+    const { queryClient } = fetchMock;
+    const searchesBefore = requestsTo(fetchMock, SEARCH_PATH).length;
+    queryClient.setQueryData(noteKeys.byId(NOTE_ID), "cached");
+    fireEvent.change(question(), { target: { value: "Why?" } });
+
+    fireEvent.submit(question().closest("form")!);
+
+    await screen.findByText("Cards page");
+    expect(queryClient.getQueryState(noteKeys.byId(NOTE_ID))?.isInvalidated).toBe(true);
+    expect(requestsTo(fetchMock, SEARCH_PATH).length).toBeGreaterThan(searchesBefore);
   });
 
   it("sends no answer when the answer is left empty", async () => {

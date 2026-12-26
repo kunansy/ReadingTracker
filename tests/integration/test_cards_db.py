@@ -312,3 +312,15 @@ async def test_notes_with_cards_of_a_material(cards):
 
 async def test_all_cards_count_is_grouped_by_material(cards):
     assert await db.get_all_cards_count() == {cards["first"]: 3, cards["second"]: 1}
+
+
+async def test_notes_cards_count_leaves_out_the_notes_without_cards(cards):
+    counts = await db.get_notes_cards_count(
+        note_ids=[cards["first_note"], cards["second_note"], h.MISSING_ID]
+    )
+
+    assert counts == {cards["first_note"]: 2, cards["second_note"]: 1}
+
+
+async def test_notes_cards_count_of_no_notes_is_empty(cards):
+    assert await db.get_notes_cards_count(note_ids=[]) == {}

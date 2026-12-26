@@ -26,7 +26,7 @@ async def test_list_cards_returns_an_empty_page(client, get_cards_page):
     assert response.status_code == 200
     assert response.json() == {"items": [], "next_token": None, "total_count": 0}
     get_cards_page.assert_awaited_once_with(
-        material_id=None, params=pagination.PageParams()
+        material_id=None, note_id=None, params=pagination.PageParams()
     )
 
 
@@ -54,6 +54,7 @@ async def test_list_cards_passes_filter_and_page_params(client, get_cards_page):
         URL,
         params={
             "material_id": str(factories.MATERIAL_ID),
+            "note_id": str(factories.NOTE_ID),
             "page_size": 7,
             "order": "asc",
             "next_token": "token",
@@ -63,6 +64,7 @@ async def test_list_cards_passes_filter_and_page_params(client, get_cards_page):
     assert response.status_code == 200
     get_cards_page.assert_awaited_once_with(
         material_id=factories.MATERIAL_ID,
+        note_id=factories.NOTE_ID,
         params=pagination.PageParams(
             page_size=7, order=pagination.Order.ASC, next_token="token"
         ),
@@ -99,6 +101,7 @@ async def test_list_cards_accepts_next_token_of_max_length(client, get_cards_pag
         ({"order": "random"}, "query.order"),
         ({"material_id": "not-a-uuid"}, "query.material_id"),
         ({"material_id": ""}, "query.material_id"),
+        ({"note_id": "not-a-uuid"}, "query.note_id"),
     ],
     ids=[
         "page-size-zero",
@@ -109,6 +112,7 @@ async def test_list_cards_accepts_next_token_of_max_length(client, get_cards_pag
         "unknown-order",
         "bad-uuid",
         "empty-uuid",
+        "bad-note-uuid",
     ],
 )
 async def test_list_cards_rejects_invalid_query(client, get_cards_page, params, location):

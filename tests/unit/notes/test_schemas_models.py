@@ -265,6 +265,7 @@ class TestNoteJson:
             "is_deleted": False,
             "note_number": 7,
             "links_count": 0,
+            "cards_count": 0,
         }
         return schemas.NoteJson(**(values | fields))
 
@@ -293,6 +294,7 @@ class TestNoteJson:
             "is_deleted": False,
             "note_number": 7,
             "links_count": 3,
+            "cards_count": 0,
         }
 
     def test_get_note_response_wraps_note(self):

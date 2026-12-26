@@ -82,7 +82,7 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
 
     @tools.tool(annotations=READ_ONLY)
     async def get_note(note_id: UUID) -> dict[str, Any]:
-        """Get a note with its full content."""
+        """Get a note with its full content; is_deleted is true for a hidden one."""
         return await api.get(f"/notes/{note_id}")
 
     @tools.tool(annotations=READ_ONLY)
@@ -230,8 +230,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     async def delete_note(note_id: UUID) -> dict[str, Any]:
         """Hide a note; restore_note brings it back.
 
-        get_note does not return a hidden note. The tracker refuses to hide a note
-        while other notes link to it.
+        A hidden note is left out of the searches and the lists; get_note still
+        returns it. The tracker refuses to hide a note while other notes link to it.
         """
         await api.delete(f"/notes/{note_id}")
         return {"note_id": str(note_id), "is_deleted": True}

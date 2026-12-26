@@ -66,6 +66,7 @@ def note_json(**fields: Any) -> dict[str, Any]:
         "is_deleted": False,
         "note_number": 7,
         "links_count": 0,
+        "cards_count": 0,
     }
     return {**defaults, **fields}
 

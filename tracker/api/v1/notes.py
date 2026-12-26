@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
+from tracker.cards import db as cards_db
 from tracker.common import manticoresearch
 from tracker.common.errors import JSON_ERROR_RESPONSES
 from tracker.common.pagination import PageParams
@@ -97,17 +98,39 @@ async def notes_search_json(
         )
 
     result = await build_notes_search_result(search=search, params=params)
+    hits = result["notes"]
+    cards_counts = await cards_db.get_notes_cards_count(
+        note_ids=[hit.note.note_id for hit in hits],
+    )
 
     return {
         **result,
         "notes": [
-            schemas.SearchNotesItem.model_validate(
-                hit.note,
-                from_attributes=True,
-            ).model_copy(update={"content": hit.content})
-            for hit in result["notes"]
+            _search_item(hit, cards_count=cards_counts.get(hit.note.note_id, 0))
+            for hit in hits
         ],
     }
+
+
+def _search_item(
+    hit: manticoresearch.NoteHit,
+    *,
+    cards_count: int,
+) -> schemas.SearchNotesItem:
+    note = hit.note
+    return schemas.SearchNotesItem(
+        note_id=note.note_id,
+        material_id=note.material_id,
+        title=note.title,
+        content=hit.content,
+        tags=note.tags,
+        link_id=note.link_id,
+        chapter=note.chapter,
+        chapter_int=note.chapter_int,
+        page=note.page,
+        links_count=note.links_count,
+        cards_count=cards_count,
+    )
 
 
 async def _check_note_refs(*, material_id: UUID, link_id: UUID | None) -> None:
@@ -260,11 +283,18 @@ async def get_note_links(note_id: UUID, params: Annotated[PageParams, Depends()]
     }
 
 
-@router.get("/{note_id}", response_model=schemas.GetNoteResponse)
+@router.get(
+    "/{note_id}",
+    response_model=schemas.GetNoteResponse,
+    description="The note, a deleted one included: is_deleted tells them apart",
+)
 async def get_note(note_id: UUID):
-    note = await db.get_note(note_id=note_id)
+    async with asyncio.TaskGroup() as tg:
+        get_note_task = tg.create_task(db.get_note_or_deleted(note_id=note_id))
+        get_cards_count_task = tg.create_task(cards_db.get_cards_count(note_id=note_id))
 
-    return {"note": note}
+    note = get_note_task.result().model_dump(exclude={"sort_key"})
+    return {"note": {**note, "cards_count": get_cards_count_task.result()}}
 
 
 @router.delete("/{note_id}", status_code=204)

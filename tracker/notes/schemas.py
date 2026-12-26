@@ -189,6 +189,7 @@ class NoteJson(CustomBaseModel):
     is_deleted: bool
     note_number: int
     links_count: int
+    cards_count: NonNegativeInt
 
 
 class GetNoteResponse(CustomBaseModel):
@@ -237,6 +238,7 @@ class SearchNotesItem(CustomBaseModel):
     chapter_int: int
     page: int
     links_count: int
+    cards_count: NonNegativeInt
 
 
 class SearchNotesResponse(PageResponse):

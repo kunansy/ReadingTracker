@@ -10,6 +10,7 @@ export const noteKeys = {
   all: ["notes"],
   byId: (noteId: string) => ["notes", noteId] as const,
   meta: (materialId: string) => ["notes", "meta", materialId] as const,
+  searchAll: ["notes", "search"],
   search: (query: object) => ["notes", "search", query] as const,
   links: (noteId: string, nextToken: string | undefined, order: string) =>
     ["notes", "links", noteId, nextToken, order] as const,
@@ -25,6 +26,11 @@ export const noteKeys = {
 
 export function isLinksKeyOf(queryKey: readonly unknown[], noteId: string): boolean {
   return queryKey[0] === "notes" && queryKey[1] === "links" && queryKey[2] === noteId;
+}
+
+/** Whether the query answers 404 once the note is deleted: its links, graph and similar notes. */
+export function needsLiveNote(queryKey: readonly unknown[], noteId: string): boolean {
+  return queryKey[0] === "notes" && queryKey[2] === noteId;
 }
 
 /** An empty `materialId` loads the meta of all materials. */

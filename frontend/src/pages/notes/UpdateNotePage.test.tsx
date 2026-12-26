@@ -41,6 +41,7 @@ const NOTE = {
   tags: [],
   link_id: null,
   links_count: 0,
+  cards_count: 0,
   note_number: 1,
   added_at: "2026-01-01T00:00:00",
   is_deleted: false,
@@ -213,5 +214,22 @@ describe("UpdateNotePage form", () => {
       note: { content: "Changed on the server" },
     });
     expect(screen.getByDisplayValue("Typed by the user")).toBeTruthy();
+  });
+});
+
+describe("UpdateNotePage of a deleted note", () => {
+  it("does not let it be saved and points to where it is restored", async () => {
+    stubGetRoutes({
+      [`/api/v1/notes/${NOTE_ID}`]: { note: { ...NOTE, is_deleted: true } },
+      "/api/v1/notes/tags": { tags: [] },
+      "/api/v1/materials/titles": { items: { [MATERIAL_ID]: "Title" } },
+    });
+    await renderNotePage();
+
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+    expect(screen.getByRole("link", { name: "Restore it" }).getAttribute("href")).toBe(
+      `/notes/${NOTE_ID}`,
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 });

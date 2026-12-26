@@ -164,10 +164,7 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         )
 
         await tools("delete_note", note_id=second_note_id)
-        assert "HTTP 404: NotFoundError" in await tools.error(
-            "get_note",
-            note_id=second_note_id,
-        )
+        assert (await tools("get_note", note_id=second_note_id))["note"]["is_deleted"]
         await tools("restore_note", note_id=second_note_id)
         assert not (await tools("get_note", note_id=second_note_id))["note"]["is_deleted"]
 

@@ -41,6 +41,7 @@ function note(noteId: string, tags: string[] = [], linkId: string | null = null)
     chapter_int: 1,
     page: 1,
     links_count: 0,
+    cards_count: 0,
   };
 }
 
@@ -120,6 +121,8 @@ class NoopResizeObserver {
 
 beforeEach(() => {
   localStorage.clear();
+  // jsdom does not scroll.
+  Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
 });
 
@@ -264,6 +267,19 @@ describe("SearchNotesPage note actions", () => {
 
     const items = await screen.findAllByRole("menuitem");
     expect(items.map((item) => item.textContent)).toEqual(["Open", "Edit", "Delete", "Add card"]);
+  });
+
+  it("opens the cards of a note that has some", async () => {
+    const [first, ...rest] = SEARCH_RESPONSE.notes;
+    stubFetch({}, { ...SEARCH_RESPONSE, notes: [{ ...first!, cards_count: 3 }, ...rest] });
+    renderPage();
+    await waitFor(() => {
+      expect(document.getElementById(ACTIVE_NOTE_ID)).not.toBeNull();
+    });
+
+    fireEvent.contextMenu(document.getElementById(ACTIVE_NOTE_ID) as HTMLElement);
+
+    expect(await screen.findByRole("menuitem", { name: "Open cards (3)" })).toBeTruthy();
   });
 
   it("deletes an active note through the API", async () => {

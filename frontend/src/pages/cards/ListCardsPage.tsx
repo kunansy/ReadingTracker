@@ -17,13 +17,14 @@ import { staggerStyle } from "../../motion/stagger";
 export function ListCardsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const materialId = searchParams.get("material_id") ?? "";
-  const pagination = useCursorPagination(PAGE_SIZE, materialId, "desc");
+  const noteId = searchParams.get("note_id") ?? "";
+  const pagination = useCursorPagination(PAGE_SIZE, JSON.stringify([materialId, noteId]), "desc");
   const nextToken = pagination.cursor;
 
   const materialsTitlesQ = useMaterialsWithCardsTitles();
 
   const cardsQ = useQuery({
-    queryKey: cardKeys.list({ materialId, nextToken, order: pagination.order }),
+    queryKey: cardKeys.list({ materialId, noteId, nextToken, order: pagination.order }),
     placeholderData: keepPreviousData,
     queryFn: () =>
       unwrap(
@@ -31,6 +32,7 @@ export function ListCardsPage() {
           params: {
             query: {
               material_id: materialId || undefined,
+              note_id: noteId || undefined,
               next_token: nextToken,
               page_size: PAGE_SIZE,
               order: pagination.order,
@@ -67,7 +69,10 @@ export function ListCardsPage() {
           method="get"
           onSubmit={(e) => {
             e.preventDefault();
-            setSearchParams(materialId ? { material_id: materialId } : {});
+            const p = new URLSearchParams();
+            if (materialId) p.set("material_id", materialId);
+            if (noteId) p.set("note_id", noteId);
+            setSearchParams(p);
           }}
         >
           <ComboboxRoot
@@ -78,6 +83,8 @@ export function ListCardsPage() {
               const p = new URLSearchParams(searchParams);
               if (next) p.set("material_id", next);
               else p.delete("material_id");
+              // The note belongs to the material chosen before.
+              p.delete("note_id");
               setSearchParams(p, { replace: true });
             }}
             getOptionLabel={(id) => materialsTitles[id] ?? ""}
@@ -96,6 +103,13 @@ export function ListCardsPage() {
           </button>
         </form>
       </div>
+
+      {noteId ? (
+        <p className="total-cards">
+          Cards of the note <Link to={`/notes/${noteId}`}>{noteId}</Link>.{" "}
+          <Link to="/cards">Show all cards</Link>
+        </p>
+      ) : null}
 
       {cardsQ.error ? (
         <PageLoadError pagination={pagination} error={cardsQ.error} />

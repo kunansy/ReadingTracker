@@ -24,6 +24,9 @@ export type MenuTriggers = LongPressHandlers & {
   onContextMenu: (e: MouseEvent) => void;
 };
 
+/** The browser has its own menu for these: open a link in a new tab, copy it, paste a text. */
+const OWN_BROWSER_MENU = "a[href], input, textarea, select";
+
 type Ctx = {
   open: (x: number, y: number, items: MenuItem[]) => void;
   close: () => void;
@@ -62,6 +65,9 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
         open(point.x, point.y, getItems());
       }),
       onContextMenu: (e) => {
+        if (e.target instanceof Element && e.target.closest(OWN_BROWSER_MENU)) {
+          return;
+        }
         const items = getItems();
         if (items.length === 0) {
           return;

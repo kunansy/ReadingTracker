@@ -1,4 +1,5 @@
 import datetime as dt
+from collections.abc import Collection
 from uuid import UUID
 
 import sqlalchemy.sql as sa
@@ -119,6 +120,7 @@ async def get_cards(
 async def get_cards_page(
     *,
     material_id: UUID | None,
+    note_id: UUID | None = None,
     params: pagination.PageParams,
 ) -> pagination.Page[Card]:
     logger.info("Getting cards page")
@@ -126,10 +128,11 @@ async def get_cards_page(
         params,
         default_order=pagination.Order.DESC,
         material_id=material_id,
+        note_id=note_id,
     )
 
     return await pagination.fetch_page(
-        _get_cards_stmt(material_id=material_id),
+        _get_cards_stmt(material_id=material_id, note_id=note_id),
         key=pagination.cursor(models.Cards.c.sort_key),
         request=request,
         to_item=lambda row: Card.model_validate(row, from_attributes=True),
@@ -144,6 +147,22 @@ async def get_all_cards_count() -> dict[UUID, int]:
 
     async with database.session() as ses:
         return {row.material: row.cnt for row in (await ses.execute(stmt)).all()}
+
+
+async def get_notes_cards_count(*, note_ids: Collection[UUID]) -> dict[UUID, int]:
+    """Get cards count for the notes; a note without cards is left out."""
+    logger.debug("Getting cards count for %s notes", len(note_ids))
+    if not note_ids:
+        return {}
+
+    stmt = (
+        sa.select(models.Cards.c.note_id, sa.func.count(1).label("cnt"))
+        .where(models.Cards.c.note_id.in_(note_ids))
+        .group_by(models.Cards.c.note_id)
+    )
+
+    async with database.session() as ses:
+        return {row.note_id: row.cnt for row in (await ses.execute(stmt)).all()}
 
 
 async def get_cards_count(

@@ -358,7 +358,7 @@ def repeat_cursor(row: dict[str, Any]) -> str:
 @pytest.mark.parametrize(
     ("name", "table", "cursor_of", "params"),
     [
-        ("cards", models.Cards, card_cursor, {"material_id": ""}),
+        ("cards", models.Cards, card_cursor, {"material_id": "", "note_id": ""}),
         (
             "reading logs",
             models.ReadingLog,
@@ -648,6 +648,52 @@ async def test_cards_token_is_rejected_for_another_material(clock):
     with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
         await cards_db.get_cards_page(
             material_id=h.MISSING_ID,
+            params=PageParams(page_size=1, next_token=first.next_token),
+        )
+
+
+async def test_cards_page_walks_only_the_cards_of_the_note(clock):
+    [other] = await seed_cards(clock, 1)
+    material_id = (await factories.fetch_row(models.Cards, other))["material_id"]
+    note_id = await factories.insert_note(material_id=material_id)
+    ids = []
+    for index in range(PAGE_SIZE + 1):
+        clock.tick()
+        ids.append(
+            await cards_db.add_card(
+                material_id=material_id, note_id=note_id, question=f"Q{index}"
+            )
+        )
+
+    pages = await helpers.walk_pages(
+        lambda params: cards_db.get_cards_page(
+            material_id=None, note_id=note_id, params=params
+        ),
+        page_size=PAGE_SIZE,
+    )
+
+    assert [[card.card_id for card in page.items] for page in pages] == [
+        ids[:0:-1],
+        ids[:1],
+    ]
+    assert [page.total_count for page in pages] == [len(ids), len(ids)]
+
+    whole = await cards_db.get_cards_page(
+        material_id=None, note_id=note_id, params=PageParams(page_size=len(ids))
+    )
+    assert whole.next_token is None
+
+
+async def test_cards_token_is_rejected_for_another_note(clock):
+    await seed_cards(clock, 2)
+    first = await cards_db.get_cards_page(
+        material_id=None, params=PageParams(page_size=1)
+    )
+
+    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+        await cards_db.get_cards_page(
+            material_id=None,
+            note_id=h.MISSING_ID,
             params=PageParams(page_size=1, next_token=first.next_token),
         )
 

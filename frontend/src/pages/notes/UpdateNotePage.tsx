@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
 import type { UpdateNoteRequest } from "../../api/schema";
@@ -127,7 +127,11 @@ export function UpdateNotePage() {
 
   return (
     <>
-      {isDeleted ? <p className="error">This note is deleted. Editing may be unsafe.</p> : null}
+      {isDeleted ? (
+        <p className="error" role="alert">
+          This note is deleted. <Link to={`/notes/${noteId}`}>Restore it</Link> to save changes.
+        </p>
+      ) : null}
 
       <div className="form">
         <form
@@ -223,14 +227,18 @@ export function UpdateNotePage() {
                 setPage(e.target.value);
               }}
             />
-            <button type="submit" className="submit-button" disabled={updateMut.isPending}>
+            <button
+              type="submit"
+              className="submit-button"
+              disabled={updateMut.isPending || isDeleted}
+            >
               {updateMut.isPending ? "Pending..." : "Save"}
             </button>
           </fieldset>
         </form>
       </div>
 
-      {noteId && q.data ? (
+      {q.data && !isDeleted ? (
         <>
           <SimilarNotes key={`similar-${noteId}`} noteId={noteId} pick={notePick} />
           <TagNotes

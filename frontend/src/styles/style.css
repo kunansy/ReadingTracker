@@ -453,6 +453,11 @@ div.card {
     -webkit-touch-callout: none;
 }
 
+/* The long press leaves a link to the browser, so its own menu must open. */
+:is(div.material, div.repeat, div.record, div.note, div.card) a[href] {
+    -webkit-touch-callout: default;
+}
+
 div.note-root-page {
     font-size: var(--text-md);
     display: flex;

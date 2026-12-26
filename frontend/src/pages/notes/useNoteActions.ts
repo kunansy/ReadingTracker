@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
 import { materialKeys } from "../../materials/queries";
-import { noteKeys } from "../../notes/queries";
+import { needsLiveNote, noteKeys } from "../../notes/queries";
 
 export interface NoteActions {
   deleteNote: (noteId: string) => void;
@@ -36,6 +36,19 @@ export function useNoteActions(): NoteActions {
     void qc.invalidateQueries({ queryKey: noteKeys.all });
     void qc.invalidateQueries({ queryKey: materialKeys.analyticsAll });
   };
+  /** The queries that need the note alive are left stale: refetched now, they would show a 404. */
+  const refreshAfterDelete = (noteId: string) => {
+    void qc.invalidateQueries({
+      queryKey: noteKeys.all,
+      predicate: (query) => needsLiveNote(query.queryKey, noteId),
+      refetchType: "none",
+    });
+    void qc.invalidateQueries({
+      queryKey: noteKeys.all,
+      predicate: (query) => !needsLiveNote(query.queryKey, noteId),
+    });
+    void qc.invalidateQueries({ queryKey: materialKeys.analyticsAll });
+  };
 
   const deleteMut = useMutation({
     ...common,
@@ -44,7 +57,13 @@ export function useNoteActions(): NoteActions {
         api.DELETE("/api/v1/notes/{note_id}", { params: { path: { note_id: noteId } } }),
       );
     },
-    onSettled: refreshNotes,
+    onSettled: (_data, err, noteId) => {
+      if (err) {
+        refreshNotes();
+        return;
+      }
+      refreshAfterDelete(noteId);
+    },
   });
 
   const restoreMut = useMutation({

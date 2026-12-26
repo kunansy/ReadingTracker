@@ -5,6 +5,7 @@ import pytest
 
 from tests.unit.api import factories
 from tracker.api.v1 import notes as notes_api
+from tracker.cards import db as cards_db
 from tracker.common import database, manticoresearch, pagination
 from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
@@ -22,6 +23,13 @@ NOT_FOUND_BODY = {"detail": "NotFoundError: Note not found"}
 
 def _patch(mocker, name: str, **kwargs):
     return mocker.patch.object(notes_db, name, mocker.AsyncMock(**kwargs))
+
+
+@pytest.fixture(autouse=True)
+def cards_counts(mocker):
+    return mocker.patch.object(
+        cards_db, "get_notes_cards_count", mocker.AsyncMock(return_value={})
+    )
 
 
 @pytest.fixture
@@ -61,7 +69,8 @@ async def test_search_without_filters_returns_an_empty_page(client, search_db):
     )
 
 
-async def test_search_serializes_notes_and_chapters(client, search_db):
+async def test_search_serializes_notes_and_chapters(client, search_db, cards_counts):
+    cards_counts.return_value = {factories.NOTE_ID: 3}
     linked = factories.hit(
         title="Заголовок",
         link_id=factories.OTHER_NOTE_ID,
@@ -101,6 +110,7 @@ async def test_search_serializes_notes_and_chapters(client, search_db):
                 "chapter_int": 12,
                 "page": 10,
                 "links_count": 2,
+                "cards_count": 3,
             },
             {
                 "note_id": str(factories.OTHER_NOTE_ID),
@@ -113,6 +123,7 @@ async def test_search_serializes_notes_and_chapters(client, search_db):
                 "chapter_int": 0,
                 "page": 0,
                 "links_count": 0,
+                "cards_count": 0,
             },
         ],
         "total_count": 22,
@@ -128,6 +139,9 @@ async def test_search_serializes_notes_and_chapters(client, search_db):
         params=pagination.PageParams(page_size=2),
     )
     search_db["distinct_chapters"].assert_awaited_once_with(filters)
+    cards_counts.assert_awaited_once_with(
+        note_ids=[factories.NOTE_ID, factories.OTHER_NOTE_ID]
+    )
 
 
 async def test_search_tells_the_query_it_searched_instead(client, search_db, mocker):
@@ -1277,11 +1291,10 @@ async def test_links_maps_invalid_token_to_400(lenient_client, get_note, links_f
 @pytest.mark.parametrize(
     "path",
     [
-        f"{BASE}/{factories.NOTE_ID}",
         f"{BASE}/links?note_id={factories.NOTE_ID}",
         f"{BASE}/possible-links?note_id={factories.NOTE_ID}",
     ],
-    ids=["get", "links", "possible-links"],
+    ids=["links", "possible-links"],
 )
 async def test_reads_of_a_missing_note_are_404(
     client, mocker, get_note, links_from_page, path
@@ -1307,23 +1320,51 @@ async def test_link_reads_require_a_valid_note_id(client, get_note, path, params
     get_note.assert_not_awaited()
 
 
-async def test_get_note(client, get_note):
-    get_note.return_value = factories.note(
-        title="Заголовок", link_id=factories.OTHER_NOTE_ID, links_count=0
+@pytest.fixture
+def cards_count(mocker):
+    return mocker.patch.object(
+        cards_db, "get_cards_count", mocker.AsyncMock(return_value=0)
     )
+
+
+@pytest.mark.parametrize("is_deleted", [False, True], ids=["live", "deleted"])
+async def test_get_note(client, mocker, cards_count, is_deleted):
+    get_note = _patch(
+        mocker,
+        "get_note_or_deleted",
+        return_value=factories.note(
+            title="Заголовок", link_id=factories.OTHER_NOTE_ID, is_deleted=is_deleted
+        ),
+    )
+    cards_count.return_value = 2
 
     response = await client.get(NOTE_URL)
 
     assert response.status_code == 200
     assert response.json() == {
         "note": factories.note_json(
-            title="Заголовок", link_id=str(factories.OTHER_NOTE_ID), links_count=0
+            title="Заголовок",
+            link_id=str(factories.OTHER_NOTE_ID),
+            is_deleted=is_deleted,
+            cards_count=2,
         ),
     }
     get_note.assert_awaited_once_with(note_id=factories.NOTE_ID)
+    cards_count.assert_awaited_once_with(note_id=factories.NOTE_ID)
 
 
-async def test_get_note_rejects_bad_uuid(client, get_note):
+async def test_get_note_that_does_not_exist_is_404(client, mocker, cards_count):
+    _patch(mocker, "get_note_or_deleted", side_effect=NOT_FOUND)
+
+    response = await client.get(NOTE_URL)
+
+    assert response.status_code == 404
+    assert response.json() == NOT_FOUND_BODY
+
+
+async def test_get_note_rejects_bad_uuid(client, mocker):
+    get_note = _patch(mocker, "get_note_or_deleted")
+
     response = await client.get(f"{BASE}/not-a-uuid")
 
     assert response.status_code == 422
@@ -1401,27 +1442,28 @@ async def test_delete_of_a_linked_note_is_409(client, mocker):
     index_sync.assert_not_awaited()
 
 
-async def test_deleted_note_is_404_until_restored(client, mocker):
+async def test_deleted_note_is_readable_and_can_be_restored(client, mocker, cards_count):
     state = {"is_deleted": False}
 
     async def get(*, note_id):
-        if state["is_deleted"]:
-            raise NOT_FOUND
-        return factories.note(note_id=note_id)
+        return factories.note(note_id=note_id, **state)
 
     async def set_deleted(*, note_id, is_deleted):
         state["is_deleted"] = is_deleted
         return factories.note(note_id=note_id, is_deleted=is_deleted)
 
-    mocker.patch.object(notes_db, "get_note", get)
+    mocker.patch.object(notes_db, "get_note_or_deleted", get)
     mocker.patch.object(notes_db, "_del_or_restore", set_deleted)
     mocker.patch.object(notes_search, "sync_notes", mocker.AsyncMock())
     _patch(mocker, "count_links_to", return_value=0)
 
-    assert (await client.get(NOTE_URL)).status_code == 200
+    async def is_deleted() -> bool:
+        response = await client.get(NOTE_URL)
+        assert response.status_code == 200
+        return response.json()["note"]["is_deleted"]
+
+    assert not await is_deleted()
     assert (await client.delete(NOTE_URL)).status_code == 204
-    deleted = await client.get(NOTE_URL)
-    assert deleted.status_code == 404
-    assert deleted.json() == NOT_FOUND_BODY
+    assert await is_deleted()
     assert (await client.post(f"{NOTE_URL}/restore")).status_code == 204
-    assert (await client.get(NOTE_URL)).status_code == 200
+    assert not await is_deleted()

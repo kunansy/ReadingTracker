@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
+import { requestsTo, stubApi, type Reply as ApiReply } from "../../test/api";
 import { NotePage } from "./NotePage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -57,6 +59,7 @@ function stubFetch(
             is_deleted: false,
             note_number: 1,
             links_count: 0,
+            cards_count: 0,
             ...note,
           },
         });
@@ -86,14 +89,22 @@ function stubFetch(
   );
 }
 
+function Location() {
+  const { pathname, search } = useLocation();
+  return <p data-testid="location">{pathname + search}</p>;
+}
+
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MemoryRouter initialEntries={[`/notes/${NOTE_ID}`]}>
       <QueryClientProvider client={qc}>
-        <Routes>
-          <Route path="/notes/:noteId" element={<NotePage />} />
-        </Routes>
+        <ContextMenuProvider>
+          <Routes>
+            <Route path="/notes/:noteId" element={<NotePage />} />
+            <Route path="*" element={<Location />} />
+          </Routes>
+        </ContextMenuProvider>
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -101,6 +112,8 @@ function renderPage() {
 
 beforeEach(() => {
   localStorage.clear();
+  // jsdom does not scroll.
+  Element.prototype.scrollIntoView = () => {};
 });
 
 afterEach(() => {
@@ -341,5 +354,210 @@ describe("NotePage similar notes", () => {
 
     expect(alert.getAttribute("role")).toBe("alert");
     expect(alert.textContent).toBe("Similar notes error: Search error");
+  });
+});
+
+describe("NotePage menu", () => {
+  const NOTE_PATH = `/api/v1/notes/${NOTE_ID}`;
+  const LIVE_ONLY_PATHS = ["links", "similar", "possible-links", "links-network"].map(
+    (name) => `/api/v1/notes/${name}`,
+  );
+
+  interface NoteState {
+    is_deleted: boolean;
+    cards_count: number;
+  }
+
+  /** A server that keeps the state of the note and, as the real one, knows no links of a deleted. */
+  function stubServer(initial: Partial<NoteState> = {}, routes: Record<string, ApiReply> = {}) {
+    let state: NoteState = { is_deleted: false, cards_count: 0, ...initial };
+    const setDeleted = (isDeleted: boolean) => () => {
+      state = { ...state, is_deleted: isDeleted };
+      return { status: 204 };
+    };
+    const liveOnly = (body: unknown) => () =>
+      state.is_deleted ? { status: 404, body: { detail: "NotFoundError: gone" } } : { body };
+
+    return stubApi({
+      [NOTE_PATH]: () => ({
+        body: {
+          note: {
+            note_id: NOTE_ID,
+            material_id: MATERIAL_ID,
+            title: null,
+            content: "content with [a link](https://example.com)",
+            added_at: "2026-11-14T00:00:00",
+            chapter: "1",
+            page: 1,
+            tags: ["a"],
+            link_id: LINKED_NOTE_ID,
+            note_number: 1,
+            links_count: 0,
+            ...state,
+          },
+        },
+      }),
+      [`DELETE ${NOTE_PATH}`]: setDeleted(true),
+      [`POST ${NOTE_PATH}/restore`]: setDeleted(false),
+      "/api/v1/notes/links": liveOnly({
+        ...NO_LINKS,
+        link_to: { note_id: LINKED_NOTE_ID, info: "target note" },
+      }),
+      "/api/v1/notes/similar": liveOnly({ items: [] }),
+      "/api/v1/notes/possible-links": liveOnly({ items: [] }),
+      "/api/v1/notes/links-network": liveOnly("<html></html>"),
+      "/api/v1/notes/meta": {
+        body: { titles: {}, tags: [], material_types: {}, material_notes: {} },
+      },
+      [`/api/v1/materials/${MATERIAL_ID}`]: {
+        body: {
+          material: {
+            material_id: MATERIAL_ID,
+            title: "Material",
+            authors: "Author",
+            material_type: "book",
+            pages: 10,
+            is_outlined: false,
+          },
+        },
+      },
+      ...routes,
+    });
+  }
+
+  async function openMenu(): Promise<(string | null)[]> {
+    fireEvent.click(await screen.findByRole("button", { name: "Actions" }));
+    return screen.getAllByRole("menuitem").map((item) => item.textContent);
+  }
+
+  function choose(name: string) {
+    fireEvent.click(screen.getByRole("menuitem", { name }));
+  }
+
+  async function settle() {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+
+  it("offers the actions of a live note", async () => {
+    stubServer({ cards_count: 2 });
+    renderPage();
+
+    expect(await openMenu()).toEqual([
+      "Edit",
+      "Delete",
+      "Add card",
+      "Open cards (2)",
+      "Open material notes",
+    ]);
+  });
+
+  it("offers no cards of a note that has none", async () => {
+    stubServer();
+    renderPage();
+
+    expect(await openMenu()).toEqual(["Edit", "Delete", "Add card", "Open material notes"]);
+  });
+
+  it.each([
+    ["Edit", `/notes/${NOTE_ID}/update`],
+    ["Add card", `/cards/add?note_id=${NOTE_ID}&material_id=${MATERIAL_ID}`],
+    ["Open cards (2)", `/cards/?note_id=${NOTE_ID}`],
+    ["Open material notes", `/notes?material_id=${MATERIAL_ID}`],
+  ])("%s goes to %s", async (label, path) => {
+    stubServer({ cards_count: 2 });
+    renderPage();
+    await openMenu();
+
+    choose(label);
+
+    expect((await screen.findByTestId("location")).textContent).toBe(path);
+  });
+
+  it("offers to restore a deleted note and shows no blocks the API refuses", async () => {
+    const fetchMock = stubServer({ is_deleted: true, cards_count: 1 });
+    renderPage();
+
+    expect(await openMenu()).toEqual(["Restore", "Open cards (1)", "Open material notes"]);
+    await settle();
+
+    expect(screen.getByText("Deleted")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Links graph" })).toBeNull();
+    for (const path of LIVE_ONLY_PATHS.slice(1)) {
+      expect(requestsTo(fetchMock, path)).toEqual([]);
+    }
+  });
+
+  it("deletes and restores the note without a reload", async () => {
+    const fetchMock = stubServer();
+    renderPage();
+    await screen.findByRole("link", { name: "Linked note: target note" });
+    await settle();
+    const before = LIVE_ONLY_PATHS.map((path) => requestsTo(fetchMock, path).length);
+
+    await openMenu();
+    choose("Delete");
+
+    expect(await screen.findByText("Deleted")).toBeTruthy();
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Linked note: target note" })).toBeNull();
+    expect(LIVE_ONLY_PATHS.map((path) => requestsTo(fetchMock, path).length)).toEqual(before);
+
+    expect(await openMenu()).toEqual(["Restore", "Open material notes"]);
+    choose("Restore");
+
+    await waitFor(() => {
+      expect(screen.queryByText("Deleted")).toBeNull();
+    });
+    expect(await screen.findByRole("link", { name: "Linked note: target note" })).toBeTruthy();
+    expect(await openMenu()).toContain("Delete");
+  });
+
+  it("shows why the note was not deleted until it is dismissed", async () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    stubServer(
+      {},
+      {
+        [`DELETE ${NOTE_PATH}`]: { status: 409, body: { detail: "Note is linked from 2 notes" } },
+      },
+    );
+    renderPage();
+    await openMenu();
+
+    choose("Delete");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Note is linked from 2 notes");
+    expect(scrollIntoView.mock.contexts).toEqual([screen.getByRole("alert")]);
+    scrollIntoView.mockRestore();
+    expect(screen.queryByText("Deleted")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows why the note was not restored", async () => {
+    stubServer(
+      { is_deleted: true },
+      { [`POST ${NOTE_PATH}/restore`]: { status: 500, body: { detail: "Database error" } } },
+    );
+    renderPage();
+    await openMenu();
+
+    choose("Restore");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Database error");
+    expect(screen.getByText("Deleted")).toBeTruthy();
+  });
+
+  it("opens with a right click on the note, and leaves a link to the browser", async () => {
+    stubServer();
+    renderPage();
+    const link = await screen.findByRole("link", { name: "a link" });
+
+    expect(fireEvent.contextMenu(link)).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    expect(fireEvent.contextMenu(screen.getByText("Note number: 1"))).toBe(false);
+    expect(screen.getByRole("menu")).toBeTruthy();
   });
 });
