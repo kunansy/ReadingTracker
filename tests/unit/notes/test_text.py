@@ -341,6 +341,9 @@ def test_plain_text_keeps_what_is_inside_a_fence(content):
         ("~~a and b", "~~a and b"),
         ("_**a**_ and **_b_**", "a and b"),
         ("f(*args, **kwargs)", "f(*args, **kwargs)"),
+        ("**Горутин**ы и **канал**ом", "Горутины и каналом"),
+        ("до**жир** a*b*c", "дожир a*b*c"),
+        ("x**2 + y**2", "x2 + y2"),
     ],
 )
 def test_plain_text_drops_the_markup(content, expected):
@@ -357,7 +360,7 @@ def test_plain_text_drops_the_markup(content, expected):
         "$$\n\\sum_{i} *x*\n$$",
         r"$a \$ *b*$",
         "$$\n*a* `x` *b*\n$$",
-        "text\n   $$ *a* `x` $$  \n*b*".replace("*b*", "b"),
+        "text\n   $$ *a* `x` $$  \nb",
     ],
 )
 def test_plain_text_keeps_a_formula(content):

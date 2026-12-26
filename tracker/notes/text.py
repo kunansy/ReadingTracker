@@ -206,9 +206,11 @@ def _unmark_text(content: str) -> str:
         before = content[match.start() - 1 : match.start()]
         after = content[end : end + 1]
         opened = openers[mark[0]]
-        if before.strip() and not _LETTER_OR_DIGIT.match(after):
+        # Bold may cover a part of a word; a single * or _ there is a sign or a name.
+        is_strong = mark.startswith("**")
+        if before.strip() and (is_strong or not _LETTER_OR_DIGIT.match(after)):
             mark = _close_emphasis(parts, opened, mark)
-        if mark and after.strip() and not _LETTER_OR_DIGIT.match(before):
+        if mark and after.strip() and (is_strong or not _LETTER_OR_DIGIT.match(before)):
             opened.append(len(parts))
         parts.append(mark)
     parts.append(content[end:])
