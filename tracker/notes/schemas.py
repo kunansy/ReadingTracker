@@ -23,82 +23,12 @@ from tracker.models.models import (
     MAX_NOTE_CONTENT_LENGTH,
     MAX_NOTE_TITLE_LENGTH,
 )
+from tracker.notes.text import normalize_content
 
-
-PUNCTUATION_MAPPING = frozendict(
-    {
-        "--": "—",
-        "–": "—",  # noqa: RUF001
-        "<->": "↔",
-        "->": "→",
-        "<-": "←",
-    },
-)
-UP_INDEX_PATTERN = re.compile(r"(\S)\^(\S+)(\s)")
 
 LINK_PATTERN = re.compile(
     r"\[\[([0-9a-fA-F]{8}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{12})\]\]",
 )
-
-
-def _replace_quotes(string: str) -> str:
-    count = string.count('"')
-    if count % 2 != 0:
-        raise ValueError("Quotes are not balanced")
-
-    for _ in range(count // 2):
-        string = string.replace('"', "«", 1)
-        string = string.replace('"', "»", 1)
-    return string
-
-
-def _up_first_letter(string: str) -> str:
-    if not string or string[0].isupper():
-        return string
-    return f"{string[0].upper()}{string[1:]}"
-
-
-def _replace_punctuation(string: str) -> str:
-    for src, dst in PUNCTUATION_MAPPING.items():
-        string = string.replace(f" {src} ", f" {dst} ")
-    return string
-
-
-def _replace_inf(string: str) -> str:
-    return string.replace("\\inf", "∞")
-
-
-def _replace_up_index(string: str) -> str:
-    return UP_INDEX_PATTERN.sub(r"\1<sup>\2</sup>\3", string)
-
-
-def _dereplace_lt(string: str) -> str:
-    return re.sub(r"&lt;", "<", string)
-
-
-def _dereplace_gt(string: str) -> str:
-    return re.sub(r"&gt;", ">", string)
-
-
-NOTES_FORMATTERS = (
-    _replace_quotes,
-    _up_first_letter,
-    _replace_punctuation,
-    _replace_up_index,
-    _replace_inf,
-)
-
-NOTES_DEMARKERS = (
-    _dereplace_lt,
-    _dereplace_gt,
-)
-
-
-def demark_note(string: str) -> str:
-    """To show the note in update form."""
-    for formatter in NOTES_DEMARKERS:
-        string = formatter(string)
-    return string
 
 
 type Chapter = Annotated[str, Field(max_length=MAX_CHAPTER_LENGTH)]
@@ -107,25 +37,11 @@ type NoteContent = Annotated[str, Field(max_length=MAX_NOTE_CONTENT_LENGTH)]
 
 
 class _NoteBody(CustomBaseModel):
-    """Formatting shared by the requests that write a note."""
+    """Normalization shared by the requests that write a note."""
 
     @field_validator("content", check_fields=False)
     def format_content(cls, content: str) -> str:
-        for formatter in NOTES_FORMATTERS:
-            content = formatter(content)
-        return content
-
-    @field_validator("content", check_fields=False)
-    def fix_double_spaces(cls, content: str) -> str:
-        return " ".join(word for word in content.split(" ") if word)
-
-    # Declared last: the formatters above can lengthen what the field limit let in.
-    @field_validator("content", check_fields=False)
-    def check_formatted_length(cls, content: str) -> str:
-        if len(content) > MAX_NOTE_CONTENT_LENGTH:
-            msg = f"at most {MAX_NOTE_CONTENT_LENGTH} characters after formatting"
-            raise ValueError(msg)
-        return content
+        return normalize_content(content)
 
 
 class AddNoteRequest(_NoteBody):
@@ -198,16 +114,6 @@ class GetNoteResponse(CustomBaseModel):
 
 class AutocompletionResponse(CustomBaseModel):
     autocompletions: list[str]
-
-    @field_validator("autocompletions")
-    def remove_new_lines(cls, autocompletions: list[str]) -> list[str]:
-        return [
-            variant.replace("<br/>", "")
-            .replace("<br>", "")
-            .replace("\n", "")
-            .replace("\r", "")
-            for variant in autocompletions
-        ]
 
 
 class NoteTagsResponse(CustomBaseModel):

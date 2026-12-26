@@ -20,6 +20,8 @@ const NOTE_WITH_CARD_ID = "33333333-3333-4333-8333-333333333333";
 const SEARCH_PATH = "/api/v1/notes/search";
 const ADD_CARD = "POST /api/v1/cards/";
 
+const SOURCE = '**"Plain"** vector<int>\n\n- one -> two';
+
 function note(noteId: string, content: string): SearchNotesItem {
   return {
     note_id: noteId,
@@ -47,7 +49,7 @@ const ROUTES: Record<string, Reply> = {
   },
   [SEARCH_PATH]: {
     body: {
-      notes: [note(NOTE_ID, "Plain <b>note</b>"), note(NOTE_WITH_CARD_ID, "Second note")],
+      notes: [note(NOTE_ID, SOURCE), note(NOTE_WITH_CARD_ID, "Second note")],
       chapters: {},
       total_count: 2,
       next_token: null,
@@ -118,8 +120,25 @@ describe("AddCardPage notes", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Choose" })[0]!);
     const chosen = await screen.findByRole("button", { name: "Chosen" });
 
-    expect(question().value).toBe("Plain note");
+    expect(question().value).toBe(SOURCE);
     expect(chosen.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("offers the notes as one line of text without markup", async () => {
+    renderPage();
+    await screen.findByText("Search notes | 2 items");
+
+    fireEvent.focus(screen.getByRole("combobox", { name: "Note" }));
+    const option = await screen.findByRole("option", { name: "«Plain» vector<int> one → two" });
+    fireEvent.click(option);
+
+    await waitFor(() => expect(question().value).toBe(SOURCE));
+  });
+
+  it("takes the source of the note in the URL as the question", async () => {
+    renderPage({}, `/cards/add?note_id=${NOTE_ID}`);
+
+    await waitFor(() => expect(question().value).toBe(SOURCE));
   });
 
   it("keeps a question that was already typed when a note is chosen", async () => {
@@ -200,7 +219,7 @@ describe("AddCardPage form", () => {
 
     await screen.findByText("Cards page");
     expect(await Promise.all(sentCards(fetchMock))).toEqual([
-      { material_id: MATERIAL_ID, note_id: NOTE_ID, question: "Plain note", answer: null },
+      { material_id: MATERIAL_ID, note_id: NOTE_ID, question: SOURCE, answer: null },
     ]);
   });
 

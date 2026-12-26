@@ -13,7 +13,7 @@ import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Comb
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { parseMarkdown } from "../../utils/parseMarkdown";
-import { stripHtml } from "../../utils/stripHtml";
+import { noteLine } from "../../utils/noteText";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
 import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
@@ -140,7 +140,7 @@ export function AddCardPage() {
     setNoteId(note.note_id);
     setMaterialId(note.material_id);
     if (!question.trim()) {
-      setQuestion(stripHtml(note.content));
+      setQuestion(note.content);
     }
     const params = new URLSearchParams(searchParams);
     params.set("note_id", note.note_id);
@@ -167,12 +167,16 @@ export function AddCardPage() {
     if (noteId) {
       const note = notesById.get(noteId);
       if (note) {
-        setQuestion((prev) => (prev.trim() ? prev : stripHtml(note.content)));
+        setQuestion((prev) => (prev.trim() ? prev : note.content));
       }
     }
   }, [noteId, notesById]);
 
   const noteOptions = useMemo(() => notes.map((n) => n.note_id), [notes]);
+  const noteLabels = useMemo(
+    () => new Map(notes.map((n) => [n.note_id, noteLine(n.content)])),
+    [notes],
+  );
 
   if (metaQ.isLoading || notesQ.isLoading || notesWithCardsQ.isLoading) {
     return <p>Loading…</p>;
@@ -292,7 +296,7 @@ export function AddCardPage() {
                 setQuestion("");
                 setAnswer("");
                 if (!question.trim()) {
-                  setQuestion(stripHtml(n.content));
+                  setQuestion(n.content);
                 }
                 const p = new URLSearchParams(searchParams);
                 p.set("material_id", n.material_id);
@@ -308,10 +312,7 @@ export function AddCardPage() {
               else p.delete("note_id");
               setSearchParams(p, { replace: true });
             }}
-            getOptionLabel={(id) => {
-              const n = notesById.get(id);
-              return n ? stripHtml(n.content) : "";
-            }}
+            getOptionLabel={(id) => noteLabels.get(id) ?? ""}
           >
             <ComboboxInput aria-label="Note" className="input" placeholder="Choose a note" />
             <ComboboxList />

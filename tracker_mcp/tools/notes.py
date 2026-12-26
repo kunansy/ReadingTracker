@@ -59,7 +59,9 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         """Search the notes: by query, by material and by tags.
 
         Every filter is optional; without any it lists all notes. A note must carry
-        every given tag. With a query the content holds the matched snippet in HTML.
+        every given tag. The content is Markdown as it is stored; with a query the
+        words it matched are wrapped in ** (in code too), so take the content to edit
+        from get_note.
         A query that finds nothing is searched with its typos fixed: corrected_query
         then holds the query the notes belong to. Keep passing the query as it was.
 
@@ -164,9 +166,14 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
     ) -> dict[str, Any]:
         """Add a note to a material.
 
-        The tracker formats the content: pairs of straight quotes become «», ' -- '
-        becomes a dash and the first letter is capitalized. It refuses a content with
-        an odd number of straight quotes.
+        The content is Markdown. HTML is not a format: a tag is shown as text, except
+        <sup> and <sub> without attributes. A line break is shown as it is typed. Write
+        code in backticks, a formula in $...$ or $$...$$, a poem as a quote ('> ').
+
+        The tracker stores the content as it is given, except that it capitalizes the
+        first letter and collapses repeated spaces outside code and indentation. Quotes,
+        arrows and dashes become typographic only on display and never in code or
+        after a backslash: write "a", ->, -- as they are.
         """
         return await api.post(
             "/notes/add",
@@ -198,7 +205,7 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         """Change the given fields of a note; an omitted field keeps its value.
 
         tags replaces the whole list. clear_title and clear_link remove the title
-        and the link. The content is formatted as in add_note.
+        and the link. The format of the content is described in add_note.
         """
         if clear_title and title is not None:
             raise ToolError("Give either title or clear_title, not both")

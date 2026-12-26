@@ -173,6 +173,25 @@ describe("NotePage note links", () => {
     }
   });
 
+  it("names the linked notes by their text with typography and without markup", async () => {
+    stubFetch(
+      { tags: [], link_id: LINKED_NOTE_ID },
+      {
+        ...linksReply(),
+        link_to: { note_id: LINKED_NOTE_ID, info: 'Number: 1\n\n**"a"** -> `"b"`' },
+        links_from: [{ note_id: LINKING_ID, info: "vector<int>" }],
+      },
+    );
+    renderPage();
+
+    const linkTo = await screen.findByRole("link", { name: /^Linked note:/ });
+    const linkFrom = await screen.findByRole("link", { name: /^Note linking here:/ });
+
+    expect(linkTo.title).toBe('Number: 1\n«a» → "b"');
+    expect(linkTo.getAttribute("aria-label")).toBe(`Linked note: ${linkTo.title}`);
+    expect(linkFrom.title).toBe("vector<int>");
+  });
+
   it("offers no order and no paging when the links fit one page", async () => {
     stubFetch({ tags: [], link_id: LINKED_NOTE_ID }, linksReply());
     renderPage();

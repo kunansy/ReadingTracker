@@ -34,7 +34,7 @@ function note(noteId: string, tags: string[] = [], linkId: string | null = null)
     note_id: noteId,
     material_id: MATERIAL_ID,
     title: null,
-    content: `<p>${noteId} content</p>`,
+    content: `${noteId} content`,
     tags,
     link_id: linkId,
     chapter: "1",
@@ -182,6 +182,24 @@ describe("SearchNotesPage note references", () => {
     );
     expect(previewCalls).toHaveLength(1);
     expect(localStorage.getItem(`link-ref-${LINKED_NOTE_ID}`)).toBeNull();
+  });
+
+  it("previews the text with typography and without markup", async () => {
+    stubFetch({
+      [`GET /${LINKED_NOTE_ID}`]: {
+        status: 200,
+        body: { note: { content: '**"a"** -> b\n\n> `"c"`' } },
+      },
+    });
+    renderPage();
+    const link = await screen.findByRole("link", { name: `[[${LINKED_NOTE_ID}]]` });
+    const ref = link.closest("p") as HTMLElement;
+
+    fireEvent.mouseEnter(ref);
+
+    await waitFor(() => {
+      expect(ref.title.split(/\s*\n\s*/)).toEqual(["«a» → b", '"c"']);
+    });
   });
 
   it("previews the current text of a linked note that was edited", async () => {
@@ -338,6 +356,22 @@ describe("SearchNotesPage query autocompletion", () => {
 
     await waitFor(() => {
       expect(hints()).toEqual(["alpha", "beta"]);
+    });
+  });
+
+  it("lists every suggestion once, without the markup but as typed", async () => {
+    stubFetch({
+      "GET /autocompletion": {
+        status: 200,
+        body: { autocompletions: ["**alpha** -> b", "- alpha\n- -> **b**", '"al" <int>', "---"] },
+      },
+    });
+    renderPage();
+
+    await typeQuery("al");
+
+    await waitFor(() => {
+      expect(hints()).toEqual(["alpha -> b", '"al" <int>']);
     });
   });
 

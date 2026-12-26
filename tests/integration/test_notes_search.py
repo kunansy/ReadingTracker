@@ -11,6 +11,7 @@ from tracker.common.manticoresearch import NotesFilter
 from tracker.common.pagination import PageParams
 from tracker.models import models
 from tracker.notes import db as notes_db, listing, search
+from tracker.notes.schemas import AddNoteRequest
 from tracker.notes.search import ReconcileReport
 
 
@@ -206,6 +207,39 @@ async def test_reconcile_fills_an_empty_index_with_the_not_deleted_notes(materia
     assert await _documents() == await _records()
     assert deleted not in await _documents()
     assert (await _documents())[target].links_count == 1
+
+
+CODE_NOTE = """\
+Generators: `vector<int>  x`
+
+```python
+def lazy(x: "int") -> str:
+    # two  spaces -- x^2, <ip> &lt; <br>
+    return f"{x}  \\inf"
+```"""
+
+
+@pytest.mark.parametrize("content", [CODE_NOTE, CODE_NOTE.replace("\n", "\r\n")])
+async def test_a_code_block_is_the_same_in_every_store(material_id, content):
+    body = AddNoteRequest(material_id=material_id, content=content)
+    note_id = await factories.insert_note(material_id=material_id, content=body.content)
+    old_note_id = await factories.insert_note(
+        material_id=material_id, content="«Generators» → старые"
+    )
+    await search.sync_notes(note_id, old_note_id)
+
+    page = await listing.search_notes_page(
+        filters=NotesFilter(query="generators"),
+        params=PageParams(page_size=10),
+    )
+
+    assert (await notes_db.get_note(note_id=note_id)).content == content
+    assert (await _documents())[note_id].content == content
+    documents = (await _records()).values()
+    assert await manticoresearch.find_differing(documents) == frozenset()
+    assert {hit.note.note_id for hit in page.items} == {note_id, old_note_id}
+    found = {hit.note.note_id: hit for hit in page.items}[note_id]
+    assert found.content.replace("**", "") == content
 
 
 async def test_reconcile_removes_the_document_of_a_deleted_note(material_id):

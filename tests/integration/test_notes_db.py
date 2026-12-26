@@ -1038,17 +1038,15 @@ async def test_stored_note_renders_its_derived_fields(material_id):
     note_id = await factories.insert_note(
         material_id=material_id,
         link_id=target,
-        content="a &lt; b, " + "x" * 60,
+        content="**a** &lt; b",
         chapter="Глава 12",
         tags=["longer_tag", "tag"],
     )
 
     note = await notes_db.get_note(note_id=note_id)
 
-    assert note.content_md == str(note) == "a < b, " + "x" * 60
-    assert note.short_content == ("a < b, " + "x" * 43) + "..."
     assert note.info == (
-        f"ID: {note_id}\nNumber: 2\nMaterial ID: {material_id}\n\n" + "a < b, " + "x" * 60
+        f"ID: {note_id}\nNumber: 2\nMaterial ID: {material_id}\n\n**a** &lt; b"
     )
     assert note.chapter_int == 12
     assert (note.tags, note.link_id) == (["longer_tag", "tag"], target)

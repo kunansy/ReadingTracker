@@ -90,37 +90,11 @@ class TestSerialization:
 
 
 class TestContent:
-    def test_str_and_content_md_demark_html_entities(self):
-        note = build_note(1, content="a &lt;b&gt; c")
-
-        assert str(note) == "a <b> c"
-        assert note.content_md == "a <b> c"
-
-    @pytest.mark.parametrize(
-        ("content", "expected"),
-        [
-            ("", "..."),
-            ("short", "short..."),
-            ("a" * 49, "a" * 49 + "..."),
-            ("a" * 50, "a" * 50 + "..."),
-            ("a" * 51, "a" * 50 + "..."),
-            ("я" * 60, "я" * 50 + "..."),
-        ],
-        ids=["empty", "short", "49", "exactly-50", "51", "cyrillic"],
-    )
-    def test_short_content_keeps_first_50_characters(self, content, expected):
-        assert build_note(1, content=content).short_content == expected
-
-    def test_short_content_is_cut_after_demarking(self):
-        note = build_note(1, content="&lt;" * 60)
-
-        assert note.short_content == "<" * 50 + "..."
-
-    def test_info(self):
-        note = build_note(7, content="a &gt; b")
+    def test_info_holds_the_stored_content(self):
+        note = build_note(7, content="**a** &gt; b")
 
         assert note.info == (
-            f"ID: {note_id(7)}\nNumber: 7\nMaterial ID: {MATERIAL_ID}\n\na > b"
+            f"ID: {note_id(7)}\nNumber: 7\nMaterial ID: {MATERIAL_ID}\n\n**a** &gt; b"
         )
 
     @pytest.mark.parametrize(
