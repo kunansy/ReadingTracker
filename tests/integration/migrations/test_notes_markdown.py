@@ -70,6 +70,7 @@ CONVERTED = [
     ("$x<sup>10</sup>+ y<sup>n</sup>z$", "$x^{10}+ y^nz$"),
     ("$$\r\na<sup>2</sup> &lt; b\r\n$$", "$$\r\na^2 < b\r\n$$"),
     ("$a &lt; b$ and c &gt; d<sup>2</sup>", "$a < b$ and c &gt; d<sup>2</sup>"),
+    ("<pre>a\n-\nb\n--\nc\n-- \n-x</pre>", "> a\n> \\-\n> b\n> \\--\n> c\n> \\--\n> -x"),
 ]
 
 
@@ -77,6 +78,79 @@ CONVERTED = [
 def test_html_becomes_markdown_once(content, expected):
     assert REVISION_0019.to_markdown(content) == expected
     assert REVISION_0019.to_markdown(expected) == expected
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("**O(n<sup>2)**</sup> a", "**O(n<sup>2</sup>)** a"),
+        ("**time is O(n<sup>2)**.</sup>\na", "**time is O(n<sup>2</sup>)**.\na"),
+        ("O(n<sup>2)</sup> a", "O(n<sup>2</sup>) a"),
+        ("O(n<sup>2)</sup>\r\na", "O(n<sup>2</sup>)\r\na"),
+        ("(x<sup>2</sup>+y<sup>2),</sup> a", "(x<sup>2</sup>+y<sup>2</sup>), a"),
+        ("O(2<sup>(n+1))</sup> a", "O(2<sup>(n+1)</sup>) a"),
+        ("(x + O(n<sup>2))</sup> a", "(x + O(n<sup>2</sup>)) a"),
+        ("**(x + O(n<sup>2))**</sup> a", "**(x + O(n<sup>2</sup>))** a"),
+        ("(это O(n<sup>2)),</sup> а", "(это O(n<sup>2</sup>)), а"),
+        ("(x + O(2<sup>(n+1)))</sup> a", "(x + O(2<sup>(n+1)</sup>)) a"),
+        ("> **a\n> O(n<sup>2)**</sup> b", "> **a\n> O(n<sup>2</sup>)** b"),
+        ("> > *a\n> > x<sup>2*</sup> b", "> > *a\n> > x<sup>2</sup>* b"),
+        ("**x<sup>2**</sup> a", "**x<sup>2</sup>** a"),
+        ("* *x<sup>2*</sup> a", "* *x<sup>2</sup>* a"),
+        ("***x<sup>2***</sup> a", "***x<sup>2</sup>*** a"),
+        ("_x<sup>2_</sup> a", "_x<sup>2</sup>_ a"),
+        ("_**x<sup>2**_</sup> a", "_**x<sup>2</sup>**_ a"),
+        ("~~x<sup>2~~</sup> a", "~~x<sup>2</sup>~~ a"),
+        ("a **<sup>2**</sup> a", "a **<sup>2</sup>** a"),
+        ("mc<sup>2.</sup> a", "mc<sup>2</sup>. a"),
+        ("«mc<sup>2».</sup> a", "«mc<sup>2</sup>». a"),
+        ("mc<sup>2.,;:!?»…</sup> a", "mc<sup>2</sup>.,;:!?»… a"),
+        ("x<sup>1).</sup> a", "x<sup>1)</sup>. a"),
+        ("<pre>E = mc<sup>2</pre></sup> a", "> E = mc<sup>2</sup>\n\na"),
+        ("<pre>*O(n<sup>2)*.</pre></sup>\na", "> *O(n<sup>2</sup>)*.\n\na"),
+        ("O(n<sup>2)</sup><br>a", "O(n<sup>2</sup>)\na"),
+        ("**`x<sup>2`**</sup> a", "**`x^2`** a"),
+        ("**$x<sup>2$**</sup> a", "**$x^2$** a"),
+    ],
+)
+def test_the_end_of_the_word_leaves_the_upper_index(content, expected):
+    assert REVISION_0019.to_markdown(content) == expected
+    assert REVISION_0019.to_markdown(expected) == expected
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "x<sup>1)</sup> a",
+        "a (b) x<sup>1)</sup> a",
+        "2<sup>(n+1)</sup> a",
+        "(2<sup>a)(b)</sup> a",
+        "x<sup>a_b</sup> a",
+        "x<sup>**2**</sup> a",
+        "_x<sup>a_b_</sup> a",
+        "x<sup>n*</sup> a",
+        "* x<sup>n*</sup> a",
+        "*b* x<sup>n*</sup> a",
+        "**b x<sup>n*</sup> a**",
+        "*b\n\nx<sup>n*</sup> a",
+        "> *b\n>\n> x<sup>n*</sup> a",
+        "> *b\n> - x<sup>n*</sup> a",
+        "*b\n> x<sup>n*</sup> a",
+        "> *b\n> > x<sup>n*</sup> a",
+        "x<sup>1))</sup> a",
+        "x<sup>*</sup> a",
+        "x<sup>.</sup> a",
+        "x<sup>&alpha;</sup> a",
+        "x<sup>&#945;</sup> a",
+        "O(n<sup>2)</sup>a",
+        "O(n <sup>2)</sup> a",
+        "O(n<sup>2 )</sup> a",
+        "`O(n<sup>2)</sup> a`",
+        "```\nO(n<sup>2)</sup> a\n```",
+    ],
+)
+def test_an_upper_index_typed_by_hand_or_in_code_is_not_touched(content):
+    assert REVISION_0019.to_markdown(content) == content
 
 
 @pytest.mark.parametrize(
@@ -111,6 +185,10 @@ def test_other_content_is_not_touched(content):
         (f"a {BOLD}(b)</span>c", "a **(b)**c"),
         (f"<pre>a{BOLD}«b</span></pre>", "> a**«b**"),
         (f"{BOLD}a<br><br>b</span>", "**a\n\nb**"),
+        (f"{BOLD}a\n- b</span>", "**a\n- b**"),
+        (f"{BOLD}a\n1. b</span>", "**a\n1. b**"),
+        (f"{BOLD}a<br>## b</span>", "**a\n## b**"),
+        (f"{BOLD}a\n >b</span>", "**a\n >b**"),
         (f"**x**{BOLD}a</span>", "**x****a**"),
         (f"{BOLD}a</span>**b**", "**a****b**"),
     ],
@@ -132,6 +210,7 @@ def test_a_bold_span_markdown_does_not_show_bold_is_reported(content, expected):
         f"{BOLD}a</span>*b*",
         f"*{BOLD}a</span>*",
         f"{BOLD}a </span>**b**",
+        f"{BOLD}a\n-b\n2. c\n#d</span>",
     ],
 )
 def test_a_bold_span_markdown_shows_bold_is_not_reported(content):
@@ -198,8 +277,15 @@ def test_the_text_of_pre_that_becomes_markup_is_reported(content, expected):
         "<pre>" + "*a " * 20_000 + "</pre>",
         "<pre>" + "_a " * 20_000 + "</pre>",
         "<pre>" + "[" * 60_000 + "</pre>",
+        "(" * 32_000 + "a<sup>2" + ")" * 32_000 + "</sup> a",
+        "a<sup>" + ";" * 65_000 + "</sup> a",
+        "a<sup>2" + "_." * 32_000 + "</sup> a",
+        "*a " + "b<sup>2*</sup> " * 4_300,
+        "(a<sup>2)</sup> " * 4_000,
+        "a<sup>2</pre></sup> " * 3_200,
+        "> *a\n" + "> b<sup>2*</sup> \n" * 3_800,
     ],
-    ids=range(10),
+    ids=range(17),
 )
 def test_hostile_content_is_not_converted_in_quadratic_time(content):
     started = time.perf_counter()

@@ -425,8 +425,9 @@ A poem or a dialogue is a quote: start its lines with `> `.
 The tracker trims the spaces and line breaks around a note and a card when it saves them, the indentation of the first
 line included. It changes two more things in a note:
 * the first character is capitalized, so a note that starts with `**`, `"` or `> ` stays as it is, and so does
-  one that starts with a link, `https://…`;
-* repeated spaces become one, except in the indentation of a line. A formula is not an exception.
+  one that starts with a link, `https://…` or `www.…`;
+* repeated spaces become one, except in the indentation of a line and after the list marker it starts with. A formula is
+  not an exception.
 
 Code is saved as it is: a block between ` ``` ` or `~~~`, and a span between backticks. Code without backticks is text,
 on the page too: an indented line is not a block of code.
@@ -441,11 +442,14 @@ The typography belongs to the display, the stored note keeps the typed character
 | `\inf` | ∞ |
 | `x^2` before a space or at the end of a line | x<sup>2</sup> |
 
-Code, links and formulas are shown without it. To keep a character elsewhere, put the text in backticks or a backslash
-before the character: `\"` is a straight quote. A backslash works before ASCII punctuation only: put `–` in backticks.
+The punctuation and a `)` without a pair at the end of an index are not raised: `O(n^2).` is O(n<sup>2</sup>).
 
-The graph of the notes shows the text without the typography and without the marks of emphasis, links, headings, quotes
-and code. An entity such as `&amp;` is shown as its character and an upper index as `^`: 10<sup>9</sup> is `10^9`.
+Code, links and formulas are shown without the typography. To keep a character elsewhere, put the text in backticks or a
+backslash before the character: `\"` is a straight quote. A backslash works before ASCII punctuation only: put `–` in backticks.
+
+The graph of the notes shows the text without the typography and without the marks of emphasis, quotes and code
+and without the `#` of headings; a link `[text](address)` is shown as its text. An entity such as `&amp;` is shown as
+its character and an upper index as `^`: 10<sup>9</sup> is `10^9`.
 Formulas, list markers and tables stay as they are typed.
 
 #### Search by meaning

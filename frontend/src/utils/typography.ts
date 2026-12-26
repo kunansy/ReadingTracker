@@ -11,6 +11,8 @@ const SYMBOLS: ReadonlyMap<string, string> = new Map([
 const INFINITY = /\\inf(?!\p{L})/gu;
 const SPACES = /(\s+)/;
 const WORD = /[\p{L}\p{N}]/u;
+const INDEX_TAIL = '.,;:!?»…"';
+const ENTITY = /&#?\w+;/y;
 
 const SUP_OPEN = { type: "html", raw: "", text: "<sup>" };
 const SUP_CLOSE = { type: "html", raw: "", text: "</sup>" };
@@ -94,6 +96,34 @@ function replaceSymbols(text: string): string {
   return words.map((word, i) => (i > 0 && i < last ? (SYMBOLS.get(word) ?? word) : word)).join(" ");
 }
 
+/** The place after the index: the punctuation and the unpaired brackets at its end are not of it. */
+function findIndexEnd(text: string, start: number): number {
+  let end = start;
+  let openBrackets = 0;
+  for (let at = start; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    ENTITY.lastIndex = at;
+    // The semicolon of an entity is not a punctuation.
+    if (ENTITY.test(text)) {
+      end = ENTITY.lastIndex;
+      at = end - 1;
+      continue;
+    }
+    if (char === ")" && openBrackets === 0) {
+      continue;
+    }
+    if (char === "(") {
+      openBrackets += 1;
+    } else if (char === ")") {
+      openBrackets -= 1;
+    }
+    if (!INDEX_TAIL.includes(char)) {
+      end = at + 1;
+    }
+  }
+  return end;
+}
+
 /**
  * `x^2` before a space or at the end of its block becomes an upper index; the index is a text
  * token, so it stays escaped.
@@ -108,7 +138,9 @@ function raiseIndexes(text: string, isBeforeSpace: boolean): Token[] {
   let pending: string[] = [];
   for (const [i, part] of parts.entries()) {
     const caret = part.indexOf("^", 1);
-    const isIndex = caret !== -1 && caret < part.length - 1 && (i < last || isBeforeSpace);
+    const start = caret + 1;
+    const end = findIndexEnd(part, start);
+    const isIndex = caret !== -1 && end > start && (i < last || isBeforeSpace);
     if (!isIndex) {
       pending.push(part);
       continue;
@@ -116,10 +148,10 @@ function raiseIndexes(text: string, isBeforeSpace: boolean): Token[] {
     tokens.push(
       plainText(pending.join("") + part.slice(0, caret)),
       SUP_OPEN,
-      plainText(part.slice(caret + 1)),
+      plainText(part.slice(start, end)),
       SUP_CLOSE,
     );
-    pending = [];
+    pending = [part.slice(end)];
   }
   return [...tokens, plainText(pending.join(""))];
 }

@@ -1,18 +1,18 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
 import { cardKeys } from "../../cards/queries";
 import { noteKeys, useNotesMeta } from "../../notes/queries";
 import type { SearchNotesItem } from "../../api/schema";
+import { NoteContent } from "../../components/NoteContent";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
-import { parseMarkdown } from "../../utils/parseMarkdown";
 import { noteLine } from "../../utils/noteText";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
@@ -31,13 +31,7 @@ interface NoteOptionProps {
   onChoose: (note: SearchNotesItem) => void;
 }
 
-/** Memoized: typing a question must not render the Markdown of every note again. */
-const NoteOption = memo(function NoteOption({
-  note,
-  hasCard,
-  isChosen,
-  onChoose,
-}: NoteOptionProps) {
+function NoteOption({ note, hasCard, isChosen, onChoose }: NoteOptionProps) {
   return (
     // The "Choose" button is the control; a click on the rest of the note is a mouse shortcut for it.
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
@@ -50,10 +44,7 @@ const NoteOption = memo(function NoteOption({
         }
       }}
     >
-      <p
-        className="note-content"
-        dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
-      />
+      <NoteContent content={note.content} />
       <p className="note-page">Page: {note.page}</p>
       <p className="note-id">ID: {note.note_id}</p>
       <button
@@ -68,7 +59,7 @@ const NoteOption = memo(function NoteOption({
       </button>
     </li>
   );
-});
+}
 
 export function AddCardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -182,17 +173,14 @@ export function AddCardPage() {
 
   const materialsTitles = metaQ.data?.titles ?? NO_TITLES;
   const notes = notesQ.data?.notes ?? NO_NOTES;
-  const chooseNote = useCallback(
-    (note: SearchNotesItem) => {
-      setNoteId(note.note_id);
-      setMaterialId(note.material_id);
-      setQuestion((prev) => (prev.trim() ? prev : note.content));
-      const params = new URLSearchParams(searchParams);
-      params.set("note_id", note.note_id);
-      setSearchParams(params, { replace: true });
-    },
-    [searchParams, setSearchParams],
-  );
+  const chooseNote = (note: SearchNotesItem) => {
+    setNoteId(note.note_id);
+    setMaterialId(note.material_id);
+    setQuestion((prev) => (prev.trim() ? prev : note.content));
+    const params = new URLSearchParams(searchParams);
+    params.set("note_id", note.note_id);
+    setSearchParams(params, { replace: true });
+  };
 
   const notesWithCards = useMemo(() => {
     return new Set((notesWithCardsQ.data?.items ?? []).map((x) => x.trim()));

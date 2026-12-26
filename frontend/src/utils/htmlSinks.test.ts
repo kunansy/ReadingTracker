@@ -19,7 +19,7 @@ function sinks(): { file: string; html: string }[] {
 
 describe("raw HTML in the pages", () => {
   test("is found by this guard at all", () => {
-    expect(sinks().length).toBeGreaterThanOrEqual(6);
+    expect(sinks().length).toBeGreaterThanOrEqual(5);
   });
 
   test("always comes from parseMarkdown, which sanitizes it", () => {
