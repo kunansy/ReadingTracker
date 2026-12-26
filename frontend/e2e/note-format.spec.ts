@@ -47,6 +47,23 @@ for (const theme of THEMES) {
   }
 }
 
+test("the items of a list in a card start on one line", async ({ page }) => {
+  await mockApi(page, ["- one\n- a much longer second item"]);
+  await page.goto("/cards");
+
+  const items = page.locator(".note-content ul").first().locator("li");
+  await expect(items).toHaveText(["one", "a much longer second item"]);
+  const [first, second] = await items.evaluateAll((elements) =>
+    elements.map((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return text.getBoundingClientRect().left;
+    }),
+  );
+
+  expect(second).toBe(first);
+});
+
 test("the edit form shows and sends the source of the note", async ({ page }) => {
   await mockApi(page, [NOTE_SOURCE]);
   await page.goto(`/notes/${NOTE_ID}/update`);

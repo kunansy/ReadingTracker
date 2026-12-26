@@ -13,7 +13,7 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
-import { noteLine } from "../../utils/noteText";
+import { noteQuery } from "../../utils/noteText";
 import { statePath } from "../../utils/statePath";
 import { NO_TITLES } from "../../materials/queries";
 import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
@@ -209,7 +209,7 @@ export function AddCardPage() {
 
   const noteOptions = useMemo(() => notes.map((n) => n.note_id), [notes]);
   const noteLabels = useMemo(
-    () => new Map(notes.map((n) => [n.note_id, noteLine(n.content)])),
+    () => new Map(notes.map((n) => [n.note_id, noteQuery(n.content)])),
     [notes],
   );
 

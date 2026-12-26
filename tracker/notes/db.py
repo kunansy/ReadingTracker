@@ -500,11 +500,6 @@ async def get_possible_links(
     return links
 
 
-def _get_links_from(*, note_id: UUID, notes: Iterable[Note]) -> list[Note]:
-    """Get all notes linked with the given one."""
-    return [note for note in notes if note.link_id == note_id]
-
-
 def _get_note_link(note: Note, **attrs: str) -> tuple[str, dict[str, Any]]:
     content = text.plain_text(note.content)
     return (
@@ -521,70 +516,33 @@ def _get_note_link(note: Note, **attrs: str) -> tuple[str, dict[str, Any]]:
     )
 
 
-def _add_links_to(
-    graph: nx.DiGraph,
-    notes: dict[UUID, Note],
-    note_id: UUID,
-    even_added_notes: set[UUID],
-) -> None:
-    link_id = notes[note_id].link_id
-    if not link_id or link_id in even_added_notes or link_id not in notes:
-        return
+def _find_linked(note_ids: Iterable[UUID], notes: Mapping[UUID, Note]) -> list[Note]:
+    """Get the given notes and all the notes linked with them, directly or not."""
+    links = nx.Graph()
+    links.add_nodes_from(notes)
+    for note in notes.values():
+        # a deleted note is missing from `notes`
+        if note.link_id in notes:
+            links.add_edge(note.note_id, note.link_id)
 
-    # to resolve circular recursion
-    even_added_notes.add(link_id)
+    linked: set[UUID] = set()
+    for note_id in note_ids:
+        if note_id not in linked:
+            linked |= nx.node_connected_component(links, note_id)
 
-    graph.add_nodes_from([_get_note_link(notes[link_id])])
-    graph.add_edge(str(note_id), str(link_id))
-
-    _add_links_to(graph, notes, link_id, even_added_notes)
-
-
-def _link_cohesive_notes(
-    graph: nx.DiGraph,
-    notes: dict[UUID, Note],
-    note_id: UUID,
-    *,
-    visited: set[UUID],
-) -> None:
-    """Iterate over graph and find all note links."""
-    if note_id in visited:
-        return
-    # before following the link, so a cycle already in the data terminates
-    visited.add(note_id)
-
-    link_id = notes[note_id].link_id
-    links_from = _get_links_from(note_id=note_id, notes=notes.values())
-
-    # a deleted note is missing from `notes`
-    if link_id and link_id in notes:
-        graph.add_nodes_from([_get_note_link(notes[link_id])])
-        graph.add_edge(str(note_id), str(link_id))
-
-        _link_cohesive_notes(graph, notes, link_id, visited=visited)
-
-    for link in links_from:
-        graph.add_nodes_from([_get_note_link(notes[link.note_id])])
-        graph.add_edge(str(link.note_id), str(note_id))
-
-        _link_cohesive_notes(graph, notes, link.note_id, visited=visited)
+    return [note for note in notes.values() if note.note_id in linked]
 
 
 def link_notes(
     *,
     note_id: UUID,
     notes: dict[UUID, Note],
-    color: str | None,
+    color: str,
 ) -> nx.DiGraph:
     logger.debug("Linking %s notes from the %s", len(notes), note_id)
 
-    graph = nx.DiGraph()
-    graph.add_nodes_from([_get_note_link(notes[note_id])])
-    if color is not None:
-        graph.nodes[str(note_id)]["color"] = color
-
-    # link together all cohesive notes, which bounds with the given one
-    _link_cohesive_notes(graph, notes, note_id, visited=set())
+    graph = link_all_notes(_find_linked([note_id], notes))
+    graph.nodes[str(note_id)]["color"] = color
 
     logger.debug("Notes linked, %s nodes, %s edges", len(graph.nodes), len(graph.edges))
 
@@ -620,16 +578,7 @@ def create_material_graph(
     notes: dict[UUID, Note],
     highlight_color: str,
 ) -> nx.DiGraph:
-    graph = nx.DiGraph()
-    while material_notes:
-        note_id = material_notes.pop()
-        note_graph = link_notes(note_id=note_id, notes=notes, color=None)
-
-        for node in note_graph.nodes:
-            material_notes.discard(UUID(node))
-
-        graph.update(note_graph)
-
+    graph = link_all_notes(_find_linked(material_notes, notes))
     _highlight_other_material_notes(
         graph=graph,
         notes=notes,

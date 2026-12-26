@@ -33,6 +33,7 @@ describe("quotes", () => {
     expect(text('"a "b" c"')).toBe("«a «b» c»");
     expect(text('("a!"), "глава 5".')).toBe("(«a!»), «глава 5».");
     expect(text('"a"-"b"')).toBe("«a»-«b»");
+    expect(text('"a ("b") c"')).toBe("«a («b») c»");
     expect(text('"`a`" and "[b](https://e.com)"')).toBe("«a» and «b»");
   });
 
@@ -51,6 +52,7 @@ describe("quotes", () => {
 
   it("pairs them across the lines of one paragraph", () => {
     expect(text('"a\nb"')).toBe("«a\nb»");
+    expect(text('a\n"b"')).toBe("a\n«b»");
   });
 
   it.each([

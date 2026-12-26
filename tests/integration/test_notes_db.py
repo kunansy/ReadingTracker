@@ -1052,34 +1052,6 @@ async def test_stored_note_renders_its_derived_fields(material_id):
     assert (note.tags, note.link_id) == (["longer_tag", "tag"], target)
 
 
-async def test_add_links_to_follows_the_chain_of_links_and_stops_on_a_cycle(material_id):
-    first = await factories.insert_note(material_id=material_id)
-    second = await factories.insert_note(material_id=material_id, link_id=first)
-    third = await factories.insert_note(material_id=material_id, link_id=second)
-    await notes_db.update_note(
-        note_id=first,
-        material_id=material_id,
-        link_id=third,
-        title=None,
-        content="Note content.",
-        page=1,
-        chapter="1",
-        tags=[],
-    )
-    notes = await _notes_by_id()
-    graph = notes_db.nx.DiGraph()
-    added: set[uuid.UUID] = set()
-
-    notes_db._add_links_to(graph, notes, third, added)
-
-    assert added == {first, second, third}
-    assert set(graph.edges) == {
-        (str(third), str(second)),
-        (str(second), str(first)),
-        (str(first), str(third)),
-    }
-
-
 # is_link_cyclic, count_links_to
 
 

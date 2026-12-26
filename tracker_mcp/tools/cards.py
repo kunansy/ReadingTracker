@@ -40,7 +40,11 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:
         question: str,
         answer: str | None = None,
     ) -> dict[str, Any]:
-        """Add a repetition card to a note; the note must belong to the material."""
+        """Add a repetition card to a note; the note must belong to the material.
+
+        The question and the answer are Markdown in the format described in add_note.
+        They are stored as given, only trimmed.
+        """
         return await api.post(
             "/cards/",
             json={
