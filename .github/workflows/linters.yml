@@ -1,10 +1,18 @@
 name: Linters
 
+# A change of the documentation alone runs only docs.yml. If these checks become required,
+# replace paths-ignore: a workflow it skips leaves a required check pending.
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   pull_request:
     branches: [master]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
 
 jobs:
   lint:
