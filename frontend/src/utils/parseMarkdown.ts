@@ -139,6 +139,7 @@ const highlightWith = (highlight: CodeRenderer): MarkedExtension => ({
   },
 });
 
+// Another extension that renders `text` is not called for a note with marked words.
 const defaultRenderer = new Renderer();
 // An entity is matched to be skipped: `&lt;` holds no word "lt".
 const ENTITY_OR_WORD = /&#?\w+;|[\p{L}\p{Nd}]+/gu;

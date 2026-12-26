@@ -254,6 +254,8 @@ describe("the words a note is found by", () => {
     ["a superscript", "5 m² here", "m"],
     ["a subscript", "The CO₂ level", "CO"],
     ["the number of a footnote", "A word¹ here", "word"],
+    ["a Roman numeral", "xⅣ here", "x"],
+    ["a circled digit", "word① here", "word"],
   ])("are marked next to %s", (_name, src, word) => {
     const host = renderMatched(src, [word]);
 

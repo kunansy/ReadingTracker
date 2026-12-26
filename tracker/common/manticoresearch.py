@@ -1,5 +1,6 @@
 import asyncio
 import datetime as dt
+import itertools
 import re
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Collection, Sequence
@@ -176,13 +177,6 @@ _MATCH_END: Final[str] = "\ue001"
 _MATCH: Final = re.compile(
     rf"{_MATCH_START}([^{_MATCH_START}{_MATCH_END}]*+){_MATCH_END}",
 )
-# Superscripts, subscripts and fractions: `\w` holds them, the index does not.
-_NUMBER_SIGNS: Final[str] = (
-    r"\u00b2\u00b3\u00b9\u00bc-\u00be\u2070\u2074-\u2079\u2080-\u2089\u2150-\u215f"
-)
-# The index splits the words at these and at an underscore; so does `parseMarkdown` of the
-# frontend.
-_WORD: Final = re.compile(rf"[^\W_{_NUMBER_SIGNS}]++")
 # limit=0: the whole content with the matches marked, and not a snippet of it
 _HIGHLIGHTED_CONTENT: Final[str] = (
     f"HIGHLIGHT({{before_match='{_MATCH_START}',after_match='{_MATCH_END}',limit=0}}, "
@@ -420,10 +414,19 @@ async def _total_found(cur: MysqlCursor) -> int | None:
     return int(meta["total_found"])
 
 
+def _is_word_char(char: str) -> bool:
+    r"""Tell a letter or a decimal digit: `[\p{L}\p{Nd}]` of the frontend."""
+    return char.isalpha() or char.isdecimal()
+
+
 def _matched_words(highlighted: str) -> tuple[str, ...]:
     """Get the marked words without repeats: neighbouring matches share one mark."""
-    matches = " ".join(_MATCH.findall(highlighted))
-    return tuple(dict.fromkeys(_WORD.findall(matches)))
+    words: list[str] = []
+    for match in _MATCH.findall(highlighted):
+        for is_word, chars in itertools.groupby(match, _is_word_char):
+            if is_word:
+                words.append("".join(chars))
+    return tuple(dict.fromkeys(words))
 
 
 def _to_hit(row: Sequence[Any]) -> NoteHit:
