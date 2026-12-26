@@ -1,6 +1,5 @@
 name: Linters
 
-# A change of the documentation alone starts only docs.yml, a change of .claude alone starts neither.
 # If these checks become required, replace paths-ignore: a workflow it skips leaves a required
 # check pending.
 on:
