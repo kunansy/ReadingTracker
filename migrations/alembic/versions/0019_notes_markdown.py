@@ -2,9 +2,14 @@
 
 Outside code `<pre>` becomes a quote, `<span class="font-weight-bold">` becomes `**` and
 `<br>` becomes a line break. Inside fenced code `&lt;` and `&gt;` become the characters:
-they were escaped for the HTML of the old pages; inline code stays as it is typed. Any
-other tag stays as it is. The rows to check by hand are logged: those where a tag of HTML
-is left outside code, and those where `**` does not make the text bold.
+they were escaped for the HTML of the old pages; inline code stays as it is typed. Inside
+formulas they become the characters too, and `<sup>`, which the old formatter made of `^`,
+becomes `^` again, as does one that took in the closing backtick of inline code. Any other
+tag stays as it is.
+
+The rows to check by hand are logged: those where a tag of HTML is left outside code,
+those where `**` does not make the text bold, those where the text of `<pre>` becomes
+markup, and those where the old formatter could have put `<sup>` into code.
 
 A repeated upgrade changes nothing, unless `<pre>` or the bold spans were nested.
 
@@ -40,10 +45,11 @@ MAX_CARD_TEXT_LENGTH: Final[int] = 65_536
 # The tags the old pages rendered and the new ones show as text, except <sup> and <sub>.
 _TAG_NAMES: Final[str] = (
     "pre|span|br|b|i|u|s|em|strong|a|img|code|kbd|mark|del|p|div|hr|ul|ol|li"
-    "|table|tr|td|th|h[1-6]|blockquote|details|summary|font|center"
+    "|table|thead|tbody|tfoot|tr|td|th|caption|h[1-6]|blockquote|details|summary|font"
+    "|center|ins|small|big|strike|tt|q|cite|dfn|abbr|var|samp|dl|dt|dd|figure|section"
 )
 # Whatever may need a rewrite or a look; the code around it is told apart below.
-CANDIDATE_PATTERN: Final[str] = rf"</?({_TAG_NAMES})[\s/>]|&[lg]t;"
+CANDIDATE_PATTERN: Final[str] = rf"</?({_TAG_NAMES})[\s/>]|<su[bp]|&[lg]t;"
 SELECT_NOTES = sa.text(
     "SELECT note_id, content FROM notes WHERE content ~* :pattern ORDER BY note_id",
 )
@@ -68,12 +74,23 @@ class RowNotUpdatedError(Exception):
 _BOLD_OPENER: Final[str] = r'<span[ ]class="font-weight-bold">'
 _BR: Final[str] = r"(?i:<br\s*/?>)"
 _FENCED_CODE: Final[str] = r"""
-    (?P<fenced>^[ \t>]*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})
-     .*?(?:^[ \t>]*(?P=fence)[`~]*[ \t\r]*$|\Z))
+    (?P<fenced>^[ \t>]*+
+     (?P<item>(?:[-+*]|[0-9]{1,9}[.)])[ \t](?:[ \t>]|(?:[-+*]|[0-9]{1,9}[.)])[ \t])*+)?+
+     (?P<fence>`{3,}(?=[^`\n]*$)|~{3,})
+     # A block inside a list item ends with the item, at a line without an indentation.
+     .*?(?:(?(item)(?=^[^ \t\n>])|(?!))|^[ \t>]*(?P=fence)[`~]*[ \t\r]*$|\Z))
 """
 _CODE_SPAN: Final[str] = (
     r"(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)"
 )
+# A copy of `_FORMULA` in tracker/notes/text.py at this revision.
+_FORMULA: Final[str] = r"""
+    (?P<formula>
+     ^[ ]{0,3}\$\$(?!\s*+\$\$)(?:(?!\n[ \t\r]*+\n)[^\\$]|\\.|\$(?!\$))++\$\$(?=[ \t\r]*+$)
+     |\$\$(?!\s*+\$\$)(?:(?!\n[ \t\r]*+\n)[^\\`$]|\\.|\$(?!\$))++\$\$
+     |\$(?=[^\s$])(?:[^\\`$\n]|\\[^\n])++(?<!\s)\$(?![0-9])
+    )
+"""
 # The code is matched to be left alone, or to be dropped before a search for the tags.
 _CODE_OR_OLD_HTML: Final = re.compile(
     rf"""
@@ -86,9 +103,23 @@ _CODE_OR_OLD_HTML: Final = re.compile(
     """,
     re.VERBOSE | re.DOTALL | re.MULTILINE,
 )
-# What the lines of `<pre>` keep as it is: there a backslash would be shown.
-_CODE_OR_FORMULA: Final = re.compile(
-    rf"{_FENCED_CODE}|{_CODE_SPAN}|\$\$.*?\$\$",
+_CODE_OR_FORMULA: Final[str] = rf"{_FENCED_CODE}|{_CODE_SPAN}|\\[\\$]|{_FORMULA}"
+_CODE_OR_FORMULA_PATTERN: Final = re.compile(
+    _CODE_OR_FORMULA,
+    re.VERBOSE | re.DOTALL | re.MULTILINE,
+)
+_UPPER_INDEX: Final = re.compile(r"<sup>(?P<index>(?:(?!</?sup>).)*+)</sup>", re.DOTALL)
+# The old formatter raised the rest of the word, with the closing tick or dollar in it.
+_UPPER_INDEX_WITH_TICKS: Final = re.compile(
+    r"<sup>(?P<index>(?:(?!</?sup>)[^\s`])*+`++(?:(?!</?sup>)[^\s`])*+)</sup>(?=\s)",
+)
+_FORMATTED_INDEX: Final = re.compile(r"\S<sup>(?:(?!</?sup>)\S)++</sup>\s")
+_UPPER_INDEX_WITH_DOLLAR: Final = re.compile(
+    rf"""
+    {_FENCED_CODE}
+    |{_CODE_SPAN}
+    |<sup>(?P<index>(?:(?!</?sup>)[^\s$])*+\$(?:(?!</?sup>)\S)*+)</sup>
+    """,
     re.VERBOSE | re.DOTALL | re.MULTILINE,
 )
 _BOLD_TAG: Final = re.compile(rf"{_BOLD_OPENER}|</span>")
@@ -96,15 +127,31 @@ _LINE_BREAK_TAG: Final = re.compile(_BR)
 _BLANK_LINE: Final = re.compile(r"\n[ \t]*\n")
 # After a space the old pages showed these next to the bold text all the same.
 _CLOSING_PUNCTUATION: Final[str] = ".,;:!?)]}»…"
-_OLD_HTML: Final = re.compile(rf"</?(?:{_TAG_NAMES})(?:\s[^<>]*)?/?>", re.IGNORECASE)
+_OLD_HTML: Final = re.compile(
+    rf"</?(?:{_TAG_NAMES})(?:\s[^<>]*)?/?>|<su[bp]\s[^<>]*>",
+    re.IGNORECASE,
+)
 _PUNCTUATION: Final = re.compile(r"[^\w\s]")
 # The start of a line Markdown takes for a list item, a heading, a quote or a rule.
+# Code and formulas are matched to be left alone: there a backslash would be shown.
 _BLOCK_MARKER: Final = re.compile(
-    r"""
-    ^(?P<before>[ \t]*(?:[0-9]{1,9}(?=[.)][ \t]))?)
-    (?=[-+*][ \t]|\#{1,6}[ \t]|>|(?<=[0-9])[.)]|(?:[-*_][ \t]*){3,}$|=+[ \t]*$)
+    rf"""
+    {_CODE_OR_FORMULA}
+    |^(?P<before>[ \t]*(?:[0-9]{{1,9}}(?=[.)][ \t]))?)
+     (?=[-+*][ \t]|\#{{1,6}}[ \t]|>|(?<=[0-9])[.)]|(?:[-*_][ \t]*){{3,}}$|=+[ \t]*$)
     """,
-    re.VERBOSE | re.MULTILINE,
+    re.VERBOSE | re.DOTALL | re.MULTILINE,
+)
+# What was plain text in `<pre>` and is an emphasis, a link or an escape in a quote.
+_INLINE_MARKUP: Final = re.compile(
+    r"""
+    \*(?=[^\s*])[^*]*+(?<=\S)\*
+    |(?<!\w)_++(?=\S)[^_]*+(?<=\S)_++(?!\w)
+    |~~(?=[^\s~])[^~]*+(?<=\S)~~
+    |\[[^\[\]\n]*+\]\(
+    |\\[!-/:-@\[-`{-~]
+    """,
+    re.VERBOSE,
 )
 
 
@@ -114,6 +161,8 @@ class _Bold(NamedTuple):
     trailing_spaces: str
     char_before: str
     char_after: str
+    # "**x****a**" is one bold text with the stars inside.
+    is_next_to_stars: bool
 
     def to_markdown(self) -> str:
         if not self.text:
@@ -124,7 +173,7 @@ class _Bold(NamedTuple):
 
     def is_shown_bold(self) -> bool:
         """Whether Markdown takes the `**` around the text for an emphasis."""
-        if _BLANK_LINE.search(self.text):
+        if self.is_next_to_stars or _BLANK_LINE.search(self.text):
             return False
         opens = (
             self.leading_spaces
@@ -144,25 +193,63 @@ def _to_bold(match: re.Match[str]) -> _Bold:
     inner = _LINE_BREAK_TAG.sub("\n", _BOLD_TAG.sub("", match["bold"]))
     text = inner.strip()
     stripped_left = inner.lstrip()
+    leading_spaces = inner[: len(inner) - len(stripped_left)]
+    trailing_spaces = stripped_left[len(text) :]
+    before = match.string[max(match.start() - 2, 0) : match.start()]
+    after = match.string[match.end() : match.end() + 2]
+    is_after_stars = not leading_spaces and before == "**"
+    is_before_stars = not trailing_spaces and after == "**"
+    char_before = before[-1:]
+    char_after = after[:1]
+    is_next_to_stars = is_after_stars or is_before_stars
     return _Bold(
-        leading_spaces=inner[: len(inner) - len(stripped_left)],
+        leading_spaces=leading_spaces,
         text=text,
-        trailing_spaces=stripped_left[len(text) :],
-        char_before=match.string[max(match.start() - 1, 0) : match.start()],
-        char_after=match.string[match.end() : match.end() + 1],
+        trailing_spaces=trailing_spaces,
+        char_before=char_before,
+        char_after=char_after,
+        is_next_to_stars=is_next_to_stars,
     )
 
 
-def _escape_block_markers(text: str) -> str:
-    """Keep the lines of `<pre>` text, code and formulas apart: "- a" was no list item."""
-    parts = []
-    end = 0
-    for match in _CODE_OR_FORMULA.finditer(text):
-        parts.append(_BLOCK_MARKER.sub(r"\g<before>\\", text[end : match.start()]))
-        parts.append(match[0])
-        end = match.end()
-    parts.append(_BLOCK_MARKER.sub(r"\g<before>\\", text[end:]))
-    return "".join(parts)
+def _unescape(text: str) -> str:
+    return text.replace("&lt;", "<").replace("&gt;", ">")
+
+
+def _to_caret_with_dollar(match: re.Match[str]) -> str:
+    if match["index"]:
+        return f"^{match['index']}"
+    return match[0]
+
+
+def _to_caret(match: re.Match[str]) -> str:
+    index = match["index"]
+    # The formatter raised whole words as they were typed; other tags were typed by hand.
+    is_word_end = match.string[match.end() : match.end() + 1].isspace()
+    if len(index) == 1 or is_word_end or index.startswith("{"):
+        return f"^{index}"
+    return f"^{{{index}}}"
+
+
+def _restore_formula(match: re.Match[str]) -> str:
+    if match["formula"]:
+        return _unescape(_UPPER_INDEX.sub(_to_caret, match["formula"]))
+    return match[0]
+
+
+def _restore_formulas(text: str) -> str:
+    with_dollars = _UPPER_INDEX_WITH_DOLLAR.sub(_to_caret_with_dollar, text)
+    return _CODE_OR_FORMULA_PATTERN.sub(_restore_formula, with_dollars)
+
+
+def _restore_ticks(text: str) -> str:
+    return _UPPER_INDEX_WITH_TICKS.sub(r"^\g<index>", text)
+
+
+def _escape_block_marker(match: re.Match[str]) -> str:
+    if match["before"] is None:
+        return match[0]
+    return f"{match['before']}\\"
 
 
 def _quote(text: str) -> str:
@@ -171,10 +258,10 @@ def _quote(text: str) -> str:
 
 def _to_markdown(match: re.Match[str]) -> str:
     if match["fenced"]:
-        return match["fenced"].replace("&lt;", "<").replace("&gt;", ">")
+        return _unescape(match["fenced"])
     if match["pre"]:
         body = _CODE_OR_OLD_HTML.sub(_to_markdown, match["pre"])
-        return f"\n\n{_quote(_escape_block_markers(body))}\n\n"
+        return f"\n\n{_quote(_BLOCK_MARKER.sub(_escape_block_marker, body))}\n\n"
     if match["bold"]:
         return _to_bold(match).to_markdown()
     if match["br"]:
@@ -183,7 +270,8 @@ def _to_markdown(match: re.Match[str]) -> str:
 
 
 def to_markdown(content: str) -> str:
-    converted = _CODE_OR_OLD_HTML.sub(_to_markdown, content.replace("\r\n", "\n"))
+    restored = _restore_formulas(_restore_ticks(content.replace("\r\n", "\n")))
+    converted = _CODE_OR_OLD_HTML.sub(_to_markdown, restored)
     if "\r\n" in content:
         converted = converted.replace("\n", "\r\n")
     return converted.strip()
@@ -210,6 +298,26 @@ def has_broken_bold(content: str) -> bool:
     return False
 
 
+def has_new_markup(content: str) -> bool:
+    """Whether the text of a `<pre>` holds what Markdown does not show as it is."""
+    for match in _CODE_OR_OLD_HTML.finditer(content.replace("\r\n", "\n")):
+        if not match["pre"]:
+            continue
+        text = _CODE_OR_FORMULA_PATTERN.sub("", match["pre"])
+        if _INLINE_MARKUP.search(text):
+            return True
+    return False
+
+
+def has_index_in_code(content: str) -> bool:
+    """Whether code holds `<sup>` the old formatter could have made of `^`."""
+    for match in _CODE_OR_OLD_HTML.finditer(content.replace("\r\n", "\n")):
+        is_code = match["fenced"] or match["ticks"]
+        if is_code and _FORMATTED_INDEX.search(match[0]):
+            return True
+    return False
+
+
 class _Converted(NamedTuple):
     text: str
     is_to_check: bool
@@ -217,14 +325,19 @@ class _Converted(NamedTuple):
 
 def _convert(value: str) -> _Converted:
     converted = to_markdown(value)
-    is_to_check = has_old_html(converted) or has_broken_bold(value)
+    is_to_check = (
+        has_old_html(converted)
+        or has_index_in_code(converted)
+        or has_broken_bold(value)
+        or has_new_markup(value)
+    )
     return _Converted(converted, is_to_check)
 
 
 def _report(kind: str, updated: list[str], to_check: list[str]) -> None:
     if to_check:
         logger.warning(
-            "Check %s %s by hand, HTML or a broken ** is left: %s",
+            "Check %s %s by hand, HTML, a broken ** or a wrong markup is left: %s",
             len(to_check),
             kind,
             to_check,
