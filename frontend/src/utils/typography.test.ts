@@ -57,6 +57,8 @@ describe("quotes", () => {
     ["a heading", '# "a"', "h1"],
     ["a list item", '- "a"', "li"],
     ["an item of a loose list", '- "a"\n\n- b', "li"],
+    ["an item of a task list", '- [ ] "a"', "li"],
+    ["an item of a loose task list", '- [ ] "a"\n\n- [x] b', "li"],
     ["a nested list item", '- x\n  - "a"', "li li"],
     ["a block quote", '> "a"', "blockquote"],
     ["a table cell", '| x |\n|---|\n| "a" |', "td"],

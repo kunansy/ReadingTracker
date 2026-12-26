@@ -118,6 +118,12 @@ def test_symbols_are_kept(content):
         "> ```\n> a  b\n> ```",
         "> - ```\n>   a  b\n>   ```",
         "Text\n```\na  b\n```",
+        "```diff\n- ```\n+a  =  1\n```",
+        "```\n1. ```\na  b\n```",
+        "```\n> ```\na  b\n```",
+        "```\n    ```\na  b\n```",
+        "```\n\t```\na  b\n```",
+        "> ```\n> > ```\n> a  b\n> ```",
     ],
     ids=[
         "python",
@@ -136,6 +142,12 @@ def test_symbols_are_kept(content):
         "in-a-quote",
         "in-a-list-in-a-quote",
         "after-a-paragraph",
+        "list-marker-before-a-fence-inside",
+        "ordered-marker-before-a-fence-inside",
+        "quoted-fence-inside",
+        "indented-fence-inside",
+        "fence-after-a-tab-inside",
+        "deeper-quoted-fence-inside",
     ],
 )
 def test_a_fenced_block_is_kept(content):
@@ -148,11 +160,15 @@ def test_a_fenced_block_is_kept(content):
         ("```\na  b\n```\nc  d", "```\na  b\n```\nc d"),
         ("``` a`b\nc  d", "``` a`b\nc d"),
         ("- a\nlazy  text\n  ```\n  c  d\n  ```", "- a\nlazy text\n  ```\n  c  d\n  ```"),
+        ("```\na  b\n   ```\nc  d", "```\na  b\n   ```\nc d"),
+        ("- ```\n  a  b\n  ```\nc  d", "- ```\n  a  b\n  ```\nc d"),
     ],
     ids=[
         "after-the-fence",
         "tick-in-the-info-is-no-fence",
         "after-a-lazy-line",
+        "after-a-fence-closed-with-three-spaces",
+        "after-a-fence-opened-on-the-marker-line",
     ],
 )
 def test_text_next_to_a_fence_is_normalized(content, expected):
@@ -174,6 +190,14 @@ def test_text_next_to_a_fence_is_normalized(content, expected):
         (r"A \\`b  c`", r"A \\`b  c`"),
         (r"A `b\`  c  d`", r"A `b\` c d`"),
         ("A ```b  c```", "A ```b  c```"),
+        ("A ` b\n# `c  d`  e", "A ` b\n# `c  d` e"),
+        ("# A ` b\nc `d  e`  f", "# A ` b\nc `d  e` f"),
+        ("A ` b\n| `c  d` |  e", "A ` b\n| `c  d` | e"),
+        ("A ` b\n1. `c  d`  e", "A ` b\n1. `c  d` e"),
+        ("A `b  c\n-1  + 2`  d", "A `b  c\n-1  + 2` d"),
+        ("A `b  c\n*d*  e`  f", "A `b  c\n*d*  e` f"),
+        ("A `b  c\n#tag  d`  e", "A `b  c\n#tag  d` e"),
+        ("A `b  c\n1.5  d`  e", "A `b  c\n1.5  d` e"),
     ],
     ids=[
         "span",
@@ -188,6 +212,14 @@ def test_text_next_to_a_fence_is_normalized(content, expected):
         "escaped-backslash",
         "no-escapes-inside",
         "triple-ticks-in-a-line",
+        "not-into-a-heading",
+        "not-out-of-a-heading",
+        "not-into-a-table-row",
+        "not-into-an-ordered-item",
+        "over-a-line-with-a-negative-number",
+        "over-a-line-with-emphasis",
+        "over-a-line-with-a-tag",
+        "over-a-line-with-a-fraction",
     ],
 )
 def test_an_inline_code_span_is_kept(content, expected):
@@ -227,7 +259,7 @@ def test_normalization_is_idempotent_and_never_lengthens():
         ("__init__ and `__init__`", "init and __init__"),
         ("a * b * c", "a * b * c"),
         ("2 ** 3, ~5 and ~6", "2 ** 3, ~5 and ~6"),
-        ("odd * star and _under", "odd * star and under"),
+        ("odd * star and _under", "odd * star and _under"),
         ("`a_b_c * d*`", "a_b_c * d*"),
         ("`` `tick` ``", "`tick`"),
         ("```py\nx  = a_b_  # **c**\n```\nafter", "x  = a_b_  # **c**\nafter"),
@@ -241,15 +273,70 @@ def test_normalization_is_idempotent_and_never_lengthens():
         ("[no] (link) [x] [a](b c d)", "[no] (link) [x] [a](b c d)"),
         ("a] b", "a] b"),
         ("https://e.com/_a_b *https://e.com/_a*", "https://e.com/_a_b https://e.com/_a"),
-        ("x<sup>2</sup> H<sub>2</sub>O", "x2 H2O"),
+        ("x<sup>2</sup> H<sub>2</sub>O", "x^2 H2O"),
         ("vector<int> <ip> <b>x</b>", "vector<int> <ip> <b>x</b>"),
         (r"\*a\* \_b\_ \inf \[c\](d)", r"*a* _b_ \inf [c](d)"),
         ("a &lt; b &amp;lt; &#x41; &unknown;", "a < b &lt; A &unknown;"),
         ("`&lt;`", "&lt;"),
         ("a\r\n**b**\r\n", "a\r\nb"),
+        ("10<sup>-23</sup> m", "10^-23 m"),
+        ("int *p = &x;", "int *p = &x;"),
+        ("**a and *b*", "**a and b"),
+        ("***a** b*", "a b"),
+        ("*a **b***", "a b"),
+        ("*a\n\nb*", "*a\n\nb*"),
+        ("*a\r\n\r\nb*", "*a\r\n\r\nb*"),
+        ("*a\nb*", "a\nb"),
+        ("~~a and b", "~~a and b"),
+        ("_**a**_ and **_b_**", "a and b"),
+        ("f(*args, **kwargs)", "f(*args, **kwargs)"),
     ],
 )
 def test_plain_text_drops_the_markup(content, expected):
+    assert text.plain_text(content) == expected
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "$x_{i}$ and $y_{j}$",
+        r"$\{1, 2\}$",
+        "$f^{*}(x)$ and $g^{*}(x)$",
+        r"$$a \\ b\, c$$",
+        "$$\n\\sum_{i} *x*\n$$",
+        r"$a \$ *b*$",
+    ],
+)
+def test_plain_text_keeps_a_formula(content):
+    assert text.plain_text(content) == content
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("$5 and *b* $10", "$5 and b $10"),
+        ("$ *a*$", "$ a$"),
+        ("$*a* $", "$a $"),
+        ("$a\n*b*$", "$a\nb$"),
+        ("$a `*b*$`", "$a *b*$"),
+        (r"\$*a*$", "$a$"),
+        ("$$ $$ *a*", "$$ $$ a"),
+        ("$$a\n\n*b*$$", "$$a\n\nb$$"),
+        ("*a $x_1$ b*", "a $x_1$ b"),
+    ],
+    ids=[
+        "prices",
+        "space-after-the-opener",
+        "space-before-the-closer",
+        "line-break",
+        "code-wins",
+        "escaped-dollar",
+        "empty",
+        "blank-line",
+        "inside-emphasis",
+    ],
+)
+def test_plain_text_next_to_dollars_is_unmarked(content, expected):
     assert text.plain_text(content) == expected
 
 
@@ -287,6 +374,13 @@ HOSTILE_PIECES = [
     "#",
     "1",
     "\t",
+    "$",
+    "$$",
+    "$a ",
+    "$$a ",
+    "$$a\n",
+    "\n#",
+    "# `\n",
 ]
 HOSTILE = [
     *((piece * _N)[:_N] for piece in HOSTILE_PIECES),
@@ -298,6 +392,8 @@ HOSTILE = [
     "_a " * (_N // 6) + "b* " * (_N // 6),
     "[](" * (_N // 6) + "(a)" * (_N // 6),
     "a" + " " * (_N - 2) + "`",
+    "*" * (_N // 2) + "a* " * (_N // 6),
+    "$$" + " " * (_N - 2),
 ]
 
 

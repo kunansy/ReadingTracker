@@ -2,7 +2,8 @@
 
 Outside code `<pre>` becomes a quote and `<span class="font-weight-bold">` becomes `**`.
 Inside fenced code `&lt;` and `&gt;` become the characters: they were escaped for the HTML
-of the old pages. Any other tag stays as it is. A repeated upgrade changes nothing.
+of the old pages. Any other tag stays as it is; the rows where `<pre>`, `<span>` or `<br>`
+is left outside code are logged. A repeated upgrade changes nothing.
 
 The downgrade changes nothing: the original HTML is not restored, and the older version
 reads Markdown too.
@@ -32,7 +33,7 @@ depends_on: str | Sequence[str] | None = None
 MAX_NOTE_CONTENT_LENGTH: Final[int] = 65_536
 
 # Whatever may need a rewrite; the code around it is told apart below.
-CANDIDATE_PATTERN: Final[str] = r"<(pre|span)|&[lg]t;"
+CANDIDATE_PATTERN: Final[str] = r"<(pre|span|br)|&[lg]t;"
 SELECT_NOTES = sa.text(
     "SELECT note_id, content FROM notes WHERE content ~* :pattern ORDER BY note_id",
 )
@@ -66,6 +67,10 @@ _HTML: Final = re.compile(
 )
 
 
+# The old pages rendered these tags, the new ones show them as text.
+_OLD_HTML: Final = re.compile(r"<(?:pre|span|br)(?:\s[^<>]*)?/?>", re.IGNORECASE)
+
+
 def _quote(text: str) -> str:
     return "\n".join(f"> {line}".rstrip() for line in text.strip("\n").split("\n"))
 
@@ -74,7 +79,8 @@ def _to_markdown(match: re.Match[str]) -> str:
     if match["fenced"]:
         return match["fenced"].replace("&lt;", "<").replace("&gt;", ">")
     if match["pre"]:
-        return f"\n\n{_quote(match['pre'])}\n\n"
+        body = _HTML.sub(_to_markdown, match["pre"])
+        return f"\n\n{_quote(body)}\n\n"
     if match["bold"]:
         return f"**{match['bold']}**"
     return match[0]
@@ -85,6 +91,17 @@ def to_markdown(content: str) -> str:
     if "\r\n" in content:
         converted = converted.replace("\n", "\r\n")
     return converted.strip()
+
+
+def _drop_code(match: re.Match[str]) -> str:
+    if match["fenced"] or match["ticks"]:
+        return ""
+    return match[0]
+
+
+def has_old_html(content: str) -> bool:
+    text = _HTML.sub(_drop_code, content.replace("\r\n", "\n"))
+    return _OLD_HTML.search(text) is not None
 
 
 def _update_one(
@@ -100,8 +117,11 @@ def _update_one(
 def _upgrade_notes(bind: sa.Connection) -> None:
     rows = bind.execute(SELECT_NOTES, {"pattern": CANDIDATE_PATTERN}).all()
     updated = []
+    left = []
     for note_id, content in rows:
         converted = to_markdown(content)
+        if has_old_html(converted):
+            left.append(str(note_id))
         if converted == content:
             continue
         if len(converted) > MAX_NOTE_CONTENT_LENGTH:
@@ -111,17 +131,22 @@ def _upgrade_notes(bind: sa.Connection) -> None:
             )
         _update_one(bind, UPDATE_NOTE, {"note_id": note_id, "content": converted})
         updated.append(str(note_id))
+    if left:
+        logger.warning("HTML is left in %s notes: %s", len(left), left)
     logger.info("%s notes rewritten to Markdown: %s", len(updated), updated)
 
 
 def _upgrade_cards(bind: sa.Connection) -> None:
     rows = bind.execute(SELECT_CARDS, {"pattern": CANDIDATE_PATTERN}).all()
     updated = []
+    left = []
     for card_id, question, answer in rows:
         converted_question = to_markdown(question)
         converted_answer = answer
         if answer is not None:
             converted_answer = to_markdown(answer)
+        if has_old_html(converted_question) or has_old_html(converted_answer or ""):
+            left.append(str(card_id))
         if (converted_question, converted_answer) == (question, answer):
             continue
         values = {
@@ -131,6 +156,8 @@ def _upgrade_cards(bind: sa.Connection) -> None:
         }
         _update_one(bind, UPDATE_CARD, values)
         updated.append(str(card_id))
+    if left:
+        logger.warning("HTML is left in %s cards: %s", len(left), left)
     logger.info("%s cards rewritten to Markdown: %s", len(updated), updated)
 
 

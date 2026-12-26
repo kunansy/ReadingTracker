@@ -532,7 +532,7 @@ class TestTooltips:
         assert _nodes(page)[_node(1)]["title"] == self.HOSTILE
 
     @pytest.mark.parametrize(
-        "content", ["the href attribute", "h<sup>re</sup>f", "[a](b) `href`"],
+        "content", ["the href attribute", "h<sub>re</sub>f", "[a](b) `href`"],
         ids=["word", "joined-by-the-markup", "code"],
     )
     def test_tooltips_are_escaped_when_pyvis_shows_them_as_html(self, content):
