@@ -87,7 +87,8 @@ describe("ListCardsPage", () => {
 
     await screen.findByText("Total 1 cards found");
 
-    expect(document.querySelector("p.question img")?.hasAttribute("onerror")).toBe(false);
+    expect(document.querySelector("p.question img")).toBeNull();
+    expect(document.querySelector("p.question")?.textContent).toContain("<img src=");
   });
 
   it("asks for the cards of the material in the URL", async () => {

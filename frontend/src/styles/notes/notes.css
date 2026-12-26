@@ -99,6 +99,21 @@ div.note {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+/* The cards center their text: verses and indented code would lose their shape. */
+.note-content pre,
+.note-content blockquote {
+    text-align: start;
+}
+.note-content blockquote {
+    margin: 0 0 var(--space-sm);
+    padding: var(--space-2xs) 0 var(--space-2xs) var(--space-md);
+    border-inline-start: var(--border-width) solid var(--color-border);
+    font-size: inherit;
+    line-height: 1.6;
+}
+.note-content blockquote > :last-child {
+    margin-bottom: 0;
+}
 .note-content img {
     height: auto;
 }

@@ -70,19 +70,22 @@ class TestAddNoteRequest:
     @pytest.mark.parametrize(
         ("content", "expected"),
         [
-            ('note "quoted"', "Note «quoted»"),
-            ("a -- b", "A — b"),
-            ("a -> b <- c <-> d", "A → b ← c ↔ d"),
-            ("x^2 y", "X<sup>2</sup> y"),
-            ("to \\inf and", "To ∞ and"),
+            ('note "quoted"', 'Note "quoted"'),
+            ('an odd " quote', 'An odd " quote'),
+            ("a -- b", "A -- b"),
+            ("a -> b <- c <-> d", "A -> b <- c <-> d"),
+            ("x^2 y", "X^2 y"),
+            ("to \\inf and", "To \\inf and"),
             ("a  b   c", "A b c"),
             ("  padded  ", "Padded"),
             ("line\n\nbreak", "Line\n\nbreak"),
             ("привет", "Привет"),
+            ("  ```\n  a  b  \n```\n", "```\n  a  b  \n```"),
             ("", ""),
         ],
         ids=[
             "quotes",
+            "odd-quote",
             "dash",
             "arrows",
             "up-index",
@@ -91,15 +94,12 @@ class TestAddNoteRequest:
             "stripped",
             "new-lines-kept",
             "cyrillic",
+            "code",
             "empty",
         ],
     )
-    def test_content_is_formatted(self, content, expected):
+    def test_content_is_normalized(self, content, expected):
         assert _add(content=content).content == expected
-
-    def test_unbalanced_quotes_are_rejected(self):
-        with pytest.raises(ValidationError, match="Quotes are not balanced"):
-            _add(content='"a')
 
     @pytest.mark.parametrize("page", [-1, "x", 1.5])
     def test_invalid_page_is_rejected(self, page):
@@ -146,15 +146,11 @@ class TestUpdateNoteRequest:
         with pytest.raises(ValidationError, match=field):
             schemas.UpdateNoteRequest(**values)
 
-    def test_content_is_formatted_like_a_new_note(self):
+    def test_content_is_normalized_like_a_new_note(self):
         content = 'he   said "x^2 -> \\inf" -- ok'
 
         assert _update(content=content).content == _add(content=content).content
-        assert _update(content=content).content == "He said «x<sup>2</sup> → ∞» — ok"
-
-    def test_unbalanced_quotes_are_rejected(self):
-        with pytest.raises(ValidationError, match="Quotes are not balanced"):
-            _update(content='a "b')
+        assert _update(content=content).content == 'He said "x^2 -> \\inf" -- ok'
 
     def test_tags_are_lowercased_and_sorted(self):
         assert _update(tags=["b", " A "]).tags == ["a", "b"]
@@ -301,36 +297,6 @@ class TestNoteJson:
         note = self._note()
 
         assert schemas.GetNoteResponse(note=note).note == note
-
-
-class TestAutocompletionResponse:
-    @pytest.mark.parametrize(
-        ("variants", "expected"),
-        [
-            ([], []),
-            (["plain"], ["plain"]),
-            (["a<br/>b"], ["ab"]),
-            (["a<br>b"], ["ab"]),
-            (["a\nb\r\nc"], ["abc"]),
-            (["<br/><br>\n\r"], [""]),
-            (["a<br/>", "b\n"], ["a", "b"]),
-            (["a<BR>b", "a<br />b"], ["a<BR>b", "a<br />b"]),
-        ],
-        ids=[
-            "empty",
-            "plain",
-            "self-closed-br",
-            "br",
-            "new-lines",
-            "only-breaks",
-            "every-item",
-            "other-spellings-kept",
-        ],
-    )
-    def test_line_breaks_are_removed(self, variants, expected):
-        response = schemas.AutocompletionResponse(autocompletions=variants)
-
-        assert response.autocompletions == expected
 
 
 def test_get_note_links_item_info_defaults_to_empty_string():

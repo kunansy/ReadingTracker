@@ -27,7 +27,7 @@ type OpenApi = {
   components: { schemas: Record<string, Schema> };
 };
 
-type Context = { prop: string; index: number };
+type Context = { prop: string; index: number; contents: readonly string[] };
 
 const ITEMS_PER_LIST = 3;
 const REF_PREFIX = "#/components/schemas/";
@@ -40,11 +40,32 @@ const TITLES = [
 ];
 const AUTHORS = ["Martin Kleppmann", "Роберт Мартин", "Harold Abelson, Gerald Jay Sussman"];
 const TAGS = ["architecture", "databases", "распределённые-системы"];
+const FENCE = "```";
+/** A note of every kind of block: text, a poem in a quote, code and formulas. */
+export const NOTE_SOURCE = String.raw`**"Replication"** keeps a copy -> on several machines, see vector<int>
+The second line, x^2 and $a_1 * b_2 * c$
+
+> Мороз и солнце; день чудесный!
+> Ещё ты дремлешь, друг прелестный —
+>
+> – Пора, красавица, "проснись"
+> > – Не сейчас
+
+${FENCE}python
+def log(position: int) -> str:
+    return "a" if position ^ 2 else "a_very_long_identifier_without_a_single_break_opportunity_" * 100
+${FENCE}
+
+$$
+\int_0^\infty e^{-x} dx = \sum_{n=1}^{\infty} \frac{1}{2^n} * \text{a formula that is far wider than a phone}
+$$`;
 const CONTENTS = [
   "Replication keeps a copy of the same data on several machines. See https://example.com/a/very/long/path/that/does/not/contain/any/break/opportunities/at/all?query=parameter&another=value for details.",
-  "**Leader-based** replication: every write goes to the leader. `SELECT pg_current_wal_lsn()` shows the position.\n\n- followers apply the log\n- reads may be stale",
+  "**Leader-based** replication: every write goes to the leader. `SELECT pg_current_wal_lsn()` shows the position.\n\n- followers apply the log\n- reads may be stale\n\n> A quote of the author\n> on two lines",
   "Short note.",
 ];
+
+const CONTENT_PROPS = ["content", "note_content", "question", "answer"];
 
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400"><rect width="800" height="400" fill="#eef"/><polyline points="0,350 200,200 400,260 600,90 800,140" fill="none" stroke="#004E7C" stroke-width="6"/></svg>`;
 const SVG_BASE64 = Buffer.from(SVG).toString("base64");
@@ -107,8 +128,8 @@ function mockString(schema: Schema, ctx: Context): string {
   if (prop.includes("author")) {
     return pick(AUTHORS, index);
   }
-  if (prop === "content" || prop === "question" || prop === "answer") {
-    return pick(CONTENTS, index);
+  if (CONTENT_PROPS.includes(prop)) {
+    return pick(ctx.contents, index);
   }
   if (prop.includes("tag")) {
     return pick(TAGS, index);
@@ -145,7 +166,7 @@ function mockValue(schema: Schema, ctx: Context): unknown {
       return ctx.prop !== "is_deleted" && ctx.index % 2 === 0;
     case "array":
       return Array.from({ length: ITEMS_PER_LIST }, (_, index) =>
-        mockValue(schema.items ?? {}, { prop: ctx.prop, index }),
+        mockValue(schema.items ?? {}, { ...ctx, index }),
       );
     case "object":
       return mockObject(schema, ctx);
@@ -157,7 +178,7 @@ function mockValue(schema: Schema, ctx: Context): unknown {
 function mockObject(schema: Schema, ctx: Context): Record<string, unknown> {
   const fields = Object.entries(schema.properties ?? {}).map(([prop, child]): [string, unknown] => [
     prop,
-    mockValue(child, { prop, index: ctx.index }),
+    mockValue(child, { ...ctx, prop }),
   ]);
   const extra = schema.additionalProperties;
   if (typeof extra !== "object") {
@@ -165,7 +186,7 @@ function mockObject(schema: Schema, ctx: Context): Record<string, unknown> {
   }
   const keyed = Array.from({ length: ITEMS_PER_LIST }, (_, index): [string, unknown] => [
     mockUuid("material", index),
-    mockValue(extra, { prop: ctx.prop, index }),
+    mockValue(extra, { ...ctx, index }),
   ]);
   return Object.fromEntries([...fields, ...keyed]);
 }
@@ -188,7 +209,7 @@ function matchOperation(method: string, pathname: string): Operation | undefined
   return undefined;
 }
 
-async function fulfill(route: Route): Promise<void> {
+async function fulfill(route: Route, contents: readonly string[]): Promise<void> {
   const request = route.request();
   const url = new URL(request.url());
   const pathname = url.pathname;
@@ -219,12 +240,18 @@ async function fulfill(route: Route): Promise<void> {
   }
   await route.fulfill({
     status: Number(status),
-    json: mockValue(schema, { prop: "", index: 0 }),
+    json: mockValue(schema, { prop: "", index: 0, contents }),
   });
 }
 
-/** Answers every API call with data generated from the OpenAPI schema; a context covers new tabs. */
-export async function mockApi(page: Page | BrowserContext): Promise<void> {
-  await page.route("**/api/**", fulfill);
+/**
+ * Answers every API call with data generated from the OpenAPI schema; a context covers new tabs.
+ * The notes and the cards take their texts from `contents`.
+ */
+export async function mockApi(
+  page: Page | BrowserContext,
+  contents: readonly string[] = CONTENTS,
+): Promise<void> {
+  await page.route("**/api/**", (route) => fulfill(route, contents));
   await page.route("https://speller.yandex.net/**", (route) => route.fulfill({ json: [] }));
 }

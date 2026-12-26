@@ -1,5 +1,6 @@
 import asyncio
 import datetime as dt
+import html
 from collections.abc import AsyncGenerator, Collection, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any, Final, NamedTuple
@@ -19,7 +20,7 @@ from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
 from tracker.common.theme import Theme
 from tracker.models import enums, models
-from tracker.notes import schemas
+from tracker.notes import text
 
 
 class Note(CustomBaseModel):
@@ -38,34 +39,24 @@ class Note(CustomBaseModel):
     links_count: int
 
     @property
-    def content_md(self) -> str:
-        return str(self)
-
-    @property
-    def short_content(self) -> str:
-        return f"{self.content_md[:50]}..."
-
-    @property
     def info(self) -> str:
         return (
             f"ID: {self.note_id}\n"
             f"Number: {self.note_number}\n"
             f"Material ID: {self.material_id}\n\n"
-            f"{self}"
+            f"{self.content}"
         )
 
     @property
     def chapter_int(self) -> int:
         return sort_keys.chapter_int(self.chapter)
 
-    def __str__(self) -> str:
-        return schemas.demark_note(self.content)
-
 
 # Any constant: it only has to differ from the other advisory locks of the database.
 _SEARCH_RECONCILE_LOCK_ID: Final[int] = 7_306_001
 # The two-key form: a key space apart from the single-key reconcile lock.
 _SEARCH_SYNC_LOCK_CLASS: Final[int] = 7_306
+_NODE_LABEL_LENGTH: Final[int] = 50
 
 
 def _to_note(row: Row) -> Note:
@@ -515,15 +506,16 @@ def _get_links_from(*, note_id: UUID, notes: Iterable[Note]) -> list[Note]:
 
 
 def _get_note_link(note: Note, **attrs: str) -> tuple[str, dict[str, Any]]:
+    content = text.plain_text(note.content)
     return (
         str(note.note_id),
         jsonable_encoder(
             {
                 **attrs,
-                "title": note.content_md,
+                "title": content,
                 "material_id": note.material_id,
                 "note_number": note.note_number,
-                "label": note.short_content,
+                "label": f"{content[:_NODE_LABEL_LENGTH]}...",
             },
         ),
     )
@@ -692,15 +684,32 @@ GRAPH_PALETTES: frozendict[Theme, GraphPalette] = frozendict(
 )
 
 
-def _paint_page(html: str, palette: GraphPalette) -> str:
+def _escape_titles(graph: nx.DiGraph) -> nx.DiGraph:
+    """Escape the tooltips when pyvis is to show them through `innerHTML`.
+
+    It does so for the whole network once any title has "href" in it, otherwise the titles
+    are shown as text.
+    """
+    titles = {node: title for node, title in graph.nodes(data="title") if title}
+    if not any("href" in title for title in titles.values()):
+        return graph
+
+    escaped = graph.copy()
+    escaped_titles = {node: html.escape(title) for node, title in titles.items()}
+    nx.set_node_attributes(escaped, escaped_titles, "title")
+    return escaped
+
+
+def _paint_page(page: str, palette: GraphPalette) -> str:
     """Colour the page around the canvas: pyvis themes the canvas only."""
     style = (
         "<style>"
         f"html, body, .card {{ background-color: {palette.background}; }} "
-        f".card, #mynetwork {{ border-color: {palette.border}; }}"
+        f".card, #mynetwork {{ border-color: {palette.border}; }} "
+        "div.popup { white-space: pre-wrap; }"
         "</style>"
     )
-    return html.replace("</head>", f"{style}</head>", 1)
+    return page.replace("</head>", f"{style}</head>", 1)
 
 
 def create_graphic(graph: nx.DiGraph, *, theme: Theme, **kwargs) -> str:
@@ -720,7 +729,7 @@ def create_graphic(graph: nx.DiGraph, *, theme: Theme, **kwargs) -> str:
         **kwargs,
     )
     net.options = {"interaction": {"hover": True}}
-    net.from_nx(graph)
+    net.from_nx(_escape_titles(graph))
 
     resp = _paint_page(net.generate_html(), palette)
 

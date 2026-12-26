@@ -314,7 +314,8 @@ The backend keeps every store behind one module. `tests/unit/test_architecture.p
   (`TimeSpan` in `tracker/system/analytics.py`).
 - A route that answers with a body declares its `response_model`. The routes without a body
   (204, a file, a probe) are listed in the test.
-- `schemas.py` imports no `db.py` and no service module. A response that mirrors a model of the database
+- `schemas.py` imports no `db.py` and no service module. A module of pure functions over the text of a request
+  (`tracker/notes/text.py`) is neither: it imports nothing of the tracker. A response that mirrors a model of the database
   copies its fields; a test compares the two sets of fields.
 - The database is a storage, the logic lives in the code. A query answers one question: no window functions,
   no scalar subqueries, no CTE built on another CTE. A calculation over the rows (a streak, a pace)
@@ -412,6 +413,33 @@ A material has one record a day, whether of the first reading or of a reread.
 ## Notes
 This page contains your notes (key ideas from what you read).
 You can full-text search via Manticoresearch and filter notes by material or tags.
+
+#### Format
+A note and a card are Markdown, with formulas between `$…$` or `$$…$$`; a formula is shown as its source for now.
+HTML is not a format: a tag is shown as text, so `<ip>` and `vector<int>` need no escaping.
+The only exceptions are `<sup>` and `<sub>` without attributes. A line break is shown as it is typed.
+A poem or a dialogue is a quote: start its lines with `> `.
+
+The tracker changes two things in a note when it saves it, and nothing in a card:
+* the first letter is capitalized;
+* repeated spaces become one, except in the indentation of a line.
+
+Code is saved as it is: a block between ` ``` ` or `~~~`, and a span between backticks. Code without backticks is text.
+
+The typography belongs to the display, the stored note keeps the typed characters:
+
+| Typed | Shown |
+|---|---|
+| `"a"` | «a»; a quote without a pair stays |
+| ` -> `, ` <- `, ` <-> ` | →, ←, ↔ |
+| ` -- `, ` – ` | — |
+| `\inf` | ∞ |
+| `x^2 ` | x<sup>2</sup> |
+
+Code, links and formulas are shown without it. To keep a character elsewhere, put the text in backticks or a backslash
+before the character: `\"` is a straight quote.
+
+The graph of the notes shows the text without the markup and without the typography.
 
 #### Search by meaning
 A note is also found by what it is about, when its words are not remembered. Manticore embeds the content of

@@ -563,12 +563,12 @@ async def test_add_note_with_required_fields_only(client, write_db):
     write_db["index_sync"].assert_awaited_once_with(factories.NOTE_ID, None)
 
 
-async def test_add_note_formats_content_and_normalizes_tags(client, write_db):
+async def test_add_note_normalizes_content_and_tags(client, write_db):
     response = await client.post(
         f"{BASE}/add",
         json={
             "material_id": str(factories.MATERIAL_ID),
-            "content": 'он сказал  "да" -- и x^2 ушёл',
+            "content": 'он сказал  "да" -- и x^2 `a  b"`',
             "title": " Title ",
             "tags": ["Beta", "alpha"],
             "link_id": str(factories.OTHER_NOTE_ID),
@@ -578,7 +578,7 @@ async def test_add_note_formats_content_and_normalizes_tags(client, write_db):
     )
 
     assert response.status_code == 201
-    content = "Он сказал «да» — и x<sup>2</sup> ушёл"
+    content = 'Он сказал "да" -- и x^2 `a  b"`'
     write_db["insert_note"].assert_awaited_once_with(
         material_id=factories.MATERIAL_ID,
         link_id=factories.OTHER_NOTE_ID,
@@ -629,19 +629,6 @@ async def test_add_note_rejects_invalid_body(client, write_db, patch, detail):
 
     assert response.status_code == 422
     assert response.json()["detail"].startswith(detail)
-    write_db["insert_note"].assert_not_awaited()
-
-
-async def test_add_note_rejects_unbalanced_quotes(client, write_db):
-    response = await client.post(
-        f"{BASE}/add",
-        json={"material_id": str(factories.MATERIAL_ID), "content": 'odd " quote'},
-    )
-
-    assert response.status_code == 422
-    assert response.json() == {
-        "detail": "body.content: Value error, Quotes are not balanced",
-    }
     write_db["insert_note"].assert_not_awaited()
 
 
@@ -776,14 +763,14 @@ async def test_update_note_rejects_bad_uuid(client, write_db):
     write_db["update_note"].assert_not_awaited()
 
 
-async def test_update_note_formats_content_like_a_new_note(client, write_db):
+async def test_update_note_normalizes_content_like_a_new_note(client, write_db):
     response = await client.patch(
         NOTE_URL,
-        json=_update_body(content='он сказал  "да" -- и x^2 ушёл', tags=["B", "a"]),
+        json=_update_body(content='он сказал  "да" -- и x^2 `a  b"`', tags=["B", "a"]),
     )
 
     assert response.status_code == 204
-    content = "Он сказал «да» — и x<sup>2</sup> ушёл"
+    content = 'Он сказал "да" -- и x^2 `a  b"`'
     assert write_db["update_note"].await_args.kwargs["content"] == content
     assert write_db["update_note"].await_args.kwargs["tags"] == ["a", "b"]
 
@@ -908,12 +895,12 @@ async def test_autocompletion_rejects_a_limit_out_of_bounds(client, autocompleti
     autocompletion.assert_not_awaited()
 
 
-async def test_autocompletion_strips_line_breaks(client, autocompletion):
-    autocompletion.return_value = ["война<br/>и мир", "line\r\nbreak<br>", "plain"]
+async def test_autocompletion_keeps_the_lines(client, autocompletion):
+    autocompletion.return_value = ["- война\n- и мир", "plain"]
 
     response = await client.get(f"{BASE}/autocompletion", params={"query": "a"})
 
-    assert response.json() == {"autocompletions": ["войнаи мир", "linebreak", "plain"]}
+    assert response.json() == {"autocompletions": ["- война\n- и мир", "plain"]}
 
 
 @pytest.mark.parametrize(

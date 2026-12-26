@@ -1,6 +1,8 @@
+import html
 from uuid import UUID
 
 import networkx as nx
+import orjson
 import pytest
 
 from tests.unit.notes.conftest import (
@@ -56,17 +58,32 @@ class TestGetLinksFrom:
 
 class TestGetNoteLink:
     def test_builds_json_safe_node(self):
-        note = build_note(1, content="a &lt; b")
+        note = build_note(1, content="# a\n**b** &lt; `c`")
 
         assert db._get_note_link(note) == (
             _node(1),
             {
-                "title": "a < b",
+                "title": "a\nb < c",
                 "material_id": str(MATERIAL_ID),
                 "note_number": 1,
-                "label": "a < b...",
+                "label": "a\nb < c...",
             },
         )
+
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            ("", "..."),
+            ("a" * 50, "a" * 50 + "..."),
+            ("a" * 51, "a" * 50 + "..."),
+            ("**" + "я" * 60 + "**", "я" * 50 + "..."),
+        ],
+        ids=["empty", "exactly-50", "51", "cut-after-the-markup"],
+    )
+    def test_label_keeps_the_first_50_characters(self, content, expected):
+        _, attrs = db._get_note_link(build_note(1, content=content))
+
+        assert attrs["label"] == expected
 
     def test_extra_attributes_are_added(self):
         _, attrs = db._get_note_link(build_note(1), color="red", shape="box")
@@ -467,12 +484,14 @@ class TestCreateGraphic:
             (
                 Theme.light,
                 "<style>html, body, .card { background-color: #ffffff; } "
-                ".card, #mynetwork { border-color: lightgray; }</style>",
+                ".card, #mynetwork { border-color: lightgray; } "
+                "div.popup { white-space: pre-wrap; }</style>",
             ),
             (
                 Theme.dark,
                 "<style>html, body, .card { background-color: #121416; } "
-                ".card, #mynetwork { border-color: #3a4047; }</style>",
+                ".card, #mynetwork { border-color: #3a4047; } "
+                "div.popup { white-space: pre-wrap; }</style>",
             ),
         ],
     )
@@ -493,6 +512,67 @@ class TestCreateGraphic:
             db.create_graphic(nx.DiGraph())
 
 
+def _nodes(page: str) -> dict[str, dict]:
+    raw = page.split("nodes = new vis.DataSet(", 1)[1]
+    end = raw.index(");\n")
+    return {node["id"]: node for node in orjson.loads(raw[:end])}
+
+
+class TestTooltips:
+    HOSTILE = '<img src=x onerror="alert(1)"> & </script>'
+
+    def _page(self, *contents: str) -> str:
+        notes = [build_note(number, content=c) for number, c in enumerate(contents, 1)]
+        return db.create_graphic(db.link_all_notes(notes), theme=Theme.light)
+
+    def test_a_tooltip_is_text_when_pyvis_shows_it_as_text(self):
+        page = self._page(self.HOSTILE)
+
+        assert "innerHTML = nodeData" not in page
+        assert _nodes(page)[_node(1)]["title"] == self.HOSTILE
+
+    @pytest.mark.parametrize(
+        "content", ["the href attribute", "h<sup>re</sup>f", "[a](b) `href`"],
+        ids=["word", "joined-by-the-markup", "code"],
+    )
+    def test_tooltips_are_escaped_when_pyvis_shows_them_as_html(self, content):
+        page = self._page(self.HOSTILE, content)
+
+        assert "popup.innerHTML = nodeData[0].title;" in page
+        title = _nodes(page)[_node(1)]["title"]
+        assert title == (
+            "&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &lt;/script&gt;"
+        )
+        assert html.unescape(title) == self.HOSTILE
+
+    def test_labels_are_never_escaped(self):
+        page = self._page("a < b", "href")
+
+        assert _nodes(page)[_node(1)]["label"] == "a < b..."
+
+    @pytest.mark.parametrize("content", ["a", "href"])
+    def test_the_page_script_can_not_be_closed_by_a_note(self, content):
+        page = self._page(self.HOSTILE, content)
+
+        assert self.HOSTILE not in page
+        assert "<img" not in page
+
+    def test_the_given_graph_keeps_its_titles(self):
+        graph = db.link_all_notes([build_note(1, content="a < href")])
+
+        db.create_graphic(graph, theme=Theme.light)
+
+        assert graph.nodes[_node(1)]["title"] == "a < href"
+
+    def test_a_node_without_a_title_is_left_without_one(self):
+        graph = db.link_all_notes([build_note(1, content="href")])
+        graph.add_edge(_node(1), _node(9))
+
+        page = db.create_graphic(graph, theme=Theme.light)
+
+        assert "title" not in _nodes(page)[_node(9)]
+
+
 class TestPaintPage:
     PALETTE = db.GraphPalette(
         background="#abcdef",
@@ -509,7 +589,8 @@ class TestPaintPage:
         assert painted == (
             "<html><head>"
             "<style>html, body, .card { background-color: #abcdef; } "
-            ".card, #mynetwork { border-color: #000003; }</style>"
+            ".card, #mynetwork { border-color: #000003; } "
+            "div.popup { white-space: pre-wrap; }</style>"
             "</head><body>a literal </head> in a note</body></html>"
         )
 

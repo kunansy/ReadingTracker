@@ -1,13 +1,14 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useEffect, useState } from "react";
+import { useMemo, useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap } from "../../api/client";
-import type { GetNoteResponse } from "../../api/schema";
+import type { GetNoteLinksItem, GetNoteResponse } from "../../api/schema";
 import { ArrowLeftIcon, ArrowRightIcon } from "../../components/ArrowIcons";
 import { NetworkIframe } from "../../components/NetworkIframe";
 import { QueryStateFromResult } from "../../components/QueryState";
 import { isUuid } from "../../utils/isUuid";
+import { noteText } from "../../utils/noteText";
 import { useCursorPagination, type CursorPagination } from "../../hooks/useCursorPagination";
 import { useMaterial } from "../../materials/queries";
 import { isLinksKeyOf, noteKeys, useNote } from "../../notes/queries";
@@ -54,6 +55,26 @@ function LinksPager({ pagination, nextToken, isBusy }: LinksPagerProps) {
         ›
       </button>
     </div>
+  );
+}
+
+interface NoteArrowProps {
+  link: GetNoteLinksItem;
+  label: string;
+  icon: ReactNode;
+}
+
+function NoteArrow({ link, label, icon }: NoteArrowProps) {
+  const text = noteText(link.info);
+  return (
+    <Link
+      className="note-link"
+      to={`/notes/${link.note_id}`}
+      title={text}
+      aria-label={`${label}: ${text}`}
+    >
+      {icon}
+    </Link>
   );
 }
 
@@ -142,14 +163,7 @@ export function NotePage() {
               <div className="note-frame">
                 <div className="note-frame__side note-frame__side--to">
                   {linkTo ? (
-                    <Link
-                      className="note-link"
-                      to={`/notes/${linkTo.note_id}`}
-                      title={linkTo.info}
-                      aria-label={`Linked note: ${linkTo.info}`}
-                    >
-                      <ArrowLeftIcon />
-                    </Link>
+                    <NoteArrow link={linkTo} label="Linked note" icon={<ArrowLeftIcon />} />
                   ) : null}
                 </div>
 
@@ -157,15 +171,12 @@ export function NotePage() {
 
                 <div className="note-frame__side note-frame__side--from">
                   {linksFrom.map((link) => (
-                    <Link
-                      className="note-link"
+                    <NoteArrow
                       key={link.note_id}
-                      to={`/notes/${link.note_id}`}
-                      title={link.info}
-                      aria-label={`Note linking here: ${link.info}`}
-                    >
-                      <ArrowRightIcon />
-                    </Link>
+                      link={link}
+                      label="Note linking here"
+                      icon={<ArrowRightIcon />}
+                    />
                   ))}
                   <LinksPager
                     pagination={linksPagination}

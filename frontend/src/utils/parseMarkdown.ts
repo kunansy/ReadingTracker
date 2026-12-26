@@ -1,5 +1,30 @@
 import DOMPurify from "dompurify";
-import { marked } from "marked";
+import { Marked, type MarkedExtension } from "marked";
+
+import { findBlockFormula, formulaExtensions, hideFormulas } from "./formula";
+import { typeset } from "./typography";
+
+const INDEX_TAG = /^<\/?su[bp]>/;
+// With `breaks` marked looks for a new line after every space of a run: quadratic on a long one.
+const MAX_SPACES = 256;
+const LONG_SPACES = new RegExp(` {${MAX_SPACES},}`, "g");
+
+const MARKDOWN: MarkedExtension = {
+  breaks: true,
+  extensions: formulaExtensions,
+  hooks: { emStrongMask: hideFormulas },
+  // undefined: not a token, the source stays text; false: the default tokenizer.
+  tokenizer: {
+    html: () => undefined,
+    // Unlike a paragraph, a heading underlined with === is searched past a block formula.
+    lheading: (src) => (findBlockFormula(src) === undefined ? false : undefined),
+    tag: (src) => (INDEX_TAG.test(src) ? false : undefined),
+  },
+  // The new line keeps the words apart where only the text of the HTML is used.
+  renderer: { br: () => "<br>\n" },
+};
+const plain = new Marked(MARKDOWN);
+const typographic = new Marked(MARKDOWN, { hooks: { processAllTokens: typeset } });
 
 const SANITIZE_OPTIONS = {
   USE_PROFILES: { html: true },
@@ -20,8 +45,14 @@ const SANITIZE_OPTIONS = {
   FORBID_ATTR: ["style", "id", "name", "srcset", "background"],
 };
 
-/** Renders a note to HTML that is safe to inject: notes may carry raw HTML. */
-export const parseMarkdown = (src: string): string => {
-  const preprocessed = src.replace(/<br\s*\/?>/gi, "\n");
-  return DOMPurify.sanitize(marked.parse(preprocessed, { async: false }), SANITIZE_OPTIONS);
-};
+const render = (markdown: Marked, src: string): string =>
+  DOMPurify.sanitize(
+    markdown.parse(src.replace(LONG_SPACES, " ".repeat(MAX_SPACES)), { async: false }),
+    SANITIZE_OPTIONS,
+  );
+
+/** Renders a note to HTML that is safe to inject: raw HTML in it is shown as text. */
+export const parseMarkdown = (src: string): string => render(typographic, src);
+
+/** `parseMarkdown` without the typography: the characters stay as they were typed. */
+export const parseMarkdownAsTyped = (src: string): string => render(plain, src);

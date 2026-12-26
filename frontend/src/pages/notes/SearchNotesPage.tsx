@@ -6,6 +6,7 @@ import { api, errorMessage, unwrap } from "../../api/client";
 import type { SearchMode, SearchNotesItem } from "../../api/schema";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
+import { noteQuery, noteText } from "../../utils/noteText";
 import { parseMarkdown } from "../../utils/parseMarkdown";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { ScrollArrows } from "../../components/ScrollArrows";
@@ -280,7 +281,12 @@ export function SearchNotesPage() {
         }),
       ),
   });
-  const hintList = isHintEnabled ? (hintsQ.data?.autocompletions ?? []) : [];
+  const autocompletions = hintsQ.data?.autocompletions;
+  const hints = useMemo(
+    () => [...new Set(autocompletions?.map(noteQuery))].filter(Boolean),
+    [autocompletions],
+  );
+  const hintList = isHintEnabled ? hints : [];
   const hintError = isHintEnabled && hintsQ.error ? errorMessage(hintsQ.error) : null;
 
   useEffect(() => {
@@ -299,7 +305,7 @@ export function SearchNotesPage() {
         try {
           const { note } = await queryClient.query(noteQueryOptions(linkId));
           if (note.content) {
-            el.title = note.content;
+            el.title = noteText(note.content);
           }
         } catch (err) {
           el.title = `Preview unavailable: ${errorMessage(err)}`;

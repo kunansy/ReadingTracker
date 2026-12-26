@@ -363,7 +363,9 @@ def test_the_package_has_no_relative_imports():
 
 
 # What a `schemas.py` may import of the tracker: no `db.py` and no service module.
-SCHEMA_DEPENDENCIES = ("tracker.common", "tracker.models")
+# A module of pure functions over a value of a request is neither.
+PURE_MODULES = ("tracker.notes.text",)
+SCHEMA_DEPENDENCIES = ("tracker.common", "tracker.models", *PURE_MODULES)
 
 
 def _tracker_dependencies(tree: ast.AST) -> set[str]:
@@ -398,6 +400,7 @@ def _tracker_dependencies(tree: ast.AST) -> set[str]:
         ("from tracker.common.schemas import CustomBaseModel", set()),
         ("from tracker.common import database", set()),
         ("from tracker.models import enums", set()),
+        ("from tracker.notes.text import normalize_content", set()),
         ("from tracker.models.models import MAX_TITLE", set()),
         ("from pydantic import Field", set()),
         ("import tracker_mcp.client", set()),
@@ -419,6 +422,14 @@ def test_schemas_depend_on_no_db_and_no_service():
         if _tracker_dependencies(tree)
     } == {}
     assert [name for name, tree in schemas.items() if _uses_table_models(tree)] == []
+
+
+@pytest.mark.parametrize("package", PURE_MODULES)
+def test_a_pure_module_imports_nothing_of_the_tracker(package):
+    tree = _modules()[f"{package.replace('.', '/')}.py"]
+
+    assert not _imports_package(tree, "tracker")
+    assert not _imports_package(tree, "sqlalchemy")
 
 
 # The ternaries written before the rule: a fix removes its entry, a new one fails.

@@ -110,11 +110,7 @@ def test_api_limits_are_the_column_sizes():
     ],
     ids=["add", "update"],
 )
-def test_note_content_that_formatting_makes_too_long_is_refused(model, payload):
-    content = "a^b " * (65_536 // 4)
-    assert len(content) == 65_536
+def test_note_content_at_the_limit_stays_within_it(model, payload):
+    content = "ß" * 65_536
 
-    with pytest.raises(ValidationError) as raised:
-        model(**payload(content=content))
-
-    assert [error["loc"] for error in raised.value.errors()] == [("content",)]
+    assert model(**payload(content=content)).content == content
