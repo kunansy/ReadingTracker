@@ -8,6 +8,7 @@ import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Comb
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { loadWithTtl, saveWithTtl } from "../../lib/ttlStorage";
+import { CreatedNoteAlert } from "./CreatedNoteAlert";
 import { NoteDraft, parseNoteDraft, resolveNoteDraft } from "./noteDraft";
 import { materialKeys, useMaterial, useMaterialTitles } from "../../materials/queries";
 import { useNoteTags } from "../../notes/queries";
@@ -46,7 +47,7 @@ export function AddNotePage() {
     tags: [],
     linkId: "",
   }));
-  const [successId, setSuccessId] = useState<string | null>(null);
+  const [createdNoteId, setCreatedNoteId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const titlesQ = useMaterialTitles();
@@ -93,14 +94,13 @@ export function AddNotePage() {
       };
       return unwrap(api.POST("/api/v1/notes/add", { body }));
     },
-    onMutate: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      setSuccessId("optimistic");
+    onMutate: () => {
+      setCreatedNoteId(null);
     },
     onSuccess: (data, request) => {
       void qc.invalidateQueries({ queryKey: materialKeys.analyticsAll });
       void celebrate("note");
-      setSuccessId(data.note_id);
+      setCreatedNoteId(data.note_id);
       const { materialId, chapter, page } = request;
       const draft: NoteDraft = { materialId, chapter, page };
       saveWithTtl(NOTE_DRAFT_KEY, draft, NOTE_DRAFT_TTL_MS);
@@ -114,7 +114,6 @@ export function AddNotePage() {
       }));
     },
     onError: (e: unknown) => {
-      setSuccessId(null);
       setError(errorMessage(e));
     },
   });
@@ -149,10 +148,13 @@ export function AddNotePage() {
           Failed to load material: {materialQ.error.message}
         </p>
       ) : null}
-      {successId ? (
-        <div className="alert success hover add-note-alert" id={successId}>
-          {successId === "optimistic" ? "Pending..." : `Note '${successId}' created`}
-        </div>
+      {addMut.isPending ? (
+        <div className="alert success add-note-alert">Pending...</div>
+      ) : createdNoteId ? (
+        <CreatedNoteAlert
+          noteId={createdNoteId}
+          onAddLink={(linkId) => updateFormData({ linkId })}
+        />
       ) : null}
       {effect ? <p className="page-hint page-hint--lead">{effect}</p> : null}
       <div className="form">

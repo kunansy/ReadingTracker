@@ -1,6 +1,36 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { mockApi } from "./support/mockApi";
+import { mockApi, mockUuid } from "./support/mockApi";
+
+const MATERIAL_ID = mockUuid("material", 0);
+const NOTE_ID = mockUuid("note", 0);
+
+/** Adds a note and returns the alert that reports it. */
+async function addNote(page: Page): Promise<Locator> {
+  await page.goto(`/notes/add?material_id=${MATERIAL_ID}`);
+  await page.evaluate(() => document.fonts.ready);
+  await page.getByLabel("Content").fill("A thought worth keeping");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const alert = page.locator(".add-note-alert", { hasText: `Note '${NOTE_ID}' created` });
+  await expect(alert).toBeVisible();
+  await expect(page.getByLabel("Content")).toHaveValue("");
+  return alert;
+}
+
+/** Scrolls to the element and lets the scroll event pass: it would close a menu opened after it. */
+async function settleOn(page: Page, target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+}
 
 test.describe("item actions menu", () => {
   // Playwright scrolls to a button that is still moving, and a scroll closes the menu.
@@ -56,5 +86,55 @@ test.describe("item actions menu", () => {
     await page.keyboard.press("Escape");
 
     await expect(page.getByRole("menu")).toBeHidden();
+  });
+
+  test("links the next note to the created one from its alert", async ({ page }) => {
+    await mockApi(page);
+    const alert = await addNote(page);
+    await page.getByLabel("Content").fill("The next thought");
+    const actions = alert.getByRole("button", { name: "Actions" });
+    await settleOn(page, actions);
+
+    const outer = await alert.boundingBox();
+    const inner = await actions.boundingBox();
+    expect(outer).not.toBeNull();
+    expect(inner).not.toBeNull();
+    if (outer && inner) {
+      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+      expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+      expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+    }
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await actions.click();
+    await page.getByRole("menuitem", { name: "Add link" }).click();
+
+    await expect(page.getByLabel("Linked note id")).toHaveValue(NOTE_ID);
+    await expect(page.getByLabel("Content")).toHaveValue("The next thought");
+    await expect(page.getByRole("menu")).toBeHidden();
+  });
+
+  test("opens the created note in a new tab from the keyboard and keeps the form", async ({
+    page,
+    context,
+  }) => {
+    await mockApi(context);
+    const alert = await addNote(page);
+    await page.getByLabel("Content").fill("The next thought");
+
+    const actions = alert.getByRole("button", { name: "Actions" });
+    await settleOn(page, actions);
+
+    await actions.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Open" })).toBeFocused();
+    const [tab] = await Promise.all([context.waitForEvent("page"), page.keyboard.press("Enter")]);
+
+    await expect(tab).toHaveURL(new RegExp(`/notes/${NOTE_ID}$`));
+    await expect(page.getByLabel("Content")).toHaveValue("The next thought");
   });
 });
