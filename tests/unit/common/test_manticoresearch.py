@@ -592,6 +592,8 @@ async def test_search_page_returns_the_stored_content_and_the_matched_words(conn
         ("the <dog's> <snake_case>", ("dog", "s", "snake", "case")),
         ("a <dog> b> <c", ("dog",)),
         ("a <b <dog> c", ("dog",)),
+        ("<xⅣy>", ("x", "y")),
+        ("<a① b>", ("a", "b")),
     ],
     ids=[
         "no-match",
@@ -601,6 +603,8 @@ async def test_search_page_returns_the_stored_content_and_the_matched_words(conn
         "apostrophe-and-underscore",
         "unpaired-after",
         "unpaired-before",
+        "roman-numeral",
+        "circled-digit",
     ],
 )
 def test_matched_words(highlighted, words):

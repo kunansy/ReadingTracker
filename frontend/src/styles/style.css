@@ -40,7 +40,7 @@ mark {
     background-color: var(--color-mark-surface);
     color: var(--color-text);
 }
-/* A search marks parts of words: a padding would tear them apart. */
+/* A mark can stand inside a word or next to a superscript: a padding would tear them apart. */
 .material mark,
 .note-content mark {
     padding-inline: 0;
