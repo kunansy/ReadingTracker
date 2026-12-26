@@ -118,6 +118,65 @@ describe("ListCardsPage", () => {
     }
   });
 
+  it("shows only the cards of the note in the URL and the way back to all", async () => {
+    const fetchMock = stub();
+    renderAt(<ListCardsPage />, `/cards/?note_id=${NOTE_ID}`);
+    await screen.findByText("Total 1 cards found");
+
+    expect(requestsTo(fetchMock, CARDS_PATH)[0]?.searchParams.get("note_id")).toBe(NOTE_ID);
+    expect(screen.getByRole("link", { name: NOTE_ID }).getAttribute("href")).toBe(
+      `/notes/${NOTE_ID}`,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("link", { name: NOTE_ID })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("link", { name: "Show all cards" }));
+
+    await waitFor(() => {
+      expect(requestsTo(fetchMock, CARDS_PATH).at(-1)?.searchParams.has("note_id")).toBe(false);
+    });
+    expect(screen.queryByRole("link", { name: NOTE_ID })).toBeNull();
+  });
+
+  it("starts from the first page when the filter by the note is dropped", async () => {
+    const fetchMock = stub({ body: page({ next_token: "page-2", total_count: 21 }) });
+    renderAt(<ListCardsPage />, `/cards/?note_id=${NOTE_ID}`);
+    await screen.findByText("Total 21 cards found");
+    fireEvent.click(screen.getAllByRole("button", { name: "Next »" })[0]!);
+    await waitFor(() => {
+      expect(requestsTo(fetchMock, CARDS_PATH).at(-1)?.searchParams.get("next_token")).toBe(
+        "page-2",
+      );
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: "Show all cards" }));
+
+    await waitFor(() => {
+      expect(requestsTo(fetchMock, CARDS_PATH).at(-1)?.searchParams.has("note_id")).toBe(false);
+    });
+    const unfiltered = requestsTo(fetchMock, CARDS_PATH).filter(
+      (url) => !url.searchParams.has("note_id"),
+    );
+    expect(unfiltered.map((url) => url.searchParams.get("next_token"))).toEqual([null]);
+  });
+
+  it("leaves the note when another material is chosen", async () => {
+    const fetchMock = stub();
+    renderAt(<ListCardsPage />, `/cards/?note_id=${NOTE_ID}`);
+    await screen.findByText("Total 1 cards found");
+
+    const material = screen.getByLabelText("Material");
+    fireEvent.focus(material);
+    fireEvent.change(material, { target: { value: "War" } });
+    fireEvent.click(await screen.findByRole("option", { name: "War and Peace" }));
+
+    await waitFor(() => {
+      const query = requestsTo(fetchMock, CARDS_PATH).at(-1)?.searchParams;
+      expect([query?.get("material_id"), query?.get("note_id")]).toEqual([MATERIAL_ID, null]);
+    });
+  });
+
   it("loads the next page with the token of the current one", async () => {
     const fetchMock = stub((request) => {
       const token = new URL(request.url).searchParams.get("next_token");

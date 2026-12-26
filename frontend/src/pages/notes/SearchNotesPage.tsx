@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
@@ -11,7 +11,9 @@ import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
+import { NoteActionError } from "./NoteActionError";
 import { useNoteActions } from "./useNoteActions";
+import { useNoteMenuItems } from "./useNoteMenuItems";
 import { noteKeys, noteQueryOptions, useNotesMeta } from "../../notes/queries";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useDebounce } from "../../lib/debounce";
@@ -85,13 +87,6 @@ function labelsForMaterialType(t: string | undefined) {
     return { pageName: "Lecture", chapterName: "Block" };
   }
   return { pageName: "Page", chapterName: "Chapter" };
-}
-
-interface NoteMenuTarget {
-  note_id: string;
-  material_id: string;
-  has_cards?: boolean;
-  cards_count?: number;
 }
 
 function RankBadge({ rank, total }: { rank: number; total: number }) {
@@ -251,7 +246,7 @@ export function SearchNotesPage() {
     return m;
   }, [grouped, pagination.offset]);
 
-  const { deleteNote, error: actionError, dismissError } = useNoteActions();
+  const { deleteNote, restoreNote, error: actionError, dismissError } = useNoteActions();
   const queryClient = useQueryClient();
   const [copyError, setCopyError] = useState<string | null>(null);
 
@@ -264,46 +259,16 @@ export function SearchNotesPage() {
     }
   };
 
-  const noteMenuItems = useCallback(
-    (note: NoteMenuTarget): MenuItem[] => {
-      const items: MenuItem[] = [
-        {
-          label: "Open",
-          action: () => {
-            navigate(`/notes/${note.note_id}`);
-          },
-        },
-        {
-          label: "Edit",
-          action: () => {
-            navigate(`/notes/${note.note_id}/update`);
-          },
-        },
-        {
-          label: "Delete",
-          action: () => {
-            deleteNote(note.note_id);
-          },
-        },
-        {
-          label: "Add card",
-          action: () => {
-            navigate(`/cards/add?note_id=${note.note_id}&material_id=${note.material_id}`);
-          },
-        },
-      ];
-      if (note.has_cards) {
-        items.push({
-          label: `Open cards (${note.cards_count})`,
-          action: () => {
-            navigate(`/cards/?note_id=${encodeURIComponent(note.note_id)}`);
-          },
-        });
-      }
-      return items;
+  const sharedMenuItems = useNoteMenuItems({ deleteNote, restoreNote });
+  const noteMenuItems = (note: SearchNotesItem): MenuItem[] => [
+    {
+      label: "Open",
+      action: () => {
+        navigate(`/notes/${note.note_id}`);
+      },
     },
-    [deleteNote, navigate],
-  );
+    ...sharedMenuItems(note),
+  ];
 
   const hintsQ = useQuery({
     queryKey: noteKeys.autocomplete(hintQuery),
@@ -412,14 +377,7 @@ export function SearchNotesPage() {
           Cannot copy the note id: {copyError}
         </p>
       ) : null}
-      {actionError ? (
-        <p className="error" role="alert">
-          {actionError}{" "}
-          <button type="button" aria-label="Dismiss error" onClick={dismissError}>
-            ×
-          </button>
-        </p>
-      ) : null}
+      <NoteActionError error={actionError} dismissError={dismissError} />
       <div className="form">
         <form
           key={`${materialId}|${query}|${tagsQuery}|${mode}`}

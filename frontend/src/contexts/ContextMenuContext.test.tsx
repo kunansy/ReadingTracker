@@ -14,6 +14,10 @@ function Card({ items }: CardProps) {
   return (
     <div data-testid="card" {...triggers(() => items)}>
       <ActionsButton getItems={() => items} />
+      <a href="/elsewhere">
+        <b>link</b>
+      </a>
+      <input aria-label="field" />
     </div>
   );
 }
@@ -62,6 +66,19 @@ describe("context menu", () => {
 
     expect(wasNotPrevented).toBe(false);
     expect(screen.getByRole("menu")).toBeTruthy();
+  });
+
+  test.each([
+    ["a link", () => screen.getByText("link")],
+    ["a text field", () => screen.getByLabelText("field")],
+  ])("leaves %s inside the item to the browser menu", (_name, target) => {
+    const { items } = twoItems();
+    renderCard(items);
+
+    const wasNotPrevented = fireEvent.contextMenu(target());
+
+    expect(wasNotPrevented).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   test("leaves the browser menu alone when there is nothing to offer", () => {

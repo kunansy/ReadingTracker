@@ -148,6 +148,19 @@ async def get_note(*, note_id: UUID) -> Note:
     raise database.NotFoundException(f"Note_id='{note_id}' not found")
 
 
+async def get_note_or_deleted(*, note_id: UUID) -> Note:
+    logger.debug("Getting note_id='%s', deleted or not", note_id)
+
+    stmt = sa.select(models.Notes).where(models.Notes.c.note_id == note_id)
+
+    async with database.session() as ses:
+        if row := (await ses.execute(stmt)).one_or_none():
+            logger.debug("Note got")
+            return _to_note(row)
+
+    raise database.NotFoundException(f"Note_id='{note_id}' not found")
+
+
 async def get_all_notes_count() -> dict[UUID, int]:
     """Get notes count for the materials."""
     logger.debug("Getting notes count for all materials")

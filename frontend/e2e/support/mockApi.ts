@@ -142,7 +142,7 @@ function mockValue(schema: Schema, ctx: Context): unknown {
     case "number":
       return 42.5 + ctx.index * 10;
     case "boolean":
-      return ctx.index % 2 === 0;
+      return ctx.prop !== "is_deleted" && ctx.index % 2 === 0;
     case "array":
       return Array.from({ length: ITEMS_PER_LIST }, (_, index) =>
         mockValue(schema.items ?? {}, { prop: ctx.prop, index }),

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { unwrapEmpty } from "../../api/client";
+import { noteKeys } from "../../notes/queries";
 import { useNoteActions } from "./useNoteActions";
 
 vi.mock("../../api/client", async (importOriginal) => ({
@@ -25,7 +26,7 @@ function setup() {
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   );
   const { result } = renderHook(() => useNoteActions(), { wrapper });
-  return { result, invalidate };
+  return { result, invalidate, qc };
 }
 
 beforeEach(() => {
@@ -90,6 +91,43 @@ describe("useNoteActions", () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["materials", "analytics"] });
     },
   );
+
+  it("leaves the queries of the deleted note that need it alive for later", async () => {
+    unwrapMock.mockResolvedValue(undefined);
+    const { result, qc } = setup();
+    const keys = {
+      note: noteKeys.byId("n1"),
+      similar: noteKeys.similar("n1"),
+      similarOfOther: noteKeys.similar("n2"),
+    };
+    const fetches = { note: vi.fn(), similar: vi.fn(), similarOfOther: vi.fn() };
+    const unsubscribes = (["note", "similar", "similarOfOther"] as const).map((name) => {
+      qc.setQueryData(keys[name], "cached");
+      const observer = new QueryObserver(qc, {
+        queryKey: keys[name],
+        queryFn: () => {
+          fetches[name]();
+          return "fresh";
+        },
+        staleTime: Infinity,
+      });
+      return observer.subscribe(() => {});
+    });
+
+    act(() => {
+      result.current.deleteNote("n1");
+    });
+
+    await waitFor(() => {
+      expect(fetches.note).toHaveBeenCalledTimes(1);
+    });
+    expect(fetches.similarOfOther).toHaveBeenCalledTimes(1);
+    expect(fetches.similar).not.toHaveBeenCalled();
+    expect(qc.getQueryState(keys.similar)?.isInvalidated).toBe(true);
+    for (const unsubscribe of unsubscribes) {
+      unsubscribe();
+    }
+  });
 
   it("clears the error when a later action succeeds", async () => {
     unwrapMock.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce(undefined);

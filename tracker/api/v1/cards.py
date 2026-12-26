@@ -16,8 +16,13 @@ router = APIRouter(prefix="/cards", tags=["cards-api"])
 async def list_cards(
     params: Annotated[PageParams, Depends()],
     material_id: UUID | None = None,
+    note_id: UUID | None = None,
 ):
-    page = await db.get_cards_page(material_id=material_id, params=params)
+    page = await db.get_cards_page(
+        material_id=material_id,
+        note_id=note_id,
+        params=params,
+    )
     return {
         "items": page.items,
         "next_token": page.next_token,

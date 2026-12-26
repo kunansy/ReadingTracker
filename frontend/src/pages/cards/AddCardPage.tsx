@@ -105,7 +105,7 @@ export function AddCardPage() {
         throw new Error("Question is required");
       }
 
-      return unwrap(
+      await unwrap(
         api.POST("/api/v1/cards/", {
           body: {
             material_id: mid,
@@ -115,14 +115,18 @@ export function AddCardPage() {
           },
         }),
       );
+      return nid;
     },
-    onSuccess: () => {
+    onSuccess: (nid) => {
       setError(null);
       setQuestion("");
       void celebrate("card");
       setAnswer("");
 
       void qc.invalidateQueries({ queryKey: cardKeys.all });
+      // Both carry the count of the cards of the note.
+      void qc.invalidateQueries({ queryKey: noteKeys.byId(nid) });
+      void qc.invalidateQueries({ queryKey: noteKeys.searchAll });
       navigate(from);
     },
     onError: (e: unknown) => {

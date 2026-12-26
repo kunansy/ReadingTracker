@@ -457,7 +457,15 @@ There is also a graph for a selected material.
 ![Notes graph](docs/material_notes_graph.png)
 
 ### Note context menu
-You can open a note from the context menu, edit it, or delete it.
+Open the menu of a note with a right click, a long press or the "Actions" button.
+In the list you can open a note, edit it, delete it, add a card to it, or open its cards if it has any.
+The page of a note has the same menu without "Open", and the item that opens the notes of its material.
+
+A deleted note leaves the list, but its page stays: from there you can restore the note.
+Until then it cannot be edited and gets no new cards.
+
+A right click on a link opens the menu of the browser, as anywhere else.
+
 ![Note context menu](docs/note_context_menu.png)
 
 ### Show the note

@@ -137,4 +137,69 @@ test.describe("item actions menu", () => {
     await expect(tab).toHaveURL(new RegExp(`/notes/${NOTE_ID}$`));
     await expect(page.getByLabel("Content")).toHaveValue("The next thought");
   });
+
+  async function openNote(page: Page): Promise<Locator> {
+    await mockApi(page);
+    await page.goto(`/notes/${NOTE_ID}`);
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => document.fonts.ready);
+    const note = page.locator("div.note");
+    await settleOn(page, note.getByRole("button", { name: "Actions" }));
+    return note;
+  }
+
+  async function expectInsideViewport(page: Page, menu: Locator): Promise<void> {
+    await expect(menu).toBeVisible();
+    const box = await menu.boundingBox();
+    const viewport = page.viewportSize();
+    if (!box || !viewport) {
+      throw new Error("The menu has no box");
+    }
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  }
+
+  test("opens on the note page from the keyboard and fits the screen", async ({ page }) => {
+    const note = await openNote(page);
+
+    await note.getByRole("button", { name: "Actions" }).focus();
+    await page.keyboard.press("Enter");
+
+    await expectInsideViewport(page, page.getByRole("menu"));
+    await expect(page.getByRole("menuitem", { name: "Edit" })).toBeFocused();
+    await expect(page.getByRole("menuitem", { name: /^Open cards \(\d+\)$/ })).toBeVisible();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("menuitem", { name: "Open material notes" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/notes\?material_id=/);
+  });
+
+  test("opens on the note page with a right click", async ({ page, isMobile }) => {
+    test.skip(isMobile, "a phone has no right button");
+    const note = await openNote(page);
+
+    await note.getByText(/^Note number/).click({ button: "right" });
+
+    await expectInsideViewport(page, page.getByRole("menu"));
+  });
+
+  test("opens on the note page with a long press", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "phone projects only");
+    const note = await openNote(page);
+    const target = note.getByText(/^Note number/);
+    const box = await target.boundingBox();
+    if (!box) {
+      throw new Error("The note has no box");
+    }
+
+    await target.dispatchEvent("pointerdown", {
+      pointerType: "touch",
+      clientX: box.x + box.width / 2,
+      clientY: box.y + box.height / 2,
+    });
+
+    await expectInsideViewport(page, page.getByRole("menu"));
+  });
 });

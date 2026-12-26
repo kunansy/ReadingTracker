@@ -449,7 +449,6 @@ KNOWN_TERNARIES = {
     "tests/unit/api/test_notes.py": 1,
     "tests/unit/auth/test_middleware.py": 1,
     "tests/unit/auth/test_tokens.py": 1,
-    "tests/unit/cards/test_cards.py": 1,
     "tests/unit/common/test_manticoresearch.py": 1,
     "tests/unit/common/test_pagination.py": 2,
     "tests/unit/materials/test_parsers.py": 2,

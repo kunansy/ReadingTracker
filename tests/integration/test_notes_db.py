@@ -504,6 +504,24 @@ async def test_get_note_raises_not_found_for_a_deleted_note(material_id):
         await notes_db.get_note(note_id=note_id)
 
 
+async def test_get_note_or_deleted_returns_the_note_whatever_its_state(material_id):
+    note_id = await factories.insert_note(material_id=material_id)
+    live = await notes_db.get_note_or_deleted(note_id=note_id)
+    assert live == await notes_db.get_note(note_id=note_id)
+
+    await notes_db.delete_note(note_id=note_id)
+
+    deleted = await notes_db.get_note_or_deleted(note_id=note_id)
+    assert deleted == live.model_copy(update={"is_deleted": True})
+
+
+async def test_get_note_or_deleted_raises_not_found_for_a_missing_id(material_id):
+    await factories.insert_note(material_id=material_id)
+
+    with pytest.raises(database.NotFoundException, match=str(MISSING_ID)):
+        await notes_db.get_note_or_deleted(note_id=MISSING_ID)
+
+
 async def test_note_tags_default_to_an_empty_list(material_id):
     note_id = uuid.uuid4()
     await helpers.execute(

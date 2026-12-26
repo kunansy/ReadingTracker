@@ -735,7 +735,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Note */
+        /**
+         * Get Note
+         * @description The note, a deleted one included: is_deleted tells them apart
+         */
         get: operations["get_note_api_v1_notes__note_id__get"];
         put?: never;
         post?: never;
@@ -1781,6 +1784,8 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
+            /** Cards Count */
+            cards_count: number;
             /** Chapter */
             chapter: string;
             /** Content */
@@ -2072,6 +2077,8 @@ export interface components {
         SearchMode: "fulltext" | "semantic" | "hybrid";
         /** SearchNotesItem */
         SearchNotesItem: {
+            /** Cards Count */
+            cards_count: number;
             /** Chapter */
             chapter: string;
             /** Chapter Int */
@@ -2793,6 +2800,7 @@ export interface operations {
         parameters: {
             query?: {
                 material_id?: string | null;
+                note_id?: string | null;
                 next_token?: string | null;
                 page_size?: number;
                 order?: components["schemas"]["Order"] | null;

@@ -73,8 +73,18 @@ def test_cards_statement_empty_filter_is_not_applied(filters):
     assert compile_sql(db._get_cards_stmt(**filters)) == f"{CARDS_QUERY} {ORDER}"
 
 
-@pytest.mark.parametrize("material_id", [MATERIAL_ID, None], ids=["material", "all"])
-async def test_cards_page_is_bound_to_the_material_filter(mocker, material_id):
+@pytest.mark.parametrize(
+    ("material_id", "note_id", "token_params"),
+    [
+        (MATERIAL_ID, None, {"material_id": str(MATERIAL_ID), "note_id": ""}),
+        (None, NOTE_ID, {"material_id": "", "note_id": str(NOTE_ID)}),
+        (None, None, {"material_id": "", "note_id": ""}),
+    ],
+    ids=["material", "note", "all"],
+)
+async def test_cards_page_is_bound_to_the_filters(
+    mocker, material_id, note_id, token_params
+):
     expected = pagination.Page(items=[], next_token=None, total_count=0)
     fetch_page = mocker.patch.object(
         pagination,
@@ -84,19 +94,20 @@ async def test_cards_page_is_bound_to_the_material_filter(mocker, material_id):
 
     page = await db.get_cards_page(
         material_id=material_id,
+        note_id=note_id,
         params=pagination.PageParams(page_size=100),
     )
 
     assert page is expected
     kwargs = fetch_page.await_args.kwargs
     assert compile_sql(fetch_page.await_args.args[0]) == compile_sql(
-        db._get_cards_stmt(material_id=material_id),
+        db._get_cards_stmt(material_id=material_id, note_id=note_id),
     )
     assert kwargs["request"].order == pagination.Order.DESC
     assert kwargs["request"].params == {
         "order": "desc",
         "max_items": "100",
-        "material_id": str(material_id) if material_id else "",
+        **token_params,
     }
     assert compile_sql(kwargs["key"]) == 'cards.sort_key COLLATE "C"'
     row = SimpleNamespace(**_card_fields(), sort_key="k", cursor="c")
@@ -106,7 +117,7 @@ async def test_cards_page_is_bound_to_the_material_filter(mocker, material_id):
 async def test_cards_page_rejects_token_of_another_material(mocker):
     fetch_page = mocker.patch.object(pagination, "fetch_page", mocker.AsyncMock())
     token = pagination.encode_next_token(
-        {"order": "desc", "max_items": "20", "material_id": ""},
+        {"order": "desc", "max_items": "20", "material_id": "", "note_id": ""},
         {"cursor": "c"},
     )
 

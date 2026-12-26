@@ -2161,6 +2161,11 @@
             "title": "Added At",
             "type": "string"
           },
+          "cards_count": {
+            "minimum": 0.0,
+            "title": "Cards Count",
+            "type": "integer"
+          },
           "chapter": {
             "title": "Chapter",
             "type": "string"
@@ -2238,7 +2243,8 @@
           "tags",
           "is_deleted",
           "note_number",
-          "links_count"
+          "links_count",
+          "cards_count"
         ],
         "title": "NoteJson",
         "type": "object"
@@ -2943,6 +2949,11 @@
       "SearchNotesItem": {
         "additionalProperties": false,
         "properties": {
+          "cards_count": {
+            "minimum": 0.0,
+            "title": "Cards Count",
+            "type": "integer"
+          },
           "chapter": {
             "title": "Chapter",
             "type": "string"
@@ -3014,7 +3025,8 @@
           "chapter",
           "chapter_int",
           "page",
-          "links_count"
+          "links_count",
+          "cards_count"
         ],
         "title": "SearchNotesItem",
         "type": "object"
@@ -4083,6 +4095,23 @@
                 }
               ],
               "title": "Material Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "note_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note Id"
             }
           },
           {
@@ -9541,6 +9570,7 @@
         ]
       },
       "get": {
+        "description": "The note, a deleted one included: is_deleted tells them apart",
         "operationId": "get_note_api_v1_notes__note_id__get",
         "parameters": [
           {

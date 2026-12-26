@@ -3,17 +3,15 @@ import { useMemo, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap } from "../../api/client";
-import type { GetMaterialResponse, GetNoteResponse } from "../../api/schema";
+import type { GetNoteResponse } from "../../api/schema";
 import { ArrowLeftIcon, ArrowRightIcon } from "../../components/ArrowIcons";
 import { NetworkIframe } from "../../components/NetworkIframe";
-import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { QueryStateFromResult } from "../../components/QueryState";
-import { parseMarkdown } from "../../utils/parseMarkdown";
 import { isUuid } from "../../utils/isUuid";
 import { useCursorPagination, type CursorPagination } from "../../hooks/useCursorPagination";
 import { useMaterial } from "../../materials/queries";
 import { isLinksKeyOf, noteKeys, useNote } from "../../notes/queries";
-import { formatDateTime } from "../../utils/formatDate";
+import { NoteBlock } from "./NoteBlock";
 import { SimilarNotes } from "./SimilarNotes";
 import { TagNotes } from "./TagNotes";
 
@@ -78,6 +76,8 @@ export function NotePage() {
   }, [noteIdParam, noteIdQuery]);
 
   const q = useNote(noteId);
+  // The API knows no links and no similar notes of a deleted note.
+  const isDeleted = q.data?.note.is_deleted ?? false;
 
   const materialQ = useMaterial(q.data?.note.material_id);
 
@@ -90,7 +90,7 @@ export function NotePage() {
       previousQuery && isLinksKeyOf(previousQuery.queryKey, noteId)
         ? keepPreviousData(previous)
         : undefined,
-    enabled: Boolean(noteId),
+    enabled: Boolean(noteId) && !isDeleted,
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/notes/links", {
@@ -133,8 +133,9 @@ export function NotePage() {
           if (!note) {
             return <p>Note not found</p>;
           }
-          const linkTo = noteLinksQ.data?.link_to;
-          const linksFrom = noteLinksQ.data?.links_from ?? [];
+          const links = isDeleted ? undefined : noteLinksQ.data;
+          const linkTo = links?.link_to;
+          const linksFrom = links?.links_from ?? [];
 
           return (
             <>
@@ -152,54 +153,7 @@ export function NotePage() {
                   ) : null}
                 </div>
 
-                <div className={`note ${note.is_deleted ? "deleted" : ""}`} id={note.note_id}>
-                  <p className="little-text">Note number: {note.note_number}</p>
-                  <p className="medium-text hover">Note id: {note.note_id}</p>
-                  {note.title ? <p className="note-title large-text">«{note.title}»</p> : null}
-                  <p
-                    className="note-content"
-                    dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
-                  />
-                  <NoteTags tags={note.tags} />
-                  <NoteLinkRef linkId={note.link_id} />
-                  <p className="medium-text">
-                    {pageName}: {note.page} of {materialQ.data?.material.pages}
-                  </p>
-                  <p className="medium-text">Added at: {formatDateTime(note.added_at)}</p>
-                  <hr />
-
-                  <QueryStateFromResult
-                    query={materialQ}
-                    loading={<p className="medium-text">Loading material info…</p>}
-                    errorRenderer={(err) => (
-                      <p className="error">Material error: {errorMessage(err)}</p>
-                    )}
-                  >
-                    {(materialResponse: GetMaterialResponse | undefined) => {
-                      const material = materialResponse?.material;
-                      if (!material) {
-                        return <p>Material not found</p>;
-                      }
-                      return (
-                        <>
-                          <p className="medium-text">Material id: {material.material_id}</p>
-                          <p className="medium-text">Material title: «{material.title}»</p>
-                          <p className="medium-text">Material authors: {material.authors}</p>
-                          <p className="medium-text">Material type: {material.material_type}</p>
-                          <p className="medium-text">
-                            Is material outlined: {material.is_outlined ? "Yes" : "No"}
-                          </p>
-                        </>
-                      );
-                    }}
-                  </QueryStateFromResult>
-
-                  <p className="medium-text" title="How many notes link to this one">
-                    Links count: {note.links_count}
-                  </p>
-
-                  {note.is_deleted ? <p className="error">Deleted</p> : null}
-                </div>
+                <NoteBlock key={note.note_id} note={note} pageName={pageName} />
 
                 <div className="note-frame__side note-frame__side--from">
                   {linksFrom.map((link) => (
@@ -215,22 +169,26 @@ export function NotePage() {
                   ))}
                   <LinksPager
                     pagination={linksPagination}
-                    nextToken={noteLinksQ.data?.next_token}
+                    nextToken={links?.next_token}
                     isBusy={noteLinksQ.isPlaceholderData}
                   />
                 </div>
               </div>
 
-              {noteLinksQ.error ? (
+              {noteLinksQ.error && !isDeleted ? (
                 <p className="error" role="alert">
                   Note links error: {errorMessage(noteLinksQ.error)}
                 </p>
               ) : null}
 
-              <SimilarNotes key={`similar-${noteId}`} noteId={noteId} />
-              <TagNotes key={`tags-${noteId}`} noteId={noteId} noteTags={note.tags} />
+              {isDeleted ? null : (
+                <>
+                  <SimilarNotes key={`similar-${noteId}`} noteId={noteId} />
+                  <TagNotes key={`tags-${noteId}`} noteId={noteId} noteTags={note.tags} />
+                </>
+              )}
 
-              {note.link_id || note.links_count > 0 ? (
+              {!isDeleted && (note.link_id || note.links_count > 0) ? (
                 <section className="note-network-section" aria-labelledby="links-graph-heading">
                   <h3 className="note-strip__heading" id="links-graph-heading">
                     Links graph
