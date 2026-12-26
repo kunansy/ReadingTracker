@@ -1,6 +1,7 @@
 """Revision 0019: the HTML of the notes and the cards becomes Markdown."""
 
 import datetime
+import time
 import uuid
 
 import pytest
@@ -30,6 +31,28 @@ CONVERTED = [
     ("a ` b\n\n<pre>c</pre>\n\nd ` e", "a ` b\n\n> c\n\nd ` e"),
     (f"<pre>{BOLD}a</span> b\nc</pre>", "> **a** b\n> c"),
     ("<pre>```\na &lt; b\n```</pre>", "> ```\n> a < b\n> ```"),
+    ("a<br>b<br/>c<BR />d", "a\nb\nc\nd"),
+    ("`<br>` <br> ```<br>```", "`<br>` \n ```<br>```"),
+    ("<pre>a<br>b</pre>", "> a\n> b"),
+    (f"Термин{BOLD} важно</span> дальше", "Термин **важно** дальше"),
+    (f"x{BOLD} a </span>y", "x **a** y"),
+    (f"{BOLD}a</span>{BOLD} b</span> c", "**a b** c"),
+    (f"a{BOLD} </span>b", "a b"),
+    (f"{BOLD}Term </span>— definition", "**Term** — definition"),
+    (f"{BOLD}See </span>(p. 5) and {BOLD}A </span>$x$", "**See** (p. 5) and **A** $x$"),
+    (f"{BOLD}a </span>, {BOLD}b </span>» {BOLD}c </span>", "**a**, **b**» **c**"),
+    (f"{BOLD}a<br>b</span>", "**a\nb**"),
+    ("<pre>$$\na\n=\n- b\n$$\n- c</pre>", "> $$\n> a\n> =\n> - b\n> $$\n> \\- c"),
+    ("<pre>`a\n- b`\n- c</pre>", "> `a\n> - b`\n> \\- c"),
+    ("<pre>.NET\n) x\n1) y</pre>", "> .NET\n> ) x\n> 1\\) y"),
+    (
+        "<pre>- a\n+ b\n* c\n1. d\n2) e\n# f\n> g\n---\n* * *\n===\n  - h</pre>",
+        "> \\- a\n> \\+ b\n> \\* c\n> 1\\. d\n> 2\\) e\n> \\# f\n> \\> g\n"
+        "> \\---\n> \\* * *\n> \\===\n>   \\- h",
+    ),
+    ("<pre>-1 и 1.5\n#tag *a* -</pre>", "> -1 и 1.5\n> #tag *a* -"),
+    ("<pre>`x` a\n- b</pre>", "> `x` a\n> \\- b"),
+    (f"<pre>{BOLD}a</span> b\n```\n- c\n```\n- d</pre>", "> **a** b\n> ```\n> - c\n> ```\n> \\- d"),
 ]
 
 
@@ -58,6 +81,58 @@ def test_html_becomes_markdown_once(content, expected):
 )
 def test_other_content_is_not_touched(content):
     assert REVISION_0019.to_markdown(content) == content
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (f"{BOLD}Note:</span>text", "**Note:**text"),
+        (f"a{BOLD}(b)</span> c", "a**(b)** c"),
+        (f"a {BOLD}(b)</span>c", "a **(b)**c"),
+        (f"<pre>a{BOLD}«b</span></pre>", "> a**«b**"),
+        (f"{BOLD}a<br><br>b</span>", "**a\n\nb**"),
+    ],
+)
+def test_a_bold_span_markdown_does_not_show_bold_is_reported(content, expected):
+    assert REVISION_0019.to_markdown(content) == expected
+    assert REVISION_0019.has_broken_bold(content)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        f"A {BOLD}b c</span> d",
+        f"{BOLD}Note:</span> text",
+        f"a {BOLD}(b)</span> c",
+        f"a{BOLD} (b) </span>c",
+        f"`{BOLD}a:</span>b`",
+        "**a:**b",
+    ],
+)
+def test_a_bold_span_markdown_shows_bold_is_not_reported(content):
+    assert not REVISION_0019.has_broken_bold(content)
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("<pre>a</pre>", True),
+        ("a <B>b</B>", True),
+        ("`<pre>a</pre>` and vector<int>", False),
+        ("x<sup>2</sup>", False),
+    ],
+)
+def test_old_html_is_found_outside_code(content, expected):
+    assert REVISION_0019.has_old_html(content) is expected
+
+
+def test_a_long_run_of_line_breaks_is_not_converted_in_quadratic_time():
+    content = "a" + "\n" * 60_000 + "b <br>"
+
+    started = time.perf_counter()
+    REVISION_0019.to_markdown(content)
+
+    assert time.perf_counter() - started < 1
 
 
 def _insert_note(conn: Connection, content: str, *, is_deleted: bool = False) -> uuid.UUID:
@@ -157,23 +232,32 @@ async def test_0019_upgrade_rewrites_the_notes_and_the_cards_once(caplog):
 
 async def test_0019_upgrade_reports_the_html_it_leaves(caplog):
     def check(conn: Connection) -> None:
-        line_break = _insert_note(conn, "a<br/>b")
+        line_break = _insert_note(conn, "a<br class=x>b")
+        bold_tag = _insert_note(conn, "a <b>bold</b> <a href=\"https://e.com\">link</a>")
+        closing = _insert_note(conn, "a</pre>")
+        broken_bold = _insert_note(conn, f"{BOLD}Note:</span>text")
+        converted = _insert_note(conn, "a<br/>b")
         italic = _insert_note(conn, "<pre>a</pre><span class=font-italic>b</span>")
         in_code = _insert_note(conn, "`<br>` and ```<pre>```\n\n~~~\n<span>\n~~~")
         placeholder = _insert_note(conn, "show <bridge_name>")
-        answer = _insert_card(conn, "Q?", "a<br>b")
+        answer = _insert_card(conn, "Q?", "a<hr>b")
         clean = _insert_card(conn, "`<br>`", None)
 
         REVISION_0019.upgrade()
 
         warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
         assert len(warnings) == 2
-        assert warnings[0].startswith("HTML is left in 2 notes: ")
-        assert str(line_break) in warnings[0]
-        assert str(italic) in warnings[0]
-        assert warnings[1] == f"HTML is left in 1 cards: ['{answer}']"
-        for row_id in (in_code, placeholder, clean):
+        assert warnings[0].startswith(
+            "Check 5 notes by hand, HTML or a broken ** is left: ",
+        )
+        for row_id in (line_break, italic, bold_tag, closing, broken_bold):
+            assert str(row_id) in warnings[0]
+        assert warnings[1] == (
+            f"Check 1 cards by hand, HTML or a broken ** is left: ['{answer}']"
+        )
+        for row_id in (in_code, placeholder, clean, converted):
             assert str(row_id) not in "".join(warnings)
+        assert _notes(conn)[converted] == "a\nb"
 
     with caplog.at_level("INFO", logger=REVISION_0019.logger.name):
         await in_rolled_back_migration(check)
@@ -203,3 +287,19 @@ async def test_0019_an_update_of_no_row_is_an_error():
             )
 
     await in_rolled_back_migration(check)
+
+
+async def test_0019_upgrade_reports_a_card_longer_than_the_limit(caplog):
+    def check(conn: Connection) -> None:
+        card_id = _insert_card(conn, "Q?", "<pre>" + "a\n" * 16_385 + "</pre>")
+
+        REVISION_0019.upgrade()
+
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert warnings == [
+            f"Card {card_id} takes 65539 characters in Markdown, the limit is 65536",
+        ]
+        assert len(_cards(conn)[card_id][1]) == 65_539
+
+    with caplog.at_level("INFO", logger=REVISION_0019.logger.name):
+        await in_rolled_back_migration(check)

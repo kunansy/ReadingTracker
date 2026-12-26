@@ -1,8 +1,23 @@
 // @vitest-environment jsdom
+import { Marked } from "marked";
 import { describe, expect, it } from "vitest";
 
-import { findInlineFormulaEnd, hideFormulas } from "./formula";
+import formulaCases from "../../../tests/fixtures/formulas.json";
+import { findBlockFormula, findFormulaEnd, formulaExtensions, hideFormulas } from "./formula";
 import { parseMarkdown } from "./parseMarkdown";
+
+const lexer = new Marked({ breaks: true, extensions: formulaExtensions });
+
+/** The formulas of the text as the lexer finds them, the block ones too. */
+function lexedFormulas(src: string): string[] {
+  const found: string[] = [];
+  void lexer.walkTokens(lexer.lexer(src), (token) => {
+    if (token.type === "blockFormula" || token.type === "inlineFormula") {
+      found.push(token.raw.trim());
+    }
+  });
+  return found;
+}
 
 function render(src: string): HTMLDivElement {
   const host = document.createElement("div");
@@ -17,7 +32,7 @@ function formulas(src: string): string[] {
   const found: string[] = [];
   let at = src.indexOf("$");
   while (at !== -1) {
-    const end = findInlineFormulaEnd(src, at);
+    const end = findFormulaEnd(src, at);
     if (end !== undefined) {
       found.push(src.slice(at, end));
     }
@@ -154,5 +169,57 @@ describe("hideFormulas", () => {
     const src = "*a $x*y$ b* $5 $$p_q$$";
 
     expect(hideFormulas(src)).toBe("*a $aaa$ b* $5 $aaaaa$");
+  });
+});
+
+// tests/unit/notes/test_text.py reads the same cases.
+describe("the formulas the backend finds too", () => {
+  it.each(formulaCases)("are found in $src", ({ src, formulas: expected }) => {
+    expect(lexedFormulas(src)).toEqual(expected);
+  });
+});
+
+describe("findBlockFormula", () => {
+  it("finds a formula on a line of a paragraph", () => {
+    expect(findBlockFormula("a\nb\n$$x$$")).toBe(4);
+  });
+
+  it.each([
+    ["a blank line", ""],
+    ["a heading", "# b"],
+    ["a quote", "> b"],
+    ["a fence of ticks", "```"],
+    ["a fence of tildes", "~~~"],
+    ["a bullet", "- b"],
+    ["the first ordered item", "1. b"],
+    ["a tag", "<b>"],
+    ["an underline", "==="],
+    ["a rule", "---"],
+  ])("does not look past %s", (_name, line) => {
+    expect(findBlockFormula(`a\n${line}\n$$x$$`)).toBeUndefined();
+  });
+
+  it("looks past an ordered item that is not the first", () => {
+    expect(findBlockFormula("a\n2. b\n$$x$$")).toBe(7);
+  });
+});
+
+describe("hideFormulas", () => {
+  const pieces = ["$", "$$", "a", " ", "*", "`", "\\", "\n", "5"];
+  const samples = pieces.flatMap((first) =>
+    pieces.flatMap((second) =>
+      pieces.flatMap((third) => pieces.map((fourth) => first + second + third + fourth)),
+    ),
+  );
+
+  it("keeps the length and whatever is outside the formulas", () => {
+    for (const src of samples) {
+      const hidden = hideFormulas(src);
+
+      expect(hidden).toHaveLength(src.length);
+      expect(hidden.replace(/a/g, "")).toBe(
+        [...src].filter((char, i) => hidden[i] === char && char !== "a").join(""),
+      );
+    }
   });
 });

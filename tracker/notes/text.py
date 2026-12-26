@@ -1,5 +1,6 @@
 """The text of a note: Markdown, normalized on a write and stripped for the graph."""
 
+import enum
 import html
 import re
 from collections import defaultdict
@@ -8,29 +9,34 @@ from typing import Final, NamedTuple
 
 
 _LINE: Final = re.compile(r"[^\n]*+\n|[^\n]++")
+_LIST_MARKER: Final[str] = r"(?:[-+*]|[0-9]{1,9}[.)])"
 # What may stand before a block of a quote or of a list item.
-_CONTAINER: Final[str] = r"(?:[ \t>]|(?:[-+*]|[0-9]{1,9}[.)])[ \t])*+"
+_CONTAINER: Final[str] = rf"(?:[ \t>]|{_LIST_MARKER}[ \t])*+"
 _FENCE: Final = re.compile(rf"{_CONTAINER}(?P<marker>`{{3,}}+|~{{3,}}+)(?P<rest>.*+)")
 _CLOSING_FENCE: Final = re.compile(r"[ \t>]*+(?P<marker>`{3,}+|~{3,}+)\s*+\Z")
-_HEADING: Final = re.compile(rf"{_CONTAINER}\#{{1,6}}[ \t]")
+_HEADING: Final = re.compile(rf"(?P<container>{_CONTAINER})\#{{1,6}}[ \t]++")
+_URL_SCHEME: Final = re.compile(r"https?://", re.IGNORECASE)
 _TAB_SIZE: Final[int] = 4
-_MAX_FENCE_INDENT: Final[int] = 3
+_MAX_BLOCK_INDENT: Final[int] = 3
 
 # A run of backticks is closed by a run of the same length in the same paragraph:
 # not after a blank line, a list marker or a table row.
-_CODE_SPAN: Final[str] = r"""
-    \\[\\`]
+_CODE_SPAN: Final[str] = rf"""
+    \\(?P<escaped_tick>[\\`])
     |(?<!`)(?P<ticks>`++)
-     (?P<code>(?:(?!\n[ \t\r>]*+(?:[\n|]|(?:[-+*]|[0-9]{1,9}[.)])\s)).)+?)
+     (?P<code>(?:(?!\n[ \t\r>]*+(?:[\n|]|{_LIST_MARKER}\s)).)+?)
      (?<!`)(?P=ticks)(?!`)
 """
-_REPEATED_SPACES: Final = re.compile(
+# The indentation is matched only to be skipped: the spaces of it are not repeated ones.
+_SPACES_OUTSIDE_CODE: Final = re.compile(
     rf"{_CODE_SPAN}|(?P<indent>^[ \t>]++)|(?P<spaces>(?<=\S)[ ]{{2,}}+)",
     re.VERBOSE | re.DOTALL | re.MULTILINE,
 )
-# The rules of `findInlineFormulaEnd` in frontend/src/utils/formula.ts.
+# The rules of `matchBlockFormula` and `findFormulaEnd` in frontend/src/utils/formula.ts;
+# tests/fixtures/formulas.json holds the cases both sides must agree on.
 _FORMULA: Final[str] = r"""
-    \$\$(?!\s*+\$\$)(?:(?!\n[ \t\r]*+\n)[^\\`$]|\\.|\$(?!\$))++\$\$
+    ^[ ]{0,3}\$\$(?!\s*+\$\$)(?:(?!\n[ \t\r]*+\n)[^\\$]|\\.|\$(?!\$))++\$\$(?=[ \t\r]*+$)
+    |\$\$(?!\s*+\$\$)(?:(?!\n[ \t\r]*+\n)[^\\`$]|\\.|\$(?!\$))++\$\$
     |\$(?=[^\s$])(?:[^\\`$\n]|\\[^\n])++(?<!\s)\$(?![0-9])
 """
 _MARKUP: Final = re.compile(
@@ -39,11 +45,10 @@ _MARKUP: Final = re.compile(
     |(?P<formula>{_FORMULA})
     |\\(?P<escaped>[!-/:-@\[-`{{-~])
     |!?\[(?P<label>[^\[\]\n]*+)\]\((?:[^()\s]|\([^()\s]*+\))*+(?:[ ]"[^"\n]*+")?+\)
-    |(?P<url>https?://[^\s*<>()\[\]]++)
+    |(?P<url>(?i:https?)://[^\s*<>()\[\]]++)
     |(?P<sup><sup>)|</sup>|</?sub>
-    |^[ ]{{0,3}}\#{{1,6}}[ \t]++
     |^[ \t]*+(?:>[ ]?)++
-    |(?P<entity>&\#?[0-9a-z]{{1,31}};)
+    |(?P<entity>&\#?[0-9a-zA-Z]{{1,31}};)
     |(?P<blank_line>\n[ \t\r]*+(?=\n))
     |(?P<emphasis>\*++|_++|(?<!~)~~(?!~))
     """,
@@ -52,10 +57,16 @@ _MARKUP: Final = re.compile(
 _LETTER_OR_DIGIT: Final = re.compile(r"[^\W_]")
 
 
+class _Kind(enum.Enum):
+    TEXT = enum.auto()
+    HEADING = enum.auto()
+    CODE_LINE = enum.auto()
+    FENCE_LINE = enum.auto()
+
+
 class _Chunk(NamedTuple):
     text: str
-    is_code: bool = False
-    is_fence: bool = False
+    kind: _Kind = _Kind.TEXT
 
 
 class _Fence(NamedTuple):
@@ -71,7 +82,7 @@ class _Fence(NamedTuple):
         return (
             closing.marker.startswith(self.marker)
             and closing.quote_depth == self.quote_depth
-            and closing.column <= self.column + _MAX_FENCE_INDENT
+            and closing.column <= self.column + _MAX_BLOCK_INDENT
         )
 
 
@@ -94,24 +105,26 @@ def _opened_fence(line: str) -> _Fence | None:
 def _split_blocks(content: str) -> Iterator[_Chunk]:
     """Split into the lines of the fenced blocks, the headings and the text between them.
 
-    A block without a closing fence lasts to the end.
+    A block without a closing fence lasts to the end. A heading is its own chunk: a code
+    span or an emphasis never continues past it.
     """
     fence: _Fence | None = None
     text: list[str] = []
     for line in _LINE.findall(content):
         if fence:
-            is_closing = fence.is_closed_by(line)
-            yield _Chunk(line, is_code=True, is_fence=is_closing)
-            if is_closing:
+            if fence.is_closed_by(line):
+                yield _Chunk(line, _Kind.FENCE_LINE)
                 fence = None
+            else:
+                yield _Chunk(line, _Kind.CODE_LINE)
         elif fence := _opened_fence(line):
             yield _Chunk("".join(text))
             text = []
-            yield _Chunk(line, is_code=True, is_fence=True)
+            yield _Chunk(line, _Kind.FENCE_LINE)
         elif _HEADING.match(line):
             yield _Chunk("".join(text))
             text = []
-            yield _Chunk(line)
+            yield _Chunk(line, _Kind.HEADING)
         else:
             text.append(line)
     yield _Chunk("".join(text))
@@ -124,6 +137,8 @@ def _collapse(match: re.Match[str]) -> str:
 
 
 def _capitalize(content: str) -> str:
+    if _URL_SCHEME.match(content):
+        return content
     upper = content[:1].upper()
     # "ß" becomes "SS": the content must not get longer than the limit let in.
     if len(upper) != 1:
@@ -138,10 +153,10 @@ def normalize_content(content: str) -> str:
     """
     parts = []
     for chunk in _split_blocks(content):
-        if chunk.is_code:
+        if chunk.kind in {_Kind.CODE_LINE, _Kind.FENCE_LINE}:
             parts.append(chunk.text)
         else:
-            parts.append(_REPEATED_SPACES.sub(_collapse, chunk.text))
+            parts.append(_SPACES_OUTSIDE_CODE.sub(_collapse, chunk.text))
     return _capitalize("".join(parts))
 
 
@@ -150,8 +165,8 @@ def _unmark(match: re.Match[str]) -> str:
         return _unmark_text(match["label"])
     if match["ticks"]:
         return match["code"]
-    if match[0] in {"\\\\", "\\`"}:
-        return match[0][1]
+    if match["escaped_tick"]:
+        return match["escaped_tick"]
     if match["entity"]:
         return html.unescape(match["entity"])
     if match["sup"]:
@@ -200,14 +215,25 @@ def _unmark_text(content: str) -> str:
     return "".join(parts)
 
 
+def _drop_heading_mark(match: re.Match[str]) -> str:
+    container = match["container"]
+    # Deeper than this a line outside a list and a quote is not a heading.
+    if not container.strip() and len(container.expandtabs(_TAB_SIZE)) > _MAX_BLOCK_INDENT:
+        return match[0]
+    return container
+
+
 def plain_text(content: str) -> str:
     """Drop the usual markup of Markdown; what is inside the code stays."""
     parts = []
     for chunk in _split_blocks(content):
-        if chunk.is_fence:
+        if chunk.kind is _Kind.FENCE_LINE:
             continue
-        if chunk.is_code:
+        if chunk.kind is _Kind.CODE_LINE:
             parts.append(chunk.text)
-        else:
-            parts.append(_unmark_text(chunk.text))
+            continue
+        marked = chunk.text
+        if chunk.kind is _Kind.HEADING:
+            marked = _HEADING.sub(_drop_heading_mark, marked, count=1)
+        parts.append(_unmark_text(marked))
     return "".join(parts).strip()

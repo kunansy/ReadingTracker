@@ -1,0 +1,87 @@
+[
+  {
+    "src": "the mass $m$ and $E = mc^2$.",
+    "formulas": [
+      "$m$",
+      "$E = mc^2$"
+    ]
+  },
+  {
+    "src": "it costs $5 and $x$ is a variable",
+    "formulas": [
+      "$x$"
+    ]
+  },
+  {
+    "src": "$5 and $10",
+    "formulas": []
+  },
+  {
+    "src": "$x$5",
+    "formulas": []
+  },
+  {
+    "src": "$ x$",
+    "formulas": []
+  },
+  {
+    "src": "$x $",
+    "formulas": []
+  },
+  {
+    "src": "$x\ny$",
+    "formulas": []
+  },
+  {
+    "src": "$a\\\n*b* c$",
+    "formulas": []
+  },
+  {
+    "src": "$\\$5 + x$",
+    "formulas": [
+      "$\\$5 + x$"
+    ]
+  },
+  {
+    "src": "$a \\` b$",
+    "formulas": [
+      "$a \\` b$"
+    ]
+  },
+  {
+    "src": "$a `b$` c",
+    "formulas": []
+  },
+  {
+    "src": "a $$x\n= y$$ b",
+    "formulas": [
+      "$$x\n= y$$"
+    ]
+  },
+  {
+    "src": "a $$x `y` z$$ b",
+    "formulas": []
+  },
+  {
+    "src": "$$ $$",
+    "formulas": []
+  },
+  {
+    "src": "$$\n*a* `x` *b*\n$$",
+    "formulas": [
+      "$$\n*a* `x` *b*\n$$"
+    ]
+  },
+  {
+    "src": "  $$a \\\n b$$  ",
+    "formulas": [
+      "$$a \\\n b$$"
+    ]
+  },
+  {
+    "src": "text\n$$\nx\n$$ tail",
+    "formulas": [
+      "$$\nx\n$$"
+    ]
+  }
+]

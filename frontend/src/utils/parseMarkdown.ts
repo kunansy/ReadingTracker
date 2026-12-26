@@ -2,9 +2,9 @@ import DOMPurify from "dompurify";
 import { Marked, type MarkedExtension } from "marked";
 
 import { findBlockFormula, formulaExtensions, hideFormulas } from "./formula";
+import { showUnpairedIndexTags, startsWithIndexTag } from "./indexTags";
 import { typeset } from "./typography";
 
-const INDEX_TAG = /^<\/?su[bp]>/;
 // With `breaks` marked looks for a new line after every space of a run: quadratic on a long one.
 const MAX_SPACES = 256;
 const LONG_SPACES = new RegExp(` {${MAX_SPACES},}`, "g");
@@ -15,16 +15,20 @@ const MARKDOWN: MarkedExtension = {
   hooks: { emStrongMask: hideFormulas },
   // undefined: not a token, the source stays text; false: the default tokenizer.
   tokenizer: {
+    // Code is written in backticks: the backend takes an indented line for text.
+    code: () => undefined,
     html: () => undefined,
     // Unlike a paragraph, a heading underlined with === is searched past a block formula.
     lheading: (src) => (findBlockFormula(src) === undefined ? false : undefined),
-    tag: (src) => (INDEX_TAG.test(src) ? false : undefined),
+    tag: (src) => (startsWithIndexTag(src) ? false : undefined),
   },
   // The new line keeps the words apart where only the text of the HTML is used.
   renderer: { br: () => "<br>\n" },
 };
-const plain = new Marked(MARKDOWN);
-const typographic = new Marked(MARKDOWN, { hooks: { processAllTokens: typeset } });
+const plain = new Marked(MARKDOWN, { hooks: { processAllTokens: showUnpairedIndexTags } });
+const typographic = new Marked(MARKDOWN, {
+  hooks: { processAllTokens: (tokens) => typeset(showUnpairedIndexTags(tokens)) },
+});
 
 const SANITIZE_OPTIONS = {
   USE_PROFILES: { html: true },

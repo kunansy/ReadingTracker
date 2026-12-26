@@ -5,9 +5,30 @@ const DISPLAY_DELIMITER = "$$";
 const BLOCK_OPENER = /^ {0,3}\$\$/;
 const BLANK_LINE = /\n[ \t]*\n/;
 const REST_OF_LINE = /[^\n]*/y;
-// A line that ends a paragraph without a blank line before it.
-const PARAGRAPH_END =
-  /^(?:\s*$| {0,3}(?:#{1,6}(?:\s|$)|>|`{3}|~{3}|[-*+](?:\s|$)|1[.)]\s|<[/a-z!?]|(?:=+|-+)\s*$))/i;
+/** Stands for a character of a formula; a letter, so the emphasis around the formula is found. */
+const MASK = "a";
+
+// What marked takes for the end of a paragraph without a blank line before it.
+const ATX_HEADING = String.raw`#{1,6}(?:\s|$)`;
+const QUOTE = ">";
+const FENCE = "`{3}|~{3}";
+const BULLET = String.raw`[-*+](?:\s|$)`;
+// Only a list numbered from 1 interrupts a paragraph.
+const FIRST_ORDERED_ITEM = String.raw`1[.)]\s`;
+const HTML_BLOCK = "<[/a-z!?]";
+const SETEXT_UNDERLINE_OR_RULE = String.raw`(?:=+|-+)\s*$`;
+const PARAGRAPH_END = new RegExp(
+  String.raw`^(?:\s*$| {0,3}(?:${[
+    ATX_HEADING,
+    QUOTE,
+    FENCE,
+    BULLET,
+    FIRST_ORDERED_ITEM,
+    HTML_BLOCK,
+    SETEXT_UNDERLINE_OR_RULE,
+  ].join("|")}))`,
+  "i",
+);
 
 const HTML_ENTITIES: Record<string, string> = {
   "&": "&amp;",
@@ -25,6 +46,7 @@ const renderSource = (source: string): string => escapeHtml(source).replace(/\n/
 /**
  * The next unescaped delimiter, -1 when there is none before a character of `stops`. Only this one
  * may close a formula: a search for a better one would be quadratic on a text full of dollars.
+ * A backslash does not escape a line break.
  */
 function findCloser(src: string, from: number, delimiter: string, stops: string): number {
   for (let i = from; i < src.length; i += 1) {
@@ -34,7 +56,7 @@ function findCloser(src: string, from: number, delimiter: string, stops: string)
     if (stops.includes(src.charAt(i))) {
       return -1;
     }
-    if (src[i] === "\\") {
+    if (src[i] === "\\" && src[i + 1] !== "\n") {
       i += 1;
     }
   }
@@ -50,8 +72,11 @@ function findDisplayFormulaEnd(src: string, at: number): number | undefined {
   return closer + DISPLAY_DELIMITER.length;
 }
 
-/** The end of the formula opened by the dollar at `at`. A backtick ends the search: code wins. */
-export function findInlineFormulaEnd(src: string, at: number): number | undefined {
+/**
+ * The end of the formula, `$…$` or `$$…$$`, opened by the dollar at `at`. A backtick ends the
+ * search: code wins. Mirrored by `_FORMULA` in tracker/notes/text.py.
+ */
+export function findFormulaEnd(src: string, at: number): number | undefined {
   if (src.startsWith(DISPLAY_DELIMITER, at)) {
     return findDisplayFormulaEnd(src, at);
   }
@@ -109,10 +134,12 @@ export function hideFormulas(src: string): string {
   let copied = 0;
   let at = src.indexOf(INLINE_DELIMITER);
   while (at !== -1) {
-    const end = findInlineFormulaEnd(src, at);
+    const end = findFormulaEnd(src, at);
     if (end !== undefined) {
-      parts.push(src.slice(copied, at + 1), "a".repeat(end - at - 2));
-      copied = end - 1;
+      // The outer dollars stay, whatever is between them is masked.
+      const bodyLength = end - at - 2 * INLINE_DELIMITER.length;
+      parts.push(src.slice(copied, at + INLINE_DELIMITER.length), MASK.repeat(bodyLength));
+      copied = end - INLINE_DELIMITER.length;
     }
     at = src.indexOf(INLINE_DELIMITER, end ?? at + 1);
   }
@@ -141,7 +168,7 @@ const inlineFormula: TokenizerAndRendererExtension = {
     if (!src.startsWith(INLINE_DELIMITER)) {
       return undefined;
     }
-    const end = findInlineFormulaEnd(src, 0);
+    const end = findFormulaEnd(src, 0);
     return end === undefined ? undefined : { type: "inlineFormula", raw: src.slice(0, end) };
   },
   renderer: ({ raw }) => renderSource(raw),
