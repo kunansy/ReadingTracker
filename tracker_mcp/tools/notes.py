@@ -170,10 +170,11 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         <sup> and <sub> without attributes. A line break is shown as it is typed. Write
         code in backticks, a formula in $...$ or $$...$$, a poem as a quote ('> ').
 
-        The tracker stores the content as it is given, except that it capitalizes the
-        first letter and collapses repeated spaces outside code and indentation. Quotes,
-        arrows and dashes become typographic only on display and never in code or
-        after a backslash: write "a", ->, -- as they are.
+        The tracker stores the content as it is given, except that it trims it,
+        capitalizes the first character (not a letter after '**', '"' or '> ') and
+        collapses repeated spaces outside code and indentation. Quotes, arrows and
+        dashes become typographic only on display and never in code or after a
+        backslash: write "a", ->, -- as they are.
         """
         return await api.post(
             "/notes/add",

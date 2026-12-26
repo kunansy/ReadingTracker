@@ -28,6 +28,8 @@ CONVERTED = [
     ("~~~\r\ncat &lt; &lt;EOF\r\n~~~", "~~~\r\ncat < <EOF\r\n~~~"),
     ("```\n&lt;", "```\n<"),
     ("a ` b\n\n<pre>c</pre>\n\nd ` e", "a ` b\n\n> c\n\nd ` e"),
+    (f"<pre>{BOLD}a</span> b\nc</pre>", "> **a** b\n> c"),
+    ("<pre>```\na &lt; b\n```</pre>", "> ```\n> a < b\n> ```"),
 ]
 
 
@@ -109,19 +111,32 @@ async def test_0019_upgrade_rewrites_the_notes_and_the_cards_once(caplog):
         plain = _insert_note(conn, "  as  is  ")
         question = _insert_card(conn, f"{BOLD}Q</span>?", None)
         answer = _insert_card(conn, "Q?", f"{BOLD}a</span>")
+        escaped = _insert_note(conn, "```\na &lt; b\n```")
+        escaped_card = _insert_card(conn, "Q?", "```\na &gt; b\n```")
         same = _insert_card(conn, "vector<span", None)
-        notes = {verse: "Стих\n\n> а\n> б", deleted: "> A", code: "`<pre>`", plain: "  as  is  "}
-        cards = {question: ("**Q**?", None), answer: ("Q?", "**a**"), same: ("vector<span", None)}
+        notes = {
+            verse: "Стих\n\n> а\n> б",
+            deleted: "> A",
+            code: "`<pre>`",
+            plain: "  as  is  ",
+            escaped: "```\na < b\n```",
+        }
+        cards = {
+            question: ("**Q**?", None),
+            answer: ("Q?", "**a**"),
+            escaped_card: ("Q?", "```\na > b\n```"),
+            same: ("vector<span", None),
+        }
 
         REVISION_0019.upgrade()
 
         assert (_notes(conn), _cards(conn)) == (notes, cards)
         first_run = caplog.messages[-2:]
-        assert first_run[0].startswith("2 notes rewritten to Markdown: ")
-        assert first_run[1].startswith("2 cards rewritten to Markdown: ")
-        for row_id in (verse, deleted):
+        assert first_run[0].startswith("3 notes rewritten to Markdown: ")
+        assert first_run[1].startswith("3 cards rewritten to Markdown: ")
+        for row_id in (verse, deleted, escaped):
             assert str(row_id) in first_run[0]
-        for row_id in (question, answer):
+        for row_id in (question, answer, escaped_card):
             assert str(row_id) in first_run[1]
 
         REVISION_0019.upgrade()
@@ -135,6 +150,30 @@ async def test_0019_upgrade_rewrites_the_notes_and_the_cards_once(caplog):
         REVISION_0019.downgrade()
 
         assert (_notes(conn), _cards(conn)) == (notes, cards)
+
+    with caplog.at_level("INFO", logger=REVISION_0019.logger.name):
+        await in_rolled_back_migration(check)
+
+
+async def test_0019_upgrade_reports_the_html_it_leaves(caplog):
+    def check(conn: Connection) -> None:
+        line_break = _insert_note(conn, "a<br/>b")
+        italic = _insert_note(conn, "<pre>a</pre><span class=font-italic>b</span>")
+        in_code = _insert_note(conn, "`<br>` and ```<pre>```\n\n~~~\n<span>\n~~~")
+        placeholder = _insert_note(conn, "show <bridge_name>")
+        answer = _insert_card(conn, "Q?", "a<br>b")
+        clean = _insert_card(conn, "`<br>`", None)
+
+        REVISION_0019.upgrade()
+
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert len(warnings) == 2
+        assert warnings[0].startswith("HTML is left in 2 notes: ")
+        assert str(line_break) in warnings[0]
+        assert str(italic) in warnings[0]
+        assert warnings[1] == f"HTML is left in 1 cards: ['{answer}']"
+        for row_id in (in_code, placeholder, clean):
+            assert str(row_id) not in "".join(warnings)
 
     with caplog.at_level("INFO", logger=REVISION_0019.logger.name):
         await in_rolled_back_migration(check)

@@ -34,6 +34,7 @@ function flatten(tokens: Token[]): string {
         case "br":
           return "\n";
         case "html":
+        case "checkbox":
           return "";
         default:
           return OPAQUE;
