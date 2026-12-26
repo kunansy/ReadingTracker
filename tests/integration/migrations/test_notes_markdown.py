@@ -53,6 +53,23 @@ CONVERTED = [
     ("<pre>-1 и 1.5\n#tag *a* -</pre>", "> -1 и 1.5\n> #tag *a* -"),
     ("<pre>`x` a\n- b</pre>", "> `x` a\n> \\- b"),
     (f"<pre>{BOLD}a</span> b\n```\n- c\n```\n- d</pre>", "> **a** b\n> ```\n> - c\n> ```\n> \\- d"),
+    ("<pre>`x` - y\n$a$ - b</pre>", "> `x` - y\n> $a$ - b"),
+    ("- ```\n  a &lt; b\n\n  x<br>y\n  ```", "- ```\n  a < b\n\n  x<br>y\n  ```"),
+    ("- ```py\n  a\n\n  b\n  ```\n\nc<br>d <pre>e</pre>", "- ```py\n  a\n\n  b\n  ```\n\nc\nd\n\n> e"),
+    ("1. ```\n   a\n\n   b\n   ```\n\n&lt;i&gt; a<br>b", "1. ```\n   a\n\n   b\n   ```\n\n&lt;i&gt; a\nb"),
+    (
+        f"- ```\n  a &lt; b\n\nc <br> &lt;i&gt; {BOLD}d</span>",
+        "- ```\n  a < b\n\nc \n &lt;i&gt; **d**",
+    ),
+    ("<pre>- ```\n- a\n# b</pre>", "> - ```\n> \\- a\n> \\# b"),
+    ("`x<sup>2`</sup> and `y<sup>3`,</sup> z<br>", "`x^2` and `y^3`, z"),
+    ("Area $x<sup>2</sup> + y^2$", "Area $x^2 + y^2$"),
+    ("$x<sup>2$</sup> is", "$x^2$ is"),
+    ("$x<sup>2</sup> + y<sup>2$,</sup> is", "$x^2 + y^2$, is"),
+    ("$x<sup>{10}</sup> + 1$", "$x^{10} + 1$"),
+    ("$x<sup>10</sup>+ y<sup>n</sup>z$", "$x^{10}+ y^nz$"),
+    ("$$\r\na<sup>2</sup> &lt; b\r\n$$", "$$\r\na^2 < b\r\n$$"),
+    ("$a &lt; b$ and c &gt; d<sup>2</sup>", "$a < b$ and c &gt; d<sup>2</sup>"),
 ]
 
 
@@ -76,6 +93,9 @@ def test_html_becomes_markdown_once(content, expected):
         "```x``` inline\n&lt;",
         "<pre>a",
         '<span class="other">a</span>',
+        "`$x<sup>2</sup>$` and ```$a &lt; b$```",
+        "$5 and x<sup>2</sup> for $10",
+        r"\$a<sup>2</sup> b$",
         "",
     ],
 )
@@ -91,6 +111,8 @@ def test_other_content_is_not_touched(content):
         (f"a {BOLD}(b)</span>c", "a **(b)**c"),
         (f"<pre>a{BOLD}«b</span></pre>", "> a**«b**"),
         (f"{BOLD}a<br><br>b</span>", "**a\n\nb**"),
+        (f"**x**{BOLD}a</span>", "**x****a**"),
+        (f"{BOLD}a</span>**b**", "**a****b**"),
     ],
 )
 def test_a_bold_span_markdown_does_not_show_bold_is_reported(content, expected):
@@ -107,6 +129,9 @@ def test_a_bold_span_markdown_does_not_show_bold_is_reported(content, expected):
         f"a{BOLD} (b) </span>c",
         f"`{BOLD}a:</span>b`",
         "**a:**b",
+        f"{BOLD}a</span>*b*",
+        f"*{BOLD}a</span>*",
+        f"{BOLD}a </span>**b**",
     ],
 )
 def test_a_bold_span_markdown_shows_bold_is_not_reported(content):
@@ -120,17 +145,65 @@ def test_a_bold_span_markdown_shows_bold_is_not_reported(content):
         ("a <B>b</B>", True),
         ("`<pre>a</pre>` and vector<int>", False),
         ("x<sup>2</sup>", False),
+        ('x<sup class="a">2</sup>', True),
+        ("a <ins>b</ins>", True),
+        ("<small>c</small>", True),
     ],
 )
 def test_old_html_is_found_outside_code(content, expected):
     assert REVISION_0019.has_old_html(content) is expected
 
 
-def test_a_long_run_of_line_breaks_is_not_converted_in_quadratic_time():
-    content = "a" + "\n" * 60_000 + "b <br>"
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("```\ny = x<sup>2</sup> + 1\n```", True),
+        ("`x<sup>2</sup> + 1`", True),
+        ("`x<sup>2</sup>` and `<sup>` and `</sup>`", False),
+        ("x<sup>2</sup> + 1", False),
+    ],
+)
+def test_an_index_the_old_formatter_put_into_code_is_reported(content, expected):
+    assert REVISION_0019.has_index_in_code(content) is expected
 
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("<pre>self.__init__(a)</pre>", True),
+        ("<pre>a *b\nc* d</pre>", True),
+        ("<pre>~~a~~</pre>", True),
+        ("<pre>[a](b)</pre>", True),
+        (r"<pre>r'\*'</pre>", True),
+        ("<pre>snake_case_name, 2 * 3 * 4, f(*args, **kwargs)</pre>", False),
+        ("<pre>`*a*` and $x*y*z$</pre>", False),
+        (f"<pre>- {BOLD}a</span></pre>", False),
+        ("*a* `<pre>*b*</pre>`", False),
+    ],
+)
+def test_the_text_of_pre_that_becomes_markup_is_reported(content, expected):
+    assert REVISION_0019.has_new_markup(content) is expected
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "a" + "\n" * 60_000 + "b <br>",
+        "<sup>" * 13_000,
+        "$a<sup>" * 9_000,
+        "$$a\n" * 16_000,
+        "- " * 30_000,
+        "- ```\n" * 10_000,
+        "<sup>`" * 10_000,
+        "<pre>" + "*a " * 20_000 + "</pre>",
+        "<pre>" + "_a " * 20_000 + "</pre>",
+        "<pre>" + "[" * 60_000 + "</pre>",
+    ],
+    ids=range(10),
+)
+def test_hostile_content_is_not_converted_in_quadratic_time(content):
     started = time.perf_counter()
-    REVISION_0019.to_markdown(content)
+    REVISION_0019._convert(content)
 
     assert time.perf_counter() - started < 1
 
@@ -240,6 +313,8 @@ async def test_0019_upgrade_reports_the_html_it_leaves(caplog):
         italic = _insert_note(conn, "<pre>a</pre><span class=font-italic>b</span>")
         in_code = _insert_note(conn, "`<br>` and ```<pre>```\n\n~~~\n<span>\n~~~")
         placeholder = _insert_note(conn, "show <bridge_name>")
+        markup = _insert_note(conn, "<pre>*a*</pre>")
+        formula = _insert_note(conn, "$x<sup>2</sup> + 1$")
         answer = _insert_card(conn, "Q?", "a<hr>b")
         clean = _insert_card(conn, "`<br>`", None)
 
@@ -248,16 +323,17 @@ async def test_0019_upgrade_reports_the_html_it_leaves(caplog):
         warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
         assert len(warnings) == 2
         assert warnings[0].startswith(
-            "Check 5 notes by hand, HTML or a broken ** is left: ",
+            "Check 6 notes by hand, HTML, a broken ** or a wrong markup is left: ",
         )
-        for row_id in (line_break, italic, bold_tag, closing, broken_bold):
+        for row_id in (line_break, italic, bold_tag, closing, broken_bold, markup):
             assert str(row_id) in warnings[0]
         assert warnings[1] == (
-            f"Check 1 cards by hand, HTML or a broken ** is left: ['{answer}']"
+            f"Check 1 cards by hand, HTML, a broken ** or a wrong markup is left: ['{answer}']"
         )
-        for row_id in (in_code, placeholder, clean, converted):
+        for row_id in (in_code, placeholder, clean, converted, formula):
             assert str(row_id) not in "".join(warnings)
         assert _notes(conn)[converted] == "a\nb"
+        assert _notes(conn)[formula] == "$x^2 + 1$"
 
     with caplog.at_level("INFO", logger=REVISION_0019.logger.name):
         await in_rolled_back_migration(check)
