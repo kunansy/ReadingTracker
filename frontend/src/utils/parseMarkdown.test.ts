@@ -127,6 +127,8 @@ describe("HTML in a note", () => {
 describe("a note of the maximum length", () => {
   const LINE_NOTE = "a word and a **bold** one, then `code`\n";
   const LIMIT_MS = 3000;
+  // jsdom under coverage on a CI runner is several times slower than a browser.
+  const LIBRARIES_LIMIT_MS = 10_000;
 
   const fill = (piece: string) => piece.repeat(Math.floor(CONTENT_LIMIT / piece.length));
 
@@ -169,12 +171,16 @@ describe("a note of the maximum length", () => {
       "the longest code",
       "```cpp\n" + 'int f(int x) { return "a" + 1; } // b\n'.repeat(500) + "```\n",
     ],
-  ])("is rendered in time with the libraries: %s", (_name, piece) => {
-    const src = fill(piece);
-    const startedAt = performance.now();
+  ])(
+    "is rendered in time with the libraries: %s",
+    (_name, piece) => {
+      const src = fill(piece);
+      const startedAt = performance.now();
 
-    parseMarkdown(src, { formula: renderFormula, highlight: highlightCode });
+      parseMarkdown(src, { formula: renderFormula, highlight: highlightCode });
 
-    expect(performance.now() - startedAt).toBeLessThan(LIMIT_MS);
-  });
+      expect(performance.now() - startedAt).toBeLessThan(LIBRARIES_LIMIT_MS);
+    },
+    LIBRARIES_LIMIT_MS * 2,
+  );
 });
