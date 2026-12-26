@@ -27,7 +27,7 @@ describe("raw HTML in the pages", () => {
 
     expect(component).toContain("const html = useNoteHtml(");
     expect(returned).toEqual(["useMemo", "plain", "parseMarkdown"]);
-    expect(hook).toContain("const plain = useMemo( () => parseMarkdown(");
+    expect(hook).toContain("const plain = useMemo(() => parseMarkdown(");
   });
 
   test("is set nowhere through the DOM directly", () => {

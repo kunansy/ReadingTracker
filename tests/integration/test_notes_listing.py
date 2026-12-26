@@ -189,9 +189,9 @@ async def test_build_notes_search_result_reads_everything_from_the_index(notes):
     )
 
     assert [hit.note.note_id for hit in result["notes"]] == [first["note_id"]]
-    assert [hit.content for hit in result["notes"]] == [
-        first["content"].replace("dog", "**dog**").replace("Dogs", "**Dogs**"),
-    ]
+    [found] = result["notes"]
+    assert {word.lower() for word in found.matched_words} <= {"dog", "dogs"}
+    assert found.matched_words
     assert [hit.note.content for hit in result["notes"]] == [first["content"]]
     assert result["total_count"] == 2
     assert result["chapters"] == {

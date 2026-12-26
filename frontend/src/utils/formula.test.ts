@@ -168,32 +168,6 @@ describe("the renderer of formulas", () => {
   });
 });
 
-describe("the marks of the search", () => {
-  const show = (tex: string) => `[${tex.trim()}]`;
-
-  it.each([
-    ["inside a formula", "$10^{**25**}$ **$x$**", "[10^{25}] [x]", ["[x]"]],
-    ["in a command", String.raw`$\**frac**{a}{b}$`, String.raw`[\frac{a}{b}]`, []],
-    ["from the text before", "about **mass $m**$ is", "about mass [m] is", ["mass [m]"]],
-    ["to the text after", "$10^{**25}$ atoms** b", "[10^{25}] atoms b", ["[10^{25}] atoms"]],
-    ["from an index", "$P_**x$ follows**", "[P_x] follows", ["[P_x] follows"]],
-    ["between formulas", "a $**x$ and $y**$ b", "a [x] and [y] b", ["[x] and [y]"]],
-    ["after the stars of code", "`f(**a)`\n\n$**x$ and** b", "f(**a)\n[x] and b", ["[x] and"]],
-    ["after an escaped dollar", "\\$5-**$x$** b", "$5-[x] b", ["[x]"]],
-    ["in a price", "cost $5-$**10** now", "cost $5-$10 now", ["10"]],
-  ])("%s leave the formula and the text whole", (_name, src, expected, bold) => {
-    const host = document.createElement("div");
-    host.innerHTML = parseMarkdown(src, { formula: show, hasSearchMarks: true });
-
-    expect(host.textContent.trim()).toBe(expected);
-    expect(Array.from(host.querySelectorAll("strong"), (el) => el.textContent)).toEqual(bold);
-  });
-
-  it("are looked for only in what the search has found", () => {
-    expect(text("$a **b** c$")).toBe("$a **b** c$");
-  });
-});
-
 describe("findBlockFormula", () => {
   it("finds a formula on a line of a paragraph", () => {
     expect(findBlockFormula("a\nb\n$$x$$")).toBe(4);

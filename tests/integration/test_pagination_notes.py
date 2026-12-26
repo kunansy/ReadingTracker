@@ -622,6 +622,6 @@ async def test_search_page_holds_the_notes_of_the_database():
     )
 
     assert page.items == [
-        manticoresearch.NoteHit(note=expected, content="**Собаки** бегают по лесу."),
+        manticoresearch.NoteHit(note=expected, matched_words=("Собаки",)),
     ]
     assert page.total_count == 1

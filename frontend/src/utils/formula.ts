@@ -7,8 +7,6 @@ const BLANK_LINE = /\n[ \t]*\n/;
 const REST_OF_LINE = /[^\n]*/y;
 /** A note can hold thousands: the ones after these are shown as their source, to keep the page quick. */
 export const MAX_FORMULAS = 500;
-/** The search puts the found words between two of them, in the formulas too. */
-const SEARCH_MARK = "**";
 // The `!` of an image is not punctuation.
 const PUNCTUATION = /^(?:[.,;:?)]|!(?!\[))/;
 /** Stands for a character of a formula; a letter, so the emphasis around the formula is found. */
@@ -82,7 +80,7 @@ function findDisplayFormulaEnd(src: string, at: number): number | undefined {
  * The end of the formula, `$…$` or `$$…$$`, opened by the dollar at `at`. A backtick ends the
  * search: code wins. Mirrored by `_FORMULA` in tracker/notes/text.py.
  */
-function findFormulaEnd(src: string, at: number, hasSearchMarks = false): number | undefined {
+function findFormulaEnd(src: string, at: number): number | undefined {
   if (src.startsWith(DISPLAY_DELIMITER, at)) {
     return findDisplayFormulaEnd(src, at);
   }
@@ -95,9 +93,7 @@ function findFormulaEnd(src: string, at: number, hasSearchMarks = false): number
     return undefined;
   }
   const end = closer + INLINE_DELIMITER.length;
-  const isMarked = hasSearchMarks && src.startsWith(SEARCH_MARK, end);
-  const next = src.charAt(isMarked ? end + SEARCH_MARK.length : end);
-  return /\d/.test(next) ? undefined : end;
+  return /\d/.test(src.charAt(end)) ? undefined : end;
 }
 
 /** The source of the block formula the text starts with. */
@@ -142,11 +138,11 @@ interface FormulaRange {
 }
 
 /** The formulas of a run of text; it knows nothing of code blocks and escaped dollars. */
-function findFormulas(src: string, hasSearchMarks = false): FormulaRange[] {
+function findFormulas(src: string): FormulaRange[] {
   const found: FormulaRange[] = [];
   let at = src.indexOf(INLINE_DELIMITER);
   while (at !== -1) {
-    const end = findFormulaEnd(src, at, hasSearchMarks);
+    const end = findFormulaEnd(src, at);
     if (end !== undefined) {
       found.push({ start: at, end });
     }
@@ -168,34 +164,6 @@ export function hideFormulas(src: string): string {
   return parts.join("") + src.slice(copied);
 }
 
-const ESCAPED = /\\[^\n]/g;
-
-const hasOddMarks = (text: string): boolean => text.split(SEARCH_MARK).length % 2 === 0;
-
-/** Takes the marks of the search out of the formulas; one without a pair there goes next to it. */
-export function moveMarksOut(src: string): string {
-  const parts: string[] = [];
-  let copied = 0;
-  let isBold = false;
-  for (const { start, end } of findFormulas(src.replace(ESCAPED, "aa"), true)) {
-    const before = src.slice(copied, start);
-    const formula = src.slice(start, end);
-    const bare = formula.replaceAll(SEARCH_MARK, "");
-    // The bold ends with its paragraph.
-    const paragraphs = before.split(BLANK_LINE);
-    isBold = (paragraphs.length === 1 && isBold) !== hasOddMarks(paragraphs.at(-1) ?? "");
-    parts.push(before);
-    if (!hasOddMarks(formula)) {
-      parts.push(bare);
-    } else {
-      parts.push(isBold ? bare + SEARCH_MARK : SEARCH_MARK + bare);
-      isBold = !isBold;
-    }
-    copied = end;
-  }
-  return parts.join("") + src.slice(copied);
-}
-
 const blockFormula: TokenizerExtension = {
   name: "blockFormula",
   level: "block",
@@ -206,7 +174,7 @@ const blockFormula: TokenizerExtension = {
   },
 };
 
-const createInlineFormula = (hasSearchMarks: boolean): TokenizerExtension => ({
+const inlineFormula: TokenizerExtension = {
   name: "inlineFormula",
   level: "inline",
   start(src) {
@@ -217,7 +185,7 @@ const createInlineFormula = (hasSearchMarks: boolean): TokenizerExtension => ({
     if (!src.startsWith(INLINE_DELIMITER)) {
       return undefined;
     }
-    const end = findFormulaEnd(src, 0, hasSearchMarks);
+    const end = findFormulaEnd(src, 0);
     if (end === undefined) {
       return undefined;
     }
@@ -225,21 +193,18 @@ const createInlineFormula = (hasSearchMarks: boolean): TokenizerExtension => ({
     const punctuation = PUNCTUATION.exec(src.slice(end, end + 2))?.[0] ?? "";
     return { type: "inlineFormula", raw: text + punctuation, text, punctuation };
   },
-});
+};
 
 /** The HTML of a formula without its dollars; undefined when only its source can be shown. */
 export type FormulaRenderer = (tex: string, isDisplay: boolean) => string | undefined;
 
 export interface FormulaOptions {
   formula?: FormulaRenderer;
-  /** The text comes from the search, with `**` around the found words. */
-  hasSearchMarks?: boolean;
 }
 
 /** Recognises `$…$` and `$$…$$`. Make them for every note: they count its formulas. */
 export function createFormulaExtensions({
   formula,
-  hasSearchMarks = false,
 }: FormulaOptions = {}): TokenizerAndRendererExtension[] {
   let rendered = 0;
 
@@ -264,7 +229,7 @@ export function createFormulaExtensions({
     { ...blockFormula, renderer: ({ text }) => `${show(String(text), "div")}\n` },
     // A <div> would end the paragraph around it.
     {
-      ...createInlineFormula(hasSearchMarks),
+      ...inlineFormula,
       renderer: ({ text, punctuation }) => show(String(text), "span", String(punctuation)),
     },
   ];

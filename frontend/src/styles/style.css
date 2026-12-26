@@ -41,8 +41,13 @@ mark {
     color: var(--color-text);
 }
 /* A search marks parts of words: a padding would tear them apart. */
-.material mark {
+.material mark,
+.note-content mark {
     padding-inline: 0;
+}
+/* The mark takes the colour of the link away. */
+.note-content a:has(mark) {
+    text-decoration: underline;
 }
 caption {
     color: var(--color-muted-text);

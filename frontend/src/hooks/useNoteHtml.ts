@@ -19,15 +19,13 @@ const highlightModule = queryOptions({
 });
 
 export interface NoteHtmlOptions {
-  hasSearchMarks?: boolean;
+  /** Keep the array between the renders: the note is parsed again for a new one. */
+  matchedWords?: readonly string[];
 }
 
 /** The HTML of a note: the source of its code and formulas until their libraries are loaded. */
-export function useNoteHtml(content: string, { hasSearchMarks }: NoteHtmlOptions): string {
-  const plain = useMemo(
-    () => parseMarkdown(content, { hasSearchMarks }),
-    [content, hasSearchMarks],
-  );
+export function useNoteHtml(content: string, { matchedWords }: NoteHtmlOptions): string {
+  const plain = useMemo(() => parseMarkdown(content, { matchedWords }), [content, matchedWords]);
   const needs = useMemo(() => findNeeds(plain), [plain]);
   const formulaQ = useQuery({ ...formulaModule, enabled: needs.formula });
   const highlightQ = useQuery({ ...highlightModule, enabled: needs.highlight });
@@ -40,6 +38,6 @@ export function useNoteHtml(content: string, { hasSearchMarks }: NoteHtmlOptions
     if (!formula && !highlight) {
       return plain;
     }
-    return parseMarkdown(content, { formula, highlight, hasSearchMarks });
-  }, [content, plain, formula, highlight, hasSearchMarks]);
+    return parseMarkdown(content, { formula, highlight, matchedWords });
+  }, [content, plain, formula, highlight, matchedWords]);
 }

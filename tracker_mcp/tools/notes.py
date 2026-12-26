@@ -59,9 +59,8 @@ def register(tools: ToolRegistry, api: TrackerClient) -> None:  # noqa: C901
         """Search the notes: by query, by material and by tags.
 
         Every filter is optional; without any it lists all notes. A note must carry
-        every given tag. The content is Markdown as it is stored; with a query the
-        words it matched are wrapped in ** (in code and formulas too), so take the
-        content to edit from get_note.
+        every given tag. The content is Markdown as it is stored; matched_words are
+        the words of it that match the query, empty for a note found by meaning only.
         A query that finds nothing is searched with its typos fixed: corrected_query
         then holds the query the notes belong to. Keep passing the query as it was.
 

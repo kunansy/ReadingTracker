@@ -31,6 +31,7 @@ function note(noteId: string, content: string): SearchNotesItem {
     material_id: MATERIAL_ID,
     title: null,
     content,
+    matched_words: [],
     tags: [],
     link_id: null,
     chapter: "1",

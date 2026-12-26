@@ -165,14 +165,28 @@ for (const name of ["aligned", "align"]) {
   });
 }
 
-test("a word found inside a formula does not break it", async ({ page }) => {
-  await mockApi(page, ["about $10^{**25**}$ **atoms**"]);
-  await page.goto("/notes?query=25+atoms");
+for (const theme of THEMES) {
+  test(`the found words are marked in the text only, ${theme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await mockApi(page, [
+      "Replication of **atoms**: `replication<int>`, $atoms^2$, [the replication](https://example.com/replication/intro)",
+    ]);
+    await page.goto("/notes?query=replication+atoms");
 
-  const content = page.locator("div.note-content").first();
-  await expect(content.locator("math msup")).toHaveText("1025");
-  await expect(content.locator("strong")).toHaveText("atoms");
-});
+    const content = page.locator("div.note-content").first();
+    await expect(content.locator("math msup")).toBeVisible();
+    await expect(content.locator("mark")).toHaveText(["Replication", "atoms", "replication"]);
+    await expect(content.locator("code")).toHaveText("replication<int>");
+    await expect(content.locator("code mark, .formula mark")).toHaveCount(0);
+    await expect(content.getByRole("link", { name: "the replication" })).toHaveAttribute(
+      "href",
+      "https://example.com/replication/intro",
+    );
+
+    const { violations } = await new AxeBuilder({ page }).include(".note-content").analyze();
+    expect(violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html ?? ""}`)).toEqual([]);
+  });
+}
 
 const LIBRARY_CHUNK = /\/assets\/(renderFormula|highlightCode)-/;
 

@@ -65,10 +65,10 @@ class Note(CustomBaseModel):
 
 @dataclass(frozen=True, slots=True)
 class NoteHit:
-    """A found note and its content to show: the matches are marked for a query."""
+    """A found note and the words of it that match the query, as they are written."""
 
     note: Note
-    content: str
+    matched_words: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,9 +170,18 @@ _MAX_EDITS: Final[int] = 2
 _MAX_EDITS_OF_A_SHORT_WORD: Final[int] = 1
 _SHORT_WORD_LENGTH: Final[int] = 4
 
+# Characters for private use: a note does not hold them, unlike any mark of Markdown.
+_MATCH_START: Final[str] = "\ue000"
+_MATCH_END: Final[str] = "\ue001"
+_MATCH: Final = re.compile(
+    rf"{_MATCH_START}([^{_MATCH_START}{_MATCH_END}]*+){_MATCH_END}",
+)
+# The index splits the words at an underscore; so does `parseMarkdown` of the frontend.
+_WORD: Final = re.compile(r"[^\W_]++")
 # limit=0: the whole content with the matches marked, and not a snippet of it
 _HIGHLIGHTED_CONTENT: Final[str] = (
-    "HIGHLIGHT({before_match='**',after_match='**',limit=0}, content)"
+    f"HIGHLIGHT({{before_match='{_MATCH_START}',after_match='{_MATCH_END}',limit=0}}, "
+    "content)"
 )
 
 
@@ -354,7 +363,7 @@ def _attribute_conditions(filters: NotesFilter) -> tuple[list[str], list[Any]]:
 
 
 def _hit_columns(filters: NotesFilter) -> str:
-    """Get the columns of a hit: the note, and its content highlighted by a query."""
+    """Get the columns of a hit: the note, and its content with the matches marked."""
     if not filters.query:
         return _COLUMNS_SQL
     return f"{_COLUMNS_SQL}, {_HIGHLIGHTED_CONTENT}"
@@ -371,7 +380,7 @@ async def search_page(
     is_desc: bool,
     limit: int,
 ) -> SearchPage:
-    """Get notes in `sort_key` order from the `cursor` inclusive, matches highlighted."""
+    """Get notes in `sort_key` order from the `cursor` inclusive, with their matches."""
     logger.debug("Searching notes: %r", filters)
 
     conditions, args = _conditions(filters)
@@ -406,10 +415,19 @@ async def _total_found(cur: MysqlCursor) -> int | None:
     return int(meta["total_found"])
 
 
+def _matched_words(highlighted: str) -> tuple[str, ...]:
+    """Get the marked words without repeats: neighbouring matches share one mark."""
+    matches = " ".join(_MATCH.findall(highlighted))
+    return tuple(dict.fromkeys(_WORD.findall(matches)))
+
+
 def _to_hit(row: Sequence[Any]) -> NoteHit:
     note = _from_row(row[: len(_COLUMNS)])
-    content = row[len(_COLUMNS)] if len(row) > len(_COLUMNS) else note.content
-    return NoteHit(note=note, content=content)
+    if len(row) == len(_COLUMNS):
+        return NoteHit(note=note)
+
+    matched_words = _matched_words(row[len(_COLUMNS)])
+    return NoteHit(note=note, matched_words=matched_words)
 
 
 async def semantic_page(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
@@ -435,7 +453,7 @@ async def semantic_page(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
 
 
 async def _most_relevant(filters: NotesFilter, *, limit: int) -> list[NoteHit]:
-    """Get the notes that match the query, the best match first, matches highlighted."""
+    """Get the notes that match the query with their matches, the best match first."""
     conditions, args = _conditions(filters)
     query = (
         f"SELECT {_hit_columns(filters)} FROM notes{_where(conditions)} "  # noqa: S608
@@ -684,7 +702,7 @@ async def autocompletion(*, query: str, limit: int = 5) -> list[str]:
     # Manticore 32.1.3 highlights nothing in a uuid table unless it selects the field too.
     db_query = """
     SELECT
-       HIGHLIGHT({snippet_separator='',before_match='**',after_match='**'}), content
+       HIGHLIGHT({snippet_separator='',before_match='',after_match=''}), content
        FROM notes WHERE MATCH(%s) ORDER BY WEIGHT() DESC LIMIT %s
    """
     match = f"@content {_escape_query(query)}*"

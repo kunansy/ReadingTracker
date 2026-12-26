@@ -118,11 +118,13 @@ def _search_item(
     cards_count: int,
 ) -> schemas.SearchNotesItem:
     note = hit.note
+    matched_words = list(hit.matched_words)
     return schemas.SearchNotesItem(
         note_id=note.note_id,
         material_id=note.material_id,
         title=note.title,
-        content=hit.content,
+        content=note.content,
+        matched_words=matched_words,
         tags=note.tags,
         link_id=note.link_id,
         chapter=note.chapter,

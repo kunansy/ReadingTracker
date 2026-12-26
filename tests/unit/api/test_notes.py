@@ -104,6 +104,7 @@ async def test_search_serializes_notes_and_chapters(client, search_db, cards_cou
                 "material_id": key,
                 "title": "Заголовок",
                 "content": "Content #tag",
+                "matched_words": [],
                 "tags": ["tag", "тег"],
                 "link_id": str(factories.OTHER_NOTE_ID),
                 "chapter": "1.2",
@@ -117,6 +118,7 @@ async def test_search_serializes_notes_and_chapters(client, search_db, cards_cou
                 "material_id": key,
                 "title": None,
                 "content": "plain",
+                "matched_words": [],
                 "tags": [],
                 "link_id": None,
                 "chapter": "",
@@ -151,7 +153,7 @@ async def test_search_tells_the_query_it_searched_instead(client, search_db, moc
         listing,
         "search_corrected_notes_page",
         mocker.AsyncMock(
-            return_value=factories.page([factories.hit(content="Война и **мир**")])
+            return_value=factories.page([factories.hit("мир", content="Война и `мир`")])
         ),
     )
 
@@ -160,7 +162,8 @@ async def test_search_tells_the_query_it_searched_instead(client, search_db, moc
     assert response.status_code == 200
     body = response.json()
     assert body["corrected_query"] == "мир"
-    assert [n["content"] for n in body["notes"]] == ["Война и **мир**"]
+    [note] = body["notes"]
+    assert (note["content"], note["matched_words"]) == ("Война и `мир`", ["мир"])
     corrected_page.assert_awaited_once_with(
         asked=manticoresearch.NotesFilter(query="мыр"),
         corrected=manticoresearch.NotesFilter(query="мир"),
@@ -168,16 +171,17 @@ async def test_search_tells_the_query_it_searched_instead(client, search_db, moc
     )
 
 
-async def test_search_with_query_returns_the_highlighted_notes(client, search_db):
+async def test_search_with_query_returns_the_stored_content_and_the_matched_words(client, search_db):
     search_db["search_notes_page"].return_value = factories.page(
-        [factories.hit(content="Война и **мир**")]
+        [factories.hit("мир", content="Война и `мир`")]
     )
 
     response = await client.get(f"{BASE}/search", params={"query": "мир"})
 
     assert response.status_code == 200
     body = response.json()
-    assert [n["content"] for n in body["notes"]] == ["Война и **мир**"]
+    [note] = body["notes"]
+    assert (note["content"], note["matched_words"]) == ("Война и `мир`", ["мир"])
     filters = search_db["search_notes_page"].await_args.kwargs["filters"]
     assert filters.query == "мир"
     search_db["distinct_chapters"].assert_awaited_once_with(

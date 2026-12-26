@@ -130,6 +130,8 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         )["note_id"]
         found = await tools("search_notes", query="generators")
         assert [n["note_id"] for n in found["notes"]] == [note_id]
+        assert found["notes"][0]["content"] == "Generators are lazy"
+        assert found["notes"][0]["matched_words"] == ["Generators"]
         assert (await tools("list_tags", kind="notes"))["tags"] == ["python"]
         assert (await tools("list_tags", kind="materials"))["tags"] == ["python"]
 

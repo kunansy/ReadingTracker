@@ -7,6 +7,27 @@ import { highlightCode } from "./highlightCode";
 import { parseMarkdown } from "./parseMarkdown";
 import { renderFormula } from "./renderFormula";
 
+const FENCE = "```";
+const MATCHED_NOTE = `# Dogs and \`dogs\`
+
+1. Dogs "run" -> **dogs** &lt; lt, *hotdogs*
+2. [dogs](https://example.com/dogs "dogs") ![dogs](https://example.com/dogs.png)
+
+> $dogs_1$ snake_case dogs\\_x
+
+| dogs | 1 |
+|---|---|
+| a\\|dogs | https://example.com/dogs |
+
+${FENCE}python
+dogs = 1
+${FENCE}
+
+$$
+dogs
+$$`;
+const MATCHED_WORDS = ["Dogs", "dogs", "run", "lt", "1", "python", "example", "class", "span"];
+
 function render(src: string): HTMLDivElement {
   const host = document.createElement("div");
   host.innerHTML = parseMarkdown(src);
@@ -183,4 +204,72 @@ describe("a note of the maximum length", () => {
     },
     LIBRARIES_LIMIT_MS * 2,
   );
+});
+
+describe("the words a note is found by", () => {
+  const renderMatched = (src: string, matchedWords: readonly string[]) => {
+    const host = document.createElement("div");
+    host.innerHTML = parseMarkdown(src, { matchedWords });
+    return host;
+  };
+  const marksOf = (host: Element) =>
+    Array.from(host.querySelectorAll("mark"), (el) => el.textContent);
+
+  it.each([
+    ["a paragraph", "Big dogs, small dogs.", ["dogs", "dogs"]],
+    ["bold", "**dogs** and _big dogs_", ["dogs", "dogs"]],
+    ["a heading", "# About dogs", ["dogs"]],
+    ["a list", "- dogs\n- cats\n\n1. dogs", ["dogs", "dogs"]],
+    ["a quote", "> dogs", ["dogs"]],
+    ["a table", "| dogs |\n|---|\n| dogs |", ["dogs", "dogs"]],
+    ["the text of a link", "[big dogs](https://example.com)", ["dogs"]],
+    ["quotes", '"dogs" -> cats', ["dogs"]],
+    ["an identifier", "my_dogs_count", ["dogs"]],
+  ])("are marked in %s", (_name, src, expected) => {
+    expect(marksOf(renderMatched(src, ["dogs"]))).toEqual(expected);
+  });
+
+  it.each([
+    ["a code span", "`vector<int>`"],
+    ["a block of code", `${FENCE}\nvector\n${FENCE}`],
+    ["the language of code", `${FENCE}vector\ncode\n${FENCE}`],
+    ["a formula", "$vector$"],
+    ["a block formula", "$$\nvector\n$$"],
+    ["the address and the title of a link", '[a](https://example.com/vector "vector")'],
+    ["a bare address", "https://example.com/vector"],
+    ["an image", '![vector](https://example.com/vector.png "vector")'],
+    ["another word", "vectors, subvector, Vector"],
+  ])("are not marked in %s", (_name, src) => {
+    expect(parseMarkdown(src, { matchedWords: ["vector"] })).toBe(parseMarkdown(src));
+  });
+
+  it("are marked as they are written, Russian words too", () => {
+    expect(marksOf(renderMatched("Собаки и собаки, ёлка", ["Собаки", "ёлка"]))).toEqual([
+      "Собаки",
+      "ёлка",
+    ]);
+  });
+
+  it("are not looked for inside of an entity", () => {
+    const host = renderMatched("a < b &lt; c &amp; lt &#39; 39", ["lt", "amp", "39"]);
+
+    expect(host.textContent.trim()).toBe("a < b < c & lt ' 39");
+    expect(marksOf(host)).toEqual(["lt", "39"]);
+  });
+
+  it.each([
+    ["without the libraries", {}],
+    ["with the libraries", { formula: renderFormula, highlight: highlightCode }],
+  ])("change nothing else in a note, %s", (_name, options) => {
+    const marked = parseMarkdown(MATCHED_NOTE, { ...options, matchedWords: MATCHED_WORDS });
+
+    expect(marked).toContain("<mark>");
+    expect(marked.replace(/<\/?mark>/g, "")).toBe(parseMarkdown(MATCHED_NOTE, options));
+  });
+
+  it("cannot bring HTML into a note", () => {
+    const evil = "<img src=x onerror=alert(1)>";
+
+    expect(renderMatched(`${evil} dogs`, [evil, "img", "dogs"]).querySelector("img")).toBeNull();
+  });
 });

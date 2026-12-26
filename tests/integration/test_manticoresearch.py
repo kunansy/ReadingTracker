@@ -162,15 +162,15 @@ async def test_upsert_without_notes_does_not_reach_manticore():
 
 
 @pytest.mark.parametrize(
-    ("content", "query", "highlighted"),
+    ("content", "query", "words"),
     [
-        (RUSSIAN, "собаки", "**Собаки** бегают по лесу."),
-        (RUSSIAN, "собака", "**Собаки** бегают по лесу."),
-        (RUSSIAN, "бегать лес", "Собаки **бегают** по **лесу**."),
-        (ENGLISH, "dogs", "**Dogs** are running in the forest."),
-        (ENGLISH, "dog", "**Dogs** are running in the forest."),
-        (ENGLISH, "run forests", "Dogs are **running** in the **forest**."),
-        (ENGLISH, "DOG", "**Dogs** are running in the forest."),
+        (RUSSIAN, "собаки", ("Собаки",)),
+        (RUSSIAN, "собака", ("Собаки",)),
+        (RUSSIAN, "бегать лес", ("бегают", "лесу")),
+        (ENGLISH, "dogs", ("Dogs",)),
+        (ENGLISH, "dog", ("Dogs",)),
+        (ENGLISH, "run forests", ("running", "forest")),
+        (ENGLISH, "DOG", ("Dogs",)),
     ],
     ids=[
         "russian-exact",
@@ -182,11 +182,11 @@ async def test_upsert_without_notes_does_not_reach_manticore():
         "case-insensitive",
     ],
 )
-async def test_search_matches_other_word_forms_and_highlights_them(
+async def test_search_matches_other_word_forms_and_returns_them(
     manticore,
     content,
     query,
-    highlighted,
+    words,
 ):
     note = _note(content)
     await manticoresearch.upsert(note)
@@ -194,7 +194,7 @@ async def test_search_matches_other_word_forms_and_highlights_them(
 
     found = await _hits(NotesFilter(query=query))
 
-    assert found == [manticoresearch.NoteHit(note=note, content=highlighted)]
+    assert found == [manticoresearch.NoteHit(note=note, matched_words=words)]
 
 
 @pytest.mark.parametrize(
@@ -248,35 +248,58 @@ async def test_search_does_not_match_another_lemma_of_the_same_stem(manticore):
     assert await _found("мирить") == {note_id}
 
 
-async def test_search_highlights_the_whole_content_of_a_long_note(manticore):
+async def test_search_looks_for_the_matches_in_the_whole_of_a_long_note(manticore):
     paragraph = "Unrelated words fill the paragraph. " * 40
-    content = (
-        f"{paragraph}\n\nA dog barks.\n\n{paragraph}<br/>The dogs sleep. "
-        f"x<sup>2</sup> a &lt; b {paragraph}end"
-    )
+    content = f"{paragraph}\n\nA dog barks.\n\n{paragraph}The dogs sleep. {paragraph}end"
     await _insert(content)
 
     [found] = await _hits(NotesFilter(query="dog"))
 
-    expected = content.replace("dogs", "**dogs**").replace("A dog", "A **dog**")
-    assert found.content == expected
+    assert found.note.content == content
+    assert found.matched_words == ("dog", "dogs")
 
 
-async def test_search_highlights_inside_a_formula(manticore):
-    # The page drops these marks before it renders the formula.
-    await _insert("About $10^{25}$ dogs.")
+@pytest.mark.parametrize(
+    ("content", "query", "words"),
+    [
+        ("Use `vector<int>` here.", "vector", ("vector",)),
+        ("```python\nimport os\n```", "python", ("python",)),
+        ("About $10^{25}$ dogs.", "25", ("25",)),
+        ("[Docs](https://example.com/replication/intro).", "replication", ("replication",)),
+        ("Dogs **run** and *dogs run*.", "dog run", ("Dogs", "run", "dogs")),
+        ("The dog's bone.", "dog", ("dog",)),
+        ("The snake_case name.", "snake_case", ("snake", "case")),
+        ("The snake_case name.", "snake", ("snake",)),
+    ],
+    ids=[
+        "code",
+        "fence",
+        "formula",
+        "link",
+        "emphasis",
+        "apostrophe",
+        "underscore",
+        "part-of-an-identifier",
+    ],
+)
+async def test_search_leaves_the_markdown_of_a_match_as_stored(
+    manticore, content, query, words
+):
+    await _insert(content)
 
-    [found] = await _hits(NotesFilter(query="25"))
+    [found] = await _hits(NotesFilter(query=query))
 
-    assert found.content == "About $10^{**25**}$ dogs."
+    assert found.note.content == content
+    assert found.matched_words == words
 
 
-async def test_search_without_a_query_returns_the_content_as_stored(manticore):
+async def test_search_without_a_query_matches_no_words(manticore):
     await _insert("Dogs **already bold**.")
 
     [found] = await _hits()
 
-    assert found.content == found.note.content == "Dogs **already bold**."
+    assert found.note.content == "Dogs **already bold**."
+    assert found.matched_words == ()
 
 
 async def test_search_does_not_match_the_title(manticore):
@@ -699,14 +722,14 @@ async def test_find_differing_reads_the_index_in_batches(manticore, mocker):
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
-        ("dogs", ["**Dogs** are running in the forest."]),
-        ("dog", ["**Dogs** are running in the forest."]),
-        ("forest run", ["Dogs are **running** in the **forest**."]),
+        ("dogs", ["Dogs are running in the forest."]),
+        ("dog", ["Dogs are running in the forest."]),
+        ("forest run", ["Dogs are running in the forest."]),
         ("cat", []),
     ],
     ids=["exact", "other-form", "two-words", "no-match"],
 )
-async def test_autocompletion_returns_highlighted_notes(manticore, query, expected):
+async def test_autocompletion_returns_the_text_of_the_notes(manticore, query, expected):
     await _insert(ENGLISH)
     await _insert(RUSSIAN)
 
@@ -716,13 +739,13 @@ async def test_autocompletion_returns_highlighted_notes(manticore, query, expect
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
-        ("do", ["**Dogs** are running in the forest."]),
-        ("соба", ["**Собаки** бегают по лесу."]),
-        ("runn", ["Dogs are **running** in the forest."]),
-        ("шё", ["Он **шёл** по дороге."]),
+        ("do", ["Dogs are running in the forest."]),
+        ("соба", ["Собаки бегают по лесу."]),
+        ("runn", ["Dogs are running in the forest."]),
+        ("шё", ["Он шёл по дороге."]),
         ("ид", []),
-        ("собаки бег", ["**Собаки бегают** по лесу."]),
-        ("d", ["**Dogs** are running in the forest."]),
+        ("собаки бег", ["Собаки бегают по лесу."]),
+        ("d", ["Dogs are running in the forest."]),
         ("ко", []),
     ],
     ids=[
@@ -752,7 +775,7 @@ async def test_autocompletion_respects_the_limit(manticore, limit, expected):
     found = await manticoresearch.autocompletion(query="dog", limit=limit)
 
     assert len(found) == expected
-    assert all(snippet.startswith("**Dogs** number") for snippet in found)
+    assert all(snippet.startswith("Dogs number") for snippet in found)
 
 
 async def test_autocompletion_defaults_to_five_results(manticore):
@@ -765,7 +788,7 @@ async def test_autocompletion_defaults_to_five_results(manticore):
 async def test_autocompletion_accepts_an_apostrophe(manticore):
     await _insert("The dog's bone.")
 
-    assert await manticoresearch.autocompletion(query="dog's") == ["The **dog's** bone."]
+    assert await manticoresearch.autocompletion(query="dog's") == ["The dog's bone."]
 
 
 async def test_autocompletion_cannot_be_used_to_change_the_statement(manticore):

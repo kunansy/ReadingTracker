@@ -138,6 +138,12 @@ class SearchNotesItem(CustomBaseModel):
     material_id: UUID
     title: str | None
     content: str
+    matched_words: list[str] = Field(
+        description=(
+            "The words of the content that match the query, as they are written there; "
+            "empty without a query and for a note found by meaning only"
+        ),
+    )
     tags: list[str]
     link_id: UUID | None
     chapter: str

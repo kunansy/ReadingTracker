@@ -38,6 +38,7 @@ function note(noteId: string, tags: string[] = [], linkId: string | null = null)
     material_id: MATERIAL_ID,
     title: null,
     content: `${noteId} content`,
+    matched_words: [] as string[],
     tags,
     link_id: linkId,
     chapter: "1",
@@ -158,6 +159,27 @@ describe("SearchNotesPage query", () => {
     expect(input.value).toBe("word");
     expect(parseMarkdown).not.toHaveBeenCalled();
   });
+});
+
+describe("SearchNotesPage matched words", () => {
+  it.each(["/notes?query=vector", "/notes?query=vector&mode=hybrid"])(
+    "marks them in the text and leaves the code whole, %s",
+    async (url) => {
+      const found = {
+        ...note(ACTIVE_NOTE_ID),
+        content: "A vector is `vector<int>`",
+        matched_words: ["vector"],
+      };
+      stubFetch({}, { ...SEARCH_RESPONSE, notes: [found] });
+      renderPage(url);
+
+      const mark = await screen.findByText("vector", { selector: "mark" });
+
+      const content = mark.closest(".note-content");
+      expect(content?.querySelectorAll("mark")).toHaveLength(1);
+      expect(content?.querySelector("code")?.innerHTML).toBe("vector&lt;int&gt;");
+    },
+  );
 });
 
 describe("SearchNotesPage note references", () => {
@@ -381,7 +403,7 @@ describe("SearchNotesPage query autocompletion", () => {
     stubFetch({
       "GET /autocompletion": {
         status: 200,
-        body: { autocompletions: ["**alpha** -> b", "- alpha\n- -> **b**", '"al" <int>', "---"] },
+        body: { autocompletions: ["**alpha** -> b", "- alpha\n- -> b", '"al" <int>', "---"] },
       },
     });
     renderPage();
