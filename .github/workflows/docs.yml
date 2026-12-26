@@ -5,12 +5,14 @@ on:
     branches: [master]
     paths:
       - '**.md'
+      - '!.claude/**'
       - 'docs/**'
       - '.github/workflows/docs.yml'
   pull_request:
     branches: [master]
     paths:
       - '**.md'
+      - '!.claude/**'
       - 'docs/**'
       - '.github/workflows/docs.yml'
 
