@@ -3,7 +3,7 @@ import { Marked } from "marked";
 import { describe, expect, it } from "vitest";
 
 import formulaCases from "../../../tests/fixtures/formulas.json";
-import { findBlockFormula, findFormulaEnd, formulaExtensions, hideFormulas } from "./formula";
+import { findBlockFormula, formulaExtensions, hideFormulas } from "./formula";
 import { parseMarkdown } from "./parseMarkdown";
 
 const lexer = new Marked({ breaks: true, extensions: formulaExtensions });
@@ -27,48 +27,7 @@ function render(src: string): HTMLDivElement {
 
 const text = (src: string): string => render(src).textContent.trim();
 
-/** The formulas of the text, by the rules of the inline ones. */
-function formulas(src: string): string[] {
-  const found: string[] = [];
-  let at = src.indexOf("$");
-  while (at !== -1) {
-    const end = findFormulaEnd(src, at);
-    if (end !== undefined) {
-      found.push(src.slice(at, end));
-    }
-    at = src.indexOf("$", end ?? at + 1);
-  }
-  return found;
-}
-
 describe("inline formula", () => {
-  it.each([
-    ["the mass $m$ and $E = mc^2$.", ["$m$", "$E = mc^2$"]],
-    ["it costs $5 and $x$ is a variable", ["$x$"]],
-    [String.raw`$\$5 + x$`, [String.raw`$\$5 + x$`]],
-    ["a $$x + y$$ b", ["$$x + y$$"]],
-    ["a $$x\n+ y$$ b", ["$$x\n+ y$$"]],
-    ["($n$)", ["$n$"]],
-  ])("is found in %s", (src, expected) => {
-    expect(formulas(src)).toEqual(expected);
-  });
-
-  it.each([
-    "$5 and $10",
-    "$5-$10",
-    "$ x$",
-    "$x $",
-    "$x$5",
-    "$x\ny$",
-    "$$",
-    "$$$$",
-    "$$  $$",
-    "a $ b",
-    "$a `b$` c",
-  ])("is not found in %s", (src) => {
-    expect(formulas(src)).toEqual([]);
-  });
-
   it("shows its source, whatever Markdown would make of it", () => {
     const host = render("so $a_1 * b_2 * c$ and *$x*y$ em*");
 

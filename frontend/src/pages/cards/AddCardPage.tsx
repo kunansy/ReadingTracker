@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
@@ -23,6 +23,52 @@ import { useCelebration } from "../../motivation/useCelebration";
 const NOTES_PAGE_SIZE = 100;
 
 const NO_NOTES: SearchNotesItem[] = [];
+
+interface NoteOptionProps {
+  note: SearchNotesItem;
+  hasCard: boolean;
+  isChosen: boolean;
+  onChoose: (note: SearchNotesItem) => void;
+}
+
+/** Memoized: typing a question must not render the Markdown of every note again. */
+const NoteOption = memo(function NoteOption({
+  note,
+  hasCard,
+  isChosen,
+  onChoose,
+}: NoteOptionProps) {
+  return (
+    // The "Choose" button is the control; a click on the rest of the note is a mouse shortcut for it.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
+    <li
+      className={["note", "hover", hasCard ? "with_card" : "without_card"].join(" ")}
+      id={`note-${note.note_id}`}
+      onClick={(e) => {
+        if (!isInteractiveTarget(e.target)) {
+          onChoose(note);
+        }
+      }}
+    >
+      <p
+        className="note-content"
+        dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
+      />
+      <p className="note-page">Page: {note.page}</p>
+      <p className="note-id">ID: {note.note_id}</p>
+      <button
+        type="button"
+        className="submit-button note-picker__choose"
+        aria-pressed={isChosen}
+        onClick={() => {
+          onChoose(note);
+        }}
+      >
+        {isChosen ? "Chosen" : "Choose"}
+      </button>
+    </li>
+  );
+});
 
 export function AddCardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -136,16 +182,17 @@ export function AddCardPage() {
 
   const materialsTitles = metaQ.data?.titles ?? NO_TITLES;
   const notes = notesQ.data?.notes ?? NO_NOTES;
-  const chooseNote = (note: SearchNotesItem) => {
-    setNoteId(note.note_id);
-    setMaterialId(note.material_id);
-    if (!question.trim()) {
-      setQuestion(note.content);
-    }
-    const params = new URLSearchParams(searchParams);
-    params.set("note_id", note.note_id);
-    setSearchParams(params, { replace: true });
-  };
+  const chooseNote = useCallback(
+    (note: SearchNotesItem) => {
+      setNoteId(note.note_id);
+      setMaterialId(note.material_id);
+      setQuestion((prev) => (prev.trim() ? prev : note.content));
+      const params = new URLSearchParams(searchParams);
+      params.set("note_id", note.note_id);
+      setSearchParams(params, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
 
   const notesWithCards = useMemo(() => {
     return new Set((notesWithCardsQ.data?.items ?? []).map((x) => x.trim()));
@@ -206,39 +253,13 @@ export function AddCardPage() {
             />
             <ul className="note-picker" id="notes-list">
               {notes.map((n) => (
-                // The "Choose" button is the control; a click on the rest of the note is a mouse shortcut for it.
-                // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
-                <li
+                <NoteOption
                   key={n.note_id}
-                  className={[
-                    "note",
-                    "hover",
-                    notesWithCards.has(n.note_id) ? "with_card" : "without_card",
-                  ].join(" ")}
-                  id={`note-${n.note_id}`}
-                  onClick={(e) => {
-                    if (!isInteractiveTarget(e.target)) {
-                      chooseNote(n);
-                    }
-                  }}
-                >
-                  <p
-                    className="note-content"
-                    dangerouslySetInnerHTML={{ __html: parseMarkdown(n.content) }}
-                  />
-                  <p className="note-page">Page: {n.page}</p>
-                  <p className="note-id">ID: {n.note_id}</p>
-                  <button
-                    type="button"
-                    className="submit-button note-picker__choose"
-                    aria-pressed={noteId === n.note_id}
-                    onClick={() => {
-                      chooseNote(n);
-                    }}
-                  >
-                    {noteId === n.note_id ? "Chosen" : "Choose"}
-                  </button>
-                </li>
+                  note={n}
+                  hasCard={notesWithCards.has(n.note_id)}
+                  isChosen={noteId === n.note_id}
+                  onChoose={chooseNote}
+                />
               ))}
             </ul>
             <PageNav

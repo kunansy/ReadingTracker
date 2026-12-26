@@ -28,6 +28,8 @@ const MARKDOWN: MarkedExtension = {
 const plain = new Marked(MARKDOWN, { hooks: { processAllTokens: showUnpairedIndexTags } });
 const typographic = new Marked(MARKDOWN, {
   hooks: { processAllTokens: (tokens) => typeset(showUnpairedIndexTags(tokens)) },
+  // The sanitizer drops the <input> marked makes of it.
+  renderer: { checkbox: ({ checked }) => (checked ? "☑ " : "☐ ") },
 });
 
 const SANITIZE_OPTIONS = {

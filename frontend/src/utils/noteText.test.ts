@@ -46,6 +46,11 @@ describe("noteLine", () => {
 });
 
 describe("noteQuery", () => {
+  it("has no boxes of a task list, unlike the text", () => {
+    expect(noteQuery("- [x] one\n- [ ] two").trim()).toBe("one two");
+    expect(noteLine("- [x] one\n- [ ] two")).toBe("☑ one ☐ two");
+  });
+
   it("drops the markup and keeps the characters as typed", () => {
     expect(noteQuery('**"a"** -> \\inf\n`x^2` y^2 -- <int> 10<sup>25</sup> z')).toBe(
       '"a" -> \\inf x^2 y^2 -- <int> 10^25 z',
