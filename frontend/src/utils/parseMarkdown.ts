@@ -141,7 +141,7 @@ const highlightWith = (highlight: CodeRenderer): MarkedExtension => ({
 
 const defaultRenderer = new Renderer();
 // An entity is matched to be skipped: `&lt;` holds no word "lt".
-const ENTITY_OR_WORD = /&#?\w+;|[\p{L}\p{N}]+/gu;
+const ENTITY_OR_WORD = /&#?\w+;|[\p{L}\p{Nd}]+/gu;
 
 /** Marks the words in the text only: code, formulas and attributes have renderers of their own. */
 const markWords = (words: ReadonlySet<string>): MarkedExtension => ({

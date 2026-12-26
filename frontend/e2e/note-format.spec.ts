@@ -176,6 +176,7 @@ for (const theme of THEMES) {
     const content = page.locator("div.note-content").first();
     await expect(content.locator("math msup")).toBeVisible();
     await expect(content.locator("mark")).toHaveText(["Replication", "atoms", "replication"]);
+    await expect(content.locator("mark").first()).toHaveCSS("padding-left", "0px");
     await expect(content.locator("code")).toHaveText("replication<int>");
     await expect(content.locator("code mark, .formula mark")).toHaveCount(0);
     await expect(content.getByRole("link", { name: "the replication" })).toHaveAttribute(

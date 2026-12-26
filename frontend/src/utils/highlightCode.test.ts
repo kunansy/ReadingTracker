@@ -18,8 +18,6 @@ describe("a code block", () => {
     ["rust", "fn main() {}", "fn"],
     ["cpp", "return 1;", "return"],
     ["c++", "return 1;", "return"],
-    ["**python**", "def f(): return 1", "def"],
-    ["**c**++", "return 1;", "return"],
     ["Python title", "def f(): return 1", "def"],
     ["latex", String.raw`\frac{1}{2}`, String.raw`\frac`],
   ])("in %s is highlighted", (language, code, keyword) => {

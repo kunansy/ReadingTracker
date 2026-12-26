@@ -10,7 +10,7 @@ it.each(["$x$", "a $$x$$ b", "$$\nx\n$$", "- $x$"])("a formula is needed by %j",
   expect(needsOf(src)).toEqual({ formula: true, highlight: false });
 });
 
-it.each(["python", "rust", "cpp", "c++", "C++", "latex", "**python**", "**python", "**c**++"])(
+it.each(["python", "rust", "cpp", "c++", "C++", "latex"])(
   "a highlighter is needed by %s",
   (name) => {
     expect(needsOf(`\`\`\`${name}\nx\n\`\`\``)).toEqual({ formula: false, highlight: true });

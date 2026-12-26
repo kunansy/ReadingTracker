@@ -2091,7 +2091,7 @@ export interface components {
             links_count: number;
             /**
              * Matched Words
-             * @description The words of the content that match the query, as they are written there; empty without a query and for a note found by meaning only
+             * @description The words of the content that match the query, as they are written there; for a phrase, its separate words and not their places; empty without a query and for a note found by meaning only
              */
             matched_words: string[];
             /**

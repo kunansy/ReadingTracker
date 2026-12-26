@@ -4,12 +4,9 @@ export type CodeLanguage = (typeof CODE_LANGUAGES)[number];
 
 const ALIASES: ReadonlyMap<string, string> = new Map([["c++", "cpp"]]);
 
-/**
- * The language named by the first word after the backticks of a code block. The search puts `**`
- * around the words it has found, here too.
- */
+/** The language named by the first word after the backticks of a code block. */
 export function findCodeLanguage(info: string | undefined): CodeLanguage | undefined {
-  const name = info?.replaceAll("**", "").trim().split(/\s/, 1)[0]?.toLowerCase() ?? "";
+  const name = info?.trim().split(/\s/, 1)[0]?.toLowerCase() ?? "";
   const language = ALIASES.get(name) ?? name;
   return CODE_LANGUAGES.find((known) => known === language);
 }

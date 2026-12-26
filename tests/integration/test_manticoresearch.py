@@ -270,6 +270,8 @@ async def test_search_looks_for_the_matches_in_the_whole_of_a_long_note(manticor
         ("The dog's bone.", "dog", ("dog",)),
         ("The snake_case name.", "snake_case", ("snake", "case")),
         ("The snake_case name.", "snake", ("snake",)),
+        ("An area of 5 m².", "m", ("m",)),
+        ("Take x² y here.", "x y", ("x", "y")),
     ],
     ids=[
         "code",
@@ -280,6 +282,8 @@ async def test_search_looks_for_the_matches_in_the_whole_of_a_long_note(manticor
         "apostrophe",
         "underscore",
         "part-of-an-identifier",
+        "superscript",
+        "superscript-between-matches",
     ],
 )
 async def test_search_leaves_the_markdown_of_a_match_as_stored(

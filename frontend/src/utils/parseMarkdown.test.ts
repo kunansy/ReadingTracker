@@ -250,6 +250,17 @@ describe("the words a note is found by", () => {
     ]);
   });
 
+  it.each([
+    ["a superscript", "5 m² here", "m"],
+    ["a subscript", "The CO₂ level", "CO"],
+    ["the number of a footnote", "A word¹ here", "word"],
+  ])("are marked next to %s", (_name, src, word) => {
+    const host = renderMatched(src, [word]);
+
+    expect(marksOf(host)).toEqual([word]);
+    expect(host.textContent.trim()).toBe(src);
+  });
+
   it("are not looked for inside of an entity", () => {
     const host = renderMatched("a < b &lt; c &amp; lt &#39; 39", ["lt", "amp", "39"]);
 

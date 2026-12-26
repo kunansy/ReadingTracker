@@ -176,8 +176,13 @@ _MATCH_END: Final[str] = "\ue001"
 _MATCH: Final = re.compile(
     rf"{_MATCH_START}([^{_MATCH_START}{_MATCH_END}]*+){_MATCH_END}",
 )
-# The index splits the words at an underscore; so does `parseMarkdown` of the frontend.
-_WORD: Final = re.compile(r"[^\W_]++")
+# Superscripts, subscripts and fractions: `\w` holds them, the index does not.
+_NUMBER_SIGNS: Final[str] = (
+    r"\u00b2\u00b3\u00b9\u00bc-\u00be\u2070\u2074-\u2079\u2080-\u2089\u2150-\u215f"
+)
+# The index splits the words at these and at an underscore; so does `parseMarkdown` of the
+# frontend.
+_WORD: Final = re.compile(rf"[^\W_{_NUMBER_SIGNS}]++")
 # limit=0: the whole content with the matches marked, and not a snippet of it
 _HIGHLIGHTED_CONTENT: Final[str] = (
     f"HIGHLIGHT({{before_match='{_MATCH_START}',after_match='{_MATCH_END}',limit=0}}, "
