@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import { parseMarkdown } from "../utils/parseMarkdown";
+import { NoteContent } from "./NoteContent";
 
 interface LabelledNote {
   title: string | null;
@@ -68,10 +68,7 @@ export function NoteStrip({ heading, items, pick }: NoteStripProps) {
               </button>
             ) : null}
             {item.extra}
-            <div
-              className="note-content note-strip__content"
-              dangerouslySetInnerHTML={{ __html: parseMarkdown(item.content) }}
-            />
+            <NoteContent className="note-strip__content" content={item.content} isPreview />
           </li>
         ))}
       </ol>

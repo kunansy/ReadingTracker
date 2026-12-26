@@ -1,14 +1,30 @@
-import { memo } from "react";
+import { memo, useRef } from "react";
 
-import { parseMarkdown } from "../utils/parseMarkdown";
+import { useFormulaTabStops } from "../hooks/useFormulaTabStops";
+import { type NoteHtmlOptions, useNoteHtml } from "../hooks/useNoteHtml";
 
-interface NoteContentProps {
+interface NoteContentProps extends NoteHtmlOptions {
   content: string;
+  className?: string;
+  /** Nothing in a preview takes the focus or scrolls. */
+  isPreview?: boolean;
 }
 
 /** The text of a note. Memoized: a render of the page must not parse every note again. */
-export const NoteContent = memo(function NoteContent({ content }: NoteContentProps) {
+export const NoteContent = memo(function NoteContent({
+  content,
+  className = "",
+  isPreview,
+  ...options
+}: NoteContentProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const html = useNoteHtml(content, options);
+  useFormulaTabStops(ref, html, isPreview);
   return (
-    <p className="note-content" dangerouslySetInnerHTML={{ __html: parseMarkdown(content) }} />
+    <div
+      ref={ref}
+      className={`note-content ${className}`.trim()}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
   );
 });

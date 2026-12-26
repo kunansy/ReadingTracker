@@ -1,8 +1,12 @@
 import { RefObject, useEffect } from "react";
 
+import { buildIndex, type IndexSign } from "../utils/buildIndex";
+
 type HotkeyOptions = {
   disabled?: boolean;
   readOnly?: boolean;
+  /** Only a Markdown field shows the formulas the index keys write. */
+  isMarkdown?: boolean;
   onError?: (message: string) => void;
 };
 
@@ -12,6 +16,11 @@ type WrapSpec = {
 };
 
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+const INDEX_SIGNS: ReadonlyMap<string, IndexSign> = new Map([
+  ["ArrowUp", "^"],
+  ["ArrowDown", "_"],
+]);
 
 const STOP_CHARS = new Set([" ", "\n", "\r", "\t"]);
 
@@ -64,7 +73,7 @@ export function useAltchHotkeys(
   onChange: (value: string) => void,
   options: HotkeyOptions = {},
 ) {
-  const { disabled, readOnly, onError } = options;
+  const { disabled, readOnly, isMarkdown, onError } = options;
   useEffect(() => {
     const field = ref.current;
     if (!field || disabled || readOnly) return;
@@ -125,14 +134,12 @@ export function useAltchHotkeys(
         return;
       }
 
-      if (e.altKey && e.key === "ArrowDown") {
-        wrap({ prefix: "<sub>", suffix: "</sub>" });
-        e.preventDefault();
-        return;
-      }
-
-      if (e.altKey && e.key === "ArrowUp") {
-        wrap({ prefix: "<sup>", suffix: "</sup>" });
+      const sign = INDEX_SIGNS.get(e.key);
+      if (isMarkdown && sign && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const built = buildIndex(value, rawStart, rawEnd, sign);
+        if (built) {
+          applyValue(built.value, built.start, built.end);
+        }
         e.preventDefault();
         return;
       }
@@ -173,5 +180,5 @@ export function useAltchHotkeys(
     return () => {
       target.removeEventListener("keydown", listener, true);
     };
-  }, [ref, value, onChange, disabled, readOnly, onError]);
+  }, [ref, value, onChange, disabled, readOnly, isMarkdown, onError]);
 }

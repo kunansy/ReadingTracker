@@ -109,71 +109,13 @@ describe("arrows and dashes", () => {
   );
 });
 
-describe("infinity", () => {
-  it("replaces \\inf unless a letter follows", () => {
-    expect(text(String.raw`from 0 to \inf`)).toBe("from 0 to ∞");
-    expect(text(String.raw`(0, \inf)`)).toBe("(0, ∞)");
-    expect(text(String.raw`\infty`)).toBe(String.raw`\infty`);
-    expect(text(String.raw`\infимум`)).toBe(String.raw`\infимум`);
-  });
-});
-
-describe("upper index", () => {
-  const indexes = (src: string) =>
-    Array.from(render(src).querySelectorAll("sup"), (sup) => sup.textContent);
-
-  it.each([
-    ["x^2 is a square", ["2"]],
-    ["x^2 + y^2 = z^2 again", ["2", "2", "2"]],
-    ["a^b^c d", ["b^c"]],
-    ["x^2\nnext line", ["2"]],
-    ["x^2\n\nnext paragraph", ["2"]],
-    ["**x^2** and", ["2"]],
-    ["- x^2\n- y^3", ["2", "3"]],
-    ["x^2", ["2"]],
-    ["> x^2", ["2"]],
-    ["**x^2**", ["2"]],
-  ])("is made of the rest of the word: %s", (src, expected) => {
-    expect(indexes(src)).toEqual(expected);
-  });
-
-  it.each([
-    ["**O(n^2)**", "<strong>O(n<sup>2</sup>)</strong>"],
-    ["O(n^2) steps", "O(n<sup>2</sup>) steps"],
-    ["(x^2)", "(x<sup>2</sup>)"],
-    ["((x^2)).", "((x<sup>2</sup>))."],
-    ["2^(n+1)", "2<sup>(n+1)</sup>"],
-    ["(2^(n+1)), y", "(2<sup>(n+1)</sup>), y"],
-    ["(x^1)(2))", "(x<sup>1)(2)</sup>)"],
-    ["x^f(a.b)", "x<sup>f(a.b)</sup>"],
-    ['"x^2".', "«x<sup>2</sup>»."],
-    ['a x^2" b', 'a x<sup>2</sup>" b'],
-    ["x^2, y", "x<sup>2</sup>, y"],
-    ["x^2, y^3; z", "x<sup>2</sup>, y<sup>3</sup>; z"],
-    ["E=mc^2.", "E=mc<sup>2</sup>."],
-    ["x^2…", "x<sup>2</sup>…"],
-    ["x^2.5 y", "x<sup>2.5</sup> y"],
-    ["x^&lt; y", "x<sup>&lt;</sup> y"],
-    ["x^&alpha;.", "x<sup>α</sup>."],
-    ["x^&alpha;; y", "x<sup>α</sup>; y"],
-  ])("leaves the punctuation after it outside: %s", (src, expected) => {
-    expect(render(src).querySelector("p")?.innerHTML).toBe(expected);
-  });
-
-  it.each(["x^.", "(x^) y", "x^ 2", "^2 x", "`x^2 ` y", String.raw`x\^2 y`, "x^2**b** c"])(
-    "is not made of %s",
-    (src) => {
-      expect(indexes(src)).toEqual([]);
-    },
-  );
-
-  it("keeps the text of the note inert", () => {
-    const host = render("x^<img/src=x/onerror=alert(1)> y");
-
-    expect(host.querySelector("img")).toBeNull();
-    expect(host.querySelector("sup")?.textContent).toBe("<img/src=x/onerror=alert(1)>");
-  });
-});
+it.each(["x^2 is a square", "**O(n^2)**", String.raw`from 0 to \inf`])(
+  "leaves the indexes and the infinity to formulas: %s",
+  (src) => {
+    expect(render(src).querySelector("sup")).toBeNull();
+    expect(text(src)).toBe(src.replaceAll("**", ""));
+  },
+);
 
 describe("text without typography", () => {
   const SAMPLE = String.raw`"a" -> b -- x^2 \inf c`;

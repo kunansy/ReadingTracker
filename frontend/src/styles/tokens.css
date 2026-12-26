@@ -20,6 +20,12 @@
     --color-code-surface: light-dark(#f6f8fa, #1c2024);
     --color-code-text: light-dark(#212529, #e6e6e6);
     --color-code-inline: light-dark(#c2255c, #e83e8c);
+    /* Every one at 4.5:1 or more on the page, on --color-code-surface and on --color-overlay-muted. */
+    --color-syntax-comment: light-dark(#5c656d, #a3abb3);
+    --color-syntax-keyword: light-dark(#8f2a7c, #eb9bd3);
+    --color-syntax-string: light-dark(#23682f, #9fd6a3);
+    --color-syntax-number: light-dark(#8a4300, #efb27a);
+    --color-syntax-title: light-dark(#1b56a8, #8fc4f7);
     --color-chip-surface: light-dark(#eee, #2a2e32);
     --color-overlay-muted: light-dark(rgba(220, 220, 220, 0.5), rgba(255, 255, 255, 0.08));
     --color-menu-text: light-dark(#111, #e6e6e6);
@@ -76,6 +82,9 @@
     --font-display: ui-serif, Georgia, Cambria, "Times New Roman", serif;
     --font-mono:
         ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+    /* The generic name comes last: headless Chromium has no stretchy glyphs for it. */
+    --font-math: "STIX Two Math", "Cambria Math", math;
 
     --text-xs: 0.75rem;
     --text-sm: clamp(0.875rem, 0.85vw, 1rem);

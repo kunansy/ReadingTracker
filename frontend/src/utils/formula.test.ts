@@ -3,17 +3,17 @@ import { Marked } from "marked";
 import { describe, expect, it } from "vitest";
 
 import formulaCases from "../../../tests/fixtures/formulas.json";
-import { findBlockFormula, formulaExtensions, hideFormulas } from "./formula";
+import { createFormulaExtensions, findBlockFormula, hideFormulas, MAX_FORMULAS } from "./formula";
 import { parseMarkdown } from "./parseMarkdown";
 
-const lexer = new Marked({ breaks: true, extensions: formulaExtensions });
+const lexer = new Marked({ breaks: true, extensions: createFormulaExtensions() });
 
 /** The formulas of the text as the lexer finds them, the block ones too. */
 function lexedFormulas(src: string): string[] {
   const found: string[] = [];
   void lexer.walkTokens(lexer.lexer(src), (token) => {
     if (token.type === "blockFormula" || token.type === "inlineFormula") {
-      found.push(token.raw.trim());
+      found.push(String(token.text));
     }
   });
   return found;
@@ -85,7 +85,7 @@ describe("block formula", () => {
     const host = render(src);
 
     expect(host.children).toHaveLength(1);
-    expect(host.firstElementChild?.tagName).toBe("P");
+    expect(host.firstElementChild?.matches("div.formula")).toBe(true);
     expect(text(src)).toBe(src);
   });
 
@@ -102,7 +102,7 @@ describe("block formula", () => {
   it("leaves the underlined headings around it alone", () => {
     const host = render("Title\n===\nbefore\n$$\nx\n===\ny\n$$\nNext\n---");
 
-    expect(Array.from(host.children, (child) => child.tagName)).toEqual(["H1", "P", "P", "H2"]);
+    expect(Array.from(host.children, (child) => child.tagName)).toEqual(["H1", "P", "DIV", "H2"]);
   });
 
   it("works in a quote and in a list", () => {
@@ -127,6 +127,70 @@ describe("block formula", () => {
 describe("the formulas the backend finds too", () => {
   it.each(formulaCases)("are found in $src", ({ src, formulas: expected }) => {
     expect(lexedFormulas(src)).toEqual(expected);
+  });
+});
+
+describe("the renderer of formulas", () => {
+  const show = (tex: string, isDisplay: boolean) => `[${tex.trim()}|${isDisplay ? "$$" : "$"}]`;
+
+  it("gets what is between the dollars", () => {
+    const src = "$a$ and $$b$$\n$$\nc\n$$";
+
+    expect(parseMarkdown(src, { formula: show })).toBe(
+      '<p><span class="formula">[a|$]</span> and ' +
+        '<span class="formula formula--display">[b|$$]</span></p>\n' +
+        '<div class="formula formula--display">[c|$$]</div>\n',
+    );
+  });
+
+  it("gets no more formulas than the limit", () => {
+    const host = document.createElement("div");
+    host.innerHTML = parseMarkdown("$a$ ".repeat(MAX_FORMULAS + 2), { formula: show });
+    const shown = Array.from(host.querySelectorAll(".formula"), (span) => span.textContent);
+
+    expect(shown.slice(0, MAX_FORMULAS)).toEqual(Array(MAX_FORMULAS).fill("[a|$]"));
+    expect(shown.slice(MAX_FORMULAS)).toEqual(["$a$", "$a$"]);
+  });
+
+  it("keeps the punctuation after a formula on its line", () => {
+    const html = parseMarkdown("$a$. ($b$) $c$! $d$![e](https://e.com/i.png)", { formula: show });
+
+    expect(html).toContain(
+      '<span class="formula-end"><span class="formula">[a|$]</span>.</span> ' +
+        '(<span class="formula-end"><span class="formula">[b|$]</span>)</span> ' +
+        '<span class="formula-end"><span class="formula">[c|$]</span>!</span> ' +
+        '<span class="formula">[d|$]</span><img',
+    );
+  });
+
+  it("lets the source of a formula wrap", () => {
+    expect(parseMarkdown("$a$.")).toBe('<p><span class="formula">$a$</span>.</p>\n');
+  });
+});
+
+describe("the marks of the search", () => {
+  const show = (tex: string) => `[${tex.trim()}]`;
+
+  it.each([
+    ["inside a formula", "$10^{**25**}$ **$x$**", "[10^{25}] [x]", ["[x]"]],
+    ["in a command", String.raw`$\**frac**{a}{b}$`, String.raw`[\frac{a}{b}]`, []],
+    ["from the text before", "about **mass $m**$ is", "about mass [m] is", ["mass [m]"]],
+    ["to the text after", "$10^{**25}$ atoms** b", "[10^{25}] atoms b", ["[10^{25}] atoms"]],
+    ["from an index", "$P_**x$ follows**", "[P_x] follows", ["[P_x] follows"]],
+    ["between formulas", "a $**x$ and $y**$ b", "a [x] and [y] b", ["[x] and [y]"]],
+    ["after the stars of code", "`f(**a)`\n\n$**x$ and** b", "f(**a)\n[x] and b", ["[x] and"]],
+    ["after an escaped dollar", "\\$5-**$x$** b", "$5-[x] b", ["[x]"]],
+    ["in a price", "cost $5-$**10** now", "cost $5-$10 now", ["10"]],
+  ])("%s leave the formula and the text whole", (_name, src, expected, bold) => {
+    const host = document.createElement("div");
+    host.innerHTML = parseMarkdown(src, { formula: show, hasSearchMarks: true });
+
+    expect(host.textContent.trim()).toBe(expected);
+    expect(Array.from(host.querySelectorAll("strong"), (el) => el.textContent)).toEqual(bold);
+  });
+
+  it("are looked for only in what the search has found", () => {
+    expect(text("$a **b** c$")).toBe("$a **b** c$");
   });
 });
 

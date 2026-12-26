@@ -57,8 +57,8 @@ describe("ListCardsPage", () => {
     renderAt(<ListCardsPage />, "/cards");
 
     expect(await screen.findByText("Total 1 cards found")).toBeTruthy();
-    expect(document.querySelector("p.question strong")?.textContent).toBe("bold");
-    expect(document.querySelector("p.answer em")?.textContent).toBe("answer");
+    expect(document.querySelector(".question strong")?.textContent).toBe("bold");
+    expect(document.querySelector(".answer.note-content em")?.textContent).toBe("answer");
     expect(screen.getByText("Note text")).toBeTruthy();
     expect(screen.getByText("«War and Peace»/Tolstoy/book")).toBeTruthy();
     expect(screen.getByText("Chapter: 3")).toBeTruthy();
@@ -74,7 +74,7 @@ describe("ListCardsPage", () => {
 
     await screen.findByText("Total 1 cards found");
 
-    expect(document.querySelectorAll("p.answer.note-content")).toHaveLength(1);
+    expect(document.querySelectorAll(".answer.note-content")).toHaveLength(1);
   });
 
   it("does not run a script that came in a card", async () => {
@@ -87,8 +87,8 @@ describe("ListCardsPage", () => {
 
     await screen.findByText("Total 1 cards found");
 
-    expect(document.querySelector("p.question img")).toBeNull();
-    expect(document.querySelector("p.question")?.textContent).toContain("<img src=");
+    expect(document.querySelector(".question img")).toBeNull();
+    expect(document.querySelector(".question")?.textContent).toContain("<img src=");
   });
 
   it("asks for the cards of the material in the URL", async () => {

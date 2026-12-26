@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, PAGE_SIZE, unwrap } from "../../api/client";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { useMemo } from "react";
-import { parseMarkdown } from "../../utils/parseMarkdown";
+import { NoteContent } from "../../components/NoteContent";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
@@ -131,23 +131,12 @@ export function ListCardsPage() {
                   id={item.card_id}
                   style={staggerStyle(index)}
                 >
-                  <p
-                    className="question note-content"
-                    dangerouslySetInnerHTML={{ __html: parseMarkdown(item.question) }}
-                  />
+                  <NoteContent className="question" content={item.question} />
                   <hr className="question-divider" />
                   <details className="answer">
                     <summary className="answer"> Show answer </summary>
-                    {item.answer && (
-                      <p
-                        className="answer note-content"
-                        dangerouslySetInnerHTML={{ __html: parseMarkdown(item.answer) }}
-                      />
-                    )}
-                    <p
-                      className="answer note-answer note-content"
-                      dangerouslySetInnerHTML={{ __html: parseMarkdown(item.note_content) }}
-                    />
+                    {item.answer && <NoteContent className="answer" content={item.answer} />}
+                    <NoteContent className="answer note-answer" content={item.note_content} />
                     <p className="txt material-title">
                       {" "}
                       «{item.material_title}»/{item.material_authors}/{item.material_type}{" "}

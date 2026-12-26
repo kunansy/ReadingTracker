@@ -93,6 +93,8 @@ div.note {
     text-align: left;
     font-size: var(--text-md);
     overflow-wrap: anywhere;
+    /* A formula can draw outside of its box: \rule, \smash. */
+    overflow-y: clip;
 }
 .note-content pre,
 .note-content code {
@@ -118,6 +120,120 @@ div.note {
 }
 .note-content img {
     height: auto;
+}
+/* The indent marks the lines the wrap has made; not every browser knows it. */
+.note-content pre {
+    text-indent: 2ch hanging each-line;
+}
+
+/* Only colours: the block keeps its size when the highlighter is loaded. */
+.hljs-comment,
+.hljs-quote,
+.hljs-doctag {
+    color: var(--color-syntax-comment);
+}
+.hljs-keyword,
+.hljs-meta,
+.hljs-variable {
+    color: var(--color-syntax-keyword);
+}
+.hljs-string,
+.hljs-char {
+    color: var(--color-syntax-string);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-symbol {
+    color: var(--color-syntax-number);
+}
+.hljs-title,
+.hljs-type,
+.hljs-built_in {
+    color: var(--color-syntax-title);
+}
+/* The value inside a string is code again. */
+.hljs-subst {
+    color: var(--color-code-text);
+}
+
+.formula math {
+    font-family: var(--font-math);
+}
+/* Unlike inline-block, inline-flex keeps the baseline of the formula. */
+.formula:has(math) {
+    display: inline-flex;
+    max-width: 100%;
+    overflow: auto hidden;
+    /* The letters reach out of the box: up and down in Chromium, after a hat in WebKit. */
+    padding: 0.75em 0.25em 0.75em 0;
+    margin: -0.75em -0.25em -0.75em 0;
+}
+.formula-end {
+    white-space: nowrap;
+}
+.formula-end > .formula {
+    /* Leaves a place for the punctuation. */
+    max-width: calc(100% - 1ch);
+    margin-inline-end: 0;
+    padding-inline-end: 0;
+}
+.formula.formula--display {
+    display: block;
+    margin: 0 0 var(--space-sm);
+    padding: var(--space-2xs) 0;
+}
+/* Inside: the note cuts what is above and below it. */
+.formula:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+}
+.note-strip__content .formula:has(math) {
+    overflow: hidden;
+}
+.formula__bold,
+.formula__bold-italic {
+    font-weight: 700;
+}
+.formula__italic,
+.formula__bold-italic {
+    font-style: italic;
+}
+.formula__monospace {
+    font-family: var(--font-mono);
+}
+.formula__sans-serif {
+    font-family: var(--font-body);
+}
+
+/*
+ * aligned and cases: WebKit reads only a single value of columnalign, Chromium none. The numbered
+ * align has an empty glue cell before its first column.
+ */
+.formula mtable[columnspacing^="0em"] > mtr > mtd {
+    padding-inline: 0;
+}
+.formula mtable[columnalign^="right left"] > mtr > mtd:nth-child(odd of :not(.mtr-glue)) {
+    text-align: right;
+}
+.formula mtable[columnalign^="right left"] > mtr > mtd:nth-child(even of :not(.mtr-glue)),
+.formula mtable[columnalign="left left"] > mtr > mtd {
+    text-align: left;
+}
+/* Chromium aligns the content of a cell only by the -webkit- values, which WebKit misreads. */
+@supports not (font: -apple-system-body) {
+    .formula mtable[columnalign^="right left"] > mtr > mtd:nth-child(odd of :not(.mtr-glue)) {
+        text-align: -webkit-right;
+    }
+    .formula mtable[columnalign^="right left"] > mtr > mtd:nth-child(even of :not(.mtr-glue)),
+    .formula mtable[columnalign="left left"] > mtr > mtd {
+        text-align: -webkit-left;
+    }
+    /* WebKit draws the box of \boxed itself. */
+    .formula menclose[notation="box"] {
+        display: inline-block math;
+        padding: 0.25em;
+        border: 1px solid;
+    }
 }
 
 .note-tags {
@@ -210,6 +326,8 @@ div.note {
 }
 .note-strip__card {
     flex: 0 0 clamp(16rem, 28vw, 22rem);
+    /* A wide formula must not stretch the card. */
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--space-2xs);
@@ -245,6 +363,13 @@ div.note {
     -webkit-line-clamp: 8;
     line-clamp: 8;
     overflow: hidden;
+}
+/* WebKit counts the parts of a formula as lines and cuts the text after the first one. */
+.note-strip__content:has(math) {
+    display: block;
+    max-height: 8lh;
+    /* The height can end in the middle of a line. */
+    mask-image: linear-gradient(#000 6.5lh, transparent 8lh);
 }
 
 div.note-network {
