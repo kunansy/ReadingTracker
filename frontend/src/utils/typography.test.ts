@@ -135,7 +135,30 @@ describe("upper index", () => {
     expect(indexes(src)).toEqual(expected);
   });
 
-  it.each(["x^ 2", "^2 x", "`x^2 ` y", String.raw`x\^2 y`, "x^2**b** c"])(
+  it.each([
+    ["**O(n^2)**", "<strong>O(n<sup>2</sup>)</strong>"],
+    ["O(n^2) steps", "O(n<sup>2</sup>) steps"],
+    ["(x^2)", "(x<sup>2</sup>)"],
+    ["((x^2)).", "((x<sup>2</sup>))."],
+    ["2^(n+1)", "2<sup>(n+1)</sup>"],
+    ["(2^(n+1)), y", "(2<sup>(n+1)</sup>), y"],
+    ["(x^1)(2))", "(x<sup>1)(2)</sup>)"],
+    ["x^f(a.b)", "x<sup>f(a.b)</sup>"],
+    ['"x^2".', "«x<sup>2</sup>»."],
+    ['a x^2" b', 'a x<sup>2</sup>" b'],
+    ["x^2, y", "x<sup>2</sup>, y"],
+    ["x^2, y^3; z", "x<sup>2</sup>, y<sup>3</sup>; z"],
+    ["E=mc^2.", "E=mc<sup>2</sup>."],
+    ["x^2…", "x<sup>2</sup>…"],
+    ["x^2.5 y", "x<sup>2.5</sup> y"],
+    ["x^&lt; y", "x<sup>&lt;</sup> y"],
+    ["x^&alpha;.", "x<sup>α</sup>."],
+    ["x^&alpha;; y", "x<sup>α</sup>; y"],
+  ])("leaves the punctuation after it outside: %s", (src, expected) => {
+    expect(render(src).querySelector("p")?.innerHTML).toBe(expected);
+  });
+
+  it.each(["x^.", "(x^) y", "x^ 2", "^2 x", "`x^2 ` y", String.raw`x\^2 y`, "x^2**b** c"])(
     "is not made of %s",
     (src) => {
       expect(indexes(src)).toEqual([]);

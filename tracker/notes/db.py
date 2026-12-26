@@ -628,7 +628,7 @@ def create_material_graph(
         for node in note_graph.nodes:
             material_notes.discard(UUID(node))
 
-        graph = nx.compose(graph, note_graph)
+        graph.update(note_graph)
 
     _highlight_other_material_notes(
         graph=graph,

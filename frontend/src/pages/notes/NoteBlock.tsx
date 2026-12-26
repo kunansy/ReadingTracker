@@ -3,12 +3,12 @@ import { useNavigate } from "react-router-dom";
 import { errorMessage } from "../../api/client";
 import type { GetMaterialResponse, NoteJson } from "../../api/schema";
 import { ActionsButton } from "../../components/ActionsButton";
+import { NoteContent } from "../../components/NoteContent";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { QueryStateFromResult } from "../../components/QueryState";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { useMaterial } from "../../materials/queries";
 import { formatDateTime } from "../../utils/formatDate";
-import { parseMarkdown } from "../../utils/parseMarkdown";
 import { NoteActionError } from "./NoteActionError";
 import { useNoteActions } from "./useNoteActions";
 import { useNoteMenuItems } from "./useNoteMenuItems";
@@ -47,10 +47,7 @@ export function NoteBlock({ note, pageName }: NoteBlockProps) {
       <NoteActionError error={error} dismissError={dismissError} />
       <p className="medium-text hover">Note id: {note.note_id}</p>
       {note.title ? <p className="note-title large-text">«{note.title}»</p> : null}
-      <p
-        className="note-content"
-        dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
-      />
+      <NoteContent content={note.content} />
       <NoteTags tags={note.tags} />
       <NoteLinkRef linkId={note.link_id} />
       <p className="medium-text">

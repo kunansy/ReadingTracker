@@ -7,7 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
 import { TAG_SEPARATOR_NOTICE } from "../../tags";
 import { noteKeys } from "../../notes/queries";
+import { parseMarkdown } from "../../utils/parseMarkdown";
 import { SearchNotesPage } from "./SearchNotesPage";
+
+vi.mock("../../utils/parseMarkdown", { spy: true });
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -139,6 +142,21 @@ describe("SearchNotesPage dictionaries", () => {
     expect(await screen.findByRole("link", { name: "«Material» (7)" })).toBeTruthy();
     const tags = document.querySelectorAll("#tags option");
     expect(Array.from(tags, (option) => option.getAttribute("value"))).toEqual(["known_tag"]);
+  });
+});
+
+describe("SearchNotesPage query", () => {
+  it("does not render the notes again while it is typed", async () => {
+    stubFetch();
+    renderPage();
+    const input = await screen.findByRole<HTMLInputElement>("combobox", { name: "Query" });
+    expect(document.querySelectorAll("p.note-content:not([data-link-id])")).toHaveLength(2);
+    vi.mocked(parseMarkdown).mockClear();
+
+    fireEvent.change(input, { target: { value: "word" } });
+
+    expect(input.value).toBe("word");
+    expect(parseMarkdown).not.toHaveBeenCalled();
   });
 });
 

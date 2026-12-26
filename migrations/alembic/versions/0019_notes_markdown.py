@@ -4,8 +4,9 @@ Outside code `<pre>` becomes a quote, `<span class="font-weight-bold">` becomes 
 `<br>` becomes a line break. Inside fenced code `&lt;` and `&gt;` become the characters:
 they were escaped for the HTML of the old pages; inline code stays as it is typed. Inside
 formulas they become the characters too, and `<sup>`, which the old formatter made of `^`,
-becomes `^` again, as does one that took in the closing backtick of inline code. Any other
-tag stays as it is.
+becomes `^` again, as does one that took in the closing backtick of inline code. In the
+text `<sup>` that took in the end of the word, as in `**O(n<sup>2)**</sup>`, closes right
+after the index: `**O(n<sup>2</sup>)**`. Any other tag stays as it is.
 
 The rows to check by hand are logged: those where a tag of HTML is left outside code,
 those where `**` does not make the text bold, those where the text of `<pre>` becomes
@@ -114,6 +115,14 @@ _UPPER_INDEX_WITH_TICKS: Final = re.compile(
     r"<sup>(?P<index>(?:(?!</?sup>)[^\s`])*+`++(?:(?!</?sup>)[^\s`])*+)</sup>(?=\s)",
 )
 _FORMATTED_INDEX: Final = re.compile(r"\S<sup>(?:(?!</?sup>)\S)++</sup>\s")
+_UPPER_INDEX_IN_TEXT: Final = re.compile(
+    rf"{_CODE_OR_FORMULA}|(?<=\S)<sup>(?P<index>(?:(?!</?sup>)\S)++)</sup>(?=\s)",
+    re.VERBOSE | re.DOTALL | re.MULTILINE,
+)
+# An entity is one token: its semicolon is not a punctuation.
+_INDEX_TOKEN: Final = re.compile(r"&\#?\w+;|</pre>|\*+|_+|~+|.")
+# The page takes the same punctuation out of an index.
+_INDEX_PUNCTUATION: Final[str] = ".,;:!?»…"
 _UPPER_INDEX_WITH_DOLLAR: Final = re.compile(
     rf"""
     {_FENCED_CODE}
@@ -124,7 +133,11 @@ _UPPER_INDEX_WITH_DOLLAR: Final = re.compile(
 )
 _BOLD_TAG: Final = re.compile(rf"{_BOLD_OPENER}|</span>")
 _LINE_BREAK_TAG: Final = re.compile(_BR)
-_BLANK_LINE: Final = re.compile(r"\n[ \t]*\n")
+# A blank line, a list item, a heading or a quote: an emphasis does not go through it.
+_BLOCK_BREAK: Final = re.compile(
+    r"\n[ \t]*(?:\n|(?:[-+*]|1[.)]|#{1,6})[ \t]|>)",
+)
+_QUOTE_MARKS: Final = re.compile(r"(?:[ \t]*>)+")
 # After a space the old pages showed these next to the bold text all the same.
 _CLOSING_PUNCTUATION: Final[str] = ".,;:!?)]}»…"
 _OLD_HTML: Final = re.compile(
@@ -138,7 +151,8 @@ _BLOCK_MARKER: Final = re.compile(
     rf"""
     {_CODE_OR_FORMULA}
     |^(?P<before>[ \t]*(?:[0-9]{{1,9}}(?=[.)][ \t]))?)
-     (?=[-+*][ \t]|\#{{1,6}}[ \t]|>|(?<=[0-9])[.)]|(?:[-*_][ \t]*){{3,}}$|=+[ \t]*$)
+     (?=[-+*][ \t]|\#{{1,6}}[ \t]|>|(?<=[0-9])[.)]
+      |(?:[-*_][ \t]*){{3,}}$|(?:=+|-+)[ \t]*$)
     """,
     re.VERBOSE | re.DOTALL | re.MULTILINE,
 )
@@ -173,7 +187,7 @@ class _Bold(NamedTuple):
 
     def is_shown_bold(self) -> bool:
         """Whether Markdown takes the `**` around the text for an emphasis."""
-        if self.is_next_to_stars or _BLANK_LINE.search(self.text):
+        if self.is_next_to_stars or _BLOCK_BREAK.search(self.text):
             return False
         opens = (
             self.leading_spaces
@@ -246,6 +260,72 @@ def _restore_ticks(text: str) -> str:
     return _UPPER_INDEX_WITH_TICKS.sub(r"^\g<index>", text)
 
 
+def _unpaired_brackets(text: str) -> dict[int, str]:
+    """Map the position of each bracket without a pair to the bracket."""
+    opened: list[int] = []
+    unpaired = {}
+    for position, char in enumerate(text):
+        if char == "(":
+            opened.append(position)
+            unpaired[position] = char
+        elif char == ")" and opened:
+            del unpaired[opened.pop()]
+        elif char == ")":
+            unpaired[position] = char
+    return unpaired
+
+
+def _is_mark_open(before: str, mark: str) -> bool:
+    """Whether the nearest such mark in the text before the index opens an emphasis."""
+    start = before.rfind(mark)
+    if start == -1:
+        return False
+    line_start = before.rfind("\n", 0, start) + 1
+    text = before[start:]
+    # The next lines of the same quote do not end an emphasis.
+    if quote := _QUOTE_MARKS.match(before, line_start):
+        depth = quote[0].count(">")
+        text = re.sub(rf"\n(?:[ \t]*>){{1,{depth}}}", "\n", text)
+    if _BLOCK_BREAK.search(text):
+        return False
+    char_before = before[max(start - 1, 0) : start]
+    after = start + len(mark)
+    char_after = before[after : after + 1]
+    is_after_word = char_before.isalnum() or char_before == mark[0]
+    return not is_after_word and not char_after.isspace()
+
+
+def _move_tail_out(match: re.Match[str]) -> str:
+    index = match["index"]
+    if index is None:
+        return match[0]
+    before = match.string[: match.start()]
+    word = before.rsplit(maxsplit=1)[-1]
+    # A bracket typed by hand, as in <sup>1)</sup>, closes nothing in the word.
+    is_bracket_open = "(" in _unpaired_brackets(word).values()
+    unpaired = _unpaired_brackets(index)
+    end = len(index)
+    for token in reversed(list(_INDEX_TOKEN.finditer(index))):
+        text = token[0]
+        start = token.start()
+        if text == ")":
+            is_tail = is_bracket_open and start in unpaired
+        elif text[0] in "*_~":
+            is_tail = text not in index[:start] and _is_mark_open(before, text)
+        else:
+            is_tail = text == "</pre>" or text in _INDEX_PUNCTUATION
+        if not is_tail:
+            break
+        end = start
+    if end == 0:
+        return match[0]
+    return f"<sup>{index[:end]}</sup>{index[end:]}"
+
+
+def _move_tails_out(text: str) -> str:
+    return _UPPER_INDEX_IN_TEXT.sub(_move_tail_out, text)
+
+
 def _escape_block_marker(match: re.Match[str]) -> str:
     if match["before"] is None:
         return match[0]
@@ -271,10 +351,13 @@ def _to_markdown(match: re.Match[str]) -> str:
 
 def to_markdown(content: str) -> str:
     restored = _restore_formulas(_restore_ticks(content.replace("\r\n", "\n")))
-    converted = _CODE_OR_OLD_HTML.sub(_to_markdown, restored)
+    # A tail may hold </pre>, so it is moved before <pre> is converted.
+    converted = _CODE_OR_OLD_HTML.sub(_to_markdown, _move_tails_out(restored)).strip()
+    # An index before <br> ends a word only now: a repeated upgrade would change it.
+    moved = _move_tails_out(converted)
     if "\r\n" in content:
-        converted = converted.replace("\n", "\r\n")
-    return converted.strip()
+        return moved.replace("\n", "\r\n")
+    return moved
 
 
 def _drop_code(match: re.Match[str]) -> str:

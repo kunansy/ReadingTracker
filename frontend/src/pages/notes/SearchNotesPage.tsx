@@ -7,7 +7,7 @@ import type { SearchMode, SearchNotesItem } from "../../api/schema";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
 import { noteQuery, noteText } from "../../utils/noteText";
-import { parseMarkdown } from "../../utils/parseMarkdown";
+import { NoteContent } from "../../components/NoteContent";
 import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
@@ -145,10 +145,7 @@ function FoundNote({
         </p>
       ) : null}
       {note.title ? <p className="note-title large-text"> «{note.title}» </p> : null}
-      <p
-        className="note-content"
-        dangerouslySetInnerHTML={{ __html: parseMarkdown(note.content) }}
-      />
+      <NoteContent content={note.content} />
       <NoteTags tags={note.tags} />
       <NoteLinkRef linkId={note.link_id} />
       <p className="note-page">

@@ -123,14 +123,6 @@ describe("block formula", () => {
   });
 });
 
-describe("hideFormulas", () => {
-  it("keeps the length and hides the delimiters of the emphasis", () => {
-    const src = "*a $x*y$ b* $5 $$p_q$$";
-
-    expect(hideFormulas(src)).toBe("*a $aaa$ b* $5 $aaaaa$");
-  });
-});
-
 // tests/unit/notes/test_text.py reads the same cases.
 describe("the formulas the backend finds too", () => {
   it.each(formulaCases)("are found in $src", ({ src, formulas: expected }) => {
@@ -170,6 +162,12 @@ describe("hideFormulas", () => {
       pieces.flatMap((third) => pieces.map((fourth) => first + second + third + fourth)),
     ),
   );
+
+  it("keeps the length and hides the delimiters of the emphasis", () => {
+    const src = "*a $x*y$ b* $5 $$p_q$$";
+
+    expect(hideFormulas(src)).toBe("*a $aaa$ b* $5 $aaaaa$");
+  });
 
   it("keeps the length and whatever is outside the formulas", () => {
     for (const src of samples) {

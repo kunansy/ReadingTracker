@@ -167,6 +167,18 @@ describe("AddCardPage notes", () => {
     expect(parseMarkdown).not.toHaveBeenCalled();
   });
 
+  it("does not render the notes again when a note is chosen", async () => {
+    renderPage({}, `/cards/add?material_id=${MATERIAL_ID}`);
+    await screen.findByText("Search notes | 2 items");
+    vi.mocked(parseMarkdown).mockClear();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Choose" })[0]!);
+    await screen.findByRole("button", { name: "Chosen" });
+
+    expect(question().value).toBe(SOURCE);
+    expect(parseMarkdown).not.toHaveBeenCalled();
+  });
+
   it("shows why the notes did not load and keeps the form", async () => {
     renderPage({ [SEARCH_PATH]: { status: 500, body: { detail: "Database error" } } });
 

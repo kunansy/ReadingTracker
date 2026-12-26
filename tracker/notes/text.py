@@ -15,7 +15,7 @@ _CONTAINER: Final[str] = rf"(?:[ \t>]|{_LIST_MARKER}[ \t])*+"
 _FENCE: Final = re.compile(rf"{_CONTAINER}(?P<marker>`{{3,}}+|~{{3,}}+)(?P<rest>.*+)")
 _CLOSING_FENCE: Final = re.compile(r"[ \t>]*+(?P<marker>`{3,}+|~{3,}+)\s*+\Z")
 _HEADING: Final = re.compile(rf"(?P<container>{_CONTAINER})\#{{1,6}}[ \t]++")
-_URL_SCHEME: Final = re.compile(r"https?://", re.IGNORECASE)
+_URL_START: Final = re.compile(r"https?://|www\.", re.IGNORECASE)
 _TAB_SIZE: Final[int] = 4
 _MAX_BLOCK_INDENT: Final[int] = 3
 
@@ -27,9 +27,14 @@ _CODE_SPAN: Final[str] = rf"""
      (?P<code>(?:(?!\n[ \t\r>]*+(?:[\n|]|{_LIST_MARKER}\s)).)+?)
      (?<!`)(?P=ticks)(?!`)
 """
-# The indentation is matched only to be skipped: the spaces of it are not repeated ones.
+# The indentation is matched only to be skipped. The spaces after a list marker are a part
+# of it: they set how deep the next lines of the item are.
 _SPACES_OUTSIDE_CODE: Final = re.compile(
-    rf"{_CODE_SPAN}|(?P<indent>^[ \t>]++)|(?P<spaces>(?<=\S)[ ]{{2,}}+)",
+    rf"""
+    {_CODE_SPAN}
+    |(?P<indent>^[ \t>]*+{_LIST_MARKER}[ ]++|^[ \t>]++)
+    |(?P<spaces>(?<=\S)[ ]{{2,}}+)
+    """,
     re.VERBOSE | re.DOTALL | re.MULTILINE,
 )
 # The rules of `matchBlockFormula` and `findFormulaEnd` in frontend/src/utils/formula.ts;
@@ -44,6 +49,7 @@ _MARKUP: Final = re.compile(
     {_CODE_SPAN}
     |(?P<formula>{_FORMULA})
     |\\(?P<escaped>[!-/:-@\[-`{{-~])
+    |\\(?=\r?\n)
     |!?\[(?P<label>[^\[\]\n]*+)\]\((?:[^()\s]|\([^()\s]*+\))*+(?:[ ]"[^"\n]*+")?+\)
     |(?P<url>(?i:https?)://[^\s*<>()\[\]]++)
     |(?P<sup><sup>)|</sup>|</?sub>
@@ -73,6 +79,15 @@ class _Fence(NamedTuple):
     marker: str
     quote_depth: int
     column: int
+    is_in_list: bool
+
+    def is_left_by(self, line: str) -> bool:
+        # The page keeps a line without ">" in a list item, up to a blank line or a fence.
+        is_blank = not line.strip(" \t>\r\n")
+        if self.is_in_list and not is_blank and not _opened_fence(line):
+            return False
+        prefix = line[: len(line) - len(line.lstrip(" \t>"))]
+        return prefix.count(">") < self.quote_depth
 
     def is_closed_by(self, line: str) -> bool:
         match = _CLOSING_FENCE.match(line)
@@ -90,7 +105,13 @@ def _to_fence(match: re.Match[str]) -> _Fence:
     prefix = match.string[: match.start("marker")]
     quote_depth = prefix.count(">")
     column = len(prefix.expandtabs(_TAB_SIZE))
-    return _Fence(marker=match["marker"], quote_depth=quote_depth, column=column)
+    is_in_list = prefix.strip(" \t>") != ""
+    return _Fence(
+        marker=match["marker"],
+        quote_depth=quote_depth,
+        column=column,
+        is_in_list=is_in_list,
+    )
 
 
 def _opened_fence(line: str) -> _Fence | None:
@@ -105,12 +126,14 @@ def _opened_fence(line: str) -> _Fence | None:
 def _split_blocks(content: str) -> Iterator[_Chunk]:
     """Split into the lines of the fenced blocks, the headings and the text between them.
 
-    A block without a closing fence lasts to the end. A heading is its own chunk: a code
-    span or an emphasis never continues past it.
+    A block without a closing fence lasts to the end of its quote or of the note.
+    A heading is its own chunk: a code span or an emphasis never continues past it.
     """
     fence: _Fence | None = None
     text: list[str] = []
     for line in _LINE.findall(content):
+        if fence and fence.is_left_by(line):
+            fence = None
         if fence:
             if fence.is_closed_by(line):
                 yield _Chunk(line, _Kind.FENCE_LINE)
@@ -137,7 +160,7 @@ def _collapse(match: re.Match[str]) -> str:
 
 
 def _capitalize(content: str) -> str:
-    if _URL_SCHEME.match(content):
+    if _URL_START.match(content):
         return content
     upper = content[:1].upper()
     # "ß" becomes "SS": the content must not get longer than the limit let in.
@@ -149,7 +172,7 @@ def _capitalize(content: str) -> str:
 def normalize_content(content: str) -> str:
     """Capitalize the first character and collapse repeated spaces.
 
-    Code and the indentation of the lines stay as they are.
+    Code, the indentation of the lines and the spaces after a list marker stay.
     """
     parts = []
     for chunk in _split_blocks(content):

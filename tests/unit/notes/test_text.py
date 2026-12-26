@@ -40,7 +40,9 @@ FORMULA_CASES = orjson.loads(
         ("ǆa", "Ǆa"),
         ("https://e.com/_a_/ x", "https://e.com/_a_/ x"),
         ("HTTP://e.com", "HTTP://e.com"),
+        ("www.e.com/a x", "www.e.com/a x"),
         ("https is a protocol", "Https is a protocol"),
+        ("www is a prefix", "Www is a prefix"),
     ],
     ids=[
         "empty",
@@ -55,7 +57,9 @@ FORMULA_CASES = orjson.loads(
         "digraph",
         "url",
         "url-in-upper-case",
+        "url-without-a-scheme",
         "not-a-url",
+        "not-a-url-without-a-scheme",
     ],
 )
 def test_the_first_letter_is_capitalized(content, expected):
@@ -70,9 +74,12 @@ def test_the_first_letter_is_capitalized(content, expected):
         ("A\n    b  c", "A\n    b c"),
         ("- a  b\n    - c  d\n        e  f", "- a b\n    - c d\n        e f"),
         (">     a  b", ">     a b"),
-        ("> -   a  b", "> - a b"),
+        ("> -   a  b", "> -   a b"),
         ("> - a  b\n>   - c", "> - a b\n>   - c"),
-        ("1.  a  b", "1. a b"),
+        ("1.  a  b", "1.  a b"),
+        ("-   a  b\n  - c  d", "-   a b\n  - c d"),
+        ("12)  a  b", "12)  a b"),
+        ("-1  + 2", "-1 + 2"),
         ("A - b  - c", "A - b - c"),
         ("#  Title  x", "# Title x"),
         ("A\n   \nb", "A\n   \nb"),
@@ -90,6 +97,9 @@ def test_the_first_letter_is_capitalized(content, expected):
         "list-in-a-quote",
         "nested-list-in-a-quote",
         "ordered-list",
+        "spaces-after-a-list-marker",
+        "ordered-list-with-a-bracket",
+        "not-a-list-marker",
         "hyphen-inside-a-line",
         "heading",
         "blank-line",
@@ -136,6 +146,8 @@ def test_symbols_are_kept(content):
         "```\n    ```\na  b\n```",
         "```\n\t```\na  b\n```",
         "> ```\n> > ```\n> a  b\n> ```",
+        "> - ```\n  x  =  *a*\n  ```\n\nb  c",
+        "> - ```\n>   a\nb  c",
     ],
     ids=[
         "python",
@@ -160,6 +172,8 @@ def test_symbols_are_kept(content):
         "indented-fence-inside",
         "fence-after-a-tab-inside",
         "deeper-quoted-fence-inside",
+        "in-a-list-in-a-quote-with-lazy-lines",
+        "in-a-list-in-a-quote-with-a-lazy-line-without-an-indentation",
     ],
 )
 def test_a_fenced_block_is_kept(content):
@@ -174,6 +188,13 @@ def test_a_fenced_block_is_kept(content):
         ("- a\nlazy  text\n  ```\n  c  d\n  ```", "- a\nlazy text\n  ```\n  c  d\n  ```"),
         ("```\na  b\n   ```\nc  d", "```\na  b\n   ```\nc d"),
         ("- ```\n  a  b\n  ```\nc  d", "- ```\n  a  b\n  ```\nc d"),
+        ("> ```\n> a  b\nc  d", "> ```\n> a  b\nc d"),
+        ("> ```\n> a  b\n\nc  d", "> ```\n> a  b\n\nc d"),
+        ("> - ```\n>   a  b\n\n  c  d", "> - ```\n>   a  b\n\n  c d"),
+        ("> - ```\n  a  b\n```\nc  d\n```\ne  f", "> - ```\n  a  b\n```\nc  d\n```\ne f"),
+        ("> > - ```\n> >   a  b\n>\n> c  d", "> > - ```\n> >   a  b\n>\n> c d"),
+        ("> > ```\n> > a  b\n> c  d", "> > ```\n> > a  b\n> c d"),
+        ("> ```\n> a  b\n```\nc  d\n```\ne  f", "> ```\n> a  b\n```\nc  d\n```\ne f"),
     ],
     ids=[
         "after-the-fence",
@@ -181,6 +202,13 @@ def test_a_fenced_block_is_kept(content):
         "after-a-lazy-line",
         "after-a-fence-closed-with-three-spaces",
         "after-a-fence-opened-on-the-marker-line",
+        "after-a-quote-with-an-unclosed-fence",
+        "after-a-blank-line-and-an-unclosed-fence",
+        "after-a-blank-line-and-an-unclosed-fence-in-a-list",
+        "after-a-fence-that-follows-an-unclosed-one-in-a-list",
+        "in-the-outer-quote-after-an-unclosed-fence-in-a-list",
+        "in-the-outer-quote-after-an-unclosed-fence",
+        "after-a-fence-that-follows-an-unclosed-one",
     ],
 )
 def test_text_next_to_a_fence_is_normalized(content, expected):
@@ -344,6 +372,11 @@ def test_plain_text_keeps_what_is_inside_a_fence(content):
         ("**Горутин**ы и **канал**ом", "Горутины и каналом"),
         ("до**жир** a*b*c", "дожир a*b*c"),
         ("x**2 + y**2", "x2 + y2"),
+        ("a\\\nb", "a\nb"),
+        ("a\\\r\nb", "a\r\nb"),
+        ("a\\\\\nb", "a\\\nb"),
+        ("`a\\\nb`", "a\\\nb"),
+        ("> ```\n> *a*\n*b*", "> *a*\nb"),
     ],
 )
 def test_plain_text_drops_the_markup(content, expected):
@@ -379,7 +412,7 @@ def test_plain_text_keeps_a_formula(content):
         ("$$ $$ *a*", "$$ $$ a"),
         ("$$a\n\n*b*$$", "$$a\n\nb$$"),
         ("*a $x_1$ b*", "a $x_1$ b"),
-        ("$a\\\n*b* c$", "$a\\\nb c$"),
+        ("$a\\\n*b* c$", "$a\nb c$"),
         ("a $$*b* `x`$$", "a $$b x$$"),
     ],
     ids=[
