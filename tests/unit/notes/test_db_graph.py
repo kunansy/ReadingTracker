@@ -317,7 +317,7 @@ class TestCreateMaterialGraph:
         )
 
         assert dict(graph.nodes(data=True)) == {
-            _node(1): _attrs(1, color=None),
+            _node(1): _attrs(1),
             _node(2): _attrs(2, OTHER_MATERIAL_ID, color="#e6e6e6"),
             _node(3): _attrs(3, OTHER_MATERIAL_ID, color="#e6e6e6"),
         }
@@ -343,8 +343,7 @@ class TestCreateMaterialGraph:
 
         assert material_notes == set()
 
-    def test_linked_material_notes_are_each_linked_again_current_behaviour(self, mocker):
-        # graph node ids are strings while material_notes holds UUIDs, so discard() never matches
+    def test_linked_material_notes_are_walked_once(self, mocker):
         link_notes = mocker.spy(db, "link_notes")
 
         db.create_material_graph(
@@ -354,7 +353,7 @@ class TestCreateMaterialGraph:
             highlight_color="black",
         )
 
-        assert link_notes.call_count == 2
+        assert link_notes.call_count == 1
 
     def test_link_to_missing_note_does_not_crash(self):
         graph = db.create_material_graph(

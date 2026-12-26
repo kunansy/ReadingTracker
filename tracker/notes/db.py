@@ -579,10 +579,9 @@ def link_notes(
     logger.debug("Linking %s notes from the %s", len(notes), note_id)
 
     graph = nx.DiGraph()
-    graph.add_nodes_from(
-        [_get_note_link(notes[note_id])],
-        color=color,
-    )
+    graph.add_nodes_from([_get_note_link(notes[note_id])])
+    if color is not None:
+        graph.nodes[str(note_id)]["color"] = color
 
     # link together all cohesive notes, which bounds with the given one
     _link_cohesive_notes(graph, notes, note_id, visited=set())
@@ -627,7 +626,7 @@ def create_material_graph(
         note_graph = link_notes(note_id=note_id, notes=notes, color=None)
 
         for node in note_graph.nodes:
-            material_notes.discard(node)
+            material_notes.discard(UUID(node))
 
         graph = nx.compose(graph, note_graph)
 
