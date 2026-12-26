@@ -58,9 +58,18 @@ const DRAFT = objectOf({
   gaps: texts,
 })
 
-const FINDINGS = objectOf({
+const CHECKED = {
   findings: listOf({ note_id: text, problem: text, evidence: text, fix: text }),
-  missed_thoughts: texts,
+  not_checked: { ...texts, description: 'what could not be opened or verified, and why' },
+}
+const SOURCE_FINDINGS = objectOf({ ...CHECKED, missed_thoughts: texts })
+const RULES_FINDINGS = objectOf({
+  ...CHECKED,
+  misplaced: listOf({
+    note_id: text,
+    move_to: { type: 'string', enum: ['main', 'spare'] },
+    reason: text,
+  }),
 })
 
 const input = typeof args === 'string' ? JSON.parse(args) : args
@@ -95,10 +104,24 @@ if (failedWindows.length) {
   return { draft: null, source_check: null, rules_check: null, failed_windows: failedWindows, readings }
 }
 
+const frames = readings.map((r, i) => ({
+  start: windows[i].start,
+  end: windows[i].end,
+  listed: r.frames_listed,
+  read: r.frames_read,
+  gaps: r.gaps,
+}))
+const partialWindows = frames.filter((f) => f.listed === 0 || f.read < f.listed)
+if (partialWindows.length) {
+  log(`Frames not read in full: ${partialWindows.map((f) => `${f.start}-${f.end} (${f.read} of ${f.listed})`).join(', ')}`)
+}
+
 const material = windows.length
   ? `Readings of the windows, in order:
 ${JSON.stringify(windows.map((w, i) => ({ start: w.start, end: w.end, ...readings[i] })))}
-The full transcript is in ${input.transcriptReport}.`
+The full transcript is in ${input.transcriptReport}.${
+  partialWindows.length ? `
+The frames of these windows were not read in full, name each of them in gaps: ${JSON.stringify(partialWindows)}` : ''}`
   : `The source is the report of Gemini in ${input.transcriptReport}. There are no frames: say so in gaps.`
 
 const rules = `The rules of the notes: ${input.rulesPath}. Read the file in full.${
@@ -126,11 +149,21 @@ ${GUARD}`,
 )
 
 if (!draft) {
-  return { draft: null, source_check: null, rules_check: null, failed_windows: [], readings }
+  return {
+    draft: null,
+    source_check: null,
+    rules_check: null,
+    failed_windows: [],
+    partial_windows: partialWindows,
+    frames,
+    readings,
+  }
 }
 
 const drafted = `The draft:
 ${JSON.stringify(draft)}`
+
+const honesty = 'In not_checked list everything you could not open or verify, with the reason: an empty list of findings claims that all the rest was checked. Return empty lists if there is nothing to report; do not invent findings.'
 
 phase('Check')
 const [sourceCheck, rulesCheck] = await parallel([
@@ -138,11 +171,13 @@ const [sourceCheck, rulesCheck] = await parallel([
     `${about}
 Try to refute each note of a draft against the source.
 ${drafted}
+${existing}
 The transcript or the report: ${input.transcriptReport}.
 Lists of frames: ${JSON.stringify(windows)}. View the frames near the timestamps a note cites when it relies on a slide.
-Report a claim that is not in the source, a distorted meaning, a lost condition or result, a strengthened guess, a softened categorical claim, a wrong owner of a thought, an inexact quote. Check the variants of the main thought too, with the note_id "main". In missed_thoughts list the key thoughts of the source that are in neither the main nor the spare notes. Return an empty list if there is nothing to report; do not invent findings.
+Report a claim that is not in the source, a distorted meaning, a lost condition or result, a strengthened guess, a softened categorical claim, a wrong owner of a thought, an inexact quote. Check the variants of the main thought too, with the note_id "main". In missed_thoughts list the key thoughts of the source that are in neither the main nor the spare notes; a thought that an existing note holds is not missed.
+${honesty}
 ${GUARD}`,
-    { label: 'check:source', phase: 'Check', schema: FINDINGS },
+    { label: 'check:source', phase: 'Check', schema: SOURCE_FINDINGS },
   ),
   () => agent(
     `${about}
@@ -150,9 +185,10 @@ Check a draft of notes against the rules.
 ${rules}
 ${drafted}
 ${existing}
-Report broken rules with their numbers: selection and the number of notes for the type of the video, one thought per note, wording, length, formatting, lower case of terms, the letter «ё», tags, links, duplicates of the existing notes. Verify with the tracker tool list_tags that every tag exists (load it with ToolSearch). In missed_thoughts list the spare notes that belong to the main ones and the main notes that belong to the spare ones. Return an empty list if there is nothing to report; do not invent findings.
+Report broken rules with their numbers: selection and the number of notes for the type of the video, one thought per note, wording, length, formatting, lower case of terms, the letter «ё», tags, links, duplicates of the existing notes. Verify with the tracker tool list_tags that every tag exists (load it with ToolSearch). In misplaced list the spare notes that belong to the main ones and the main notes that belong to the spare ones.
+${honesty}
 ${GUARD}`,
-    { label: 'check:rules', phase: 'Check', schema: FINDINGS },
+    { label: 'check:rules', phase: 'Check', schema: RULES_FINDINGS },
   ),
 ])
 
@@ -161,11 +197,6 @@ return {
   source_check: sourceCheck,
   rules_check: rulesCheck,
   failed_windows: [],
-  frames: readings.map((r, i) => ({
-    start: windows[i].start,
-    end: windows[i].end,
-    listed: r.frames_listed,
-    read: r.frames_read,
-    gaps: r.gaps,
-  })),
+  partial_windows: partialWindows,
+  frames,
 }
