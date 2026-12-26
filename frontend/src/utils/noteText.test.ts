@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 
-import { noteLine, noteQuery, noteText } from "./noteText";
+import { noteQuery, noteText } from "./noteText";
 
 describe("noteText", () => {
   it("is the text with typography and without markup", () => {
@@ -39,16 +39,14 @@ describe("noteText", () => {
   });
 });
 
-describe("noteLine", () => {
-  it("puts the text on one line", () => {
-    expect(noteLine("one\ntwo\n\n- three\n- four")).toBe("one two three four");
-  });
-});
-
 describe("noteQuery", () => {
+  it("puts the text on one line", () => {
+    expect(noteQuery("one\ntwo\n\n- three\n- four")).toBe("one two three four");
+  });
+
   it("has no boxes of a task list, unlike the text", () => {
-    expect(noteQuery("- [x] one\n- [ ] two").trim()).toBe("one two");
-    expect(noteLine("- [x] one\n- [ ] two")).toBe("☑ one ☐ two");
+    expect(noteQuery("- [x] one\n- [ ] two")).toBe("one two");
+    expect(noteText("- [x] one\n- [ ] two")).toMatch(/^☑ one\s+☐ two$/);
   });
 
   it("drops the markup and keeps the characters as typed", () => {

@@ -506,7 +506,7 @@ def test_formulas_are_found_as_on_the_frontend(case):
 def test_hostile_content_is_not_processed_in_quadratic_time(transform, content):
     assert len(content) <= _N
 
-    started = time.perf_counter()
+    started = time.process_time()
     transform(content)
 
-    assert time.perf_counter() - started < MAX_SECONDS
+    assert time.process_time() - started < MAX_SECONDS

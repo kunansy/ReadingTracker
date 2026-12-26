@@ -99,8 +99,10 @@ div.note {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-/* The cards center their text: verses and indented code would lose their shape. */
+/* The cards center their text: verses, lists and indented code would lose their shape. */
 .note-content pre,
+.note-content ul,
+.note-content ol,
 .note-content blockquote {
     text-align: start;
 }

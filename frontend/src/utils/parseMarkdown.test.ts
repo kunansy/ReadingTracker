@@ -50,6 +50,14 @@ describe("parseMarkdown", () => {
     expect(host.querySelector("sub")?.textContent).toBe("c");
   });
 
+  it("shows a tag without a pair as text in a list and in a table", () => {
+    expect(render("- a </sub> b").querySelector("li")?.textContent).toBe("a </sub> b");
+
+    const table = render("| a </sup> |\n|---|\n| <sup> b |");
+    expect(table.querySelector("th")?.textContent).toBe("a </sup>");
+    expect(table.querySelector("td")?.textContent).toBe("<sup> b");
+  });
+
   it("shows a tag closed in another paragraph as text", () => {
     const host = render("a <sup>b\n\nc</sup>");
 

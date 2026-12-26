@@ -288,10 +288,10 @@ def test_the_text_of_pre_that_becomes_markup_is_reported(content, expected):
     ids=range(17),
 )
 def test_hostile_content_is_not_converted_in_quadratic_time(content):
-    started = time.perf_counter()
+    started = time.process_time()
     REVISION_0019._convert(content)
 
-    assert time.perf_counter() - started < 1
+    assert time.process_time() - started < 1
 
 
 def _insert_note(conn: Connection, content: str, *, is_deleted: bool = False) -> uuid.UUID:

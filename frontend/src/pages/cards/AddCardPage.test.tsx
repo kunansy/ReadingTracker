@@ -7,7 +7,7 @@ import type { SearchNotesItem } from "../../api/schema";
 import { renderAt, requestsTo, stubApi, type Reply } from "../../test/api";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
 import { noteKeys } from "../../notes/queries";
-import { parseMarkdown } from "../../utils/parseMarkdown";
+import { parseMarkdown, parseMarkdownAsTyped } from "../../utils/parseMarkdown";
 import { AddCardPage } from "./AddCardPage";
 
 vi.mock("../../utils/parseMarkdown", { spy: true });
@@ -132,10 +132,21 @@ describe("AddCardPage notes", () => {
     await screen.findByText("Search notes | 2 items");
 
     fireEvent.focus(screen.getByRole("combobox", { name: "Note" }));
-    const option = await screen.findByRole("option", { name: "«Plain» vector<int> one → two" });
+    const option = await screen.findByRole("option", { name: '"Plain" vector<int> one -> two' });
     fireEvent.click(option);
 
     await waitFor(() => expect(question().value).toBe(SOURCE));
+  });
+
+  it("finds a note by the characters as they are typed", async () => {
+    renderPage();
+    await screen.findByText("Search notes | 2 items");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Note" }), {
+      target: { value: '"plain" vector<int> one ->' },
+    });
+
+    expect(await screen.findAllByRole("option")).toHaveLength(1);
   });
 
   it("takes the source of the note in the URL as the question", async () => {
@@ -160,23 +171,27 @@ describe("AddCardPage notes", () => {
     renderPage();
     await screen.findByText("Search notes | 2 items");
     vi.mocked(parseMarkdown).mockClear();
+    vi.mocked(parseMarkdownAsTyped).mockClear();
 
     fireEvent.change(question(), { target: { value: "Why?" } });
 
     expect(question().value).toBe("Why?");
     expect(parseMarkdown).not.toHaveBeenCalled();
+    expect(parseMarkdownAsTyped).not.toHaveBeenCalled();
   });
 
   it("does not render the notes again when a note is chosen", async () => {
     renderPage({}, `/cards/add?material_id=${MATERIAL_ID}`);
     await screen.findByText("Search notes | 2 items");
     vi.mocked(parseMarkdown).mockClear();
+    vi.mocked(parseMarkdownAsTyped).mockClear();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Choose" })[0]!);
     await screen.findByRole("button", { name: "Chosen" });
 
     expect(question().value).toBe(SOURCE);
     expect(parseMarkdown).not.toHaveBeenCalled();
+    expect(parseMarkdownAsTyped).not.toHaveBeenCalled();
   });
 
   it("shows why the notes did not load and keeps the form", async () => {

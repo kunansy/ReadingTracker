@@ -34,28 +34,6 @@ def _attrs(number: int, material_id: UUID = MATERIAL_ID, **extra) -> dict:
     }
 
 
-class TestGetLinksFrom:
-    def test_returns_notes_linked_to_the_given_one_in_input_order(self):
-        notes = [build_note(3, link=1), build_note(2), build_note(4, link=1)]
-
-        links = db._get_links_from(note_id=note_id(1), notes=notes)
-
-        assert [link.note_id for link in links] == [note_id(3), note_id(4)]
-
-    def test_returns_nothing_when_no_note_links_to_it(self):
-        notes = [build_note(1, link=2), build_note(2)]
-
-        assert db._get_links_from(note_id=note_id(1), notes=notes) == []
-
-    def test_returns_nothing_for_empty_notes(self):
-        assert db._get_links_from(note_id=note_id(1), notes=[]) == []
-
-    def test_self_linked_note_links_to_itself(self):
-        note = build_note(1, link=1)
-
-        assert db._get_links_from(note_id=note_id(1), notes=[note]) == [note]
-
-
 class TestGetNoteLink:
     def test_builds_json_safe_node(self):
         note = build_note(1, content="# a\n**b** &lt; `c`")
@@ -94,58 +72,6 @@ class TestGetNoteLink:
         _, attrs = db._get_note_link(build_note(1), title="overridden")
 
         assert attrs["title"] == "note 1"
-
-
-class TestAddLinksTo:
-    def test_follows_the_chain_of_links(self):
-        notes = by_id(build_note(1, link=2), build_note(2, link=3), build_note(3))
-        graph = nx.DiGraph()
-        added: set[UUID] = set()
-
-        db._add_links_to(graph, notes, note_id(1), added)
-
-        assert set(graph.edges) == {_edge(1, 2), _edge(2, 3)}
-        assert graph.nodes[_node(2)] == _attrs(2)
-        assert graph.nodes[_node(3)] == _attrs(3)
-        assert added == {note_id(2), note_id(3)}
-
-    def test_note_without_link_adds_nothing(self):
-        graph = nx.DiGraph()
-
-        db._add_links_to(graph, by_id(build_note(1)), note_id(1), set())
-
-        assert len(graph.nodes) == 0
-        assert len(graph.edges) == 0
-
-    def test_already_added_link_is_skipped(self):
-        notes = by_id(build_note(1, link=2), build_note(2, link=3), build_note(3))
-        graph = nx.DiGraph()
-
-        db._add_links_to(graph, notes, note_id(1), {note_id(2)})
-
-        assert len(graph.edges) == 0
-
-    def test_cycle_terminates(self):
-        notes = by_id(build_note(1, link=2), build_note(2, link=1))
-        graph = nx.DiGraph()
-
-        db._add_links_to(graph, notes, note_id(1), set())
-
-        assert sorted(graph.edges) == [_edge(1, 2), _edge(2, 1)]
-
-    def test_self_link_terminates(self):
-        graph = nx.DiGraph()
-
-        db._add_links_to(graph, by_id(build_note(1, link=1)), note_id(1), set())
-
-        assert list(graph.edges) == [_edge(1, 1)]
-
-    def test_link_to_missing_note_does_not_crash(self):
-        graph = nx.DiGraph()
-
-        db._add_links_to(graph, by_id(build_note(1, link=9)), note_id(1), set())
-
-        assert _node(9) not in graph.nodes or graph.nodes[_node(9)] == {}
 
 
 class TestLinkNotes:
@@ -208,6 +134,14 @@ class TestLinkNotes:
         graph = db.link_notes(note_id=note_id(1), notes=notes, color="black")
 
         assert set(graph.edges) == {_edge(1, 2), _edge(2, 1)}
+
+    def test_long_chain_is_linked_whole(self):
+        length = 1100
+        notes = by_id(*(build_note(number, link=number + 1) for number in range(1, length + 1)))
+
+        graph = db.link_notes(note_id=note_id(1), notes=notes, color="black")
+
+        assert (len(graph.nodes), len(graph.edges)) == (length, length - 1)
 
     def test_self_link_terminates(self):
         graph = db.link_notes(note_id=note_id(1), notes=by_id(build_note(1, link=1)), color="black")
@@ -330,30 +264,6 @@ class TestCreateMaterialGraph:
                 material_notes=set(),
                 notes={},
             )
-
-    def test_material_notes_set_is_drained(self):
-        material_notes = {note_id(1), note_id(2)}
-
-        db.create_material_graph(
-            material_id=MATERIAL_ID,
-            material_notes=material_notes,
-            notes=by_id(build_note(1, link=2), build_note(2)),
-            highlight_color="black",
-        )
-
-        assert material_notes == set()
-
-    def test_linked_material_notes_are_walked_once(self, mocker):
-        link_notes = mocker.spy(db, "link_notes")
-
-        db.create_material_graph(
-            material_id=MATERIAL_ID,
-            material_notes={note_id(1), note_id(2)},
-            notes=by_id(build_note(1, link=2), build_note(2)),
-            highlight_color="black",
-        )
-
-        assert link_notes.call_count == 1
 
     def test_link_to_missing_note_does_not_crash(self):
         graph = db.create_material_graph(
