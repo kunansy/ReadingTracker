@@ -40,7 +40,7 @@ Load the `watch:watch` skill and run its script. Pass `--out-dir <scratchpad>/wa
 **Local engine first:**
 
 1. Run `--engine local --detail balanced --resolution 1024 --whisper whisperx`. It gives the transcript (captions, or WhisperX without them) and the frames. Slides matter: never skip the frames. Without `--whisper whisperx` the script sends the audio to a cloud service when it finds an API key.
-2. If the video is longer than 10 minutes, split it into equal windows of about 10 minutes. The workflow takes six windows at most: for a video longer than an hour keep six and let them grow, and name the sparser frames in the source line of step 5. Run the windows in parallel, three at a time. For each window rerun the script on the downloaded file (`Local media` in the first report) with `--engine local --detail balanced --resolution 1024 --start T --end T --no-whisper`. The cap of 100 frames then applies to a window, not to the whole video. These reports have no transcript; that is expected.
+2. If the video is longer than 10 minutes, split it into equal windows of about 10 minutes. The workflow takes six windows at most: for a video longer than an hour keep six and let them grow, and name the sparser frames in the source line of step 5. Run the windows in parallel, three at a time. For each window rerun the script on the downloaded file (`Local media` in the first report) with `--engine local --detail balanced --resolution 1024 --start T --end T --no-whisper`. The windows must cover the whole video without holes, from `00:00` to the end: the workflow refuses anything else. If the run of a window fails, keep the window, with its saved output as `framesReport` and `frames: 0`: the workflow then reports it as partial. The cap of 100 frames applies to a window, not to the whole video. These reports have no transcript; that is expected.
 3. Count the frames of every window report: the lines that hold `(t=`, for example with `grep -c`. The workflow compares this number with what the reader of the window reports.
 
 **Switch to `--engine gemini`** when `missing_binaries` of `setup.py --json` is not empty (`can_proceed` does not tell: it is true whenever a Gemini key exists), the video cannot be downloaded, or there is no usable transcript. Captions without a video are not enough, because the slides are lost. `HTTP Error 429` and "Sign in to confirm you're not a bot" count as a failed download: do not retry in a loop, and do not use browser cookies unless the user offers them.
@@ -55,7 +55,7 @@ If both engines fail, stop and report both errors. Never draft notes from the ti
 
 ## 4. Draft with the workflow
 
-The workflow needs the agent `video-notes-reader` (`.claude/agents/`), which is loaded when a session starts. If the run fails with `agent type 'video-notes-reader' not found`, ask the user to start a new session; do not replace the agent with a general one, it would be able to write.
+The workflow needs the agents `video-notes-reader` and `video-notes-drafter` (`.claude/agents/`), which are loaded when a session starts. If the run fails with `agent type '…' not found`, ask the user to start a new session; do not replace an agent with a general one, it would be able to write. The drafter reaches the tracker only if the MCP server is registered under the name `tracker`, as in the README.
 
 By default run the bundled workflow; this skill is the user's opt-in to it. Use absolute paths and pass `args` as an object, not as a string:
 
@@ -63,17 +63,15 @@ By default run the bundled workflow; this skill is the user's opt-in to it. Use 
 Workflow({
   scriptPath: "<this skill's directory>/draft-notes.workflow.js",
   args: {
-    title, author, minutes,
+    title, author, minutes,        // minutes: from step 1, a number
     engine: "local" | "gemini",
     rulesPath, logPath,            // logPath: null when there is no log
     transcriptReport,              // the first local report, or the joined Gemini report
     windows: [{ start, end, framesReport, frames }],  // "MM:SS"; frames: the count from step 3; one window for a short video; [] for Gemini
-    existingNotes: [{ note_id, content, tags }]  // [] in the new mode
+    existingNotes: [{ note_id, content, tags }]  // required; [] in the new mode
   }
 })
 ```
-
-For `existing`, remember the number of notes of the material before the run and compare it after: the agents must not write, and the readers and the source checker have no tool for it, but for the other two the ban is only a prompt. If the number changed, stop and report.
 
 The workflow starts one reader per window, one drafter and two checkers. With Gemini there are no readers, and `failed_windows`, `partial_windows` and `frames` are empty. Every field is always present:
 
@@ -83,12 +81,13 @@ The workflow starts one reader per window, one drafter and two checkers. With Ge
 | `source_check` | `findings`, `not_checked`, `missed_thoughts`: key thoughts of the source that no note holds |
 | `rules_check` | `findings`, `not_checked`, `misplaced`: notes to move between the main and the spare ones |
 | `failed_windows` | windows without a reading. The draft is still made, from the transcript and the other windows, and names them in its gaps |
-| `partial_windows` | windows whose frames were not read in full, whose report lists none, or whose reader counted another number of frames than step 3 |
-| `frames` | per window: frames expected, listed and read, the timestamps of the unread ones, the gaps |
+| `partial_windows` | windows whose frames were not read in full, whose report lists none, whose reader counted another number of frames than step 3, or whose reader returned no thoughts |
+| `frames` | per window: frames expected, listed and read, the timestamps of the unread ones, the number of thoughts, the gaps |
 | `readings` | what the readers returned |
 
-- `failed_windows` is not empty: view the frames of those windows yourself and correct the draft. What stays unread is a gap, and the video is then not covered in full.
-- `partial_windows` is not empty: view the frames named in `unread` yourself and correct the draft; if the counts disagree and `unread` is empty, view the whole window. `resumeFromRunId` does not help, it replays the same reading. What stays unread is a gap.
+- `failed_windows` is not empty: read the transcript of those windows and view their frames yourself, then correct the draft. What stays unread is a gap, and the video is then not covered in full.
+- `partial_windows` is not empty: view the frames named in `unread` yourself and correct the draft; if the counts disagree and `unread` is empty, view the whole window; if `thoughts` is 0, read the transcript of the window too. If `expected` is 0, the report has no frames to view: the frames of that window are a gap. `resumeFromRunId` does not help, it replays the same reading. What stays unread is a gap.
+- Go through `gaps` of every window in `frames`, partial or not, and close what you can from the transcript and the frames. If speech or a slide stays unread, it is a gap, and the video is not covered in full.
 - `draft` is null, or a check is null: rerun once with `resumeFromRunId`; the finished steps come from the cache. If the step is null again, or the user skipped the agent on purpose, do it yourself. A missing check is not a passed check.
 - `not_checked` is not empty: verify those points yourself. Until then the check is not passed; name in the draft what stays unverified.
 - Technical video: check the claims of the notes against the official documentation before showing the draft. Report the result as a separate table: the note, the verdict, what the documentation says. Where the documentation contradicts the video, propose a corrected text and say that it departs from the source.

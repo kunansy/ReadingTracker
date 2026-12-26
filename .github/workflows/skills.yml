@@ -1,0 +1,30 @@
+name: Skills
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.claude/**'
+      - '.github/workflows/skills.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - '.claude/**'
+      - '.github/workflows/skills.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  video-notes:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: '22'
+
+    - name: Test the workflow script of video-notes
+      run: node --test .claude/skills/video-notes/draft-notes.test.mjs
