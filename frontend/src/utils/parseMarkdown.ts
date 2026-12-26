@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { Marked, type MarkedExtension } from "marked";
+import { Marked, type MarkedExtension, Renderer } from "marked";
 
 import { type CodeLanguage, findCodeLanguage } from "./codeLanguages";
 import {
@@ -7,7 +7,6 @@ import {
   findBlockFormula,
   type FormulaOptions,
   hideFormulas,
-  moveMarksOut,
 } from "./formula";
 import { typeset } from "./typography";
 
@@ -121,6 +120,8 @@ export type CodeRenderer = (code: string, language: CodeLanguage) => string | un
 /** The libraries come as arguments: they are loaded only for a note that needs them. */
 export interface MarkdownOptions extends FormulaOptions {
   highlight?: CodeRenderer;
+  /** The words the search has found the note by, as they are written in it. */
+  matchedWords?: readonly string[];
 }
 
 const ENDING_NEWLINE = /\n$/;
@@ -138,15 +139,36 @@ const highlightWith = (highlight: CodeRenderer): MarkedExtension => ({
   },
 });
 
+const defaultRenderer = new Renderer();
+// An entity is matched to be skipped: `&lt;` holds no word "lt".
+const ENTITY_OR_WORD = /&#?\w+;|[\p{L}\p{N}]+/gu;
+
+/** Marks the words in the text only: code, formulas and attributes have renderers of their own. */
+const markWords = (words: ReadonlySet<string>): MarkedExtension => ({
+  renderer: {
+    text(token) {
+      if ("tokens" in token && token.tokens) {
+        // The default renderer comes back here with each of them.
+        return false;
+      }
+      return defaultRenderer
+        .text(token)
+        .replace(ENTITY_OR_WORD, (found) => (words.has(found) ? `<mark>${found}</mark>` : found));
+    },
+  },
+});
+
 function render(src: string, options: MarkdownOptions, ...extensions: MarkedExtension[]): string {
   const formulas = { extensions: createFormulaExtensions(options) };
   const markdown = new Marked(MARKDOWN, formulas, ...extensions);
   if (options.highlight) {
     markdown.use(highlightWith(options.highlight));
   }
-  const source = options.hasSearchMarks ? moveMarksOut(src) : src;
+  if (options.matchedWords?.length) {
+    markdown.use(markWords(new Set(options.matchedWords)));
+  }
   return DOMPurify.sanitize(
-    markdown.parse(source.replace(LONG_SPACES, " ".repeat(MAX_SPACES)), { async: false }),
+    markdown.parse(src.replace(LONG_SPACES, " ".repeat(MAX_SPACES)), { async: false }),
     SANITIZE_OPTIONS,
   );
 }
@@ -159,7 +181,7 @@ export const parseMarkdown = (src: string, options: MarkdownOptions = {}): strin
   render(src, options, TYPOGRAPHY);
 
 /** `parseMarkdown` without the typography: the characters stay as they were typed. */
-export const parseMarkdownAsTyped = (src: string): string => render(src, { hasSearchMarks: true });
+export const parseMarkdownAsTyped = (src: string): string => render(src, {});
 
 /** The sources of the formulas a note shows, those in code left out. */
 export function listFormulas(src: string): string[] {

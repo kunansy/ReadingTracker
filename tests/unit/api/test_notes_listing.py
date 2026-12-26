@@ -30,7 +30,7 @@ def _indexed(sort_key: str, **fields: Any) -> manticoresearch.NoteHit:
         "links_count": 0,
     }
     note = manticoresearch.Note(**{**values, **fields})
-    return manticoresearch.NoteHit(note=note, content=note.content)
+    return manticoresearch.NoteHit(note=note)
 
 
 def _found(

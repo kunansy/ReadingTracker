@@ -70,6 +70,9 @@ const CONTENTS = [
   "Short note.",
 ];
 
+// What the search has found the notes by; the first two are in CONTENTS.
+const MATCHED_WORDS = ["Replication", "replication", "atoms"];
+
 const CONTENT_PROPS = ["content", "note_content", "question", "answer"];
 
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400"><rect width="800" height="400" fill="#eef"/><polyline points="0,350 200,200 400,260 600,90 800,140" fill="none" stroke="#004E7C" stroke-width="6"/></svg>`;
@@ -132,6 +135,9 @@ function mockString(schema: Schema, ctx: Context): string {
   }
   if (prop.includes("author")) {
     return pick(AUTHORS, index);
+  }
+  if (prop.includes("matched_word")) {
+    return pick(MATCHED_WORDS, index);
   }
   if (CONTENT_PROPS.includes(prop)) {
     return pick(ctx.contents, index);

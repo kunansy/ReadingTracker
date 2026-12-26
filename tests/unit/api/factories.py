@@ -44,12 +44,9 @@ def note(**fields: Any) -> notes_db.Note:
     return make_note(**{"link_id": None, **defaults, **fields})
 
 
-def hit(*, content: str | None = None, **fields: Any) -> manticoresearch.NoteHit:
+def hit(*matched_words: str, **fields: Any) -> manticoresearch.NoteHit:
     found = manticoresearch.Note.model_validate(note(**fields), from_attributes=True)
-    return manticoresearch.NoteHit(
-        note=found,
-        content=found.content if content is None else content,
-    )
+    return manticoresearch.NoteHit(note=found, matched_words=matched_words)
 
 
 def note_json(**fields: Any) -> dict[str, Any]:

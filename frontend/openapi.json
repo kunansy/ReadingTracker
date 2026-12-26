@@ -2982,6 +2982,14 @@
             "title": "Links Count",
             "type": "integer"
           },
+          "matched_words": {
+            "description": "The words of the content that match the query, as they are written there; empty without a query and for a note found by meaning only",
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Words",
+            "type": "array"
+          },
           "material_id": {
             "format": "uuid",
             "title": "Material Id",
@@ -3020,6 +3028,7 @@
           "material_id",
           "title",
           "content",
+          "matched_words",
           "tags",
           "link_id",
           "chapter",

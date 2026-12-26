@@ -107,7 +107,6 @@ interface FoundNoteProps {
   menuItems: () => MenuItem[];
   onCopyId: () => void;
   materialTitle?: string;
-  hasSearchMarks: boolean;
 }
 
 function FoundNote({
@@ -118,7 +117,6 @@ function FoundNote({
   menuItems,
   onCopyId,
   materialTitle,
-  hasSearchMarks,
 }: FoundNoteProps) {
   const { triggers } = useContextMenu();
   return (
@@ -147,7 +145,7 @@ function FoundNote({
         </p>
       ) : null}
       {note.title ? <p className="note-title large-text"> «{note.title}» </p> : null}
-      <NoteContent content={note.content} hasSearchMarks={hasSearchMarks} />
+      <NoteContent content={note.content} matchedWords={note.matched_words} />
       <NoteTags tags={note.tags} />
       <NoteLinkRef linkId={note.link_id} />
       <p className="note-page">
@@ -561,7 +559,6 @@ export function SearchNotesPage() {
               note={note}
               position={<RankBadge rank={index + 1} total={data.notes.length} />}
               staggerIndex={index}
-              hasSearchMarks={query !== ""}
               pageName={labelsForMaterialType(materialTypes[note.material_id]).pageName}
               materialTitle={titles[note.material_id] ?? "Without material"}
               menuItems={() => noteMenuItems(note)}
@@ -605,7 +602,6 @@ export function SearchNotesPage() {
                         note={note}
                         position={`${indexByNoteId.get(note.note_id) ?? 0} / ${notesCount}`}
                         staggerIndex={(indexByNoteId.get(note.note_id) ?? 1) - 1}
-                        hasSearchMarks={query !== ""}
                         pageName={pageName}
                         menuItems={() => noteMenuItems(note)}
                         onCopyId={() => {

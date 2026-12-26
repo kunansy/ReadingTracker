@@ -22,7 +22,7 @@ SELECT_COLUMNS = (
     "id, link_id, material_id, title, content, added_at, chapter, page, tags, "
     "note_number, sort_key, links_count"
 )
-HIGHLIGHT = "HIGHLIGHT({before_match='**',after_match='**',limit=0}, content)"
+HIGHLIGHT = "HIGHLIGHT({before_match='\ue000',after_match='\ue001',limit=0}, content)"
 SHOW_META = ("SHOW META",)
 EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2"
 VECTOR = "0.5,-0.25,1e-05"
@@ -559,16 +559,16 @@ async def test_search_page_maps_rows_to_notes(conn):
     other = _note(note_id=OTHER_ID, note_number=8, link_id=None, title=None, tags=[])
     assert found == SearchPage(
         hits=[
-            NoteHit(note=_note(), content="content"),
-            NoteHit(note=other, content="content"),
+            NoteHit(note=_note(), matched_words=()),
+            NoteHit(note=other, matched_words=()),
         ],
         total_found=2,
     )
 
 
-async def test_search_page_keeps_the_raw_content_apart_from_the_highlighted(conn):
+async def test_search_page_returns_the_stored_content_and_the_matched_words(conn):
     conn.cur.fetchall.side_effect = [
-        [(*_stored_row(content="a dog"), "a **dog**")],
+        [(*_stored_row(content="a `dog`"), "a `\ue000dog\ue001`")],
         _meta(1),
     ]
 
@@ -579,7 +579,34 @@ async def test_search_page_keeps_the_raw_content_apart_from_the_highlighted(conn
         limit=3,
     )
 
-    assert found.hits == [NoteHit(note=_note(content="a dog"), content="a **dog**")]
+    assert found.hits == [NoteHit(note=_note(content="a `dog`"), matched_words=("dog",))]
+
+
+@pytest.mark.parametrize(
+    ("highlighted", "words"),
+    [
+        ("nothing here", ()),
+        ("<Dogs> and <dog>, <Dogs>", ("Dogs", "dog")),
+        ("<Собаки бегают> по <лесу>", ("Собаки", "бегают", "лесу")),
+        ("a <dog**, **cat> b", ("dog", "cat")),
+        ("the <dog's> <snake_case>", ("dog", "s", "snake", "case")),
+        ("a <dog> b> <c", ("dog",)),
+        ("a <b <dog> c", ("dog",)),
+    ],
+    ids=[
+        "no-match",
+        "repeats",
+        "neighbours",
+        "markup-between",
+        "apostrophe-and-underscore",
+        "unpaired-after",
+        "unpaired-before",
+    ],
+)
+def test_matched_words(highlighted, words):
+    marked = highlighted.replace("<", "\ue000").replace(">", "\ue001")
+
+    assert manticoresearch._matched_words(marked) == words
 
 
 async def test_search_page_wraps_an_invalid_row_of_the_index(conn):
@@ -760,7 +787,7 @@ async def test_semantic_page_asks_for_the_closest_notes(conn, embedding_model):
 
     hits = await manticoresearch.semantic_page(NotesFilter(query="по смыслу"), limit=5)
 
-    assert hits == [NoteHit(note=_note(), content="content")]
+    assert hits == [NoteHit(note=_note(), matched_words=())]
     assert _executed(conn) == [
         (
             f"SELECT {SELECT_COLUMNS} FROM notes WHERE knn(embedding, %s, %s) LIMIT %s",
@@ -799,22 +826,22 @@ async def test_search_by_meaning_is_refused_without_a_model(conn, search):
     conn.connect.assert_not_awaited()
 
 
-def _hit(note_id: UUID, content: str = "content") -> NoteHit:
-    return NoteHit(note=_note(note_id=note_id), content=content)
+def _hit(note_id: UUID, *matched_words: str) -> NoteHit:
+    return NoteHit(note=_note(note_id=note_id), matched_words=matched_words)
 
 
 THIRD_ID = UUID("5b1f1a52-6a0e-4c1b-8d41-6d0b6f5c2a11")
 
 
 def test_fused_puts_first_the_note_of_both_rankings():
-    matched = [_hit(NOTE_ID), _hit(OTHER_ID, "**highlighted**")]
+    matched = [_hit(NOTE_ID), _hit(OTHER_ID, "content")]
     closest = [_hit(THIRD_ID), _hit(OTHER_ID)]
 
     fused = manticoresearch._fused(matched, closest)
 
     assert [hit.note.note_id for hit in fused] == [OTHER_ID, NOTE_ID, THIRD_ID]
     # the note of both rankings is shown as the first of them gives it
-    assert fused[0].content == "**highlighted**"
+    assert fused[0].matched_words == ("content",)
 
 
 def test_fused_keeps_the_order_of_a_single_ranking():
@@ -942,14 +969,14 @@ async def test_hybrid_page_fails_when_the_search_by_meaning_fails(
 
 
 async def test_most_relevant_orders_the_matches_by_weight(conn):
-    conn.cur.fetchall.return_value = [(*_stored_row(), "**content**")]
+    conn.cur.fetchall.return_value = [(*_stored_row(), "\ue000content\ue001")]
 
     hits = await manticoresearch._most_relevant(
         NotesFilter(query="q", material_id=MATERIAL_ID),
         limit=4,
     )
 
-    assert hits == [NoteHit(note=_note(), content="**content**")]
+    assert hits == [NoteHit(note=_note(), matched_words=("content",))]
     assert _executed(conn) == [
         (
             f"SELECT {SELECT_COLUMNS}, {HIGHLIGHT} FROM notes WHERE MATCH(%s) "
@@ -1153,11 +1180,11 @@ async def test_find_differing_stops_when_the_table_cannot_be_created(reconciled)
 
 
 async def test_autocompletion_returns_first_column_of_rows(conn):
-    conn.cur.fetchall.return_value = [("**при**вет", "привет"), ("**при**мер", "пример")]
+    conn.cur.fetchall.return_value = [("привет", "привет, мир"), ("пример", "пример")]
 
     result = await manticoresearch.autocompletion(query="при")
 
-    assert result == ["**при**вет", "**при**мер"]
+    assert result == ["привет", "пример"]
 
 
 async def test_autocompletion_without_matches(conn):
@@ -1169,7 +1196,7 @@ async def test_autocompletion_builds_prefix_match_with_default_limit(conn):
 
     sql, (match, limit) = conn.cur.execute.await_args.args
     assert " ".join(sql.split()) == (
-        "SELECT HIGHLIGHT({snippet_separator='',before_match='**',after_match='**'}), "
+        "SELECT HIGHLIGHT({snippet_separator='',before_match='',after_match=''}), "
         "content FROM notes WHERE MATCH(%s) ORDER BY WEIGHT() DESC LIMIT %s"
     )
     assert match == "@content при*"

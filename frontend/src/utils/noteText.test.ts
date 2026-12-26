@@ -56,14 +56,4 @@ describe("noteQuery", () => {
       '"a" -> \\inf x^2 y^2 -- <int> z',
     );
   });
-
-  it("drops the marks of a hit that ends in a formula", () => {
-    expect(noteQuery("about **mass $m**$ is")).toBe("about mass $m$ is");
-  });
-
-  it("drops the marks of a search hit in a formula", () => {
-    expect(noteQuery("**mass** $10^{**25**}$ and `a ** b ** c`")).toBe(
-      "mass $10^{25}$ and a ** b ** c",
-    );
-  });
 });

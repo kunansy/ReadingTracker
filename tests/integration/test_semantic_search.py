@@ -87,8 +87,8 @@ async def test_a_search_by_meaning_returns_the_closest_notes_of_one_page(notes):
     assert result["next_token"] is None
     assert result["chapters"] == {}
     assert result["corrected_query"] is None
-    # nothing is highlighted: no word of the query is in the note
-    assert result["notes"][0].content == INFLATION
+    # no word of the query is in the note
+    assert result["notes"][0].matched_words == ()
 
 
 async def test_a_search_by_meaning_applies_the_material(material_id, notes):
@@ -145,7 +145,7 @@ async def test_a_hybrid_search_puts_first_the_note_of_the_words_and_the_meaning(
     result = await _search(schemas.SearchMode.HYBRID, "goroutine")
 
     assert _ids(result)[0] == notes["goroutine"]
-    assert result["notes"][0].content.startswith("A **goroutine** is cheaper")
+    assert result["notes"][0].matched_words == ("goroutine",)
     # the note is found by both searches and is still listed once
     assert len(set(_ids(result))) == len(_ids(result))
 

@@ -239,7 +239,8 @@ async def test_a_code_block_is_the_same_in_every_store(material_id, content):
     assert await manticoresearch.find_differing(documents) == frozenset()
     assert {hit.note.note_id for hit in page.items} == {note_id, old_note_id}
     found = {hit.note.note_id: hit for hit in page.items}[note_id]
-    assert found.content.replace("**", "") == content
+    assert found.note.content == content
+    assert found.matched_words
 
 
 async def test_reconcile_removes_the_document_of_a_deleted_note(material_id):
