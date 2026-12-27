@@ -103,7 +103,7 @@ gen-api:
 run:
 	PYTHONPATH=. $(UV_RUN) gunicorn tracker.main:app --bind 127.0.0.1:9999 --worker-class asgi --asgi-loop uvloop --reload
 
-# An --env-file turns the implicit .env off, hence it is named too; versions.env pins OpenBao.
+# An --env-file turns the implicit .env off, hence it is named too; versions.env pins the images.
 DEV_COMPOSE = docker compose $(if $(wildcard .env),--env-file .env) --env-file deploy/versions.env -f docker-compose.dev.yml
 
 # the whole stand in Docker, built from this checkout: frontend on :8001, API on :8000

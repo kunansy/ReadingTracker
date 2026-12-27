@@ -153,6 +153,14 @@ sealed_container_is_unhealthy() {
 }
 check "a missing container is absent, not an error" absent_container_is_told_apart
 check "an empty OpenBao is uninitialized" secrets_state_is uninitialized
+server_names_its_patch_version() {
+    local version
+
+    version=$(apply_function secrets_server_version)
+    echo "the version is $version"
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ($version == "$OPENBAO_VERSION" || $version == "$OPENBAO_VERSION".*) ]]
+}
+check "a sealed OpenBao names its patch version" server_names_its_patch_version
 check "a sealed OpenBao is unhealthy" sealed_container_is_unhealthy
 check "a sealed OpenBao keeps running for a deploy of it" apply_function running_stably "$container"
 

@@ -786,6 +786,18 @@ database_server_version() {
     server_version tracker-db 2>/dev/null || database_running_version
 }
 
+# With the patch version, which the tag does not name; a sealed OpenBao tells it too.
+secrets_server_version() {
+    local report
+
+    report=$(docker exec "$SECRETS_CONTAINER" bao version 2>/dev/null) || report=
+    if [[ $report =~ ^OpenBao\ v([^[:space:]]+) ]]; then
+        echo "${BASH_REMATCH[1]}"
+    else
+        running_version "$SECRETS_CONTAINER"
+    fi
+}
+
 # The state of tracker-db, and whether it refuses writes.
 database_health() {
     local state
@@ -828,7 +840,7 @@ show_status() {
         printf "$format" tracker-search "$SEARCH_VERSION" \
             "$(running_version tracker-search)" "$(container_state tracker-search 2>/dev/null || echo absent)"
         printf "$format" tracker-secrets "$OPENBAO_VERSION" \
-            "$(running_version "$SECRETS_CONTAINER")" "$(secrets_state)"
+            "$(secrets_server_version)" "$(secrets_state)"
         printf "$format" frontend "$FRONTEND_VERSION" "$(active_frontend_version)" -
         printf "$format" nginx ">=$NGINX_MIN_VERSION" \
             "$(installed_nginx_version)" "$(systemctl is-active nginx || true)"
