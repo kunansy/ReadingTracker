@@ -19,7 +19,7 @@ LOGOUT_URL = "/api/v1/auth/logout"
 ME_URL = "/api/v1/auth/me"
 
 USERNAME = "reader"
-CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)
+CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
 
 
 @pytest.fixture

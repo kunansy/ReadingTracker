@@ -1,11 +1,9 @@
 import datetime
-from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 import pytest
-import sqlalchemy.sql as sa
 
 from tests.integration import factories, helpers, helpers_materials as h
 from tracker.common import database, sort_keys
@@ -613,7 +611,7 @@ async def test_start_material_stores_the_given_date_at_midnight(clock):
     await db.start_material(material_id=material_id, started_at=helpers.day(-3))
 
     row = await factories.fetch_row(models.Materials, material_id)
-    assert row["started_at"] == datetime.datetime(2024, 3, 12, 0, 0)
+    assert row["started_at"] == datetime.datetime(2024, 3, 12, 0, 0, tzinfo=datetime.UTC)
     assert row["completed_at"] is None
 
 
@@ -623,7 +621,7 @@ async def test_start_material_defaults_to_the_current_date(clock):
     await db.start_material(material_id=material_id)
 
     row = await factories.fetch_row(models.Materials, material_id)
-    assert row["started_at"] == datetime.datetime(2024, 3, 15, 0, 0)
+    assert row["started_at"] == datetime.datetime(2024, 3, 15, 0, 0, tzinfo=datetime.UTC)
 
 
 async def test_start_material_twice_raises_conflict_and_keeps_the_first_date(clock):
@@ -668,7 +666,7 @@ async def test_complete_material_stores_the_given_date_at_midnight(clock):
     await db.complete_material(material_id=material_id, completed_at=helpers.day(-1))
 
     row = await factories.fetch_row(models.Materials, material_id)
-    assert row["completed_at"] == datetime.datetime(2024, 3, 14, 0, 0)
+    assert row["completed_at"] == datetime.datetime(2024, 3, 14, 0, 0, tzinfo=datetime.UTC)
     assert row["started_at"] == helpers.at(helpers.day(-3))
 
 
@@ -678,7 +676,7 @@ async def test_complete_material_defaults_to_the_current_date(clock):
     await db.complete_material(material_id=material_id)
 
     row = await factories.fetch_row(models.Materials, material_id)
-    assert row["completed_at"] == datetime.datetime(2024, 3, 15, 0, 0)
+    assert row["completed_at"] == datetime.datetime(2024, 3, 15, 0, 0, tzinfo=datetime.UTC)
 
 
 async def test_complete_queued_material_raises_conflict(clock):
@@ -1609,9 +1607,7 @@ async def test_repeats_analytics_of_a_material_repeated_once(clock, sql_today):
         started=days_before(sql_today, 90),
         finished=days_before(sql_today, 80),
     )
-    repeated_at = datetime.datetime.combine(
-        days_before(sql_today, 35), datetime.time(23, 59)
-    )
+    repeated_at = helpers.at(days_before(sql_today, 35), 23, 59)
     await h.repeat(clock, material_id, at=repeated_at)
 
     analytics = await db.get_repeats_analytics()
@@ -1638,11 +1634,9 @@ async def test_repeats_analytics_of_a_material_repeated_several_times(clock, sql
         started=days_before(sql_today, 300),
         finished=days_before(sql_today, 10),
     )
-    last_repeated_at = datetime.datetime.combine(
-        days_before(sql_today, 20), datetime.time(1)
-    )
+    last_repeated_at = helpers.at(days_before(sql_today, 20), 1)
     for days in (150, 20, 100):
-        at = datetime.datetime.combine(days_before(sql_today, days), datetime.time(1))
+        at = helpers.at(days_before(sql_today, days), 1)
         await h.repeat(clock, material_id, at=at)
 
     analytics = await db.get_repeats_analytics()
@@ -1671,30 +1665,7 @@ async def repeating_queue(*, is_outlined: bool = False) -> list[db.RepeatingQueu
     return page.items
 
 
-@pytest.fixture
-def session_time_zone(monkeypatch: pytest.MonkeyPatch):
-    """Run every database session of the code under test in the given time zone."""
-    original = database.session
-
-    def install(time_zone: str) -> None:
-        @asynccontextmanager
-        async def session(**kwargs):
-            async with original(**kwargs) as ses:
-                # LOCAL: the setting ends with the transaction, the pooled
-                # connection goes back in UTC
-                await ses.execute(sa.text(f"SET LOCAL TIME ZONE '{time_zone}'"))
-                yield ses
-
-        monkeypatch.setattr(database, "session", session)
-
-    return install
-
-
-TIME_ZONES = pytest.mark.parametrize(
-    "time_zone",
-    ["Pacific/Kiritimati", "Etc/GMT+12"],
-    ids=["utc+14", "utc-12"],
-)
+TIME_ZONES = pytest.mark.parametrize("time_zone", helpers.TIME_ZONES)
 
 
 @TIME_ZONES
@@ -1772,9 +1743,7 @@ async def test_repeating_queue_item_of_a_repeated_material(clock, sql_today):
         started=days_before(sql_today, 300),
         finished=days_before(sql_today, 200),
     )
-    last_repeated_at = datetime.datetime.combine(
-        days_before(sql_today, 90), datetime.time(7)
-    )
+    last_repeated_at = helpers.at(days_before(sql_today, 90), 7)
     await h.repeat(clock, material_id, at=last_repeated_at - datetime.timedelta(days=30))
     await h.repeat(clock, material_id, at=last_repeated_at)
 
@@ -1821,7 +1790,7 @@ async def test_repeating_queue_lists_a_material_a_month_per_repeat_after_it_was_
         finished=days_before(sql_today, completed_days_ago),
     )
     for days in repeated_days_ago:
-        at = datetime.datetime.combine(days_before(sql_today, days), datetime.time(12))
+        at = helpers.at(days_before(sql_today, days), 12)
         await h.repeat(clock, material_id, at=at)
 
     items = await repeating_queue()
@@ -1877,7 +1846,7 @@ async def test_repeating_queue_goes_from_the_most_overdue_material(clock, sql_to
         started=days_before(sql_today, 300),
         finished=days_before(sql_today, 40),
     )
-    repeated_at = datetime.datetime.combine(days_before(sql_today, 65), datetime.time(12))
+    repeated_at = helpers.at(days_before(sql_today, 65), 12)
     await h.repeat(clock, repeated_once, at=repeated_at)
 
     items = await repeating_queue()

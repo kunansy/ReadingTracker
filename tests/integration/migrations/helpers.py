@@ -9,7 +9,7 @@ from typing import Any
 import sqlalchemy.sql as sa
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect
+from sqlalchemy import DateTime, inspect
 from sqlalchemy.engine import Connection
 
 from tests.integration import helpers
@@ -19,8 +19,26 @@ from tracker.models import models
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_INI = str(REPO_ROOT / "alembic.ini")
-HEAD_REVISION = "0023"
-ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30)
+HEAD_REVISION = "0024"
+ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30, tzinfo=datetime.UTC)
+
+
+def moment_columns() -> dict[str, list[str]]:
+    """Every column of the model that holds a moment, by its table."""
+    columns = {
+        table.name: [
+            column.name for column in table.columns if isinstance(column.type, DateTime)
+        ]
+        for table in models.metadata.sorted_tables
+    }
+    return {table: names for table, names in columns.items() if names}
+
+
+def naive_utc(moment: datetime.datetime | None) -> datetime.datetime | None:
+    """The moment as the columns held it before the revision 0024."""
+    if moment is None:
+        return None
+    return moment.replace(tzinfo=None)
 
 
 def alembic_config(**kwargs: Any) -> Config:

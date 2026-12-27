@@ -804,7 +804,7 @@ async def start_material(
 
     stmt = (
         models.Materials.update()
-        .values(started_at=started_at)
+        .values(started_at=database.utc_midnight(started_at))
         .where(models.Materials.c.material_id == material_id)
         .where(models.MATERIAL_IS_QUEUED)
     )
@@ -855,7 +855,7 @@ async def complete_material(
 
     completed_at = completed_at or database.utcnow().date()
     # False must not reset a flag set while the material was being read
-    values: dict[str, Any] = {"completed_at": completed_at}
+    values: dict[str, Any] = {"completed_at": database.utc_midnight(completed_at)}
     if is_outlined:
         values["is_outlined"] = True
 
@@ -1214,13 +1214,13 @@ async def get_repeats_analytics() -> dict[UUID, RepeatAnalytics]:
         last_repeated_at,
         sa.func.max(models.Materials.c.completed_at),
     )
-    _dt = sa.func.date
+    priority_days = _utc_today_param() - database.utc_day(repet_or_compl_date)
     stmt = (
         sa.select(
             models.Materials.c.material_id,
             sa.func.count(models.Repeats.c.repeat_id).label("repeats_count"),
             last_repeated_at,
-            (_utc_today_param() - _dt(repet_or_compl_date)).label("priority_days"),
+            priority_days.label("priority_days"),
         )
         .join(
             models.Repeats,
@@ -1278,7 +1278,7 @@ def _get_repeating_queue_stmt(
 
     repeats_count = sa.func.coalesce(repeats.c.repeats_count, 0)
     notes_count = sa.func.coalesce(notes.c.notes_count, 0)
-    last_seen_at = sa.func.date(
+    last_seen_at = database.utc_day(
         sa.func.coalesce(repeats.c.last_repeated_at, models.Materials.c.completed_at),
     )
     priority_days = _utc_today_param() - last_seen_at

@@ -892,24 +892,24 @@ async def test_note_density_reaches_the_month_before_the_span_when_asked():
     ("now", "months", "expected"),
     [
         (
-            datetime.datetime(2024, 1, 10, 9, 0),
+            datetime.datetime(2024, 1, 10, 9, 0, tzinfo=datetime.UTC),
             3,
             # the notes of January 15 and 31 are still ahead
             [(D(2023, 11, 1), 1, 1000), (D(2023, 12, 1), 2, 35), (D(2024, 1, 1), 1, 40)],
         ),
         (
-            datetime.datetime(2023, 12, 31, 23, 59, 59),
+            datetime.datetime(2023, 12, 31, 23, 59, 59, tzinfo=datetime.UTC),
             2,
             [(D(2023, 11, 1), 1, 1000), (D(2023, 12, 1), 2, 35)],
         ),
         (
-            datetime.datetime(2023, 12, 31, 23, 59, 59),
+            datetime.datetime(2023, 12, 31, 23, 59, 59, tzinfo=datetime.UTC),
             13,
             [(D(2022, 12, 1), 0, 0), *[(D(2023, month, 1), 0, 0) for month in range(1, 11)]]
             + [(D(2023, 11, 1), 1, 1000), (D(2023, 12, 1), 2, 35)],
         ),
         (
-            datetime.datetime(2024, 1, 1, 0, 0, 0),
+            datetime.datetime(2024, 1, 1, 0, 0, 0, tzinfo=datetime.UTC),
             12,
             [(D(2023, month, 1), 0, 0) for month in range(2, 11)]
             + [(D(2023, 11, 1), 1, 1000), (D(2023, 12, 1), 2, 35), (D(2024, 1, 1), 1, 40)],
@@ -1023,7 +1023,7 @@ async def test_get_tables_analytics_on_an_empty_database_is_all_zero():
 
 
 async def test_get_tables_analytics_counts_every_row_including_deleted_notes():
-    repeated_at = datetime.datetime(2024, 1, 1, 10, 20, 30)
+    repeated_at = datetime.datetime(2024, 1, 1, 10, 20, 30, tzinfo=datetime.UTC)
     material_id = await factories.start_material()
     await factories.insert_material()
     note_id = await factories.insert_note(material_id=material_id)

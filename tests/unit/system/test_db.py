@@ -388,8 +388,8 @@ class TestGetNoteDensity:
             str(TODAY),
         ]
         assert [compile_sql(clause) for clause in notes_call.args[4:]] == [
-            "notes.added_at >= '2024-01-01 00:00:00'",
-            f"notes.added_at < '{TODAY + db.ONE_DAY} 00:00:00'",
+            "notes.added_at >= '2024-01-01 00:00:00+00:00'",
+            f"notes.added_at < '{TODAY + db.ONE_DAY} 00:00:00+00:00'",
         ]
 
 

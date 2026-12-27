@@ -29,9 +29,9 @@ CARD = uuid.UUID("40000000-0000-4000-8000-000000000001")
 REPEAT = uuid.UUID("50000000-0000-4000-8000-000000000001")
 NOTE_REPEAT = uuid.UUID("60000000-0000-4000-8000-000000000001")
 
-ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30, 123456)
-STARTED_AT = datetime.datetime(2024, 1, 4)
-COMPLETED_AT = datetime.datetime(2024, 2, 5)
+ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30, 123456, datetime.UTC)
+STARTED_AT = datetime.datetime(2024, 1, 4, tzinfo=datetime.UTC)
+COMPLETED_AT = datetime.datetime(2024, 2, 5, tzinfo=datetime.UTC)
 LOG_DATE = datetime.date(2024, 1, 6)
 
 TABLES_AT_HEAD = [
@@ -66,7 +66,18 @@ async def _exec(container: DockerContainer, command: str) -> tuple[int, str]:
 
 
 async def _run(query: str, **params) -> None:
+    """Run a statement on a schema older than 0024, whose columns take naive moments."""
+    for name, value in params.items():
+        if isinstance(value, datetime.datetime):
+            params[name] = migration_helpers.naive_utc(value)
     await helpers.execute(sa.text(query), params)
+
+
+def _aware(moment: datetime.datetime | None) -> datetime.datetime | None:
+    """The moment of a column of any revision."""
+    if moment is None:
+        return None
+    return moment.replace(tzinfo=datetime.UTC)
 
 
 async def _tables() -> list[str]:
@@ -154,14 +165,14 @@ async def _statuses() -> dict[uuid.UUID, tuple]:
     rows = await helpers.fetch_all(
         "SELECT material_id, started_at, completed_at FROM statuses",
     )
-    return {row[0]: (row[1], row[2]) for row in rows}
+    return {row[0]: (_aware(row[1]), _aware(row[2])) for row in rows}
 
 
 async def _material_dates() -> dict[uuid.UUID, tuple]:
     rows = await helpers.fetch_all(
         "SELECT material_id, started_at, completed_at FROM materials",
     )
-    return {row[0]: (row[1], row[2]) for row in rows}
+    return {row[0]: (_aware(row[1]), _aware(row[2])) for row in rows}
 
 
 async def _matview_statuses() -> dict[uuid.UUID, str]:
@@ -194,7 +205,8 @@ async def test_upgrade_downgrade_cycle_on_an_empty_database():
 
 
 @pytest.mark.parametrize(
-    "revision", ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0020", "0021", "0022"]
+    "revision",
+    ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0020", "0021", "0022", "0023"],
 )
 async def test_every_revision_can_be_reached_and_left_on_an_empty_database(revision):
     schema_at_head = await migration_helpers.schema_snapshot()
@@ -409,6 +421,114 @@ async def test_a_backup_older_than_0021_is_restored_after_a_downgrade_to_0020(
 
         await factories.insert_note(material_id=material_id)
         assert await numbers() == [first, first + 1]
+        assert await migration_helpers.schema_snapshot() == schema_at_head
+    finally:
+        await migration_helpers.reset_schema_to_head()
+
+
+async def _moments() -> dict[str, list[tuple]]:
+    """Every moment, as text in UTC whatever the type of the column, with the sort keys."""
+    moments = {}
+    for table, columns in migration_helpers.moment_columns().items():
+        rows = await helpers.fetch_all(
+            f"SELECT to_jsonb(t) ->> 'sort_key', {', '.join(columns)} FROM {table} AS t"
+        )
+        moments[table] = sorted(
+            (row[0], *(str(migration_helpers.naive_utc(value)) for value in row[1:]))
+            for row in rows
+        )
+    return moments
+
+
+async def _seed_moments() -> None:
+    """Rows with microseconds, NULLs and the times a clock of New York skips or repeats."""
+    skipped = datetime.datetime(2024, 3, 10, 2, 30, 0, 1, datetime.UTC)
+    repeated = datetime.datetime(2024, 11, 3, 1, 30, 59, 999_999, datetime.UTC)
+    # both are 01:30 in New York
+    first, second = (
+        datetime.datetime(2024, 11, 3, hour, 30, tzinfo=datetime.UTC) for hour in (5, 6)
+    )
+    for moment in (ADDED_AT, skipped, repeated, first, second):
+        material_id = await factories.start_material(started=LOG_DATE)
+        note_id = await factories.insert_note(material_id=material_id)
+        card_id = await factories.insert_card(material_id=material_id, note_id=note_id)
+        await factories.set_columns(
+            models.Materials,
+            material_id,
+            added_at=moment,
+            started_at=moment,
+            sort_key=sort_keys.material_sort_key(added_at=moment, material_id=material_id),
+        )
+        await factories.set_columns(models.Notes, note_id, added_at=moment)
+        await factories.set_columns(
+            models.Cards,
+            card_id,
+            added_at=moment,
+            sort_key=sort_keys.card_sort_key(added_at=moment, card_id=card_id),
+        )
+        await factories.insert_repeat(material_id=material_id, repeated_at=moment)
+        await factories.insert_note_repeat(note_id=note_id, repeated_at=moment)
+    for number, seen_at in enumerate([None, skipped]):
+        await helpers.execute(
+            models.Achievements.insert().values(
+                kind="total_pages", threshold=number, earned_at=LOG_DATE, seen_at=seen_at
+            )
+        )
+    await helpers.execute(
+        models.Users.insert().values(
+            username="reader", password_hash="hash", created_at=skipped
+        )
+    )
+
+
+@pytest.fixture
+async def new_york_server():
+    """The migrations run in the time zone of the server, the application names its own."""
+    name = database.engine.url.database
+    await helpers.execute(sa.text(f"ALTER DATABASE {name} SET timezone = 'America/New_York'"))
+    yield
+    await helpers.execute(sa.text(f"ALTER DATABASE {name} RESET timezone"))
+
+
+async def test_0024_keeps_every_moment_on_a_server_in_another_time_zone(new_york_server):
+    schema_at_head = await migration_helpers.schema_snapshot()
+
+    try:
+        await _seed_moments()
+        moments = await _moments()
+
+        await migration_helpers.alembic_downgrade("0023")
+        at_0023 = await _moments()
+        naive = await helpers.scalar("SELECT max(added_at) FROM materials")
+        await migration_helpers.alembic_upgrade("head")
+
+        assert all(moments.values())
+        assert at_0023 == moments
+        assert naive.tzinfo is None
+        assert await _moments() == moments
+        assert await migration_helpers.schema_snapshot() == schema_at_head
+    finally:
+        await migration_helpers.reset_schema_to_head()
+
+
+async def test_a_backup_older_than_0024_is_restored_over_the_newer_schema(
+    postgres_container, new_york_server
+):
+    schema_at_head = await migration_helpers.schema_snapshot()
+
+    try:
+        await _seed_moments()
+        moments = await _moments()
+        await migration_helpers.alembic_downgrade("0023")
+        assert await _exec(postgres_container, DUMP_COMMAND) == (0, "")
+        await migration_helpers.alembic_upgrade("head")
+
+        assert await _exec(postgres_container, RESTORE_COMMAND) == (0, "")
+        await database.engine.dispose()
+        assert await migration_helpers.current_revision() == "0023"
+        await migration_helpers.alembic_upgrade("head")
+
+        assert await _moments() == moments
         assert await migration_helpers.schema_snapshot() == schema_at_head
     finally:
         await migration_helpers.reset_schema_to_head()

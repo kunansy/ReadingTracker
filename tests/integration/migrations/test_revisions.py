@@ -8,6 +8,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
 from tests.integration.migrations import revisions
+from tests.integration.migrations.helpers import moment_columns, naive_utc
 from tests.integration.migrations.revisions import (
     REVISION_0002,
     REVISION_0003,
@@ -29,6 +30,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0021,
     REVISION_0022,
     REVISION_0023,
+    REVISION_0024,
     in_rolled_back_migration,
 )
 from tests.link_cases import CANONICAL_LINK_CASES
@@ -36,9 +38,9 @@ from tracker.common import sort_keys
 from tracker.models import enums, models
 
 
-ADDED_AT = datetime.datetime(2024, 1, 1)
-STARTED_AT = datetime.datetime(2024, 1, 4)
-COMPLETED_AT = datetime.datetime(2024, 2, 5)
+ADDED_AT = datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC)
+STARTED_AT = datetime.datetime(2024, 1, 4, tzinfo=datetime.UTC)
+COMPLETED_AT = datetime.datetime(2024, 2, 5, tzinfo=datetime.UTC)
 
 MATERIAL_STATUSES = sa.text(
     "SELECT material_id, started_at, completed_at FROM materials "
@@ -55,6 +57,12 @@ MATVIEW_STATUSES = sa.text(
 
 def _rows(conn: Connection, query: sa.TextClause) -> list[tuple]:
     return [tuple(row) for row in conn.execute(query).all()]
+
+
+def _as_naive(row: tuple) -> tuple:
+    """The id, the start and the completion of a material before the revision 0024."""
+    material_id, started_at, completed_at = row
+    return material_id, naive_utc(started_at), naive_utc(completed_at)
 
 
 def _insert_material(
@@ -178,7 +186,7 @@ async def test_0003_upgrade_refuses_a_chapter_over_the_limit():
             ),
             {
                 "material_id": material_id,
-                "added_at": ADDED_AT,
+                "added_at": naive_utc(ADDED_AT),
                 "chapter": "1" * (REVISION_0003.MAX_CHAPTER_LENGTH + 1),
             },
         )
@@ -204,7 +212,7 @@ async def test_0003_upgrade_keeps_a_chapter_exactly_at_the_limit():
                 "is_deleted, sort_key) VALUES (gen_random_uuid(), gen_random_uuid(), 'Note', "
                 ":added_at, :chapter, 1, false, 'key')",
             ),
-            {"added_at": ADDED_AT, "chapter": chapter},
+            {"added_at": naive_utc(ADDED_AT), "chapter": chapter},
         )
 
         REVISION_0003.upgrade()
@@ -261,7 +269,7 @@ async def test_0005_and_0004_downgrade_restore_statuses_from_materials():
 
     seeded, restored, status_ids, columns = await in_rolled_back_migration(check)
 
-    assert restored == sorted([seeded["reading"], seeded["completed"]])
+    assert restored == sorted([_as_naive(seeded["reading"]), _as_naive(seeded["completed"])])
     assert status_ids == (2, 2)
     assert {"started_at", "completed_at"}.isdisjoint(columns)
 
@@ -297,7 +305,9 @@ async def test_0004_and_0005_round_trip_keeps_statuses_and_the_matview():
     ) = await in_rolled_back_migration(check)
 
     expected_matview = [("completed", 1), ("queue", 1), ("reading", 1)]
-    assert statuses_after == sorted([seeded["reading"], seeded["completed"]])
+    assert statuses_after == sorted(
+        [_as_naive(seeded["reading"]), _as_naive(seeded["completed"])]
+    )
     assert matview_before == legacy_matview == matview_after == expected_matview
     assert has_statuses is False
 
@@ -322,7 +332,7 @@ async def test_0004_upgrade_aborts_on_a_status_without_a_material():
                 "INSERT INTO statuses (status_id, material_id, started_at) "
                 "VALUES (gen_random_uuid(), gen_random_uuid(), :started_at)",
             ),
-            {"started_at": STARTED_AT},
+            {"started_at": naive_utc(STARTED_AT)},
         )
 
         with pytest.raises(RuntimeError, match="1 statuses reference missing materials"):
@@ -1451,3 +1461,53 @@ async def test_0023_renames_nothing_but_the_default_names():
 
     assert "own" in names
     assert "uix_notes_title" not in names
+
+
+MOMENT_TYPES = sa.text(
+    "SELECT data_type, count(*) FROM information_schema.columns "
+    "WHERE table_schema = current_schema() AND data_type LIKE 'timestamp%' GROUP BY 1",
+)
+
+
+def test_0024_changes_every_column_of_a_moment():
+    columns = {table: list(names) for table, names in REVISION_0024.COLUMNS}
+
+    assert columns == moment_columns()
+
+
+async def test_0024_is_repeatable_in_both_directions_in_a_session_of_another_time_zone():
+    def check(conn: Connection) -> tuple:
+        conn.execute(sa.text("SET LOCAL TIME ZONE 'America/New_York'"))
+        _insert_material(conn)
+        REVISION_0024.downgrade()
+        REVISION_0024.downgrade()
+        naive = _rows(conn, MOMENT_TYPES), conn.scalar(sa.text("SELECT added_at FROM materials"))
+        REVISION_0024.upgrade()
+        REVISION_0024.upgrade()
+        # another text: the plan of the first one is prepared for the old type
+        aware = conn.scalar(sa.text("SELECT added_at AS aware FROM materials"))
+        return naive, (_rows(conn, MOMENT_TYPES), aware)
+
+    naive, aware = await in_rolled_back_migration(check)
+
+    assert naive == ([("timestamp without time zone", 9)], naive_utc(ADDED_AT))
+    assert aware == ([("timestamp with time zone", 9)], ADDED_AT)
+
+
+async def test_0024_leaves_the_planner_the_statistics_of_the_changed_columns():
+    analyzed = sa.text(
+        "SELECT attname FROM pg_stats WHERE schemaname = current_schema() "
+        "AND tablename = 'materials' AND attname = 'added_at'",
+    )
+
+    def check(conn: Connection) -> tuple:
+        _insert_material(conn)
+        REVISION_0024.downgrade()
+        downgraded = _rows(conn, analyzed)
+        REVISION_0024.upgrade()
+        return downgraded, _rows(conn, analyzed)
+
+    downgraded, upgraded = await in_rolled_back_migration(check)
+
+    assert downgraded == [("added_at",)]
+    assert upgraded == [("added_at",)]

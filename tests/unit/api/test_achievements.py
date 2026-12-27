@@ -11,7 +11,7 @@ from tracker.models.enums import AchievementKind as K
 
 BASE = "/api/v1/system/achievements"
 TODAY = datetime.date(2024, 3, 15)
-NOW = datetime.datetime(2024, 3, 15, 12, 30)
+NOW = datetime.datetime(2024, 3, 15, 12, 30, tzinfo=datetime.UTC)
 MONDAY = datetime.date(2024, 3, 11)
 ACHIEVEMENT_ID = uuid.UUID("018e0000-0000-7000-8000-000000000001")
 OTHER_ID = uuid.UUID("018e0000-0000-7000-8000-000000000002")

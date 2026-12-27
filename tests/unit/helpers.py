@@ -16,7 +16,7 @@ from tracker.models import enums
 from tracker.notes import db as notes_db
 
 
-NOW = datetime.datetime(2024, 3, 10, 12, 30, 45)
+NOW = datetime.datetime(2024, 3, 10, 12, 30, 45, tzinfo=datetime.UTC)
 TODAY = NOW.date()
 
 
@@ -25,9 +25,9 @@ SESSION = tokens.Session(
     user_id=UUID(int=0xA11CE),
     username=USERNAME,
     session_version=3,
-    issued_at=datetime.datetime(2020, 1, 1),
+    issued_at=datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC),
     # valid both under the real clock and under the frozen NOW
-    expires_at=datetime.datetime(2999, 1, 1),
+    expires_at=datetime.datetime(2999, 1, 1, tzinfo=datetime.UTC),
 )
 SESSION_COOKIE_NAME = cookies.session_cookie_name(is_secure=settings.AUTH_COOKIE_SECURE)
 
@@ -47,7 +47,7 @@ def day(offset: int) -> datetime.date:
 
 
 def midnight(offset: int) -> datetime.datetime:
-    return datetime.datetime.combine(day(offset), datetime.time())
+    return datetime.datetime.combine(day(offset), datetime.time(), datetime.UTC)
 
 
 def compile_sql(stmt: sa.ClauseElement) -> str:
@@ -74,7 +74,7 @@ def make_material(**overrides: Any) -> materials_db.Material:
         "material_type": enums.MaterialTypesEnum.book,
         "tags": [],
         "link": None,
-        "added_at": datetime.datetime(2024, 1, 1, 8, 0),
+        "added_at": datetime.datetime(2024, 1, 1, 8, 0, tzinfo=datetime.UTC),
         "is_outlined": False,
         "started_at": None,
         "completed_at": None,
@@ -89,7 +89,7 @@ def make_note(**overrides: Any) -> notes_db.Note:
         "link_id": None,
         "material_id": uid(1000),
         "content": "note 1",
-        "added_at": datetime.datetime(2024, 1, 2, 3, 4, 5),
+        "added_at": datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
         "chapter": "1",
         "page": 1,
         "tags": [],

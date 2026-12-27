@@ -43,7 +43,7 @@ async def test_insert_note_stores_every_column(material_id):
     assert row.pop("links_count") == 0
     added_at = row.pop("added_at")
     assert isinstance(added_at, datetime.datetime)
-    assert added_at.tzinfo is None
+    assert added_at.tzinfo is datetime.UTC
     assert row == {
         "note_id": note_id,
         "note_number": 2,

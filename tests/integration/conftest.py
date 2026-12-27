@@ -1,6 +1,7 @@
 import os
 import uuid
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -146,6 +147,25 @@ async def clean_database(db_engine: AsyncEngine) -> AsyncGenerator[None]:
 @pytest.fixture
 def frozen_clock(mocker) -> None:
     mocker.patch.object(database, "utcnow", return_value=helpers.NOW)
+
+
+@pytest.fixture
+def session_time_zone(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """Run every database session of the code under test in the given time zone."""
+    original = database.session
+
+    def install(time_zone: str) -> None:
+        @asynccontextmanager
+        async def session(**kwargs):
+            async with original(**kwargs) as ses:
+                # LOCAL: the setting ends with the transaction, the pooled
+                # connection goes back in UTC
+                await ses.execute(sa.text(f"SET LOCAL TIME ZONE '{time_zone}'"))
+                yield ses
+
+        monkeypatch.setattr(database, "session", session)
+
+    return install
 
 
 # not autouse: a module opts in with `usefixtures("clock")`

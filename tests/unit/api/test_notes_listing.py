@@ -12,7 +12,7 @@ from tracker.common.manticoresearch import NotesFilter
 from tracker.notes import listing, schemas
 
 
-ADDED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)
+ADDED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
 
 
 def _indexed(sort_key: str, **fields: Any) -> manticoresearch.NoteHit:

@@ -198,7 +198,10 @@ class PageResponse(CustomBaseModel):
 
 
 def datetime_part(column: sa.ColumnElement[dt.datetime]) -> sa.ColumnElement[str]:
-    return sa.func.to_char(column, 'YYYY-MM-DD"T"HH24:MI:SS.US')
+    return sa.func.to_char(
+        database.utc_wall_time(column),
+        'YYYY-MM-DD"T"HH24:MI:SS.US',
+    )
 
 
 def date_part(column: sa.ColumnElement[dt.date]) -> sa.ColumnElement[str]:
@@ -226,7 +229,7 @@ class KeyPart:
 
 
 def _parse_datetime(value: str) -> dt.datetime:
-    return dt.datetime.strptime(value, sort_keys.DATETIME_FORMAT)  # noqa: DTZ007
+    return dt.datetime.strptime(value, sort_keys.DATETIME_FORMAT).replace(tzinfo=dt.UTC)
 
 
 def _parse_date(value: str) -> dt.date:

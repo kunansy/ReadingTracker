@@ -587,7 +587,7 @@ async def test_outline_candidates(client, analytics_layer):
             title="Clean Code",
             material_type=enums.MaterialTypesEnum.book,
             notes_count=7,
-            completed_at=datetime.datetime(2026, 1, 2, 10, 20, 30),
+            completed_at=datetime.datetime(2026, 1, 2, 10, 20, 30, tzinfo=datetime.UTC),
         ),
     ]
 

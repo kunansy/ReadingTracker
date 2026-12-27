@@ -474,7 +474,9 @@ async def check_record_correct(
     if (started_at := material.started_at) is None:
         raise ValueError(f"Material id={material_id} is not started")
     if date < started_at.date():
-        raise ValueError(f"Date {date} is before the material start {started_at}")
+        # The detail of a 400 answer, whose text has no zone.
+        start = started_at.replace(tzinfo=None)
+        raise ValueError(f"Date {date} is before the material start {start}")
 
     total_pages_read = sum(record.count for record in log_records_task.result())
     if total_pages_read + count > material.pages:

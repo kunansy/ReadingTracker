@@ -91,7 +91,7 @@ async def client(password_hash) -> AsyncGenerator[httpx.AsyncClient]:
         username=USERNAME,
         password_hash=password_hash,
         is_read_only=False,
-        created_at=datetime.datetime(2026, 1, 2, 3, 4, 5),
+        created_at=datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:

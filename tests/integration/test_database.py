@@ -17,7 +17,7 @@ from tracker.models import models
 
 
 MATERIAL_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
-ADDED_AT = datetime.datetime(2024, 1, 1)
+ADDED_AT = datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC)
 
 
 def _material_insert(material_id: uuid.UUID = MATERIAL_ID, **columns) -> sa.Insert:
@@ -433,14 +433,14 @@ async def test_create_db_stamps_a_pre_alembic_database_and_upgrades_it(mocker):
                 "added_at, is_outlined) "
                 "VALUES (:id, 'Old', 'Author', 10, 'book', :added_at, false)",
             ),
-            {"id": MATERIAL_ID, "added_at": ADDED_AT},
+            {"id": MATERIAL_ID, "added_at": migration_helpers.naive_utc(ADDED_AT)},
         )
         await helpers.execute(
             sa.text(
                 "INSERT INTO statuses (status_id, material_id, started_at) "
                 "VALUES (gen_random_uuid(), :id, :started_at)",
             ),
-            {"id": MATERIAL_ID, "started_at": ADDED_AT},
+            {"id": MATERIAL_ID, "started_at": migration_helpers.naive_utc(ADDED_AT)},
         )
         await helpers.execute(
             sa.text(
@@ -448,7 +448,11 @@ async def test_create_db_stamps_a_pre_alembic_database_and_upgrades_it(mocker):
                 "tags, is_deleted) VALUES (:id, :material_id, 'Old note', :added_at, "
                 "'Ch 3', 7, '[]', false)",
             ),
-            {"id": note_id, "material_id": MATERIAL_ID, "added_at": ADDED_AT},
+            {
+                "id": note_id,
+                "material_id": MATERIAL_ID,
+                "added_at": migration_helpers.naive_utc(ADDED_AT),
+            },
         )
         await database.engine.dispose()
 
@@ -488,9 +492,9 @@ async def test_create_db_fails_on_tables_made_by_create_all_current_behaviour():
         await migration_helpers.reset_schema_to_head()
 
 
-def test_utcnow_is_naive_and_utc_today_is_its_date(mocker):
+def test_utcnow_is_aware_and_utc_today_is_its_date(mocker):
     now = database.utcnow()
     mocker.patch.object(database, "utcnow", return_value=helpers.NOW)
 
-    assert now.tzinfo is None
+    assert now.tzinfo is datetime.UTC
     assert database.utc_today() == helpers.TODAY

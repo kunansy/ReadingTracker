@@ -12,7 +12,7 @@ from tracker.common import manticoresearch, settings, sort_keys
 from tracker.common.manticoresearch import NotesFilter
 
 
-ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30)
+ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30, tzinfo=datetime.UTC)
 RUSSIAN = "Собаки бегают по лесу."
 ENGLISH = "Dogs are running in the forest."
 READY_UPTIME_SECONDS = 5
