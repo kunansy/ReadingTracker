@@ -7,15 +7,18 @@ import {
 } from "@tanstack/react-query";
 
 import { api, PAGE_SIZE, unwrap } from "../api/client";
-import type { ListReadingProgressResponse, Order, ReadingProgressItem } from "../api/schema";
+import type {
+  ListMaterialTitlesResponse,
+  ListReadingProgressResponse,
+  Order,
+  ReadingProgressItem,
+} from "../api/schema";
 import type { MaterialFilters } from "./search";
+import { sortTitles, type MaterialTitles } from "./titles";
 
 const LOOKUP_STALE_TIME_MS = 5 * 60 * 1000;
 
 type CompletedFilters = MaterialFilters & { is_outlined?: boolean };
-
-/** A stable stand-in for titles that are not loaded yet, so that memos depending on them hold. */
-export const NO_TITLES: Readonly<Record<string, string>> = {};
 
 export const materialKeys = {
   all: ["materials"],
@@ -59,10 +62,15 @@ export function useMaterialAuthors() {
   });
 }
 
+function toSortedTitles(response: ListMaterialTitlesResponse): MaterialTitles {
+  return sortTitles(response.items);
+}
+
 export function useMaterialTitles() {
   return useQuery({
     queryKey: materialKeys.titles,
     queryFn: () => unwrap(api.GET("/api/v1/materials/titles")),
+    select: toSortedTitles,
   });
 }
 
@@ -70,6 +78,7 @@ export function useReadMaterialTitles() {
   return useQuery({
     queryKey: materialKeys.readTitles,
     queryFn: () => unwrap(api.GET("/api/v1/materials/read-titles")),
+    select: toSortedTitles,
     staleTime: LOOKUP_STALE_TIME_MS,
   });
 }
@@ -85,6 +94,7 @@ export function useReadingMaterialTitles() {
   return useQuery({
     queryKey: materialKeys.readingTitles,
     queryFn: () => unwrap(api.GET("/api/v1/materials/reading-titles")),
+    select: toSortedTitles,
     staleTime: LOOKUP_STALE_TIME_MS,
   });
 }
@@ -94,6 +104,7 @@ export function useRereadingMaterialTitles() {
   return useQuery({
     queryKey: materialKeys.rereadingTitles,
     queryFn: () => unwrap(api.GET("/api/v1/materials/rereading-titles")),
+    select: toSortedTitles,
     staleTime: LOOKUP_STALE_TIME_MS,
   });
 }
@@ -102,6 +113,7 @@ export function useMaterialsWithCardsTitles() {
   return useQuery({
     queryKey: materialKeys.withCardsTitles,
     queryFn: () => unwrap(api.GET("/api/v1/materials/with-cards-titles")),
+    select: toSortedTitles,
     staleTime: LOOKUP_STALE_TIME_MS,
   });
 }

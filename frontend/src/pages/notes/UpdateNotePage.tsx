@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
@@ -7,7 +7,7 @@ import type { UpdateNoteRequest } from "../../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
-import { materialKeys, NO_TITLES, useMaterialTitles } from "../../materials/queries";
+import { materialKeys, useMaterialTitles } from "../../materials/queries";
 import { noteKeys, useNote, useNoteTags } from "../../notes/queries";
 import { SimilarNotes } from "./SimilarNotes";
 import { TagNotes } from "./TagNotes";
@@ -20,13 +20,24 @@ import { sanitizeTagInput, toTag } from "../../tags";
 import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
 
-export function UpdateNotePage() {
-  const qc = useQueryClient();
-  const navigate = useNavigate();
+import "../../styles/notes/add_note.css";
 
+export function UpdateNotePage() {
   const { noteId: noteIdParam } = useParams();
   const [searchParams] = useSearchParams();
-  const noteIdQuery = searchParams.get("note_id") ?? "";
+
+  const noteId = [noteIdParam, searchParams.get("note_id")]
+    .map((id) => (id ?? "").trim())
+    .find(isUuid);
+  if (!noteId) {
+    return <p className="error">Invalid note id</p>;
+  }
+  return <UpdateNoteForm key={noteId} noteId={noteId} />;
+}
+
+function UpdateNoteForm({ noteId }: { noteId: string }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
 
   const [materialId, setMaterialId] = useState("");
   const [title, setTitle] = useState("");
@@ -36,19 +47,7 @@ export function UpdateNotePage() {
   const [chapter, setChapter] = useState("");
   const [page, setPage] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [loadedNoteId, setLoadedNoteId] = useState<string | null>(null);
-
-  const noteId = useMemo(() => {
-    const fromParam = (noteIdParam ?? "").trim();
-    if (fromParam && isUuid(fromParam)) {
-      return fromParam;
-    }
-    const fromQuery = noteIdQuery.trim();
-    if (fromQuery && isUuid(fromQuery)) {
-      return fromQuery;
-    }
-    return "";
-  }, [noteIdParam, noteIdQuery]);
+  const [isFilled, setIsFilled] = useState(false);
 
   const q = useNote(noteId);
   const materialTitlesQ = useMaterialTitles();
@@ -58,9 +57,6 @@ export function UpdateNotePage() {
   const celebrate = useCelebration();
   const updateMut = useMutation({
     mutationFn: async () => {
-      if (!noteId || !isUuid(noteId)) {
-        throw new Error("Missing note_id");
-      }
       if (!isUuid(materialId)) {
         throw new Error("Choose a valid material (UUID)");
       }
@@ -90,39 +86,30 @@ export function UpdateNotePage() {
     },
   });
 
-  const titles = materialTitlesQ.data?.items ?? NO_TITLES;
-  const materialOptions = useMemo(() => {
-    return Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? ""));
-  }, [titles]);
+  const titles = materialTitlesQ.data;
 
-  // The form is filled once per note: a background refetch must not overwrite what is typed.
-  useEffect(() => {
-    const n = q.data?.note;
-    if (!n || q.isFetching || loadedNoteId === noteId) {
-      return;
-    }
-    setLoadedNoteId(noteId);
-    setMaterialId(n.material_id);
-    setTitle(n.title ?? "");
-    setContent(n.content);
-    setTags(n.tags);
-    setLinkId(n.link_id ?? "");
-    setChapter(n.chapter);
-    setPage(String(n.page));
-  }, [q.data, q.isFetching, noteId, loadedNoteId]);
-
-  if (!noteId) {
-    return <p className="error">Invalid note id</p>;
+  // The form is filled once: a background refetch must not overwrite what is typed.
+  const note = q.data?.note;
+  if (note && !q.isFetching && !isFilled) {
+    setIsFilled(true);
+    setMaterialId(note.material_id);
+    setTitle(note.title ?? "");
+    setContent(note.content);
+    setTags(note.tags);
+    setLinkId(note.link_id ?? "");
+    setChapter(note.chapter);
+    setPage(String(note.page));
   }
+
   const loadError = q.error || materialTitlesQ.error || noteTagsQ.error;
   if (loadError) {
     return <p className="error">{loadError.message}</p>;
   }
-  if (loadedNoteId !== noteId || materialTitlesQ.isLoading || noteTagsQ.isLoading) {
+  if (!isFilled || materialTitlesQ.isLoading || noteTagsQ.isLoading) {
     return <p>Loading…</p>;
   }
 
-  const isDeleted = q.data?.note.is_deleted ?? false;
+  const isDeleted = note?.is_deleted ?? false;
   const noteTags = noteTagsQ.data?.tags ?? [];
 
   return (
@@ -145,12 +132,12 @@ export function UpdateNotePage() {
             <legend className="legend"> Update </legend>
 
             <ComboboxRoot
-              options={materialOptions}
+              options={titles?.ids ?? []}
               value={materialId}
               onChange={(next) => {
                 setMaterialId(next);
               }}
-              getOptionLabel={(id) => titles[id] ?? ""}
+              getOptionLabel={(id) => titles?.byId[id] ?? ""}
             >
               <ComboboxInput
                 aria-label="Material"
@@ -238,15 +225,10 @@ export function UpdateNotePage() {
         </form>
       </div>
 
-      {q.data && !isDeleted ? (
+      {note && !isDeleted ? (
         <>
           <SimilarNotes key={`similar-${noteId}`} noteId={noteId} pick={notePick} />
-          <TagNotes
-            key={`tags-${noteId}`}
-            noteId={noteId}
-            noteTags={q.data.note.tags}
-            pick={notePick}
-          />
+          <TagNotes key={`tags-${noteId}`} noteId={noteId} noteTags={note.tags} pick={notePick} />
         </>
       ) : null}
 

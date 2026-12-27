@@ -1,0 +1,335 @@
+/*
+ * The rules of Bootstrap 4.5 (MIT, https://github.com/twbs/bootstrap) that the pages are built on:
+ * its reboot, the type scale and the print styles. Imported first: every other sheet overrides it.
+ */
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html {
+    line-height: 1.15;
+    -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+}
+body {
+    font-weight: 400;
+    line-height: 1.5;
+    text-align: left;
+}
+[tabindex="-1"]:focus:not(:focus-visible) {
+    outline: 0 !important;
+}
+[hidden] {
+    display: none !important;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    margin-top: 0;
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+    line-height: 1.2;
+}
+h1 {
+    font-size: 2.5rem;
+}
+h2 {
+    font-size: 2rem;
+}
+h3 {
+    font-size: 1.75rem;
+}
+h4 {
+    font-size: 1.5rem;
+}
+h5 {
+    font-size: 1.25rem;
+}
+h6 {
+    font-size: 1rem;
+}
+
+p,
+ol,
+ul,
+dl,
+address,
+pre {
+    margin-top: 0;
+    margin-bottom: 1rem;
+}
+ol ol,
+ul ul,
+ol ul,
+ul ol {
+    margin-bottom: 0;
+}
+blockquote,
+figure {
+    margin: 0 0 1rem;
+}
+address {
+    font-style: normal;
+    line-height: inherit;
+}
+dt {
+    font-weight: 700;
+}
+dd {
+    margin-bottom: 0.5rem;
+    margin-left: 0;
+}
+hr {
+    box-sizing: content-box;
+    height: 0;
+    overflow: visible;
+    margin-top: 1rem;
+    margin-bottom: 1rem;
+    border: 0;
+    border-top: 1px solid;
+}
+
+b,
+strong {
+    font-weight: bolder;
+}
+small {
+    font-size: 80%;
+    font-weight: 400;
+}
+sub,
+sup {
+    position: relative;
+    font-size: 75%;
+    line-height: 0;
+    vertical-align: baseline;
+}
+sub {
+    bottom: -0.25em;
+}
+sup {
+    top: -0.5em;
+}
+abbr[title] {
+    text-decoration: underline dotted;
+    text-decoration-skip-ink: none;
+    cursor: help;
+}
+mark {
+    padding: 0.2em;
+}
+
+a {
+    text-decoration: none;
+    background-color: transparent;
+}
+a:hover {
+    text-decoration: underline;
+}
+a:not([href]),
+a:not([href]):hover {
+    color: inherit;
+    text-decoration: none;
+}
+a > code {
+    color: inherit;
+}
+
+pre,
+code,
+kbd,
+samp {
+    font-family:
+        SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 1em;
+}
+pre {
+    display: block;
+    font-size: 87.5%;
+}
+code {
+    font-size: 87.5%;
+    overflow-wrap: break-word;
+}
+pre code {
+    font-size: inherit;
+    word-break: normal;
+}
+kbd {
+    padding: 0.2rem 0.4rem;
+    border-radius: 0.2rem;
+    background-color: #212529;
+    color: #fff;
+    font-size: 87.5%;
+}
+kbd kbd {
+    padding: 0;
+    font-size: 100%;
+    font-weight: 700;
+}
+
+img,
+svg {
+    vertical-align: middle;
+}
+img {
+    border-style: none;
+}
+svg {
+    overflow: hidden;
+}
+
+table {
+    border-collapse: collapse;
+}
+caption {
+    padding-block: 0.75rem;
+    caption-side: bottom;
+    text-align: left;
+}
+th {
+    text-align: inherit;
+}
+
+label {
+    display: inline-block;
+    margin-bottom: 0.5rem;
+}
+input,
+button,
+select,
+optgroup,
+textarea {
+    margin: 0;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+}
+button,
+input {
+    overflow: visible;
+}
+button,
+select {
+    text-transform: none;
+}
+select {
+    overflow-wrap: normal;
+}
+textarea {
+    overflow: auto;
+    resize: vertical;
+}
+button {
+    border-radius: 0;
+}
+button:focus {
+    outline: 5px auto -webkit-focus-ring-color;
+}
+button,
+[type="button"],
+[type="reset"],
+[type="submit"] {
+    -webkit-appearance: button;
+}
+button:not(:disabled),
+[type="button"]:not(:disabled),
+[type="reset"]:not(:disabled),
+[type="submit"]:not(:disabled) {
+    cursor: pointer;
+}
+input[type="radio"],
+input[type="checkbox"] {
+    box-sizing: border-box;
+    padding: 0;
+}
+[type="number"]::-webkit-inner-spin-button,
+[type="number"]::-webkit-outer-spin-button {
+    height: auto;
+}
+[type="search"] {
+    outline-offset: -2px;
+    -webkit-appearance: none;
+}
+[type="search"]::-webkit-search-decoration {
+    -webkit-appearance: none;
+}
+::-webkit-file-upload-button {
+    font: inherit;
+    -webkit-appearance: button;
+}
+fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+legend {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    margin-bottom: 0.5rem;
+    padding: 0;
+    color: inherit;
+    font-size: 1.5rem;
+    line-height: inherit;
+    white-space: normal;
+}
+progress {
+    vertical-align: baseline;
+}
+output {
+    display: inline-block;
+}
+summary {
+    display: list-item;
+    cursor: pointer;
+}
+
+@media print {
+    *,
+    *::before,
+    *::after {
+        text-shadow: none !important;
+        box-shadow: none !important;
+    }
+    a[href] {
+        text-decoration: underline;
+    }
+    abbr[title]::after {
+        content: " (" attr(title) ")";
+    }
+    @page {
+        size: a3;
+    }
+    body {
+        min-width: 992px !important;
+    }
+    pre {
+        white-space: pre-wrap !important;
+    }
+    pre,
+    blockquote {
+        border: 1px solid #adb5bd;
+        break-inside: avoid;
+    }
+    img,
+    tr {
+        break-inside: avoid;
+    }
+    p,
+    h2,
+    h3 {
+        orphans: 3;
+        widows: 3;
+    }
+    h2,
+    h3 {
+        break-after: avoid;
+    }
+}

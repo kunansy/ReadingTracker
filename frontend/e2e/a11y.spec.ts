@@ -1,29 +1,21 @@
-import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
+import { accessibilityFailures } from "./support/accessibility";
 import { mockApi, mockUuid } from "./support/mockApi";
-import { APP_ROUTES } from "./support/routes";
+import { openRoute, ROUTE_NAMES } from "./support/routes";
 
 const THEMES = ["light", "dark"] as const;
 
-async function contrastFailures(page: Page): Promise<string[]> {
-  const results = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
-  return results.violations
-    .flatMap((violation) => violation.nodes)
-    .map((node) => `${node.target.join(" ")}: ${node.failureSummary ?? ""}`);
-}
-
-test.describe("colour contrast", () => {
+test.describe("accessibility", () => {
   for (const theme of THEMES) {
-    for (const route of APP_ROUTES) {
-      test(`${route.name} ${theme}`, async ({ page }) => {
+    for (const route of ROUTE_NAMES) {
+      test(`${route} ${theme}`, async ({ page }) => {
         // An item that is still fading in has less contrast than its colours give.
         await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
         await mockApi(page);
-        await page.goto(route.path);
-        await page.waitForLoadState("networkidle");
+        await openRoute(page, route);
 
-        expect(await contrastFailures(page)).toEqual([]);
+        expect(await accessibilityFailures(page)).toEqual([]);
       });
     }
 
@@ -37,7 +29,7 @@ test.describe("colour contrast", () => {
         page.locator(".add-note-alert").getByRole("button", { name: "Actions" }),
       ).toBeVisible();
 
-      expect(await contrastFailures(page)).toEqual([]);
+      expect(await accessibilityFailures(page)).toEqual([]);
     });
 
     for (const { name, path } of [
@@ -52,7 +44,7 @@ test.describe("colour contrast", () => {
         await card.getByRole("button", { name: "Analytics" }).click();
         await expect(card.getByText(/^\s*Total duration/)).toBeVisible();
 
-        expect(await contrastFailures(page)).toEqual([]);
+        expect(await accessibilityFailures(page)).toEqual([]);
       });
     }
   }

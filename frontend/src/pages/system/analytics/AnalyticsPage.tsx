@@ -6,6 +6,9 @@ import { Carousel } from "./Carousel";
 import { Overview } from "./Overview";
 import { findSlide, GROUPS, neighbours } from "./slides";
 
+import "../../../styles/system/charts.css";
+import "../../../styles/system/analytics.css";
+
 const PERIODS = [
   { days: 7, label: "Week" },
   { days: 30, label: "Month" },

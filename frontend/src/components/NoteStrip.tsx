@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 
 import { NoteContent } from "./NoteContent";
 
+import "../styles/notes/note_strip.css";
+
 interface LabelledNote {
   title: string | null;
   materialId: string;

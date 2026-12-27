@@ -1,5 +1,5 @@
-// @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Link } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -214,6 +214,39 @@ describe("UpdateNotePage form", () => {
       note: { content: "Changed on the server" },
     });
     expect(screen.getByDisplayValue("Typed by the user")).toBeTruthy();
+  });
+});
+
+describe("UpdateNotePage of another note", () => {
+  const OTHER_ID = "55555555-5555-5555-5555-555555555555";
+
+  it("fills the form anew when the address moves to it", async () => {
+    stubGetRoutes({
+      [`/api/v1/notes/${NOTE_ID}`]: { note: NOTE },
+      [`/api/v1/notes/${OTHER_ID}`]: {
+        note: { ...NOTE, note_id: OTHER_ID, content: "Other content", chapter: "7" },
+      },
+      "/api/v1/notes/tags": { tags: [] },
+      "/api/v1/notes/possible-links": { items: [] },
+      "/api/v1/materials/titles": { items: { [MATERIAL_ID]: "Title" } },
+      "/api/v1/notes/similar": { items: [] },
+      "/api/v1/notes/meta": { titles: {}, tags: [], material_types: {}, material_notes: {} },
+    });
+    renderPage(
+      <>
+        <Link to={`/notes/update?note_id=${OTHER_ID}`}>Other note</Link>
+        <UpdateNotePage />
+      </>,
+      `/notes/update?note_id=${NOTE_ID}`,
+    );
+    const content = await screen.findByDisplayValue(NOTE.content);
+    fireEvent.change(content, { target: { value: "Typed by the user" } });
+
+    fireEvent.click(screen.getByRole("link", { name: "Other note" }));
+
+    expect(await screen.findByDisplayValue("Other content")).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("Chapter").value).toBe("7");
+    expect(screen.queryByDisplayValue("Typed by the user")).toBeNull();
   });
 });
 

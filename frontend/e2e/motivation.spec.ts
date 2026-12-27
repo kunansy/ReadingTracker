@@ -129,6 +129,8 @@ test.describe("celebration", () => {
     const toaster = page.locator(".toaster");
     await expect(toaster).toContainText("Note saved.");
     await expect(toaster).toContainText("Notes streak: 1 day.");
+    // toBeVisible() does not look at the opacity.
+    await expect(toaster.locator(".toast").first()).toHaveCSS("opacity", "1");
     await expect(page.getByRole("complementary", { name: "Today" })).toContainText("1 note");
   });
 

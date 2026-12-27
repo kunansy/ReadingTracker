@@ -4,7 +4,12 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   base: "/",
+  build: {
+    // The policy of nginx allows no data: URI for a font, so a small subset stays a file too.
+    assetsInlineLimit: (filePath) => (filePath.endsWith(".woff2") ? false : undefined),
+  },
   test: {
+    environment: "jsdom",
     exclude: ["e2e/**", "node_modules/**", "dist/**"],
     coverage: {
       provider: "v8",

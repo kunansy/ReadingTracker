@@ -1,0 +1,25 @@
+.reading-progress__bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+.reading-progress__bar .progress-bar {
+    flex: 1;
+}
+.reading-progress__percent {
+    min-width: 4ch;
+    font-size: var(--text-sm);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+.reading-progress--pending,
+.reading-progress__no-hint {
+    visibility: hidden;
+}
+/* The hint takes two lines on the narrowest phones: both are kept from the start. */
+@media (max-width: 24rem) {
+    .reading-progress .page-hint {
+        min-height: 2lh;
+    }
+}

@@ -1,3 +1,9 @@
+details.answer > summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--tap-min);
+    cursor: pointer;
+}
 p.repeated-today,
 p.total-cards {
     text-align: center;
@@ -11,10 +17,15 @@ p.remains-cards {
 div.card {
     display: flex;
     flex-direction: column;
+    background-color: var(--color-surface);
     width: var(--content-width-wide);
     padding: var(--space-xl);
     margin-bottom: var(--space-xl);
     border-radius: var(--radius-md);
+}
+/* The automatic margins of a rule would shrink it to nothing in a flex column. */
+div.card > hr {
+    margin-inline: 0;
 }
 .txt {
     text-align: center;

@@ -1,6 +1,8 @@
 import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 
 import { api, unwrap } from "../api/client";
+import type { GetNotesMetaResponse } from "../api/schema";
+import { sortTitles } from "../materials/titles";
 import type { ResolvedTheme } from "../theme/themePreference";
 import { isUuid } from "../utils/isUuid";
 
@@ -33,6 +35,10 @@ export function needsLiveNote(queryKey: readonly unknown[], noteId: string): boo
   return queryKey[0] === "notes" && queryKey[2] === noteId;
 }
 
+function withSortedTitles(meta: GetNotesMetaResponse) {
+  return { ...meta, titles: sortTitles(meta.titles) };
+}
+
 /** An empty `materialId` loads the meta of all materials. */
 export function useNotesMeta(materialId = "") {
   return useQuery({
@@ -43,6 +49,7 @@ export function useNotesMeta(materialId = "") {
           params: { query: { material_id: materialId || undefined } },
         }),
       ),
+    select: withSortedTitles,
     staleTime: META_STALE_TIME_MS,
   });
 }

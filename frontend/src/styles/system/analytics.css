@@ -76,6 +76,10 @@
     padding-left: var(--space-sm);
     border-left: var(--border-width) solid var(--color-accent);
 }
+/* On a dark page the colour alone does not tell the link from the text around it. */
+.steps a {
+    text-decoration: underline;
+}
 
 .totals {
     font-size: var(--text-sm);
@@ -115,6 +119,7 @@
 }
 
 .carousel {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-sm);

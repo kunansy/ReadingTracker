@@ -7,6 +7,8 @@ import { achievementLabel, KIND_TITLES, KIND_UNITS } from "../../motivation/achi
 import { ProgressBar } from "../../motivation/ProgressBar";
 import { useAchievements, useAwardAchievements } from "../../motivation/queries";
 
+import "../../styles/system/achievements.css";
+
 const FORBIDDEN = 403;
 
 const STREAK_KINDS: ReadonlySet<LadderItem["kind"]> = new Set([

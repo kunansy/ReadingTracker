@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 
 import {
-  CursorStack,
+  type CursorStack,
   FIRST_PAGE,
-  KeyedStack,
+  type KeyedStack,
   popCursor,
   pushCursor,
   reconcileKey,

@@ -4,6 +4,8 @@ import { useSpellChecker } from "../hooks/useSpellChecker";
 import { useSpellCheckEnabled } from "../lib/spellCheckPreference";
 import { SpellErrorsList } from "./SpellErrorsList";
 
+import "../styles/spell_textarea.css";
+
 type SpellTextareaProps = {
   value: string;
   onChange: (value: string) => void;

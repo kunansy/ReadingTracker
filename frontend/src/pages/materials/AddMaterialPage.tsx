@@ -17,6 +17,8 @@ import { LINK_MAX_LENGTH, MATERIAL_PAGES_MIN } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
 import { keepsOverview } from "../../system/queries";
 
+import "../../styles/materials/add_material.css";
+
 const PARSE_ENDPOINTS = {
   habr: "/api/v1/materials/parse/habr",
   youtube: "/api/v1/materials/parse/youtube",

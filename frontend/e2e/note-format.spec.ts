@@ -18,7 +18,7 @@ for (const theme of THEMES) {
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       await mockApi(page, [NOTE_SOURCE]);
       await page.goto(path);
-      await page.waitForLoadState("networkidle");
+      await expect(page.locator(".note-content blockquote").first()).toBeAttached();
       for (const summary of await page.locator("details.answer > summary").all()) {
         await summary.click();
       }
@@ -196,8 +196,11 @@ test("a page without formulas and known code loads no library", async ({ page })
   page.on("request", (request) => requested.push(request.url()));
   await mockApi(page, ["It costs $5 and $10, `$x$`\n\n```go\nfunc main() {}\n```"]);
   await page.goto(`/notes/${NOTE_ID}`);
-  await expect(page.locator(".note-content pre").first()).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  // A note asks for its libraries when it is shown, and the strips come after the note itself.
+  for (const strip of ["Similar notes", "Notes sharing tags"]) {
+    await expect(page.getByRole("region", { name: strip }).locator("pre").first()).toBeVisible();
+  }
+  await expect(page.locator("div.note .note-content pre")).toBeVisible();
 
   expect(requested.filter((url) => url.includes("/assets/")).length).toBeGreaterThan(0);
   expect(requested.filter((url) => LIBRARY_CHUNK.test(url))).toEqual([]);

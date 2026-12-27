@@ -4,6 +4,8 @@ import { useId, useState } from "react";
 import { api, unwrap } from "../../api/client";
 import { SnapshotCounts } from "./SnapshotCounts";
 
+import "../../styles/system/system.css";
+
 export function SystemRestorePage() {
   const [isConfirming, setIsConfirming] = useState(false);
   const warningId = useId();

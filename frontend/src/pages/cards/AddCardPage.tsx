@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
@@ -9,16 +9,18 @@ import type { SearchNotesItem } from "../../api/schema";
 import { NoteContent } from "../../components/NoteContent";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
+import { useResettableState } from "../../hooks/useResettableState";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { noteQuery } from "../../utils/noteText";
 import { statePath } from "../../utils/statePath";
-import { NO_TITLES } from "../../materials/queries";
 import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
 import { CARD_TEXT_MAX_LENGTH } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
+
+import "../../styles/cards/add_card.css";
 
 const NOTES_PAGE_SIZE = 100;
 
@@ -66,9 +68,10 @@ export function AddCardPage() {
   const initialMaterialId = searchParams.get("material_id") ?? "";
   const initialNoteId = searchParams.get("note_id") ?? "";
 
-  const [materialId, setMaterialId] = useState<string>(initialMaterialId);
-  const [noteId, setNoteId] = useState<string>(initialNoteId);
+  const [materialId, setMaterialId] = useResettableState(initialMaterialId);
+  const [noteId, setNoteId] = useResettableState(initialNoteId);
   const [question, setQuestion] = useState("");
+  const [askedNote, setAskedNote] = useState<SearchNotesItem>();
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -76,14 +79,6 @@ export function AddCardPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const from = statePath(location.state, "/cards");
-
-  useEffect(() => {
-    setMaterialId(initialMaterialId);
-  }, [initialMaterialId]);
-
-  useEffect(() => {
-    setNoteId(initialNoteId);
-  }, [initialNoteId]);
 
   const metaQ = useNotesMeta();
 
@@ -171,7 +166,8 @@ export function AddCardPage() {
     },
   });
 
-  const materialsTitles = metaQ.data?.titles ?? NO_TITLES;
+  const materialsTitles = metaQ.data?.titles;
+  const materialTitle = materialsTitles?.byId[materialId];
   const notes = notesQ.data?.notes ?? NO_NOTES;
   const chooseNote = (note: SearchNotesItem) => {
     setNoteId(note.note_id);
@@ -186,26 +182,20 @@ export function AddCardPage() {
     return new Set((notesWithCardsQ.data?.items ?? []).map((x) => x.trim()));
   }, [notesWithCardsQ.data?.items]);
 
-  const materialOptions = useMemo(() => {
-    return Object.keys(materialsTitles).sort((a, b) =>
-      (materialsTitles[a] ?? "").localeCompare(materialsTitles[b] ?? ""),
-    );
-  }, [materialsTitles]);
-
   const notesById = useMemo(() => {
     const m = new Map<string, SearchNotesItem>();
     for (const n of notes) m.set(n.note_id, n);
     return m;
   }, [notes]);
 
-  useEffect(() => {
-    if (noteId) {
-      const note = notesById.get(noteId);
-      if (note) {
-        setQuestion((prev) => (prev.trim() ? prev : note.content));
-      }
+  // A blank question takes the text of the note once: when the note is chosen or gets loaded.
+  const chosenNote = notesById.get(noteId);
+  if (chosenNote !== askedNote) {
+    setAskedNote(chosenNote);
+    if (chosenNote && !question.trim()) {
+      setQuestion(chosenNote.content);
     }
-  }, [noteId, notesById]);
+  }
 
   const noteOptions = useMemo(() => notes.map((n) => n.note_id), [notes]);
   const noteLabels = useMemo(
@@ -227,9 +217,7 @@ export function AddCardPage() {
         <h3 id="srch-label" className="search-notes-label">
           Search notes | {notesQ.data?.total_count ?? 0} items
         </h3>
-        {materialsTitles[materialId] ? (
-          <h3 className="material-title">«{materialsTitles[materialId]}»</h3>
-        ) : null}
+        {materialTitle ? <h3 className="material-title">«{materialTitle}»</h3> : null}
         {notesQ.error ? (
           <PageLoadError pagination={notesPagination} error={notesQ.error} />
         ) : (
@@ -268,7 +256,7 @@ export function AddCardPage() {
           }}
         >
           <ComboboxRoot
-            options={materialOptions}
+            options={materialsTitles?.ids ?? []}
             value={materialId}
             onChange={(next: string) => {
               setMaterialId(next);
@@ -282,7 +270,7 @@ export function AddCardPage() {
               p.delete("note_id");
               setSearchParams(p, { replace: true });
             }}
-            getOptionLabel={(id) => materialsTitles[id] ?? ""}
+            getOptionLabel={(id) => materialsTitles?.byId[id] ?? ""}
           >
             <ComboboxInput
               aria-label="Material"

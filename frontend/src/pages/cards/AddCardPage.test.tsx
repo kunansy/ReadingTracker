@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { Route, Routes } from "react-router-dom";
+import { Link, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SearchNotesItem } from "../../api/schema";
@@ -68,10 +67,15 @@ function renderPage(routes: Record<string, Reply> = {}, url = "/cards/add") {
   const fetchMock = stubApi({ ...ROUTES, ...routes });
   const queryClient = renderAt(
     withToaster(
-      <Routes>
-        <Route path="/cards/add" element={<AddCardPage />} />
-        <Route path="/cards" element={<p>Cards page</p>} />
-      </Routes>,
+      <>
+        <Link to={`/cards/add?material_id=${MATERIAL_ID}&note_id=${NOTE_WITH_CARD_ID}`}>
+          Other card
+        </Link>
+        <Routes>
+          <Route path="/cards/add" element={<AddCardPage />} />
+          <Route path="/cards" element={<p>Cards page</p>} />
+        </Routes>
+      </>,
     ),
     url,
   );
@@ -154,6 +158,27 @@ describe("AddCardPage notes", () => {
     renderPage({}, `/cards/add?note_id=${NOTE_ID}`);
 
     await waitFor(() => expect(question().value).toBe(SOURCE));
+  });
+
+  it("leaves the question empty once the reader has erased it", async () => {
+    renderPage({}, `/cards/add?note_id=${NOTE_ID}`);
+    await waitFor(() => expect(question().value).toBe(SOURCE));
+
+    fireEvent.change(question(), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Because" } });
+
+    expect(question().value).toBe("");
+  });
+
+  it("follows the material and the note of the address", async () => {
+    renderPage();
+    await screen.findByText("Search notes | 2 items");
+
+    fireEvent.click(screen.getByRole("link", { name: "Other card" }));
+
+    await waitFor(() => expect(question().value).toBe("Second note"));
+    expect(screen.getByLabelText<HTMLInputElement>("Material").value).toBe("War and Peace");
+    expect(screen.getByLabelText<HTMLInputElement>("Note").value).toBe("Second note");
   });
 
   it("keeps a question that was already typed when a note is chosen", async () => {

@@ -28,7 +28,7 @@ export function useRereadDialog(): RereadDialog {
   const [date, setDate] = useState("");
   const rereadMut = useStartReread();
   const titlesQ = useRereadingMaterialTitles();
-  const rereadingTitles = titlesQ.data?.items;
+  const rereadingTitles = titlesQ.data?.byId;
   const label = target ? rereadActionLabel(target.material_type) : "";
 
   const isRereading = (materialId: string): boolean | undefined => {

@@ -1,6 +1,6 @@
-import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page, type Request } from "@playwright/test";
 
+import { accessibilityFailures } from "./support/accessibility";
 import { mockApi, mockUuid } from "./support/mockApi";
 
 const QUEUE_PATH = "/api/v1/materials/queue";
@@ -83,8 +83,7 @@ test.describe("materials search", () => {
 
       await expect(page.getByText("No exact matches, showing similar titles")).toBeVisible();
       await expect(page.locator("mark")).toHaveText(["терапия", "Sussman"]);
-      const results = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
-      expect(results.violations.flatMap((violation) => violation.nodes)).toEqual([]);
+      expect(await accessibilityFailures(page)).toEqual([]);
     });
   }
 

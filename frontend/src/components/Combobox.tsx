@@ -6,12 +6,15 @@ import React, {
   useRef,
   useEffect,
   useId,
-  ReactNode,
+  type ReactNode,
 } from "react";
 
+import { useResettableState } from "../hooks/useResettableState";
 import { findSubstrings } from "../lib/textMatch";
 import type { SanitizedInput } from "../tags";
 import { Highlight } from "./Highlight";
+
+import "../styles/combobox.css";
 
 type ComboboxContextType = {
   open: boolean;
@@ -35,6 +38,7 @@ type ComboboxContextType = {
   selected: string[];
   select: (v: string) => void;
   remove: (v: string) => void;
+  leave: () => void;
 };
 
 type ComboboxItem = {
@@ -102,7 +106,6 @@ export function ComboboxRoot(props: RootProps) {
   const maxSelected = props.multiple === true ? props.maxSelected : undefined;
 
   const [open, setOpen] = useState(false);
-  const [input, setInput] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const noticeId = useId();
   const listId = useId();
@@ -139,6 +142,9 @@ export function ComboboxRoot(props: RootProps) {
 
     return props.value ? [props.value] : [];
   }, [multiple, props.value]);
+
+  const choiceText = !multiple && selected[0] ? optionLabel(selected[0]) : "";
+  const [input, setInput] = useResettableState(choiceText);
 
   const filtered = useMemo(() => {
     return options.filter(
@@ -191,6 +197,14 @@ export function ComboboxRoot(props: RootProps) {
     }
   };
 
+  const leave = () => {
+    setOpen(false);
+    // Text that names no option must not pass for the choice the form still holds.
+    if (!multiple && !freeText) {
+      setInput(choiceText);
+    }
+  };
+
   const remove = (v: string) => {
     if (!multiple) {
       return;
@@ -208,12 +222,6 @@ export function ComboboxRoot(props: RootProps) {
     document.addEventListener("click", handler);
     return () => document.removeEventListener("click", handler);
   }, []);
-
-  useEffect(() => {
-    if (!multiple) {
-      setInput(selected[0] ? optionLabel(selected[0]) : "");
-    }
-  }, [selected, multiple, optionLabel]);
 
   return (
     <ComboboxContext.Provider
@@ -234,6 +242,7 @@ export function ComboboxRoot(props: RootProps) {
         selected,
         select,
         remove,
+        leave,
       }}
     >
       <div ref={ref} className="combobox">
@@ -286,6 +295,7 @@ export function ComboboxInput({
     freeText,
     selected,
     remove,
+    leave,
   } = useComboboxCtx();
 
   const isExpanded = open && items.length > 0;
@@ -333,7 +343,7 @@ export function ComboboxInput({
           setHighlight(firstHighlight);
         }}
         onClick={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={leave}
         onChange={(e) => {
           changeInput(e.target.value);
           setOpen(true);

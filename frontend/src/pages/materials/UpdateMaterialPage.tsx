@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
@@ -25,6 +25,14 @@ import { LINK_MAX_LENGTH, MATERIAL_PAGES_MIN } from "../../api/constraints";
 export function UpdateMaterialPage() {
   const [searchParams] = useSearchParams();
   const materialId = searchParams.get("material_id");
+
+  if (!materialId) {
+    return <p className="error">Missing material_id</p>;
+  }
+  return <UpdateMaterialForm key={materialId} materialId={materialId} />;
+}
+
+function UpdateMaterialForm({ materialId }: { materialId: string }) {
   const titleRef = useRef<HTMLInputElement>(null);
 
   const [title, setTitle] = useState("");
@@ -36,7 +44,7 @@ export function UpdateMaterialPage() {
   const [link, setLink] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loadedMaterialId, setLoadedMaterialId] = useState<string | null>(null);
+  const [isFilled, setIsFilled] = useState(false);
 
   const qc = useQueryClient();
   const location = useLocation();
@@ -47,26 +55,20 @@ export function UpdateMaterialPage() {
   const q = useMaterial(materialId);
   const materialTagsQ = useMaterialTags();
 
-  // The form is filled once per material: a background refetch must not overwrite what is typed.
-  useEffect(() => {
-    const m = q.data?.material;
-    if (!m || q.isFetching || loadedMaterialId === materialId) {
-      return;
-    }
-    setLoadedMaterialId(materialId);
-    setTitle(m.title);
-    setAuthors(m.authors);
-    setPages(String(m.pages));
-    setMaterialType(m.material_type);
-    setTags(m.tags);
-    setLink(m.link ?? "");
-  }, [q.data, q.isFetching, materialId, loadedMaterialId]);
+  // The form is filled once: a background refetch must not overwrite what is typed.
+  const material = q.data?.material;
+  if (material && !q.isFetching && !isFilled) {
+    setIsFilled(true);
+    setTitle(material.title);
+    setAuthors(material.authors);
+    setPages(String(material.pages));
+    setMaterialType(material.material_type);
+    setTags(material.tags);
+    setLink(material.link ?? "");
+  }
 
   const updateMut = useMutation({
     mutationFn: async () => {
-      if (!materialId) {
-        throw new Error("Missing material_id");
-      }
       const body: UpdateMaterialRequest = {
         material_id: materialId,
         title,
@@ -87,7 +89,7 @@ export function UpdateMaterialPage() {
       setMessage("Material updated successfully.");
       setError(null);
 
-      qc.setQueryData<GetMaterialResponse>(materialKeys.byId(materialId ?? ""), (old) => {
+      qc.setQueryData<GetMaterialResponse>(materialKeys.byId(materialId), (old) => {
         if (!old) return old;
 
         return {
@@ -113,15 +115,11 @@ export function UpdateMaterialPage() {
     },
   });
 
-  if (!materialId) {
-    return <p className="error">Missing material_id</p>;
-  }
-
   const err = q.error || materialTagsQ.error;
   if (err) {
     return <p className="error">{err.message}</p>;
   }
-  if (loadedMaterialId !== materialId || materialTagsQ.isLoading) {
+  if (!isFilled || materialTagsQ.isLoading) {
     return <p>Loading…</p>;
   }
 

@@ -1,8 +1,9 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
+import { useResettableState } from "../../hooks/useResettableState";
 import { isUuid } from "../../utils/isUuid";
 import { dateInputValue } from "../../utils/dateInputValue";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
@@ -12,10 +13,10 @@ import {
   useReadingMaterialTitles,
   useRereadingMaterialTitles,
 } from "../../materials/queries";
+import { sortTitles } from "../../materials/titles";
 import { REREADING_PATH } from "../../materials/routes";
 import { readingLogKeys } from "../../reading_log/queries";
 import { statePath } from "../../utils/statePath";
-import { NO_TITLES } from "../../materials/queries";
 import { READING_LOG_COUNT_MIN } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
 import { logHint } from "../../motivation/pageHints";
@@ -52,8 +53,11 @@ export function AddReadingLogPage() {
   const [searchParams] = useSearchParams();
   const initialMaterial = searchParams.get("material_id");
 
-  const [materialId, setMaterialId] = useState(initialMaterial);
-  const [date, setDate] = useState("");
+  const [chosenMaterial, setChosenMaterial] = useResettableState<string | null>(
+    null,
+    initialMaterial,
+  );
+  const [date, setDate] = useState(() => dateInputValue());
   const [count, setCount] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -62,6 +66,7 @@ export function AddReadingLogPage() {
   const navigate = useNavigate();
 
   const materialReadingNowQ = useMaterialReadingNow();
+  const materialId = chosenMaterial || initialMaterial || materialReadingNowQ.data?.material_id;
 
   const completionQ = useQuery({
     queryKey: materialKeys.completionInfo(materialId ?? ""),
@@ -80,17 +85,6 @@ export function AddReadingLogPage() {
   const rereadingMaterialsTitlesQ = useRereadingMaterialTitles();
 
   const materialCompletionInfo = completionQ.data;
-  const readingMaterialsTitles = readingMaterialsTitlesQ.data;
-
-  useEffect(() => {
-    setDate(dateInputValue());
-  }, []);
-
-  useEffect(() => {
-    if (!initialMaterial && materialReadingNowQ.data?.material_id) {
-      setMaterialId(materialReadingNowQ.data.material_id);
-    }
-  }, [materialReadingNowQ.data?.material_id, initialMaterial]);
 
   const celebrate = useCelebration();
   const overviewQ = useOverview();
@@ -129,23 +123,22 @@ export function AddReadingLogPage() {
   const remainsHint =
     pagesRemain === undefined || pagesRemain <= 0 ? undefined : String(pagesRemain);
 
-  const readingTitles = readingMaterialsTitles?.items ?? NO_TITLES;
-  const rereadingTitles = rereadingMaterialsTitlesQ.data?.items ?? NO_TITLES;
+  const readingTitles = readingMaterialsTitlesQ.data?.byId;
+  const rereadingTitles = rereadingMaterialsTitlesQ.data?.byId;
   const titles = useMemo(
-    () => ({ ...readingTitles, ...rereadingTitles }),
+    () => sortTitles({ ...readingTitles, ...rereadingTitles }),
     [readingTitles, rereadingTitles],
   );
-  const materialOptions = useMemo(() => {
-    return Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? ""));
-  }, [titles]);
+  const isRereading = (id: string): boolean =>
+    rereadingTitles !== undefined && id in rereadingTitles;
   const optionLabel = (id: string): string => {
-    const title = titles[id] || id;
-    if (id in rereadingTitles) {
+    const title = titles.byId[id] || id;
+    if (isRereading(id)) {
       return `${title} (reread)`;
     }
     return title;
   };
-  const isReread = materialId != null && materialId in rereadingTitles;
+  const isReread = materialId != null && isRereading(materialId);
   let fallbackPath = READING_PATH;
   if (isReread) {
     fallbackPath = REREADING_PATH;
@@ -184,10 +177,10 @@ export function AddReadingLogPage() {
           <fieldset className="fieldset">
             <legend className="legend"> Add reading log </legend>
             <ComboboxRoot
-              options={materialOptions}
+              options={titles.ids}
               getOptionLabel={optionLabel}
               value={materialId || ""}
-              onChange={setMaterialId}
+              onChange={setChosenMaterial}
             >
               <ComboboxInput
                 aria-label="Material"

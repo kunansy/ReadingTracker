@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -341,6 +340,61 @@ describe("Combobox", () => {
       fireEvent.keyDown(input, { key: "ArrowUp" });
       expect(scrollIntoView.mock.contexts).toEqual([screen.getByRole("option", { name: "apple" })]);
       expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    });
+  });
+
+  describe("text of the choice", () => {
+    function LabelledField({ value, labels }: { value: string; labels: Record<string, string> }) {
+      return (
+        <ComboboxRoot
+          value={value}
+          onChange={() => {}}
+          options={["1", "2"]}
+          getOptionLabel={(id) => labels[id] ?? ""}
+        >
+          <ComboboxInput aria-label="Material" />
+          <ComboboxList />
+        </ComboboxRoot>
+      );
+    }
+
+    const LABELS = { 1: "First", 2: "Second" };
+    const shown = () => screen.getByLabelText<HTMLInputElement>("Material");
+
+    it("shows a label that arrives after the value", () => {
+      const { rerender } = render(<LabelledField value="1" labels={{}} />);
+      expect(shown().value).toBe("");
+
+      rerender(<LabelledField value="1" labels={LABELS} />);
+
+      expect(shown().value).toBe("First");
+    });
+
+    it("replaces the typed text when the value is changed from outside", () => {
+      const { rerender } = render(<LabelledField value="1" labels={LABELS} />);
+      fireEvent.change(shown(), { target: { value: "sec" } });
+
+      rerender(<LabelledField value="2" labels={LABELS} />);
+
+      expect(shown().value).toBe("Second");
+    });
+
+    it("keeps what is being typed when the form around it renders again", () => {
+      const { rerender } = render(<LabelledField value="1" labels={LABELS} />);
+      fireEvent.change(shown(), { target: { value: "sec" } });
+
+      rerender(<LabelledField value="1" labels={LABELS} />);
+
+      expect(shown().value).toBe("sec");
+    });
+
+    it("goes back to the choice when the text is left without choosing", () => {
+      render(<LabelledField value="1" labels={LABELS} />);
+      fireEvent.change(shown(), { target: { value: "sec" } });
+
+      fireEvent.blur(shown());
+
+      expect(shown().value).toBe("First");
     });
   });
 

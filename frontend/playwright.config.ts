@@ -15,18 +15,18 @@ const phone = {
 };
 
 const SCREENSHOTS_SPEC = "**/screenshots.spec.ts";
-const CONTRAST_SPEC = "**/a11y.spec.ts";
-// One desktop and one phone: contrast depends on the theme, not on the viewport width.
-const CONTRAST_PROJECTS = ["mac-4k-default", "iphone-portrait"];
+const ACCESSIBILITY_SPEC = "**/a11y.spec.ts";
+// One desktop and one phone: contrast depends on the theme and the markup on the navigation.
+const ACCESSIBILITY_PROJECTS = ["mac-4k-default", "iphone-portrait"];
 
 /**
  * Specs a project never runs. They are left out instead of skipped at run time, because --shard
  * counts skipped tests too and the shards come out uneven.
  */
 function ignoredSpecs(projectName = ""): string[] {
-  const contrast = CONTRAST_PROJECTS.includes(projectName) ? [] : [CONTRAST_SPEC];
+  const accessibility = ACCESSIBILITY_PROJECTS.includes(projectName) ? [] : [ACCESSIBILITY_SPEC];
   const screenshots = process.env.SCREENSHOT_DIR ? [] : [SCREENSHOTS_SPEC];
-  return [...contrast, ...screenshots];
+  return [...accessibility, ...screenshots];
 }
 
 const PROJECTS: Project[] = [

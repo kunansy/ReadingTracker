@@ -25,6 +25,9 @@ import { formText } from "../../utils/formText";
 import { browserPrefersReducedMotion } from "../../motion/reducedMotion";
 import { staggerStyle } from "../../motion/stagger";
 
+import "../../styles/notes/notes.css";
+import "../../styles/notes/chapters_nav.css";
+
 const SEARCH_PAGE_SIZE = 10;
 // A ranking has no next page: its one page is longer.
 const RANKED_PAGE_SIZE = 20;
@@ -227,8 +230,8 @@ export function SearchNotesPage() {
       ),
   });
 
-  const titles = metaQ.data?.titles ?? {};
-  const hasTitles = Object.keys(titles).length > 0;
+  const titles = metaQ.data?.titles;
+  const hasTitles = (titles?.ids.length ?? 0) > 0;
 
   const searchData = searchQ.data;
 
@@ -526,14 +529,12 @@ export function SearchNotesPage() {
             ))}
           </datalist>
           <datalist id="books">
-            {Object.entries(titles)
-              .sort((a, b) => a[1].localeCompare(b[1]))
-              .map(([id, title]) => (
-                <option key={id} value={id}>
-                  {" "}
-                  «{title}»{" "}
-                </option>
-              ))}
+            {titles?.ids.map((id) => (
+              <option key={id} value={id}>
+                {" "}
+                «{titles.byId[id]}»{" "}
+              </option>
+            ))}
           </datalist>
           <button type="submit" className="submit-button">
             {" "}
@@ -581,7 +582,7 @@ export function SearchNotesPage() {
                   position={<RankBadge rank={index + 1} total={data.notes.length} />}
                   staggerIndex={index}
                   pageName={labelsForMaterialType(materialTypes[note.material_id]).pageName}
-                  materialTitle={titles[note.material_id] ?? "Without material"}
+                  materialTitle={titles?.byId[note.material_id] ?? "Without material"}
                   menuItems={() => noteMenuItems(note)}
                   onCopyId={() => {
                     void copyNoteId(note.note_id);
@@ -606,7 +607,8 @@ export function SearchNotesPage() {
                         to={`/materials/completed/${group.materialId}`}
                         title="Open the material"
                       >
-                        «{titles[group.materialId] ?? "Without material"}» ({materialNotesCount})
+                        «{titles?.byId[group.materialId] ?? "Without material"}» (
+                        {materialNotesCount})
                       </Link>
                     </h3>
                     {group.chapters.map((ch) => (

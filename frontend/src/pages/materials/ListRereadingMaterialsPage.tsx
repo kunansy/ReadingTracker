@@ -18,6 +18,8 @@ import { MaterialFacts } from "./card/MaterialFacts";
 import { useReadingMenuItems } from "./card/useReadingMenuItems";
 import { useDateDialog } from "./useDateDialog";
 
+import "../../styles/materials/card.css";
+
 interface EndingTexts {
   action: string;
   title: string;

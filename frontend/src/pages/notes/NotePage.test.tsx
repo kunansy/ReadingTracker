@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -141,6 +140,26 @@ describe("NotePage note references", () => {
 
     expect(screen.queryByRole("link", { name: /^#/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /^\[\[/ })).toBeNull();
+  });
+});
+
+describe("NotePage page number", () => {
+  it.each([
+    ["book", "Page: 1 of 9"],
+    ["lecture", "Minute: 1 of 9"],
+    ["audiobook", "Minute: 1 of 9"],
+    ["course", "Lecture: 1 of 9"],
+  ])("is named after the type of the material: %s", async (materialType, label) => {
+    stubFetch({ tags: [], link_id: null });
+    const fetchNote = globalThis.fetch as unknown as (request: Request) => Promise<Response>;
+    vi.stubGlobal("fetch", (request: Request) =>
+      new URL(request.url).pathname === `/api/v1/materials/${MATERIAL_ID}`
+        ? json({ material: { material_id: MATERIAL_ID, material_type: materialType, pages: 9 } })
+        : fetchNote(request),
+    );
+    renderPage();
+
+    expect(await screen.findByText(label)).toBeTruthy();
   });
 });
 

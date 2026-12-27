@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { KeyboardEvent } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";

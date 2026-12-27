@@ -279,6 +279,9 @@ run_checks() {
 
     csp=$(site_curl --dump-header - --output /dev/null https://kunansy.ru/ | grep -i '^content-security-policy:' || true)
     check "index has a CSP" "default-src 'self';" "$csp"
+    check "index lets frontend 312 load its styles" \
+        "style-src 'self' 'unsafe-inline' https://stackpath.bootstrapcdn.com https://fonts.googleapis.com " "$csp"
+    check "index lets frontend 312 load its fonts" "font-src 'self' https://fonts.gstatic.com " "$csp"
     check "links graph has its own CSP" "default-src 'none'" \
         "$(site_curl --dump-header - --output /dev/null 'https://kunansy.ru/api/v1/notes/links-network?note_id=1')"
 }

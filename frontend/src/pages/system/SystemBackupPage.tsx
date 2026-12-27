@@ -3,6 +3,8 @@ import { useMutation } from "@tanstack/react-query";
 import { api, unwrap } from "../../api/client";
 import { SnapshotCounts } from "./SnapshotCounts";
 
+import "../../styles/system/system.css";
+
 export function SystemBackupPage() {
   const mut = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/system/backup")),

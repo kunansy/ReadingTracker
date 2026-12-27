@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { mockApi, mockUuid } from "./support/mockApi";
-import { APP_ROUTES } from "./support/routes";
+import { mockApi } from "./support/mockApi";
+import { openRoute, ROUTE_NAMES, type RouteName } from "./support/routes";
 import { MIN_TAP_PX, SUBPIXEL_TOLERANCE_PX } from "./support/tapTarget";
 
 const MIN_INPUT_FONT_PX = 16;
@@ -11,12 +11,6 @@ interface SmallTarget {
   text: string;
   width: number;
   height: number;
-}
-
-async function openRoute(page: Page, path: string): Promise<void> {
-  await mockApi(page);
-  await page.goto(path);
-  await page.waitForLoadState("networkidle");
 }
 
 /** Standalone controls only: links inside running text are exempt, as in WCAG 2.5.8. */
@@ -61,10 +55,11 @@ function findSmallTargets(page: Page): Promise<SmallTarget[]> {
   );
 }
 
-for (const route of APP_ROUTES) {
+for (const route of ROUTE_NAMES) {
   // One load serves all the checks: they only read the page, and loading it is the slow part.
-  test(`${route.name} fits the screen`, async ({ page }, testInfo) => {
-    await openRoute(page, route.path);
+  test(`${route} fits the screen`, async ({ page }, testInfo) => {
+    await mockApi(page);
+    await openRoute(page, route);
 
     await test.step("has no horizontal scroll", async () => {
       const overflow = await page.evaluate(
@@ -94,12 +89,12 @@ for (const route of APP_ROUTES) {
   });
 }
 
-const MATERIAL_LISTS = [
-  "/materials/queue",
-  "/materials/reading",
-  "/materials/completed",
-  "/materials/repeat",
-  "/materials/rereading",
+const MATERIAL_LISTS: readonly RouteName[] = [
+  "materials-queue",
+  "materials-reading",
+  "materials-completed",
+  "materials-repeat",
+  "materials-rereading",
 ];
 
 interface ActionGap {
@@ -127,9 +122,10 @@ function findActionGaps(page: Page): Promise<ActionGap[]> {
   });
 }
 
-for (const path of MATERIAL_LISTS) {
-  test(`${path} leaves only the card padding under the action`, async ({ page }) => {
-    await openRoute(page, path);
+for (const route of MATERIAL_LISTS) {
+  test(`${route} leaves only the card padding under the action`, async ({ page }) => {
+    await mockApi(page);
+    await openRoute(page, route);
 
     const gaps = await findActionGaps(page);
 
@@ -140,14 +136,14 @@ for (const path of MATERIAL_LISTS) {
   });
 }
 
-const CHAPTERS_PATH = `/notes?material_id=${mockUuid("material", 0)}`;
 const WIDE_SCREEN_PX = 1024;
 
 test("the chapters stand beside the notes on a wide screen and stay there on scroll", async ({
   page,
 }) => {
   test.skip((page.viewportSize()?.width ?? 0) < WIDE_SCREEN_PX, "the chapters are collapsed");
-  await openRoute(page, CHAPTERS_PATH);
+  await mockApi(page);
+  await openRoute(page, "notes-search-material");
   const nav = page.getByRole("navigation", { name: "Chapters" });
 
   await expect(nav.getByRole("link").first()).toBeVisible();
@@ -161,7 +157,8 @@ test("the chapters stand beside the notes on a wide screen and stay there on scr
 
 test("the chapters open and close on a narrow screen", async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 0) >= WIDE_SCREEN_PX, "the chapters are a panel");
-  await openRoute(page, CHAPTERS_PATH);
+  await mockApi(page);
+  await openRoute(page, "notes-search-material");
   const nav = page.getByRole("navigation", { name: "Chapters" });
   const toggle = nav.getByRole("button");
   await expect(nav.getByRole("link")).toHaveCount(0);
@@ -176,7 +173,8 @@ test("the chapters open and close on a narrow screen", async ({ page }) => {
 
 test("a picked chapter brings the start of the notes back into sight", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await openRoute(page, CHAPTERS_PATH);
+  await mockApi(page);
+  await openRoute(page, "notes-search-material");
   const nav = page.getByRole("navigation", { name: "Chapters" });
   if ((page.viewportSize()?.width ?? 0) < WIDE_SCREEN_PX) {
     await nav.getByRole("button").click();

@@ -9,6 +9,8 @@ import { isUuid } from "../../utils/isUuid";
 import { CompletedMaterialCard } from "./CompletedMaterialCard";
 import { useRereadDialog } from "./useRereadDialog";
 
+import "../../styles/materials/card.css";
+
 const HTTP_NOT_FOUND = 404;
 
 function isCompleted(material: GetMaterialItem): material is CompletedItem {

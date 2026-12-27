@@ -22,7 +22,7 @@ export function SimilarNotes({ noteId, pick }: { noteId: string; pick?: NotePick
   if (similar.length === 0) {
     return null;
   }
-  const titles = metaQ.data?.titles ?? {};
+  const titles = metaQ.data?.titles.byId ?? {};
 
   return (
     <NoteStrip

@@ -1,0 +1,23 @@
+.progress-bar {
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background-color: var(--chart-grid);
+}
+.progress-bar__fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background-color: var(--color-accent);
+    transform-origin: left center;
+    transition: transform var(--duration-slow) var(--ease-out-expo);
+}
+.progress-bar--complete .progress-bar__fill {
+    background-color: var(--chart-highlight);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress-bar__fill {
+        transition: none;
+    }
+}

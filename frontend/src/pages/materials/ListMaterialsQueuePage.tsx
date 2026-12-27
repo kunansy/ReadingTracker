@@ -33,6 +33,8 @@ import { linkFacts } from "./card/MaterialLink";
 import { MaterialTags } from "./card/MaterialTags";
 import { useEditMenuItem } from "./card/useEditMenuItem";
 
+import "../../styles/materials/card.css";
+
 type Forecast = Pick<
   QueueItem,
   "material_type" | "expected_mean" | "expected_duration" | "expected_completion_date"

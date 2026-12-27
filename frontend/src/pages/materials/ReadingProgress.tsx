@@ -1,6 +1,8 @@
 import { ProgressBar } from "../../motivation/ProgressBar";
 import { readingHint } from "../../motivation/pageHints";
 
+import "../../styles/materials/reading_progress.css";
+
 export interface ReadingProgressValue {
   percent: number;
   remainingPages: number;
