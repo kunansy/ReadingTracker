@@ -329,6 +329,17 @@ A restore from the System page (`POST /api/v1/system/restore`) restarts the trac
 connections to the replaced tables. Run `docker compose restart tracker-app` after `--restore` from the command line, and
 after any restore of a backup made by an older version: the migrations run only when the container starts.
 
+A backup made before the migration 0021 does not restore over a newer schema: `pg_restore` stops with
+`column "note_number" of relation "notes" is an identity column` and changes nothing. That includes a new VM,
+whose empty database is already migrated. Take the schema back first, restore, then migrate again:
+```shell
+docker exec -it tracker-app alembic downgrade 0020
+docker exec -it tracker-app python3 -m tracker.backup.main --restore
+docker compose restart tracker-app
+```
+Do not restart the tracker between the first two commands: a start migrates the database to the latest revision.
+A restore takes the latest backup, so make a new one right after the deploy that brings the migration 0021.
+
 ### Optional: MCP server
 `tracker_mcp` lets an MCP client such as Claude Code read and write the tracker: the queue, the reading log,
 the notes, the cards and the statistics. Backups and restores are not exposed.
@@ -399,6 +410,13 @@ The code style rules:
 - Python code does not import the standard `json`, the tests included: use `orjson`. Ruff checks it.
 
 `tracker/common/database.py` and `tracker/common/pagination.py` are the database infrastructure.
+
+A session of the application works in UTC. PostgreSQL cancels a statement after `DB_STATEMENT_TIMEOUT` seconds,
+30 by default, and ends a transaction that idles for `DB_IDLE_IN_TRANSACTION_TIMEOUT` seconds, 300 by default.
+The migrations have no such limits, but they wait for a lock no longer than 10 seconds.
+
+`alembic check` finds no difference between the models and the migrated schema; a test keeps it so. A constraint
+or an index declared without a name gets it from the `naming_convention` of `tracker/models/models.py`.
 
 ## Structure
 ### Queue

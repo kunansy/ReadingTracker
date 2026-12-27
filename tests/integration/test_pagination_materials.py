@@ -869,9 +869,9 @@ async def test_repeating_queue_follows_the_repeat_date_not_the_completion_date(c
 @pytest.mark.parametrize(
     ("name", "index"),
     [
-        ("cards", "cards_sort_key_key"),
-        ("queue", "materials_sort_key_key"),
-        ("searched queue", "materials_sort_key_key"),
+        ("cards", "uix_cards_sort_key"),
+        ("queue", "uix_materials_sort_key"),
+        ("searched queue", "uix_materials_sort_key"),
     ],
 )
 @both_orders
@@ -924,7 +924,7 @@ async def test_rereading_page_is_read_from_the_index_of_the_open_rereads(
     assert len(first.items) == 2
     for plan in (first_plan, next_plan):
         assert "ix_rereads_open_sort_key" in plan
-        assert "rereads_sort_key_key" not in plan
+        assert "uix_rereads_sort_key" not in plan
         assert "Sort" not in plan
     assert re.search(r"Index Cond: \(\(?(\w+\.)?sort_key\)?(::text)? [<>]=", next_plan), (
         next_plan
@@ -977,7 +977,7 @@ async def test_repeating_queue_page_sorts_the_whole_listing_current_behaviour(cl
     plan = await helpers.explain(paginate.spy_return)
 
     assert "Sort Key" in plan
-    assert "sort_key_key" not in plan
+    assert "uix_materials_sort_key" not in plan
 
 
 async def test_searched_queue_walks_only_the_matching_materials(clock):

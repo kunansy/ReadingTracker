@@ -186,34 +186,91 @@ _HIGHLIGHTED_CONTENT: Final[str] = (
 )
 
 
+# The default collation ignores case; the sort key is ordered as "C" does.
+_INIT_COMMAND: Final[str] = "SET collation_connection = binary"
+_CONNECT_TIMEOUT_SECONDS: Final[int] = 5
+# Below `sphinxql_timeout`, the 15 minutes Manticore keeps an idle connection.
+_POOL_RECYCLE_SECONDS: Final[int] = 600
+
+# Open while `connection_pool` is; absent in the CLI, which connects for every call.
+_pool: aiomysql.Pool | None = None
+
+
+def _connection_params() -> dict[str, Any]:
+    return {
+        "host": settings.MANTICORE_MYSQL_HOST,
+        "port": settings.MANTICORE_MYSQL_PORT,
+        "db": settings.MANTICORE_MYSQL_DB_NAME,
+        "init_command": _INIT_COMMAND,
+        "connect_timeout": _CONNECT_TIMEOUT_SECONDS,
+    }
+
+
 @asynccontextmanager
-async def _cursor() -> AsyncGenerator[MysqlCursor]:
+async def connection_pool() -> AsyncGenerator[None]:
+    """Reuse the connections to Manticore until the block ends, which closes them.
+
+    Nothing is connected on enter: Manticore may be down.
+    """
+    global _pool  # noqa: PLW0603
+
+    # No upper limit: a waiter for a connection is not woken by the end of a broken one.
+    pool = await aiomysql.create_pool(
+        minsize=0,
+        maxsize=0,
+        pool_recycle=_POOL_RECYCLE_SECONDS,
+        **_connection_params(),
+    )
+    _pool = pool
     try:
-        new_session = await aiomysql.connect(
-            host=settings.MANTICORE_MYSQL_HOST,
-            port=settings.MANTICORE_MYSQL_PORT,
-            db=settings.MANTICORE_MYSQL_DB_NAME,
-        )
+        yield
+    finally:
+        _pool = None
+        pool.terminate()
+        await pool.wait_closed()
+
+
+@asynccontextmanager
+async def _connection() -> AsyncGenerator[aiomysql.Connection]:
+    pool = _pool
+    try:
+        # `connect_timeout` covers the TCP handshake alone, and the pool connects under
+        # a lock every call needs: a server that never greets would stop them all.
+        async with asyncio.timeout(_CONNECT_TIMEOUT_SECONDS):
+            if pool is None:
+                conn = await aiomysql.connect(**_connection_params())
+            else:
+                conn = await pool.acquire()
     except Exception as e:
         logger.exception("Manticore is unreachable")
         raise ManticoreException(e) from e
 
+    is_reusable = False
     try:
-        async with new_session.cursor() as cur:
-            # The default collation ignores case; the sort key is ordered as "C" does.
-            await cur.execute("SET collation_connection = binary")
-            yield cur
-        await new_session.commit()
-    except Exception as e:
-        await new_session.rollback()
-        if _is_query_syntax_error(e):
-            logger.info("Invalid full-text query: %s", e)
-            raise InvalidQueryException(e) from e
-
-        logger.exception("Manticore mysql error")
-        raise ManticoreException(e) from e
+        yield conn
+        is_reusable = pool is not None
     finally:
-        new_session.close()
+        # Closed after an error: it may hold an open transaction or an unread answer.
+        if not is_reusable:
+            conn.close()
+        if pool is not None:
+            await pool.release(conn)
+
+
+@asynccontextmanager
+async def _cursor() -> AsyncGenerator[MysqlCursor]:
+    async with _connection() as conn:
+        try:
+            async with conn.cursor() as cur:
+                yield cur
+            await conn.commit()
+        except Exception as e:
+            if _is_query_syntax_error(e):
+                logger.info("Invalid full-text query: %s", e)
+                raise InvalidQueryException(e) from e
+
+            logger.exception("Manticore mysql error")
+            raise ManticoreException(e) from e
 
 
 def _is_query_syntax_error(error: Exception) -> bool:
@@ -557,6 +614,7 @@ async def similar(
         if not _VECTOR_PATTERN.fullmatch(vector):
             raise ManticoreException(f"Note={note_id} has an invalid vector")
 
+        # Not by the document id: `knn` embeds a uuid as if it were a text to search by.
         # A vector cannot be a parameter; the pattern above leaves only numbers in it.
         left_out = [str(note_id), *(str(skip_id) for skip_id in skip_ids)]
         skip = " AND id != %s" * len(left_out)

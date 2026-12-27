@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 import logging
 from contextlib import asynccontextmanager
@@ -54,9 +55,6 @@ class _FakeConnection:
         self.events.append("commit")
         if self.commit_error:
             raise self.commit_error
-
-    async def rollback(self) -> None:
-        self.events.append("rollback")
 
     def close(self) -> None:
         self.events.append("close")
@@ -131,10 +129,7 @@ def _meta(total_found: int, relation: str = "eq") -> list[tuple[str, str]]:
 
 
 def _executed(conn: _FakeConnection) -> list[tuple]:
-    """Statements of the block, without the collation every connection sets first."""
-    calls = [call.args for call in conn.cur.execute.await_args_list]
-    assert calls[0] == ("SET collation_connection = binary",)
-    return calls[1:]
+    return [call.args for call in conn.cur.execute.await_args_list]
 
 
 def _sql(statement: str) -> str:
@@ -145,14 +140,19 @@ async def test_cursor_connects_with_settings_commits_and_closes(conn):
     async with manticoresearch._cursor() as cur:
         assert cur is conn.cur
         assert conn.events == ["cursor"]
-        # before any statement of the block: the sort key is compared as "C" compares it
-        conn.cur.execute.assert_awaited_once_with("SET collation_connection = binary")
 
-    conn.connect.assert_awaited_once_with(host="127.0.0.1", port=1, db="Manticore")
+    conn.connect.assert_awaited_once_with(
+        host="127.0.0.1",
+        port=1,
+        db="Manticore",
+        # the sort key is compared as "C" compares it
+        init_command="SET collation_connection = binary",
+        connect_timeout=5,
+    )
     assert conn.events == ["cursor", "cursor closed", "commit", "close"]
 
 
-async def test_cursor_rolls_back_and_wraps_error_of_the_block(conn):
+async def test_cursor_closes_the_connection_and_wraps_error_of_the_block(conn):
     error = RuntimeError("unknown local table")
 
     with pytest.raises(manticoresearch.ManticoreException) as exc_info:
@@ -161,7 +161,7 @@ async def test_cursor_rolls_back_and_wraps_error_of_the_block(conn):
 
     assert exc_info.value.args == (error,)
     assert exc_info.value.__cause__ is error
-    assert conn.events == ["cursor", "rollback", "close"]
+    assert conn.events == ["cursor", "close"]
 
 
 async def test_cursor_tells_a_query_syntax_error_from_a_failure(conn, tracker_log):
@@ -174,7 +174,7 @@ async def test_cursor_tells_a_query_syntax_error_from_a_failure(conn, tracker_lo
             raise error
 
     assert exc_info.value.__cause__ is error
-    assert conn.events == ["cursor", "rollback", "close"]
+    assert conn.events == ["cursor", "close"]
     # the input of the user is not a failure of the application
     assert tracker_log(logging.ERROR) == []
 
@@ -196,7 +196,7 @@ async def test_cursor_keeps_other_errors_a_failure(conn, tracker_log, error):
     assert len(tracker_log(logging.ERROR)) == 1
 
 
-async def test_cursor_rolls_back_when_commit_fails(conn):
+async def test_cursor_closes_the_connection_when_commit_fails(conn):
     conn.commit_error = OSError("connection lost")
 
     with pytest.raises(manticoresearch.ManticoreException) as exc_info:
@@ -204,17 +204,17 @@ async def test_cursor_rolls_back_when_commit_fails(conn):
             pass
 
     assert exc_info.value.__cause__ is conn.commit_error
-    assert conn.events == ["cursor", "cursor closed", "commit", "rollback", "close"]
+    assert conn.events == ["cursor", "cursor closed", "commit", "close"]
 
 
-async def test_cursor_rolls_back_when_cursor_cannot_be_closed(conn):
+async def test_cursor_closes_the_connection_when_cursor_cannot_be_closed(conn):
     conn.cursor_exit_error = OSError("broken pipe")
 
     with pytest.raises(manticoresearch.ManticoreException):
         async with manticoresearch._cursor():
             pass
 
-    assert conn.events == ["cursor", "cursor closed", "rollback", "close"]
+    assert conn.events == ["cursor", "cursor closed", "close"]
 
 
 async def test_cursor_wraps_a_connection_failure(mocker):
@@ -230,6 +230,127 @@ async def test_cursor_wraps_a_connection_failure(mocker):
             pass
 
     assert exc_info.value.__cause__ is error
+
+
+class _FakePool:
+    def __init__(self, conn: _FakeConnection) -> None:
+        self.conn = conn
+        self.events: list[str] = []
+
+    async def acquire(self) -> _FakeConnection:
+        self.events.append("acquire")
+        return self.conn
+
+    async def release(self, conn: _FakeConnection) -> None:
+        assert conn is self.conn
+        self.events.append("release")
+
+    def terminate(self) -> None:
+        self.events.append("terminate")
+
+    async def wait_closed(self) -> None:
+        self.events.append("wait closed")
+
+
+@pytest.fixture
+def pool(mocker, conn) -> _FakePool:
+    pool = _FakePool(conn)
+    pool.create = mocker.patch.object(
+        manticoresearch.aiomysql,
+        "create_pool",
+        mocker.AsyncMock(return_value=pool),
+    )
+    return pool
+
+
+async def test_connection_pool_connects_nothing_until_it_is_asked(pool):
+    async with manticoresearch.connection_pool():
+        assert pool.events == []
+
+    pool.create.assert_awaited_once_with(
+        minsize=0,
+        maxsize=0,
+        pool_recycle=600,
+        host="127.0.0.1",
+        port=1,
+        db="Manticore",
+        init_command="SET collation_connection = binary",
+        connect_timeout=5,
+    )
+
+
+async def test_cursor_returns_its_connection_to_the_pool(conn, pool):
+    async with manticoresearch.connection_pool():
+        async with manticoresearch._cursor() as cur:
+            assert cur is conn.cur
+
+        assert pool.events == ["acquire", "release"]
+        assert conn.events == ["cursor", "cursor closed", "commit"]
+        conn.connect.assert_not_awaited()
+
+    assert pool.events == ["acquire", "release", "terminate", "wait closed"]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (RuntimeError("boom"), manticoresearch.ManticoreException),
+        (asyncio.CancelledError(), asyncio.CancelledError),
+    ],
+    ids=["error", "cancellation"],
+)
+async def test_cursor_does_not_reuse_a_connection_after_an_error(
+    conn,
+    pool,
+    error,
+    expected,
+):
+    async with manticoresearch.connection_pool():
+        with pytest.raises(expected):
+            async with manticoresearch._cursor():
+                raise error
+
+        assert conn.events == ["cursor", "close"]
+        assert pool.events == ["acquire", "release"]
+
+
+async def _never(**_) -> None:
+    await asyncio.Event().wait()
+
+
+async def test_cursor_does_not_wait_forever_for_the_pool(mocker, pool):
+    mocker.patch.object(manticoresearch, "_CONNECT_TIMEOUT_SECONDS", 0.01)
+    mocker.patch.object(pool, "acquire", _never)
+
+    async with manticoresearch.connection_pool():
+        with pytest.raises(manticoresearch.ManticoreException) as exc_info:
+            async with asyncio.timeout(5), manticoresearch._cursor():
+                pass
+
+    assert isinstance(exc_info.value.__cause__, TimeoutError)
+
+
+async def test_cursor_does_not_wait_forever_for_its_own_connection(mocker):
+    mocker.patch.object(manticoresearch, "_CONNECT_TIMEOUT_SECONDS", 0.01)
+    mocker.patch.object(manticoresearch.aiomysql, "connect", _never)
+
+    with pytest.raises(manticoresearch.ManticoreException) as exc_info:
+        async with asyncio.timeout(5), manticoresearch._cursor():
+            pass
+
+    assert isinstance(exc_info.value.__cause__, TimeoutError)
+
+
+async def test_cursor_connects_by_itself_after_the_pool_is_closed(conn, pool):
+    with pytest.raises(RuntimeError, match="the application fails"):
+        async with manticoresearch.connection_pool():
+            raise RuntimeError("the application fails")
+
+    async with manticoresearch._cursor():
+        pass
+
+    assert pool.events == ["terminate", "wait closed"]
+    conn.connect.assert_awaited_once()
 
 
 async def test_drop_table_executes_drop(conn):
@@ -371,7 +492,7 @@ async def test_upsert_rolls_back_when_the_replace_fails(conn):
     with pytest.raises(manticoresearch.ManticoreException):
         await manticoresearch.upsert(_note())
 
-    assert conn.events == ["cursor", "rollback", "close"]
+    assert conn.events == ["cursor", "close"]
 
 
 async def test_delete_without_notes_does_not_connect(conn):

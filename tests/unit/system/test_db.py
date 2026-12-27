@@ -6,6 +6,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
+from tests.unit.helpers import compile_sql
 from tracker.common import database
 from tracker.materials import db as materials_db
 from tracker.models import enums
@@ -398,9 +399,9 @@ class TestGetNoteDensity:
             "2024-01-01",
             str(TODAY),
         ]
-        assert [str(clause.right.value) for clause in notes_call.args[4:]] == [
-            "2024-01-01",
-            str(TODAY),
+        assert [compile_sql(clause) for clause in notes_call.args[4:]] == [
+            "notes.added_at >= '2024-01-01 00:00:00'",
+            f"notes.added_at < '{TODAY + db.ONE_DAY} 00:00:00'",
         ]
 
 

@@ -34,12 +34,13 @@ async def _reconcile_search() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-    # Not awaited: a new index embeds every note, which takes minutes.
-    reconcile_task = asyncio.create_task(_reconcile_search())
-    yield
-    reconcile_task.cancel()
-    with suppress(asyncio.CancelledError):
-        await reconcile_task
+    async with manticoresearch.connection_pool():
+        # Not awaited: a new index embeds every note, which takes minutes.
+        reconcile_task = asyncio.create_task(_reconcile_search())
+        yield
+        reconcile_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await reconcile_task
 
 
 app = FastAPI(

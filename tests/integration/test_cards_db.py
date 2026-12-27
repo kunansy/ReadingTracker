@@ -9,7 +9,7 @@ from tracker.common.pagination import PageParams
 from tracker.models import enums, models
 
 
-FIXED_ID = "018e4a6c-0000-7000-8000-00000000abcd"
+FIXED_ID = UUID("018e4a6c-0000-7000-8000-00000000abcd")
 
 
 @pytest.fixture(autouse=True)
@@ -92,9 +92,9 @@ async def test_add_card_stores_every_column(clock, mocker):
         answer="Постраничный обход по ключу.",
     )
 
-    assert card_id == UUID(FIXED_ID)
+    assert card_id == FIXED_ID
     assert await factories.fetch_row(models.Cards, card_id) == {
-        "card_id": UUID(FIXED_ID),
+        "card_id": FIXED_ID,
         "material_id": material_id,
         "note_id": note_id,
         "question": "Что такое keyset?",

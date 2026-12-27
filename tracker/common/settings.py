@@ -42,6 +42,9 @@ with env.prefixed("DB_"):
     DB_TIMEOUT = env.int("TIMEOUT", 5)
     # connections a worker keeps open; concurrent reads above it reconnect every time
     DB_POOL_SIZE = env.int("POOL_SIZE", 10)
+    # seconds a statement may run, and a transaction may wait for its next statement
+    DB_STATEMENT_TIMEOUT = env.int("STATEMENT_TIMEOUT", 30)
+    DB_IDLE_IN_TRANSACTION_TIMEOUT = env.int("IDLE_IN_TRANSACTION_TIMEOUT", 300)
     DB_ISOLATION_LEVEL = env(
         "ISOLATION_LEVEL",
         "REPEATABLE READ",

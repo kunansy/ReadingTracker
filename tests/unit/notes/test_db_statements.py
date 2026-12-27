@@ -69,34 +69,16 @@ class TestGetNoteStmt:
         expected_params = {}
         if with_note:
             expected_where += " AND n.note_id = %(note_id_1)s::UUID"
-            expected_params["note_id_1"] = str(NOTE_ID)
+            expected_params["note_id_1"] = NOTE_ID
         if with_material:
             expected_where += " AND n.material_id = %(material_id_1)s::UUID"
-            expected_params["material_id_1"] = str(MATERIAL_ID)
+            expected_params["material_id_1"] = MATERIAL_ID
         if with_link:
             expected_where += " AND n.link_id = %(link_id_1)s::UUID"
-            expected_params["link_id_1"] = str(LINK_ID)
+            expected_params["link_id_1"] = LINK_ID
 
         assert _where(stmt) == expected_where
         assert _compile(stmt).params == expected_params
-
-    def test_string_ids_are_accepted(self):
-        stmt = db._get_note_stmt(
-            note_id=str(NOTE_ID),
-            material_id=str(MATERIAL_ID),
-            link_id=str(LINK_ID),
-        )
-
-        assert _compile(stmt).params == {
-            "note_id_1": str(NOTE_ID),
-            "material_id_1": str(MATERIAL_ID),
-            "link_id_1": str(LINK_ID),
-        }
-
-    def test_empty_string_ids_apply_no_filter(self):
-        stmt = db._get_note_stmt(note_id="", material_id="", link_id="")
-
-        assert _where(stmt) == BASE_WHERE
 
 
 class TestGetPossibleLinks:
@@ -248,7 +230,7 @@ class TestGetSortedTags:
     async def test_set_arithmetic(self, tag_sources, tags, material_tags, expected):
         tag_sources(tags=tags, material_tags=material_tags)
 
-        assert await db.get_sorted_tags(material_id=str(MATERIAL_ID)) == expected
+        assert await db.get_sorted_tags(material_id=MATERIAL_ID) == expected
 
 
 def test_note_tags_are_compared_by_code_point():

@@ -78,6 +78,8 @@ def test_reload_with_test_environment_gives_pinned_values(load_settings):
     assert loaded.DB_USERNAME == "tracker"
     assert loaded.DB_TIMEOUT == 5
     assert loaded.DB_POOL_SIZE == 12
+    assert loaded.DB_STATEMENT_TIMEOUT == 20
+    assert loaded.DB_IDLE_IN_TRANSACTION_TIMEOUT == 120
     assert loaded.DB_ISOLATION_LEVEL == "REPEATABLE READ"
     assert loaded.DB_URI.render_as_string(hide_password=False) == (
         "postgresql+asyncpg://tracker:tracker@127.0.0.1:1/tracker_unit"
@@ -108,6 +110,8 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
             "AUTH_COOKIE_SECURE",
             "DB_TIMEOUT",
             "DB_POOL_SIZE",
+            "DB_STATEMENT_TIMEOUT",
+            "DB_IDLE_IN_TRANSACTION_TIMEOUT",
             "DB_ISOLATION_LEVEL",
             "LOGGER_NAME",
             "LOGGER_LEVEL",
@@ -123,6 +127,8 @@ def test_optional_variables_fall_back_to_defaults(load_settings):
     assert loaded.AUTH_COOKIE_SECURE is True
     assert loaded.DB_TIMEOUT == 5
     assert loaded.DB_POOL_SIZE == 10
+    assert loaded.DB_STATEMENT_TIMEOUT == 30
+    assert loaded.DB_IDLE_IN_TRANSACTION_TIMEOUT == 300
     assert loaded.DB_ISOLATION_LEVEL == "REPEATABLE READ"
     assert loaded.LOGGER_NAME == "ReadingTracker"
     assert loaded.LOGGER_LEVEL == logging.DEBUG

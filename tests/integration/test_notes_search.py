@@ -190,7 +190,8 @@ async def test_sync_notes_succeeds_while_manticore_is_down(material_id, mocker, 
     note_id = await factories.insert_note(material_id=material_id)
     mocker.patch.object(manticoresearch.settings, "MANTICORE_MYSQL_PORT", 1)
 
-    await search.sync_notes(note_id)
+    async with manticoresearch.connection_pool():
+        await search.sync_notes(note_id)
 
     assert f"Notes=['{note_id}'] are not synced to the search" in caplog.text
 
@@ -369,6 +370,7 @@ async def test_reconcile_on_start_does_not_fail_while_manticore_is_down(
 ):
     mocker.patch.object(manticoresearch.settings, "MANTICORE_MYSQL_PORT", 1)
 
-    await search.reconcile_on_start()
+    async with manticoresearch.connection_pool():
+        await search.reconcile_on_start()
 
     assert "The search is not reconciled" in caplog.text

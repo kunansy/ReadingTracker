@@ -11,7 +11,7 @@ import pytest
 import pytest_asyncio
 import sqlalchemy.sql as sa
 from sqlalchemy import URL
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 from testcontainers.core.container import DockerContainer
 
 from tests.integration import helpers
@@ -74,7 +74,7 @@ def _wait_until_ready(probe, *, what: str) -> None:
 
 
 @pytest.fixture(scope="session")
-def postgres_uri() -> Iterator[str]:
+def postgres_container() -> Iterator[DockerContainer]:
     container = (
         DockerContainer(POSTGRES_IMAGE)
         .with_env("POSTGRES_USER", POSTGRES_USER)
@@ -99,34 +99,28 @@ def postgres_uri() -> Iterator[str]:
             await conn.close()
 
         _wait_until_ready(probe, what="PostgreSQL container")
-        yield URL.create(
-            "postgresql+asyncpg",
-            username=POSTGRES_USER,
-            password=POSTGRES_PASSWORD,
-            host=host,
-            port=int(port),
-            database=POSTGRES_DB,
-        ).render_as_string(hide_password=False)
+        yield container
     finally:
         container.stop()
+
+
+@pytest.fixture(scope="session")
+def postgres_uri(postgres_container: DockerContainer) -> str:
+    return URL.create(
+        "postgresql+asyncpg",
+        username=POSTGRES_USER,
+        password=POSTGRES_PASSWORD,
+        host=postgres_container.get_container_host_ip(),
+        port=int(postgres_container.get_exposed_port(POSTGRES_PORT)),
+        database=POSTGRES_DB,
+    ).render_as_string(hide_password=False)
 
 
 # package scope: the application is pointed back at the pinned settings before unit tests run
 @pytest_asyncio.fixture(scope="package", loop_scope="session", autouse=True)
 async def db_engine(postgres_uri: str) -> AsyncGenerator[AsyncEngine]:
     """Point the application at the throwaway database and migrate it to head."""
-    engine = create_async_engine(
-        postgres_uri,
-        isolation_level=settings.DB_ISOLATION_LEVEL,
-        pool_size=settings.DB_POOL_SIZE,
-        connect_args={
-            "timeout": settings.DB_TIMEOUT,
-            "statement_cache_size": 50,
-            "max_cached_statement_lifetime": 0,
-        },
-        json_deserializer=database.orjson.loads,
-        json_serializer=database._json_serializer,
-    )
+    engine = database.create_engine(postgres_uri)
 
     patcher = pytest.MonkeyPatch()
     patcher.chdir(REPO_ROOT)
@@ -191,10 +185,11 @@ async def manticore(manticore_address: tuple[str, int], monkeypatch) -> AsyncGen
     monkeypatch.setattr(settings, "MANTICORE_MYSQL_HOST", host)
     monkeypatch.setattr(settings, "MANTICORE_MYSQL_PORT", port)
 
-    await manticoresearch._drop_table()
-    await manticoresearch._create_table()
-    yield
-    await manticoresearch._drop_table()
+    async with manticoresearch.connection_pool():
+        await manticoresearch._drop_table()
+        await manticoresearch._create_table()
+        yield
+        await manticoresearch._drop_table()
 
 
 async def _truncate_notes_index() -> None:
@@ -216,10 +211,11 @@ async def semantic_manticore(
     monkeypatch.setattr(settings, "MANTICORE_MYSQL_PORT", port)
     monkeypatch.setattr(settings, "MANTICORE_EMBEDDING_MODEL", MANTICORE_EMBEDDING_MODEL)
 
-    await manticoresearch._create_table()
-    if await manticoresearch._schema_difference():
-        await manticoresearch._drop_table()
+    async with manticoresearch.connection_pool():
         await manticoresearch._create_table()
-    await _truncate_notes_index()
-    yield
-    await _truncate_notes_index()
+        if await manticoresearch._schema_difference():
+            await manticoresearch._drop_table()
+            await manticoresearch._create_table()
+        await _truncate_notes_index()
+        yield
+        await _truncate_notes_index()

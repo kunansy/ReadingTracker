@@ -26,6 +26,9 @@ from tests.integration.migrations.revisions import (
     REVISION_0016,
     REVISION_0017,
     REVISION_0018,
+    REVISION_0021,
+    REVISION_0022,
+    REVISION_0023,
     in_rolled_back_migration,
 )
 from tests.link_cases import CANONICAL_LINK_CASES
@@ -939,6 +942,7 @@ def _uniqueness(conn: Connection) -> tuple[bool, dict[str, str]]:
         sa.text(
             "SELECT indexname, indexdef FROM pg_indexes "
             "WHERE tablename = 'materials' AND indexname LIKE 'uix\\_materials\\_%' "
+            "AND indexname <> 'uix_materials_sort_key' "
             "AND indexdef LIKE 'CREATE UNIQUE INDEX %'",
         ),
     )
@@ -1314,3 +1318,136 @@ async def test_0018_a_material_has_one_open_reread():
 
     with pytest.raises(IntegrityError, match="uix_rereads_open"):
         await in_rolled_back_migration(check)
+
+
+NOTE_NUMBER_COLUMN = sa.text(
+    "SELECT is_identity, column_default FROM information_schema.columns "
+    "WHERE table_schema = current_schema() "
+    "AND table_name = 'notes' AND column_name = 'note_number'",
+)
+NOTE_NUMBERS = sa.text("SELECT note_number FROM notes ORDER BY note_number")
+IDENTITY = [("YES", None)]
+SERIAL = [("NO", "nextval('notes_note_number_seq'::regclass)")]
+
+
+@pytest.mark.parametrize("extra_calls", [0, 3], ids=["last-number", "ahead-of-the-rows"])
+async def test_0021_keeps_the_numbers_and_goes_on_with_them(extra_calls):
+    def check(conn: Connection) -> tuple[list[tuple], ...]:
+        material_id = uuid.uuid4()
+        for _ in range(2):
+            _insert_note(conn, material_id=material_id)
+        for _ in range(extra_calls):
+            conn.execute(sa.text("SELECT nextval('notes_note_number_seq')"))
+        revisions.downgrade_to(revisions.REVISION_0020)
+        serial = _rows(conn, NOTE_NUMBER_COLUMN)
+        _insert_note(conn, material_id=material_id)
+        REVISION_0021.upgrade()
+        identity = _rows(conn, NOTE_NUMBER_COLUMN)
+        _insert_note(conn, material_id=material_id)
+        return serial, identity, _rows(conn, NOTE_NUMBERS)
+
+    serial, identity, numbers = await in_rolled_back_migration(check)
+
+    assert serial == SERIAL
+    assert identity == IDENTITY
+    first = numbers[0][0]
+    assert [number - first for (number,) in numbers] == [
+        0,
+        1,
+        2 + extra_calls,
+        3 + extra_calls,
+    ]
+
+
+async def test_0021_numbers_after_a_note_with_a_higher_number_than_the_sequence():
+    def check(conn: Connection) -> list[tuple]:
+        note_id = _insert_note(conn, material_id=uuid.uuid4())
+        conn.execute(
+            sa.text("UPDATE notes SET note_number = 1000 WHERE note_id = :note_id"),
+            {"note_id": note_id},
+        )
+        REVISION_0021.upgrade()
+        _insert_note(conn, material_id=uuid.uuid4())
+        return _rows(conn, NOTE_NUMBERS)
+
+    assert await in_rolled_back_migration(check) == [(1000,), (1001,)]
+
+
+async def test_0021_starts_an_empty_table_at_one():
+    def check(conn: Connection) -> list[tuple]:
+        conn.execute(sa.text("ALTER SEQUENCE notes_note_number_seq RESTART"))
+        REVISION_0021.downgrade()
+        REVISION_0021.upgrade()
+        _insert_note(conn, material_id=uuid.uuid4())
+        return _rows(conn, NOTE_NUMBERS)
+
+    assert await in_rolled_back_migration(check) == [(1,)]
+
+
+async def test_0021_is_repeatable_in_both_directions():
+    def check(conn: Connection) -> tuple[list[tuple], list[tuple]]:
+        REVISION_0021.downgrade()
+        REVISION_0021.downgrade()
+        serial = _rows(conn, NOTE_NUMBER_COLUMN)
+        REVISION_0021.upgrade()
+        REVISION_0021.upgrade()
+        return serial, _rows(conn, NOTE_NUMBER_COLUMN)
+
+    assert await in_rolled_back_migration(check) == (SERIAL, IDENTITY)
+
+
+async def test_0022_downgrade_drops_and_upgrade_creates_the_index():
+    index = sa.text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_notes_added_at'")
+
+    def check(conn: Connection) -> tuple[list[tuple], list[tuple]]:
+        _insert_note(conn, material_id=uuid.uuid4())
+        REVISION_0022.downgrade()
+        REVISION_0022.downgrade()
+        without_index = _rows(conn, index)
+        REVISION_0022.upgrade()
+        REVISION_0022.upgrade()
+        return without_index, _rows(conn, index)
+
+    without_index, [(definition,)] = await in_rolled_back_migration(check)
+
+    assert without_index == []
+    assert definition.endswith("USING btree (added_at)")
+
+
+CONSTRAINT_NAMES = sa.text(
+    "SELECT conname FROM pg_constraint WHERE contype IN ('p', 'u') "
+    "AND connamespace = current_schema()::regnamespace ORDER BY conname",
+)
+
+
+async def test_0023_renames_the_constraints_and_back():
+    def check(conn: Connection) -> tuple[set[str], set[str], set[str]]:
+        _insert_material(conn)
+        at_head = set(conn.scalars(CONSTRAINT_NAMES))
+        REVISION_0023.downgrade()
+        REVISION_0023.downgrade()
+        before = set(conn.scalars(CONSTRAINT_NAMES))
+        REVISION_0023.upgrade()
+        REVISION_0023.upgrade()
+        return at_head, before, set(conn.scalars(CONSTRAINT_NAMES))
+
+    at_head, before, after = await in_rolled_back_migration(check)
+
+    renamed = {(name, new_name) for _, name, new_name in REVISION_0023.CONSTRAINTS}
+    assert after == at_head
+    assert before - at_head == {name for name, _ in renamed}
+    assert at_head - before == {new_name for _, new_name in renamed}
+    assert {"notes_title_key", "materials_pkey", "rereads_sort_key_key"} < before
+    assert {"uix_notes_title", "pk_materials", "uix_rereads_sort_key"} < after
+
+
+async def test_0023_renames_nothing_but_the_default_names():
+    def check(conn: Connection) -> set[str]:
+        conn.execute(sa.text("ALTER TABLE notes RENAME CONSTRAINT uix_notes_title TO own"))
+        REVISION_0023.upgrade()
+        return set(conn.scalars(CONSTRAINT_NAMES))
+
+    names = await in_rolled_back_migration(check)
+
+    assert "own" in names
+    assert "uix_notes_title" not in names

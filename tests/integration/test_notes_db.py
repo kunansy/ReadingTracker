@@ -60,14 +60,14 @@ async def test_insert_note_stores_every_column(material_id):
 
 
 async def test_insert_note_returns_the_generated_id(material_id, mocker):
-    generated = "018f0000-0000-7000-8000-000000000001"
+    generated = uuid.UUID("018f0000-0000-7000-8000-000000000001")
     mocker.patch("tracker.models.models.generate_id", return_value=generated)
 
     note_id = await factories.insert_note(material_id=material_id)
 
-    assert note_id == uuid.UUID(generated)
+    assert note_id == generated
     assert await factories.count_rows(models.Notes) == 1
-    assert (await _note_row(note_id))["note_id"] == uuid.UUID(generated)
+    assert (await _note_row(note_id))["note_id"] == generated
 
 
 @pytest.mark.parametrize(
@@ -1419,6 +1419,33 @@ async def test_locked_notes_wait_for_the_holder_and_read_what_it_left(material_i
     async with notes_db.locked_notes({note_id}) as notes:
         assert [note.content for note in notes] == ["New."]
     await holder
+
+
+async def test_locked_notes_wait_for_the_holder_over_the_statement_timeout(
+    material_id,
+    monkeypatch,
+):
+    note_id = await factories.insert_note(material_id=material_id)
+    monkeypatch.setattr(database.settings, "DB_STATEMENT_TIMEOUT", 1)
+    engine = database.create_engine(database.settings.DB_URI)
+    monkeypatch.setattr(database, "engine", engine)
+    is_held = asyncio.Event()
+
+    async def _hold() -> None:
+        async with notes_db.locked_notes({note_id}):
+            is_held.set()
+            await asyncio.sleep(1.3)
+
+    try:
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(_hold())
+            await is_held.wait()
+            async with notes_db.locked_notes({note_id}) as notes:
+                assert [note.note_id for note in notes] == [note_id]
+        # the setting ends with the transaction
+        assert await helpers.scalar("SHOW statement_timeout") == "1s"
+    finally:
+        await engine.dispose()
 
 
 async def test_search_reconcile_lock_is_taken_by_one_holder_at_a_time():

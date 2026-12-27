@@ -291,6 +291,45 @@ async def test_check_state_changed_accepts_a_single_row():
     ] == ADDED_AT
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("timezone", "UTC"),
+        ("application_name", "tracker"),
+        ("statement_timeout", "20s"),
+        ("idle_in_transaction_session_timeout", "2min"),
+    ],
+)
+async def test_session_has_the_settings_of_the_application(name, value):
+    assert await helpers.scalar(f"SHOW {name}") == value
+
+
+async def test_a_statement_over_the_timeout_is_cancelled():
+    async def sleep_too_long() -> None:
+        async with database.session() as ses:
+            await ses.execute(sa.text("SET LOCAL statement_timeout = '50ms'"))
+            await ses.execute(sa.text("SELECT pg_sleep(5)"))
+
+    with pytest.raises(database.DatabaseException, match="statement timeout"):
+        await sleep_too_long()
+
+
+async def test_a_connection_closed_by_the_server_is_replaced():
+    await database.engine.dispose()
+    async with database.session() as one, database.session() as another:
+        await one.execute(sa.text("SELECT 1"))
+        await another.execute(sa.text("SELECT 1"))
+
+    terminated = await helpers.fetch_all(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+        "WHERE application_name = 'tracker' AND pid <> pg_backend_pid()",
+    )
+
+    assert [tuple(row) for row in terminated] == [(True,)]
+    for _ in range(2):
+        assert await helpers.scalar("SELECT 1") == 1
+
+
 async def test_readiness_is_true_on_a_live_database():
     assert await database.readiness() is True
 
