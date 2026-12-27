@@ -65,6 +65,32 @@ def patch_spec(mocker: MockerFixture, target: object, name: str, **kwargs: Any) 
     return patched.mock
 
 
+class FakeResult:
+    def __init__(self, rows: list[Any]) -> None:
+        self._rows = rows
+
+    def all(self) -> list[Any]:
+        return self._rows
+
+
+class FakeSession:
+    """Records the statements instead of sending them to a database."""
+
+    def __init__(self, rows: list[Any], *, total: int | None = None) -> None:
+        self._rows = rows
+        self._total = total
+        self.executed: list[Any] = []
+        self.scalars: list[Any] = []
+
+    async def execute(self, stmt: Any) -> FakeResult:
+        self.executed.append(stmt)
+        return FakeResult(self._rows)
+
+    async def scalar(self, stmt: Any) -> int | None:
+        self.scalars.append(stmt)
+        return self._total
+
+
 def make_material(**overrides: Any) -> materials_db.Material:
     fields: dict[str, Any] = {
         "material_id": uid(1),

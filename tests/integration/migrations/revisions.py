@@ -51,6 +51,7 @@ REVISION_0021 = load("0021_notes_number_identity.py")
 REVISION_0022 = load("0022_notes_added_at_index.py")
 REVISION_0023 = load("0023_constraint_names.py")
 REVISION_0024 = load("0024_timestamptz.py")
+REVISION_0025 = load("0025_repeats_repeated_at_index.py")
 ALL_REVISIONS = (
     REVISION_0001,
     REVISION_0002,
@@ -76,6 +77,7 @@ ALL_REVISIONS = (
     REVISION_0022,
     REVISION_0023,
     REVISION_0024,
+    REVISION_0025,
 )
 
 

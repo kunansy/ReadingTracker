@@ -26,23 +26,3 @@ def build_note(number: int, *, link: int | None = None, **fields: Any) -> db.Not
 
 def by_id(*notes: db.Note) -> dict[UUID, db.Note]:
     return {note.note_id: note for note in notes}
-
-
-class FakeResult:
-    def __init__(self, rows: list[Any]) -> None:
-        self._rows = rows
-
-    def all(self) -> list[Any]:
-        return self._rows
-
-
-class FakeSession:
-    """Records executed statements instead of sending them to a database."""
-
-    def __init__(self, rows: list[Any]) -> None:
-        self._rows = rows
-        self.statements: list[Any] = []
-
-    async def execute(self, stmt: Any) -> FakeResult:
-        self.statements.append(stmt)
-        return FakeResult(self._rows)

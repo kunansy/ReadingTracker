@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 import httpx
 import pytest
 
-from tests.unit.helpers import NOW, SESSION, patch_spec, session_cookies
+from tests.unit.helpers import NOW, SESSION, FakeSession, patch_spec, session_cookies
 from tracker.auth import db as auth_db
 from tracker.common import database, settings
 from tracker.main import app
@@ -57,6 +57,23 @@ def stored_session_state(mocker):
             is_read_only=False,
         ),
     )
+
+
+@pytest.fixture
+def fake_session(monkeypatch) -> Callable[..., FakeSession]:
+    """Make `database.session` yield a fake that answers with the given rows."""
+
+    def install(rows: list[Any], *, total: int | None = None) -> FakeSession:
+        ses = FakeSession(rows, total=total)
+
+        @asynccontextmanager
+        async def open_session(**_kwargs) -> AsyncGenerator[FakeSession]:
+            yield ses
+
+        monkeypatch.setattr(database, "session", open_session)
+        return ses
+
+    return install
 
 
 @pytest.fixture

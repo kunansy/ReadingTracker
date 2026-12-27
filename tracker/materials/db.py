@@ -10,7 +10,7 @@ from uuid import UUID
 
 import sqlalchemy.sql as sa
 from pydantic import ConfigDict, NonNegativeInt, computed_field, field_validator
-from sqlalchemy import Date, Integer
+from sqlalchemy import Date, Integer, Row
 lazy import aiohttp
 lazy import bs4
 
@@ -1027,7 +1027,11 @@ async def delete_open_reread(*, reread_id: UUID) -> None:
     logger.debug("Reread deleted")
 
 
-def _to_rereading_material(row: database.AnyRow, *, pages_read: int) -> RereadingMaterial:
+# The last column is the cursor that `pagination.paginate` adds.
+type _RereadingRow = Row[UUID, dt.date, UUID, str, str, enums.MaterialTypesEnum, int, str]
+
+
+def _to_rereading_material(row: _RereadingRow, *, pages_read: int) -> RereadingMaterial:
     percent_read = pace.percent_read(pages_read=pages_read, pages=row.pages)
     return RereadingMaterial(
         reread_id=row.reread_id,
@@ -1244,7 +1248,22 @@ async def get_repeats_analytics() -> dict[UUID, RepeatAnalytics]:
 def _get_repeating_queue_stmt(
     *,
     is_outlined: bool,
-) -> tuple[database.AnySelect, sa.ColumnElement[dt.date]]:
+) -> tuple[
+    sa.Select[
+        UUID,
+        str,
+        int,
+        enums.MaterialTypesEnum,
+        bool,
+        dt.datetime | None,
+        dt.datetime | None,
+        int,
+        int,
+        int,
+        int,
+    ],
+    sa.ColumnElement[dt.date],
+]:
     """Completed materials to repeat with the date they should be repeated at.
 
     Ordering by `repeat_at` ASC equals ordering by priority_months DESC.
@@ -1317,7 +1336,24 @@ def _get_repeating_queue_stmt(
     return stmt, repeat_at
 
 
-def _to_repeating_queue(row: database.AnyRow) -> RepeatingQueue:
+# The last column is the cursor that `pagination.paginate` adds.
+type _RepeatingQueueRow = Row[
+    UUID,
+    str,
+    int,
+    enums.MaterialTypesEnum,
+    bool,
+    dt.datetime | None,
+    dt.datetime | None,
+    int,
+    int,
+    int,
+    int,
+    str,
+]
+
+
+def _to_repeating_queue(row: _RepeatingQueueRow) -> RepeatingQueue:
     return RepeatingQueue(
         material_id=row.material_id,
         title=row.title,

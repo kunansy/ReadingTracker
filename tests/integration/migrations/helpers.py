@@ -19,7 +19,7 @@ from tracker.models import models
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_INI = str(REPO_ROOT / "alembic.ini")
-HEAD_REVISION = "0024"
+HEAD_REVISION = "0025"
 ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30, tzinfo=datetime.UTC)
 
 

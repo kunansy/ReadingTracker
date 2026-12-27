@@ -31,6 +31,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0022,
     REVISION_0023,
     REVISION_0024,
+    REVISION_0025,
     in_rolled_back_migration,
 )
 from tests.link_cases import CANONICAL_LINK_CASES
@@ -1467,6 +1468,40 @@ MOMENT_TYPES = sa.text(
     "SELECT data_type, count(*) FROM information_schema.columns "
     "WHERE table_schema = current_schema() AND data_type LIKE 'timestamp%' GROUP BY 1",
 )
+
+
+async def test_0025_downgrade_drops_and_upgrade_creates_the_index():
+    index = sa.text(
+        "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_repeats_repeated_at'",
+    )
+    repeat = sa.text(
+        "INSERT INTO repeats (repeat_id, material_id, repeated_at) "
+        "VALUES (:repeat_id, :material_id, :repeated_at)",
+    )
+    repeats = sa.text("SELECT repeat_id FROM repeats")
+    repeat_id = uuid.uuid4()
+
+    def check(conn: Connection) -> tuple[list[tuple], list[tuple], list[tuple]]:
+        conn.execute(
+            repeat,
+            {
+                "repeat_id": repeat_id,
+                "material_id": uuid.uuid4(),
+                "repeated_at": datetime.datetime(2024, 1, 1, 10, 20, tzinfo=datetime.UTC),
+            },
+        )
+        REVISION_0025.downgrade()
+        REVISION_0025.downgrade()
+        without_index = _rows(conn, index)
+        REVISION_0025.upgrade()
+        REVISION_0025.upgrade()
+        return without_index, _rows(conn, index), _rows(conn, repeats)
+
+    without_index, [(definition,)], kept = await in_rolled_back_migration(check)
+
+    assert without_index == []
+    assert definition.endswith("USING btree (repeated_at)")
+    assert kept == [(repeat_id,)]
 
 
 def test_0024_changes_every_column_of_a_moment():

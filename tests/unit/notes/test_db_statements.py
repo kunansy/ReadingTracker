@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from tests.unit.helpers import patch_spec
-from tests.unit.notes.conftest import FakeSession, build_note, note_id
+from tests.unit.notes.conftest import build_note, note_id
 from tracker.common import database
 from tracker.notes import db
 
@@ -27,21 +27,6 @@ def _compile(stmt):
 def _where(stmt) -> str:
     sql = str(_compile(stmt))
     return sql[sql.index("WHERE") : sql.index(" ORDER BY")]
-
-
-@pytest.fixture
-def fake_session(mocker):
-    def install(rows: list) -> FakeSession:
-        session = FakeSession(rows)
-
-        @asynccontextmanager
-        async def open_session(**_kwargs):
-            yield session
-
-        mocker.patch.object(database, "session", open_session)
-        return session
-
-    return install
 
 
 class TestGetNoteStmt:
@@ -99,14 +84,14 @@ class TestGetPossibleLinks:
         session = fake_session([build_note(1, tags={"a"})])
 
         assert await db.get_possible_links(set(), exclude_ids=[note_id(99)], limit=20) == []
-        assert session.statements == []
+        assert session.executed == []
 
     async def test_statement_ranks_by_shared_tags_in_the_database(self, fake_session):
         session = fake_session([])
 
         await db.get_possible_links({"b", "a"}, exclude_ids=[note_id(99)], limit=7)
 
-        compiled = _compile(session.statements[0])
+        compiled = _compile(session.executed[0])
         sql = " ".join(str(compiled).split())
         assert (
             "FROM notes JOIN LATERAL jsonb_array_elements_text(notes.tags) AS tag ON true"
