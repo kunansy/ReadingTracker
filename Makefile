@@ -1,37 +1,40 @@
+# creates and updates .venv itself; --locked fails when uv.lock is behind pyproject.toml
+UV_RUN = uv run --locked
+
 lint:
 	@$(MAKE) lint-ruff
 	@$(MAKE) lint-format
 	@$(MAKE) lint-mypy
 
 test:
-	pytest -vvvv
+	$(UV_RUN) pytest -vvvv
 
 test-unit:
-	pytest tests/unit
+	$(UV_RUN) pytest tests/unit
 
 # needs a running Docker daemon: starts throwaway PostgreSQL and Manticore containers
 test-integration:
-	pytest tests/integration
+	$(UV_RUN) pytest tests/integration
 
 # calls the real habr.com and YouTube API
 test-network:
-	pytest tests/network -m network
+	$(UV_RUN) pytest tests/network -m network
 
 lint-mypy:
-	@mypy .
+	@$(UV_RUN) mypy .
 
 lint-ruff:
-	@ruff check .
+	@$(UV_RUN) ruff check .
 
 lint-format:
-	@ruff format --check --quiet
+	@$(UV_RUN) ruff format --check --quiet
 
 fmt:
-	@ruff format
-	@ruff check --fix
+	@$(UV_RUN) ruff format
+	@$(UV_RUN) ruff check --fix
 
 patch:
-	@bumpversion --commit --tag version
+	@$(UV_RUN) bumpversion --commit --tag version
 
 build-status:
 	@curl -L --silent \
@@ -72,22 +75,22 @@ lint-shell:
 		deploy/system/etc/letsencrypt/renewal-hooks/deploy/reload-nginx
 
 cov:
-	coverage run -m pytest
-	coverage combine
-	coverage report
+	$(UV_RUN) coverage run -m pytest
+	$(UV_RUN) coverage combine
+	$(UV_RUN) coverage report
 
 cov-show:
-	coverage report -m
+	$(UV_RUN) coverage report -m
 
 init:
-	PYTHONPATH=. python3 tracker/main.py
+	PYTHONPATH=. $(UV_RUN) python3 tracker/main.py
 
 gen-api:
-	python3 -m tracker.openapi_dump frontend/openapi.json
+	$(UV_RUN) python3 -m tracker.openapi_dump frontend/openapi.json
 	npm --prefix frontend run gen:api
 
 run:
-	PYTHONPATH=. gunicorn tracker.main:app --bind 127.0.0.1:9999 --worker-class asgi --asgi-loop uvloop --reload
+	PYTHONPATH=. $(UV_RUN) gunicorn tracker.main:app --bind 127.0.0.1:9999 --worker-class asgi --asgi-loop uvloop --reload
 
 # An --env-file turns the implicit .env off, hence it is named too; versions.env pins OpenBao.
 DEV_COMPOSE = docker compose $(if $(wildcard .env),--env-file .env) --env-file deploy/versions.env -f docker-compose.dev.yml

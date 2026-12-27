@@ -521,7 +521,7 @@ def test_python_does_not_import_the_standard_json():
 
 
 def test_the_mcp_server_does_not_import_the_tracker():
-    """It is installed alone: `poetry install --only mcp`."""
+    """It is installed alone: `uv sync --only-group mcp`."""
     modules = sorted((ROOT / "tracker_mcp").rglob("*.py"))
 
     assert len(modules) > 8
