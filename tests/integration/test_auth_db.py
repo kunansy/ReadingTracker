@@ -10,7 +10,7 @@ from tracker.common import database
 from tracker.models import models
 
 
-CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)
+CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
 
 
 async def _add(

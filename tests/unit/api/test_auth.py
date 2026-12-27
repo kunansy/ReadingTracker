@@ -296,7 +296,7 @@ async def test_logout_revokes_the_sessions_of_the_cookie(client, revoke_sessions
         {},
         {SESSION_COOKIE_NAME: "forged"},
         session_cookies(
-            dataclasses.replace(SESSION, expires_at=datetime.datetime(2001, 1, 1))
+            dataclasses.replace(SESSION, expires_at=datetime.datetime(2001, 1, 1, tzinfo=datetime.UTC))
         ),
     ],
     ids=["none", "forged", "expired"],

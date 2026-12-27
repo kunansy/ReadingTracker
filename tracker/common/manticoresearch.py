@@ -316,14 +316,12 @@ async def _create_table() -> None:
 
 
 def _to_unix_time(value: dt.datetime) -> int:
-    # Manticore `timestamp` stores 0 for a datetime string; naive values are UTC.
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=dt.UTC)
+    # Manticore `timestamp` stores 0 for a datetime string.
     return int(value.timestamp())
 
 
 def _from_unix_time(value: int) -> dt.datetime:
-    return dt.datetime.fromtimestamp(value, tz=dt.UTC).replace(tzinfo=None)
+    return dt.datetime.fromtimestamp(value, tz=dt.UTC)
 
 
 def _column_value(note: Note, column: str) -> object:

@@ -103,11 +103,25 @@ engine = create_engine(settings.DB_URI)
 
 
 def utcnow() -> dt.datetime:
-    return dt.datetime.now(dt.UTC).replace(tzinfo=None)
+    return dt.datetime.now(dt.UTC)
 
 
 def utc_today() -> dt.date:
     return utcnow().date()
+
+
+def utc_midnight(date: dt.date) -> dt.datetime:
+    return dt.datetime.combine(date, dt.time.min, dt.UTC)
+
+
+def utc_wall_time(moment: sa.ColumnElement[Any]) -> sa.ColumnElement[dt.datetime]:
+    """Get the UTC time without a zone, the same in a session of any time zone."""
+    # Not a bound parameter: a GROUP BY would not match one with the other.
+    return sa.func.timezone(sa.literal_column("'UTC'"), moment)
+
+
+def utc_day(moment: sa.ColumnElement[Any]) -> sa.ColumnElement[dt.date]:
+    return sa.func.date(utc_wall_time(moment))
 
 
 def check_inserted_one(result: Result[Any], *, entity: str) -> None:

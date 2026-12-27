@@ -85,7 +85,7 @@ INSERTS = {
             username="reader",
             password_hash="hash",
             is_read_only=False,
-            created_at=datetime.datetime(2026, 1, 1),
+            created_at=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
         ),
         "User",
     ),

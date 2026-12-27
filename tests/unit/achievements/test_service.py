@@ -12,7 +12,7 @@ from tracker.system import db as system_db
 D = datetime.date
 # A Friday.
 TODAY = D(2024, 3, 15)
-NOW = datetime.datetime(2024, 3, 15, 12, 30)
+NOW = datetime.datetime(2024, 3, 15, 12, 30, tzinfo=datetime.UTC)
 MONDAY = D(2024, 3, 11)
 MONTH = D(2024, 3, 1)
 LADDER = service.Ladder(start=(1, 5), step=10)

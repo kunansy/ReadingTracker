@@ -7,6 +7,7 @@ import pytest
 import sqlalchemy.sql as sa
 
 from tests.integration import helpers
+from tests.integration.migrations.helpers import naive_utc
 from tests.integration.migrations.revisions import REVISION_0002
 from tracker.common import sort_keys
 
@@ -37,9 +38,9 @@ def test_backfill_covers_every_table_with_a_sort_key():
 @pytest.mark.parametrize(
     "added_at",
     [
-        datetime.datetime(2024, 1, 2, 3, 4, 5),
-        datetime.datetime(2024, 1, 2, 3, 4, 5, 6),
-        datetime.datetime(1999, 12, 31, 23, 59, 59, 999_999),
+        datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
+        datetime.datetime(2024, 1, 2, 3, 4, 5, 6, tzinfo=datetime.UTC),
+        datetime.datetime(1999, 12, 31, 23, 59, 59, 999_999, tzinfo=datetime.UTC),
     ],
     ids=["no-fraction", "microseconds", "max-fraction"],
 )
@@ -69,7 +70,7 @@ async def test_datetime_keyed_backfill_matches_python(table, id_column, build, a
     result = await _backfill(
         table,
         f"CAST(:added_at AS timestamp) AS added_at, CAST(:id AS uuid) AS {id_column}",
-        added_at=added_at,
+        added_at=naive_utc(added_at),
         id=ROW_ID,
     )
 

@@ -353,7 +353,10 @@ def test_repeating_queue_statement(is_outlined, frozen_now):
     stmt, repeat_at = db._get_repeating_queue_stmt(is_outlined=is_outlined)
 
     sql = compile_sql(stmt)
-    last_seen = "date(coalesce(repeats_stat.last_repeated_at, materials.completed_at))"
+    last_seen = (
+        "date(timezone('UTC', "
+        "coalesce(repeats_stat.last_repeated_at, materials.completed_at)))"
+    )
     where = (
         "WHERE materials.completed_at IS NOT NULL "
         "AND NOT (materials.is_outlined AND coalesce(notes_stat.notes_count, 0) = 0) "

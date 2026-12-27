@@ -70,7 +70,7 @@ def test_generate_id_stays_ordered_when_the_clock_goes_back(uuid_clock):
     assert first < second
 
 
-def test_utc_now_is_naive_utc(mocker):
+def test_utc_now_is_aware_utc(mocker):
     clock = mocker.Mock()
     clock.now.return_value = datetime.datetime(2024, 2, 29, 23, 59, 59, 1, datetime.UTC)
     mocker.patch.object(
@@ -82,8 +82,8 @@ def test_utc_now_is_naive_utc(mocker):
     result = models._utc_now()
 
     clock.now.assert_called_once_with(datetime.UTC)
-    assert result == datetime.datetime(2024, 2, 29, 23, 59, 59, 1)
-    assert result.tzinfo is None
+    assert result == datetime.datetime(2024, 2, 29, 23, 59, 59, 1, tzinfo=datetime.UTC)
+    assert result.tzinfo is datetime.UTC
 
 
 def test_column_is_not_nullable_by_default():
@@ -222,7 +222,7 @@ def test_notes_table_ddl():
         "link_id UUID, "
         "title VARCHAR(4096), "
         "content VARCHAR(65536) NOT NULL, "
-        "added_at TIMESTAMP WITHOUT TIME ZONE NOT NULL, "
+        "added_at TIMESTAMP WITH TIME ZONE NOT NULL, "
         "chapter VARCHAR(256) NOT NULL, "
         "page INTEGER NOT NULL, "
         "tags JSONB DEFAULT '[]'::jsonb NOT NULL, "
@@ -354,7 +354,7 @@ def test_reading_log_date_defaults_to_a_datetime_current_behaviour(mocker):
 
     assert isinstance(models.ReadingLog.c.date.type, sqlalchemy.Date)
     assert default.arg.__wrapped__ is models._utc_now
-    assert default.arg(None) == datetime.datetime(2024, 1, 2, 3, 4, 5)
+    assert default.arg(None) == datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
 
 
 @pytest.mark.parametrize(

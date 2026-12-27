@@ -338,11 +338,11 @@ def log_cursor(row: dict[str, Any]) -> str:
 
 
 def completed_cursor(row: dict[str, Any]) -> str:
-    return f"{row['completed_at'].isoformat()}.000000$${row['sort_key']}"
+    return f"{row['completed_at'].date().isoformat()}T00:00:00.000000$${row['sort_key']}"
 
 
 def started_cursor(row: dict[str, Any]) -> str:
-    return f"{row['started_at'].isoformat()}.000000$${row['sort_key']}"
+    return f"{row['started_at'].date().isoformat()}T00:00:00.000000$${row['sort_key']}"
 
 
 def queue_cursor(row: dict[str, Any]) -> str:
@@ -847,7 +847,7 @@ async def test_repeating_queue_token_is_rejected_with_a_changed_filter(clock):
 async def test_repeating_queue_follows_the_repeat_date_not_the_completion_date(clock):
     repeated = await h.completed(clock, started=ago(400), finished=ago(300))
     plain = await h.completed(clock, started=ago(400), finished=ago(200))
-    at = datetime.datetime.combine(ago(100), datetime.time(9))
+    at = datetime.datetime.combine(ago(100), datetime.time(9), datetime.UTC)
     await h.repeat(clock, repeated, at=at)
 
     pages = await helpers.walk_pages(

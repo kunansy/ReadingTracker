@@ -1,6 +1,6 @@
 """The keys sort as the values they are made of, under the "C" collation of the column."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
@@ -22,10 +22,11 @@ chapters_within_width = chapters.filter(
 )
 pages = st.integers(min_value=0, max_value=MAX_INT4)
 # Any moment, and the moments of one second, which only the microseconds tell apart.
-moments = st.datetimes() | st.builds(
+moments = st.datetimes(timezones=st.just(UTC)) | st.builds(
     datetime,
     *map(st.just, (2024, 1, 2, 3, 4, 5)),
     st.integers(min_value=0, max_value=999_999),
+    st.just(UTC),
 )
 
 

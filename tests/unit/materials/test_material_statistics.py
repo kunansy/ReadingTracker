@@ -450,7 +450,7 @@ async def test_completed_page_binds_filters_and_reads_no_statistics(
     assert stmt.compile(dialect=dialect).params == expected_stmt.compile(dialect=dialect).params
     key = kwargs["key"]
     assert compile_sql(key.text) == (
-        "to_char(materials.completed_at, 'YYYY-MM-DD\"T\"HH24:MI:SS.US') "
+        "to_char(timezone('UTC', materials.completed_at), 'YYYY-MM-DD\"T\"HH24:MI:SS.US') "
         f"|| '{SEPARATOR}' || materials.sort_key COLLATE \"C\""
     )
     assert [part.column.name for part in key.parts] == ["completed_at", "sort_key"]
@@ -524,7 +524,7 @@ async def test_reading_page_is_read_from_the_materials_only(statistics_sources, 
     assert kwargs["request"].params == {"order": "desc", "max_items": "20"}
     key = kwargs["key"]
     assert compile_sql(key.text) == (
-        "to_char(materials.started_at, 'YYYY-MM-DD\"T\"HH24:MI:SS.US') "
+        "to_char(timezone('UTC', materials.started_at), 'YYYY-MM-DD\"T\"HH24:MI:SS.US') "
         f"|| '{SEPARATOR}' || materials.sort_key COLLATE \"C\""
     )
     assert [part.column.name for part in key.parts] == ["started_at", "sort_key"]
@@ -552,7 +552,8 @@ async def test_repeating_queue_page_is_fetched_in_repeat_date_order(fetch_page):
     assert kwargs["to_item"] is db._to_repeating_queue
     assert compile_sql(stmt) == compile_sql(db._get_repeating_queue_stmt(is_outlined=True)[0])
     assert compile_sql(kwargs["key"]) == (
-        "to_char(date(coalesce(repeats_stat.last_repeated_at, materials.completed_at)) "
+        "to_char(date(timezone('UTC', "
+        "coalesce(repeats_stat.last_repeated_at, materials.completed_at))) "
         "+ 30 * CAST(coalesce(repeats_stat.repeats_count, 0) AS INTEGER), 'YYYY-MM-DD') "
         f"|| '{SEPARATOR}' || materials.sort_key COLLATE \"C\""
     )

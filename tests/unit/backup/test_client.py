@@ -24,7 +24,7 @@ def _info(fmt: int, backup_id: str = "id1") -> backup_pb2.BackupInfo:
     return backup_pb2.BackupInfo(id=backup_id, name=f"{backup_id}.file", format=fmt)
 
 
-FROZEN_NOW = datetime.datetime(2024, 1, 2, 3, 4, 5, 678)
+FROZEN_NOW = datetime.datetime(2024, 1, 2, 3, 4, 5, 678, tzinfo=datetime.UTC)
 
 
 def _frozen_clock() -> datetime.datetime:

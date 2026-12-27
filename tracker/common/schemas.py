@@ -25,7 +25,8 @@ def _as_utc(value: dt.datetime) -> dt.datetime:
     return value.astimezone(dt.UTC)
 
 
-# The database keeps naive UTC; without the zone a client reads it as local time.
+# The one format of a time in the API: in UTC with "Z". Without the zone a client reads it
+# as local time.
 UtcDatetime = Annotated[dt.datetime, AfterValidator(_as_utc)]
 
 

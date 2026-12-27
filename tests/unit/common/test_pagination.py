@@ -689,7 +689,7 @@ def test_datetime_part_formats_with_microseconds():
     expr = pagination.datetime_part(models.Materials.c.added_at)
 
     assert compile_sql(expr) == (
-        "to_char(materials.added_at, 'YYYY-MM-DD\"T\"HH24:MI:SS.US')"
+        "to_char(timezone('UTC', materials.added_at), 'YYYY-MM-DD\"T\"HH24:MI:SS.US')"
     )
 
 
@@ -987,7 +987,7 @@ def test_keyset_text_is_the_cursor_of_its_parts():
                 pagination.text_key(models.Materials.c.sort_key),
             )),
             "2024-01-02T03:04:05.000006$$k",
-            (datetime.datetime(2024, 1, 2, 3, 4, 5, 6), "k"),
+            (datetime.datetime(2024, 1, 2, 3, 4, 5, 6, tzinfo=datetime.UTC), "k"),
         ),
         (
             pagination.Keyset((

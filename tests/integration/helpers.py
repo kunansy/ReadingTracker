@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import orjson
+import pytest
 import sqlalchemy.sql as sa
 from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
@@ -18,8 +19,13 @@ from tracker.common import database, pagination
 from tracker.common.pagination import Order, Page, PageParams
 
 
-NOW = datetime.datetime(2024, 3, 15, 12, 30, 45, 123456)
+NOW = datetime.datetime(2024, 3, 15, 12, 30, 45, 123456, tzinfo=datetime.UTC)
 TODAY = NOW.date()
+# At any time the day in one of them is not the day in UTC.
+TIME_ZONES = [
+    pytest.param("Pacific/Kiritimati", id="utc+14"),
+    pytest.param("Etc/GMT+12", id="utc-12"),
+]
 PASSWORD = "correct horse battery staple"
 
 VERSIONS_FILE = Path(__file__).resolve().parents[2] / "deploy" / "versions.env"
@@ -50,7 +56,8 @@ def at(
     minute: int = 0,
     second: int = 0,
 ) -> datetime.datetime:
-    return datetime.datetime.combine(date, datetime.time(hour, minute, second))
+    time = datetime.time(hour, minute, second)
+    return datetime.datetime.combine(date, time, datetime.UTC)
 
 
 async def execute(stmt: Any, params: Any = None) -> None:

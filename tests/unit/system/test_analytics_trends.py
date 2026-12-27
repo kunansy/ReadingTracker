@@ -49,8 +49,8 @@ class TestGetTrend:
     @pytest.fixture
     def completions(self, mocker):
         completed_at = {
-            "first": datetime.datetime(2024, 1, 6, 23, 59),
-            "second": datetime.datetime(2023, 12, 31, 10, 0),
+            "first": datetime.datetime(2024, 1, 6, 23, 59, tzinfo=datetime.UTC),
+            "second": datetime.datetime(2023, 12, 31, 10, 0, tzinfo=datetime.UTC),
         }
         return patch_spec(
             mocker, logs_db, "get_completion_dates", return_value=completed_at

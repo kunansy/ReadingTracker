@@ -16,7 +16,7 @@ from tracker.common.manticoresearch import Note, NoteHit, NotesFilter, SearchPag
 NOTE_ID = UUID("018e9dbe-1d3d-7a5a-b437-9bfa65171b42")
 OTHER_ID = UUID("1c2fc59d-5313-4615-9290-e8668abe2fc0")
 MATERIAL_ID = UUID("7a1e3c52-0d6b-4c0f-9c50-0c4a7b1e2d3f")
-ADDED_AT = datetime.datetime(2024, 1, 2, 3, 4, 5, 6)
+ADDED_AT = datetime.datetime(2024, 1, 2, 3, 4, 5, 6, tzinfo=datetime.UTC)
 # 2024-01-02 03:04:05 UTC, the fraction of a second is dropped
 ADDED_AT_UNIX = 1_704_164_645
 SORT_KEY = f"{MATERIAL_ID}$$0000000003$$0000000010$${NOTE_ID}"
@@ -1454,7 +1454,6 @@ async def test_respelled_sends_the_query_as_a_parameter(conn):
     ("added_at", "expected"),
     [
         (ADDED_AT, ADDED_AT_UNIX),
-        (ADDED_AT.replace(tzinfo=datetime.UTC), ADDED_AT_UNIX),
         (
             datetime.datetime(
                 2024, 1, 2, 6, 4, 5, tzinfo=datetime.timezone(datetime.timedelta(hours=3))
@@ -1462,7 +1461,7 @@ async def test_respelled_sends_the_query_as_a_parameter(conn):
             ADDED_AT_UNIX,
         ),
     ],
-    ids=["naive-is-utc", "utc", "other-zone"],
+    ids=["utc", "other-zone"],
 )
 def test_to_unix_time(added_at, expected):
     assert manticoresearch._to_unix_time(added_at) == expected
