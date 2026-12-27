@@ -41,8 +41,12 @@ run() {
         set -e
         export HOME=$home SECRETS_CREDENTIALS_ROOT=$credentials_root STABLE_SECONDS=0
         export DOCKER_CONFIG=$docker_config DOCKER_RELOAD_SECONDS=0
+        export DATABASE_POLL_SECONDS=0 DATABASE_FENCE_TIMEOUT_SECONDS=0 DATABASE_DRAIN_SECONDS=0
+        export DATABASE_START_TIMEOUT_SECONDS=0 DATABASE_RELOAD_SECONDS=0 DATABASE_CATCH_UP_SECONDS=0
         # shellcheck source=deploy/remote/apply.sh
         . "$repo_root/deploy/remote/apply.sh"
+        # shellcheck source=deploy/versions.env
+        . "$DEPLOY_DIR/versions.env"
         "$@"
     ) >"$stdout" 2>"$stderr"
     status=$?
@@ -87,8 +91,9 @@ succeeded() {
     [[ $status -eq 0 ]]
 }
 
+# On stdout too: the output of a switch and of a rollback goes to a log, which is printed whole.
 failed_with() {
-    [[ $status -ne 0 ]] && grep -qF -- "$1" "$stderr"
+    [[ $status -ne 0 ]] && grep -qF -- "$1" "$stdout" "$stderr"
 }
 
 mode_of() {
@@ -122,7 +127,7 @@ failing() {
 # `docker exec` is the login check of a container.
 # shellcheck disable=SC2329
 stub_tracker_steps() {
-    stub require_unsealed_secrets install_compose compose issue_credentials wait_all_healthy revoke_secret_ids docker
+    stub lock_database require_no_database_upgrade require_unsealed_secrets install_compose compose issue_credentials wait_all_healthy revoke_secret_ids docker
     secret_id_accessors() {
         record secret_id_accessors "$@"
         echo earlier-accessor
@@ -161,7 +166,7 @@ tracker_restore() {
     restore_tracker
 }
 
-readonly DEPLOY_STEPS=(require_unsealed_secrets install_compose compose secret_id_accessors issue_credentials
+readonly DEPLOY_STEPS=(lock_database require_no_database_upgrade require_unsealed_secrets install_compose compose secret_id_accessors issue_credentials
     compose wait_all_healthy docker revoke_secret_ids)
 
 run tracker_deploy
@@ -312,14 +317,12 @@ check "a docker that got its config back reads it again" called_times "systemctl
 run docker_configure false
 check "a docker that had no config is left without one" test ! -e "$docker_config"
 
-# verify_docker <live-restore: true|false> [what tracker-secrets publishes]
+# verify_docker <live-restore: true|false> [what tracker-secrets publishes] [inactive replication slot]
 # shellcheck disable=SC2329
 verify_docker() {
-    stub_live_restore=$1 stub_published=${2:-}
+    stub_live_restore=$1 stub_published=${2:-} stub_slot=${3:-}
 
     stub systemctl curl readlink sudo
-    # shellcheck source=deploy/versions.env
-    . "$DEPLOY_DIR/versions.env"
     docker_keeps_containers() {
         [[ $stub_live_restore == true ]]
     }
@@ -332,6 +335,9 @@ verify_docker() {
     docker() {
         [[ "$*" != "port tracker-secrets" ]] || echo "$stub_published"
     }
+    database_query() {
+        echo "$stub_slot"
+    }
     verify_stand
 }
 
@@ -343,6 +349,10 @@ check "a docker with live-restore passes that check" never_called_in_stderr "doc
 run verify_docker true "8200/tcp -> 127.0.0.1:8200"
 check "an OpenBao that publishes a port fails the verification" \
     grep -q "tracker-secrets publishes a port" "$stderr"
+check "a database without inactive slots passes that check" never_called_in_stderr "inactive replication slots"
+run verify_docker true "" debezium
+check "an inactive replication slot fails the verification" \
+    grep -q "inactive replication slots hold the WAL of tracker-db: debezium" "$stderr"
 
 # accessors_of <exit status of bao> <its stdout> [its stderr]
 # shellcheck disable=SC2329
@@ -394,10 +404,15 @@ stub_docker_volume() {
 
     docker() {
         record docker "$@"
+        if [[ "$1 $2" == "container inspect" ]]; then
+            [[ $stub_volume != "other server" ]] || return 0
+            echo "Error response from daemon: No such container: ${!#}" >&2
+            return 1
+        fi
         [[ "$1 $2" == "volume inspect" ]] || return 0
         case $stub_volume in
             present) echo tracker_database-volume ;;
-            absent)
+            absent | "other server")
                 echo "$NO_SUCH_VOLUME" >&2
                 return 1
                 ;;
@@ -428,6 +443,7 @@ check "a container that does not start leaves no volume" called_times "docker vo
 
 run database_init absent wait_healthy <<<password
 check "a database that does not come up fails the creation" failed_with "the database was not created"
+check "the volume of a new database is created first" called "docker volume create tracker_database-volume"
 check "a database that does not come up leaves no volume" called_times "docker volume rm tracker_database-volume" 1
 
 run database_init absent <<<password
@@ -447,6 +463,8 @@ run database_state_of absent
 check "a missing volume is an absent database" listing_is absent
 run database_state_of present
 check "a volume is a present database" listing_is present
+run database_state_of "other server"
+check "a server is a present database before the volume of the next version exists" listing_is present
 
 # secrets_deploy: records the config hash compose is started with.
 # shellcheck disable=SC2329
@@ -531,7 +549,7 @@ dispatch() {
 
     stub deploy_secrets init_secrets restore_tracker init_database deploy_services deploy_frontend \
         deploy_nginx deploy_system deploy_firewall confirm_firewall show_status verify_stand \
-        require_unsealed_secrets
+        require_unsealed_secrets lock_database require_no_database_upgrade require_same_database
     deploy_tracker() {
         record deploy_tracker "token=$secrets_token"
     }
@@ -551,7 +569,12 @@ check "a deploy without a token does nothing" steps_are
 
 run dispatch unsealed all <<<token-of-the-deploy
 check "a deploy of everything checks the seal first and ends with nginx" \
-    steps_are require_unsealed_secrets deploy_frontend deploy_services deploy_tracker deploy_nginx show_status
+    steps_are require_unsealed_secrets lock_database require_no_database_upgrade require_same_database deploy_frontend \
+    deploy_services deploy_tracker deploy_nginx show_status
+
+run dispatch unsealed backup
+check "a deploy of the backup takes the lock of the database first" \
+    steps_are lock_database require_no_database_upgrade deploy_services show_status
 
 run dispatch unsealed all </dev/null
 check "a deploy of everything without a token does nothing" steps_are
@@ -567,6 +590,407 @@ run dispatch unsealed system
 check "a system deploy of an open stand succeeds" succeeded
 run dispatch absent system
 check "a system deploy of a stand without OpenBao succeeds" succeeded
+
+# during_an_upgrade <component>: tracker-db-next exists.
+# shellcheck disable=SC2329
+during_an_upgrade() {
+    stub install_compose compose require_unsealed_secrets deploy_frontend show_status
+    container_exists() {
+        return 0
+    }
+    main "$1"
+}
+for component in tracker backup database all database-preflight database-rollback; do
+    run during_an_upgrade "$component" <<<token-of-the-deploy
+    check "$component is refused during a database upgrade" failed_with "a database upgrade is in progress"
+    check "a refused $component starts nothing" never_called compose
+done
+
+# major_deploy <the image tag that runs> <the volume it has>
+# shellcheck disable=SC2329
+major_deploy() {
+    stub_version=$1 stub_volume=$2
+
+    stub lock_database deploy_services require_no_database_upgrade reload_tracker
+    container_exists() { return 0; }
+    running_version() { echo "$stub_version-alpine"; }
+    server_volume() { echo "$stub_volume"; }
+    deploy_database
+}
+run major_deploy 17.2 tracker_database-volume
+check "a deploy of another major version is refused" failed_with "make database-replicate"
+check "a deploy of another major version starts nothing" never_called deploy_services
+run major_deploy 18.1 tracker_database-other
+check "a deploy with another volume is refused" failed_with "keeps its data in tracker_database-other"
+run major_deploy 18.1 tracker_database-volume
+check "a deploy of a minor version goes on" \
+    steps_are lock_database require_no_database_upgrade deploy_services
+
+# lock_twice: flock refuses a file that another descriptor of the same process has locked.
+# shellcheck disable=SC2329
+lock_twice() {
+    flock() {
+        record flock "$@"
+        [[ $(wc -l <"$calls") -eq 1 ]]
+    }
+    lock_database
+    lock_database
+}
+run lock_twice
+check "a command takes the lock of the database once" succeeded
+
+# preflight [name=value...]: a source that can be upgraded, but for what the arguments change.
+# shellcheck disable=SC2329
+preflight() {
+    stub_version=17.2 stub_tag=17.2 stub_source_volume=tracker_database-17 stub_target=absent
+    stub_wal_level=logical stub_strings=on stub_free=99999999 stub_client=18 stub_rows=
+    stub_containers=tracker-db stub_tracker=0 stub_ready=0 stub_read_only=off
+    [[ $# -eq 0 ]] || eval "$1"
+
+    require_no_database_upgrade() { :; }
+    server_runs() { :; }
+    server_version() { echo "$stub_version"; }
+    running_version() { echo "$stub_tag-alpine"; }
+    server_volume() { echo "$stub_source_volume"; }
+    volume_state() { echo "$stub_target"; }
+    tracker_is_ready() { return "$stub_ready"; }
+    server_read_only() { echo "$stub_read_only"; }
+    database_query() {
+        case $2 in
+            *"SHOW wal_level"*) echo "$stub_wal_level" ;;
+            *server_version_num*) echo 170002 ;;
+            *standard_conforming_strings*) echo "$stub_strings" ;;
+            *pg_database_size*) echo 1000 ;;
+            *pg_replication_slots*) echo "$stub_rows" ;;
+            *datacl*) echo "=T/docker, reader=c/docker" ;;
+        esac
+    }
+    docker() {
+        case "$*" in
+            *" df "*) printf 'header\nvolume 1 1 %s 1%% /\n' "$stub_free" ;;
+            "network inspect"*) echo "$stub_containers" ;;
+            *"pg_dump --version") echo "pg_dump (PostgreSQL) $stub_client.1 (Debian)" ;;
+            *ReadOnlyException*) return "$stub_tracker" ;;
+        esac
+    }
+    preflight_database
+}
+
+run preflight
+check "a source that can be upgraded passes the preflight" succeeded
+check "the preflight names the privileges that stay behind" grep -qF "reader=c/docker" "$stdout"
+while IFS='|' read -r change expected; do
+    run preflight "$change"
+    check "the preflight refuses with $change" failed_with "$expected"
+done <<'CASES'
+stub_version=18.1 stub_tag=18.1|one major version
+stub_tag=17|not 17.2: pin
+stub_source_volume=tracker_database-volume|give the new version its own
+stub_target=present|the volume tracker_database-volume exists
+stub_wal_level=replica|wal_level is replica
+stub_strings=off|standard_conforming_strings is off
+stub_rows=debezium|replication slots: debezium
+stub_free=1000|MB are needed
+stub_containers=repeat-reminder|repeat-reminder is in tracker-net
+stub_client=17|has the client of PostgreSQL 17
+stub_client=none|cannot read the version of pg_dump
+stub_tracker=1|older than the answer 503
+stub_ready=1|tracker-app is not ready
+stub_read_only=on|tracker-db is read-only
+CASES
+
+# switch_with_a_failure <step> [arguments the step must begin with]: the steps of the switch
+# with one that fails the way the real one does, by its status.
+# shellcheck disable=SC2329
+switch_with_a_failure() {
+    stub_failing="$1 ${2:-}"
+
+    step() {
+        record "$@"
+        [[ "$* " != "$stub_failing"* ]]
+    }
+    for name in close_writes wait_for_next copy_sequences database_query drop_replication set_read_only \
+        docker replace_server reload_tracker every_worker_is_ready back_up_database; do
+        eval "$name() { step $name \"\$@\"; }"
+    done
+    database_digest() {
+        step database_digest "$@" || return 1
+        echo "table|1|same"
+    }
+    eval "real_$(declare -f remember_previous)"
+    remember_previous() { step remember_previous "$@" && real_remember_previous "$@"; }
+    server_read_only_is() { :; }
+    server_runs() { :; }
+    # After replace_server the container has another volume.
+    server_volume() {
+        if grep -q "^replace_server 18.7 tracker_database-volume" "$calls"; then
+            echo tracker_database-volume
+        else
+            echo tracker_database-17
+        fi
+    }
+    perform_switch 17.2 tracker_database-17
+}
+readonly written=$home/tracker/database-written-volumes
+readonly previous=$home/tracker/database-previous.env
+readonly earlier=$home/tracker/database-earlier.env
+
+# record_switch <old version> <old volume> <new version> <new volume> <data>
+record_switch() {
+    printf '%s\n' "PREVIOUS_VERSION=$1" "PREVIOUS_VOLUME=$2" "UPGRADED_VERSION=$3" "UPGRADED_VOLUME=$4" \
+        "SWITCHED_DIGEST=$(sha256sum <<<"$5" | cut -d' ' -f1)"
+}
+
+forget_everything() {
+    rm -f "$written" "$previous" "$earlier"
+}
+
+# called_last <call>
+called_last() {
+    [[ $(tail -n 1 "$calls") == "$1" ]]
+}
+
+forget_everything
+run switch_with_a_failure none
+check "a switch succeeds" succeeded
+check "a switch closes the writes, copies, compares, replaces and only then opens them" \
+    steps_are close_writes wait_for_next copy_sequences database_digest database_digest database_query \
+    drop_replication set_read_only database_query database_query remember_previous docker docker replace_server \
+    reload_tracker every_worker_is_ready set_read_only back_up_database
+check "a switch remembers that the new volume took writes" grep -qxF tracker_database-volume "$written"
+check "a switch records the server before and the data in one file" \
+    diff "$previous" <(record_switch 17.2 tracker_database-17 18.7 tracker_database-volume "table|1|same")
+
+while IFS='|' read -r step arguments; do
+    forget_everything
+    record_switch 16.1 tracker_database-16 17.2 tracker_database-17 earlier >"$previous"
+    run switch_with_a_failure "$step" "$arguments"
+    check "a failed $step $arguments keeps the record of the switch before" \
+        diff "$previous" <(record_switch 16.1 tracker_database-16 17.2 tracker_database-17 earlier)
+    check "a failed $step $arguments fails the switch" failed_with "serves reads and writes as before"
+    check "a failed $step $arguments opens the old server at last" called_last "set_read_only tracker-db off"
+    check "a failed $step $arguments never opens the new server" test ! -e "$written"
+done <<'STEPS'
+close_writes|
+wait_for_next|
+copy_sequences|
+database_digest|tracker-db
+database_digest|tracker-db-next
+database_query|tracker-db-next DROP SUBSCRIPTION
+drop_replication|
+set_read_only|tracker-db-next on
+database_query|tracker-db-next CHECKPOINT
+remember_previous|
+docker|stop
+docker|rm
+replace_server|18.7
+reload_tracker|
+every_worker_is_ready|
+STEPS
+check "a failure after the replacement starts the old server on its volume" \
+    called "replace_server 17.2 tracker_database-17"
+
+run switch_with_a_failure set_read_only "tracker-db off"
+check "a new server that does not open is not replaced by the old one" failed_with "make database-rollback"
+check "a new server that may have taken a write is remembered" grep -qxF tracker_database-volume "$written"
+check "a new server that may have taken a write stays" never_called "replace_server 17.2"
+check "a new server that may have taken a write keeps its way back" \
+    diff "$previous" <(record_switch 17.2 tracker_database-17 18.7 tracker_database-volume "table|1|same")
+forget_everything
+
+# upgrade_abort [name=value...]: tracker-db runs 17.2 on its own volume, tracker-db-next is gone.
+# shellcheck disable=SC2329
+upgrade_abort() {
+    stub_label=18.7 stub_mounted_by='' stub_volume=tracker_database-17 stub_db=running stub_next=absent
+    stub_read_only=off stub_role=0
+    [[ $# -eq 0 ]] || eval "$1"
+
+    stub drop_replication set_read_only reload_tracker replace_server
+    server_runs() { [[ $stub_db == running ]]; }
+    container_exists() {
+        if [[ $1 == tracker-db ]]; then
+            [[ $stub_db != absent ]]
+        else
+            [[ $stub_next != absent ]]
+        fi
+    }
+    server_volume() {
+        if [[ $1 == tracker-db ]]; then
+            echo "$stub_volume"
+        else
+            echo tracker_database-volume
+        fi
+    }
+    server_read_only() { echo "$stub_read_only"; }
+    running_version() { echo 17.2-alpine; }
+    database_query() { echo "$stub_role"; }
+    volume_state() { echo present; }
+    volume_containers() { echo "$stub_mounted_by"; }
+    docker() {
+        record docker "$@"
+        [[ "$1 $2" != "volume inspect" ]] || echo "$stub_label"
+    }
+    abort_database_upgrade
+}
+run upgrade_abort
+check "an abort removes the volume it created" called "docker volume rm tracker_database-volume"
+run upgrade_abort "stub_label="
+check "an abort keeps a volume it did not create" never_called "docker volume rm"
+run upgrade_abort "stub_mounted_by=tracker-db"
+check "an abort keeps a volume that is mounted" never_called "docker volume rm"
+run upgrade_abort "stub_volume=tracker_database-volume"
+check "an abort without an upgrade is refused" failed_with "there is no upgrade to abort"
+check "a refused abort does nothing" steps_are
+echo tracker_database-volume >"$written"
+run upgrade_abort
+check "an abort keeps a volume that took writes" never_called "docker volume rm"
+forget_everything
+
+run upgrade_abort "stub_db=exited stub_next=running"
+check "an abort starts a server that is down after the second one is gone" \
+    steps_are docker replace_server reload_tracker set_read_only drop_replication docker docker docker
+check "an abort starts it on its own version and volume" called "replace_server 17.2 tracker_database-17"
+run upgrade_abort "stub_db=absent stub_next=running"
+check "an abort without tracker-db names the way out" failed_with "make deploy-database"
+check "an abort without tracker-db does nothing" steps_are
+
+for pinned in 18.7:tracker_database-volume 17.2:tracker_database-17; do
+    change="POSTGRES_VERSION=${pinned%%:*} POSTGRES_VOLUME=${pinned#*:}"
+    record_switch 17.2 tracker_database-17 18.7 tracker_database-volume data >"$previous"
+
+    run upgrade_abort "$change stub_volume=tracker_database-volume stub_read_only=on"
+    check "an abort never opens a server the switch did not open, ${pinned%%:*} is pinned" \
+        failed_with "make database-rollback"
+    check "an abort leaves that server alone, ${pinned%%:*} is pinned" steps_are
+    run upgrade_abort "$change stub_db=absent"
+    check "an abort after a switch that lost tracker-db points to the rollback, ${pinned%%:*} is pinned" \
+        failed_with "make database-rollback"
+
+    run upgrade_abort "$change stub_read_only=on"
+    check "an abort finishes an interrupted return, ${pinned%%:*} is pinned" succeeded
+    check "a finished return opens the old server, ${pinned%%:*} is pinned" called "set_read_only tracker-db off"
+    check "a finished return removes the new volume, ${pinned%%:*} is pinned" \
+        called "docker volume rm tracker_database-volume"
+    check "a finished return forgets the switch, ${pinned%%:*} is pinned" test ! -e "$previous"
+done
+# The way back with the name of the first volume, which was removed by hand.
+record_switch 18.7 tracker_database-volume 17.2 tracker_database-17 data >"$previous"
+echo tracker_database-17 >"$written"
+run upgrade_abort
+check "an abort removes a new volume with the name of the one before the last switch" \
+    called "docker volume rm tracker_database-volume"
+run upgrade_abort "stub_label="
+check "an abort never takes the volume before the last switch for a new one" \
+    failed_with "there is no upgrade to abort"
+echo tracker_database-volume >"$written"
+record_switch 17.2 tracker_database-17 18.7 tracker_database-volume data >"$previous"
+run upgrade_abort "stub_volume=tracker_database-volume stub_read_only=on"
+check "an abort opens a server that had been open before" called "set_read_only tracker-db off"
+check "an abort of nothing keeps the way back" test -e "$previous"
+forget_everything
+
+# rollback_with <data of the new server> <FORCE> [status of the backup] [read-only: on|off]
+# shellcheck disable=SC2329
+rollback_with() {
+    stub_digest=$1 FORCE=$2 stub_backup=${3:-0} stub_read_only=${4:-off}
+
+    record_switch 17.2 tracker_database-17 18.7 tracker_database-volume data >"$previous"
+    stub close_writes set_read_only replace_server reload_tracker install_compose every_worker_is_ready
+    require_no_database_upgrade() { :; }
+    container_exists() { return 0; }
+    server_runs() { :; }
+    server_version() { echo 18.7; }
+    server_volume() { echo tracker_database-volume; }
+    server_read_only() { echo "$stub_read_only"; }
+    volume_state() { echo present; }
+    database_digest() {
+        [[ $stub_digest != unreadable ]] || return 1
+        echo "$stub_digest"
+    }
+    back_up_database() {
+        record back_up_database
+        return "$stub_backup"
+    }
+    rollback_database
+}
+echo tracker_database-volume >"$written"
+record_switch 16.1 tracker_database-16 17.2 tracker_database-17 earlier >"$earlier"
+run rollback_with data ""
+check "a rollback without new writes succeeds" succeeded
+check "a rollback compares closed data and opens the old server last" \
+    steps_are install_compose close_writes replace_server reload_tracker set_read_only every_worker_is_ready
+check "a rollback restores the record of the switch before" \
+    diff "$previous" <(record_switch 16.1 tracker_database-16 17.2 tracker_database-17 earlier)
+run rollback_with changed ""
+check "a rollback with new writes needs FORCE" failed_with "FORCE=1 makes a backup"
+check "a refused rollback opens the new server again" called_last "set_read_only tracker-db off"
+check "a refused rollback replaces nothing" never_called replace_server
+run rollback_with changed 1
+check "a forced rollback makes the backup after the writes are closed" \
+    steps_are install_compose close_writes back_up_database replace_server reload_tracker set_read_only \
+    every_worker_is_ready
+run rollback_with changed 1 1
+check "a forced rollback without a backup changes nothing" never_called replace_server
+check "a forced rollback without a backup opens the new server again" called_last "set_read_only tracker-db off"
+
+forget_everything
+run rollback_with data "" 0 on
+check "a rollback of a server nobody opened succeeds" succeeded
+check "the volume of a server nobody opened may be removed" test ! -e "$written"
+run rollback_with unreadable "" 0 on
+check "a rollback that cannot read the data is refused" failed_with "cannot read the data of tracker-db"
+check "data that are not read do not open the server" never_called set_read_only
+for read_only in off on; do
+    forget_everything
+    run rollback_with changed "" 0 "$read_only"
+    check "a rollback compares the data without the mark of the switch, read-only is $read_only" \
+        failed_with "FORCE=1 makes a backup"
+    check "changed data protect their volume, read-only is $read_only" grep -qxF tracker_database-volume "$written"
+done
+forget_everything
+
+# failed_rollback <does the old server answer: 0|1>: it is not opened.
+# shellcheck disable=SC2329
+failed_rollback() {
+    stub_answers=$1
+    PREVIOUS_VERSION=17.2 PREVIOUS_VOLUME=tracker_database-17
+    UPGRADED_VERSION=18.7 UPGRADED_VOLUME=tracker_database-volume
+
+    stub close_upgraded_server replace_server reload_tracker
+    bring_server_back() { return 1; }
+    server_answers() { return "$stub_answers"; }
+    perform_rollback
+}
+run failed_rollback 0
+check "an old server that may have taken a write is not replaced" never_called replace_server
+check "an old server that may have taken a write is opened by an abort" failed_with "make database-abort"
+run failed_rollback 1
+check "an old server that does not start gives way to the new one" called "replace_server 18.7 tracker_database-volume"
+
+# leftovers <function...>: what compose leaves when it is killed, beside containers it must not touch.
+# shellcheck disable=SC2329
+leftovers() {
+    docker() {
+        record docker "$@"
+        [[ $1 != ps ]] || printf '%s\n' 0123456789ab_tracker-db tracker-db-next other
+    }
+    remove_unfinished_containers
+}
+run leftovers
+check "only an unfinished tracker-db is removed" called "docker rm 0123456789ab_tracker-db"
+check "nothing else is removed" called_times "docker rm" 1
+
+# mount_shared: two servers on one volume.
+# shellcheck disable=SC2329
+mount_shared() {
+    stub compose
+    remove_unfinished_containers() { :; }
+    volume_containers() { printf '%s\n' tracker-db tracker-db-next; }
+    replace_server 18.7 tracker_database-volume
+}
+run mount_shared
+check "tracker-db never starts on a volume another container mounts" failed_with "is mounted by tracker-db-next"
+check "a refused start runs no compose" never_called compose
 
 run dispatch unsealed no-such-component
 check "an unknown component is refused" failed_with "unknown component 'no-such-component'"

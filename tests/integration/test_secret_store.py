@@ -14,15 +14,12 @@ from environs import Env
 from testcontainers.core.container import DockerContainer
 
 from tests.conftest import REAL_OPEN_SOURCE
+from tests.integration import helpers
 from tracker import secret_store
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-OPENBAO_VERSION = dict(
-    line.split("=", 1)
-    for line in (REPO_ROOT / "deploy" / "versions.env").read_text().splitlines()
-)["OPENBAO_VERSION"]
-OPENBAO_IMAGE = f"openbao/openbao:{OPENBAO_VERSION}"
+OPENBAO_IMAGE = f"openbao/openbao:{helpers.pinned_versions()['OPENBAO_VERSION']}"
 OPENBAO_PORT = 8200
 ROOT_TOKEN = "root-token-of-the-test"
 ROLE = "tracker"

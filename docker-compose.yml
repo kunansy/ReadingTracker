@@ -1,6 +1,3 @@
-x-db-img: &db-img
-  image: postgres:18-alpine
-
 x-search-img: &search-img
   image: manticoresearch/manticore:${SEARCH_VERSION:?SEARCH_VERSION is not set}
 
@@ -21,33 +18,47 @@ x-tracker-secrets-env: &tracker-secrets-env
 # The AppRole credentials a deploy issues; /run is a tmpfs, so a reboot drops them.
 x-tracker-credentials-mount: &tracker-credentials-mount /run/tracker-secrets/tracker:/run/secrets/openbao:ro
 
+x-db: &db
+  image: postgres:${POSTGRES_VERSION:?POSTGRES_VERSION is not set}-alpine
+  environment:
+    POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is not set}
+    # Read only when the data volume is empty; the bootstrap passes it that once.
+    POSTGRES_PASSWORD: ${POSTGRES_INIT_PASSWORD:-}
+    POSTGRES_DB: ${DB_NAME:?DB_NAME is not set}
+  restart: always
+  stop_grace_period: 1m
+  volumes:
+    - database-volume:/var/lib/postgresql
+  networks:
+    - tracker-net
+  healthcheck:
+    # Over TCP: the server that initializes an empty volume listens on its socket alone.
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${DB_USERNAME:?DB_USERNAME is not set}", "-q", "-d", "${DB_NAME:?DB_NAME is not set}"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+  logging:
+    driver: json-file
+    options:
+      max-size: "1m"
+      max-file: "3"
+      compress: "true"
+
 services:
   tracker-db:
-    <<: *db-img
-    environment:
-      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is not set}
-      # Read only when the data volume is empty; the bootstrap passes it that once.
-      POSTGRES_PASSWORD: ${POSTGRES_INIT_PASSWORD:-}
-      POSTGRES_DB: ${DB_NAME:?DB_NAME is not set}
-    restart: always
-    volumes:
-      - database-volume:/var/lib/postgresql
+    <<: *db
     container_name: tracker-db
     ports:
       - "127.0.0.1:${DB_PORT:?DB_PORT is not set}:5432"
-    networks:
-       - tracker-net
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${DB_USERNAME:?DB_USERNAME is not set}", "-q", "-d", "${DB_NAME:?DB_NAME is not set}"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-    logging:
-      driver: json-file
-      options:
-        max-size: "1m"
-        max-file: "3"
-        compress: "true"
+
+  # The server of the next major version while `make database-replicate` fills it. It takes the
+  # volume of tracker-db: the two run side by side only while tracker-db still has its earlier one.
+  tracker-db-next:
+    <<: *db
+    container_name: tracker-db-next
+    profiles: ["database-upgrade"]
 
   tracker-search:
     <<: *search-img
@@ -167,6 +178,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+      start_period: 60s
+      start_interval: 1s
     logging:
       driver: json-file
       options:
@@ -175,7 +188,10 @@ services:
         compress: "true"
 
 volumes:
+  # External: compose neither creates it empty nor removes it with `down -v`.
   database-volume:
+    name: ${POSTGRES_VOLUME:?POSTGRES_VOLUME is not set}
+    external: true
   manticore-data:
   secrets-data:
 

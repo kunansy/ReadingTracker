@@ -77,13 +77,15 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-frontend` | the frontend bundle, switched atomically |
 | `make deploy-backup` | the fastbackup image, pinned as `BACKUP_VERSION` |
 | `make deploy-search` | the official Manticore image, pinned as `SEARCH_VERSION` |
+| `make deploy-database` | the PostgreSQL image, pinned as `POSTGRES_VERSION`, within one major version; the site is down for a few seconds |
 | `make deploy-secrets` | the OpenBao image and its config; a restarted OpenBao is sealed, see [Secrets](#secrets) |
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
 | `make deploy-firewall` | the nftables rules of the VM: ssh, http, https and ping in, the rest dropped |
 | `make deploy-system` | package upgrades of the VM (apt, and snap for certbot), purge of leftovers; `REBOOT=1` reboots when required |
-| `make deploy-all` | tracker, frontend, backup, search and nginx; not `deploy-firewall`, `deploy-system` or `deploy-secrets` |
+| `make deploy-all` | tracker, frontend, database, backup, search and nginx; not `deploy-firewall`, `deploy-system` or `deploy-secrets` |
 | `make deploy-status` | pinned versions against what runs on the VM |
 | `make deploy-verify` | the same, failing unless every component runs its pinned version and nginx serves the site |
+| `make database-*` | another major version of PostgreSQL, see [Upgrading PostgreSQL](#upgrading-postgresql) |
 
 `VERSION=<version>` deploys another version for one run, which is also the rollback: `make deploy-frontend VERSION=291`.
 A tracker rollback does not downgrade the database schema.
@@ -115,6 +117,49 @@ the DNS record of the domain must already point to the VM. It starts an empty Op
 of the new database and creates it. The tracker is deployed after the
 [first rollout of OpenBao](#first-rollout), with that password stored as `DB_PASSWORD`.
 The command can be rerun: a database that exists is left alone and keeps its password.
+
+### Upgrading PostgreSQL
+A server does not open the data of another major version, so `make deploy-database` and `make deploy-all` refuse
+one. The database moves by logical replication to a second server, `tracker-db-next`, with a docker volume of its own.
+No client is stopped. During the switch the database is read-only for a few seconds: the tracker reads and answers
+503 to a write. Reads stop only while the container is replaced, for a second or two; a request that is still running
+then holds the switch until it ends, for 30 seconds at most.
+Set `POSTGRES_VERSION` and a new `POSTGRES_VOLUME` in `deploy/versions.env`, `tracker_database-<major version>`, then:
+
+| Command | Does |
+|---|---|
+| `make database-preflight` | checks that the upgrade is possible and names every obstacle; changes nothing |
+| `make database-replicate` | makes a backup, starts `tracker-db-next` and copies the roles, the schema and the rows; from then on the new server follows the database |
+| `make database-switch` | closes the writes, waits for the last of them, compares every table and sequence, and puts the new server in the place of the old one. Any failure brings the old server back, open for writes |
+| `make database-abort` | before the switch, and after an interrupted command: opens the server the upgrade started from, starts it when it is down, and drops the new server with the volume `database-replicate` created for it |
+| `make database-rollback` | after the switch: returns to the old server, unless the data have changed since |
+| `make test-database-upgrade` | the whole procedure on throwaway servers, with failures in it; `DUMP=<file .pgdump>` rehearses it on the data of a backup |
+
+1. Stop every other client of the database: a container the scripts do not know in `tracker-net` fails the preflight.
+2. `wal_level` must be `logical`; from 19 on `replica` is enough. `ALTER SYSTEM SET wal_level = logical;` needs a restart of `tracker-db`.
+3. The client of `tracker-backup` must not be older than the new server: `make deploy-backup` comes first.
+4. Rehearse: `make test-database-upgrade DUMP=<a fresh backup>`, on a machine without the stand.
+5. `make database-preflight`, `make database-replicate`, `make database-switch`, one after another. Until the switch
+   restore no backup and change no schema: the switch finds out and refuses. Deploys of the tracker, the backup
+   and the database are refused meanwhile, and while another of these commands runs.
+6. `make deploy-verify`. Remove the old volume by hand when nobody will need it: `docker volume rm <volume>`.
+
+The new server does not get the settings of `ALTER SYSTEM` and `ALTER DATABASE`, the publications and the privileges
+of `GRANT ... ON DATABASE`; the preflight prints them. Nor does it get edits of `postgresql.conf` and `pg_hba.conf`;
+`make database-replicate` prints how the files of the servers differ.
+
+**The point of no return** is the last step of the switch, which opens the new server for writes: from then on only it
+has the new data. There are two ways back:
+- `make database-rollback` returns to the old volume. When the data have changed since the switch it refuses;
+  `FORCE=1` makes a backup and leaves the changes behind, in that backup and in the volume of the new server.
+- The same procedure in the other direction keeps every change: pin the old version and a volume name that is not in use.
+
+The switch survives a lost ssh connection; its output is in `~/tracker/database-switch.log` on the VM.
+When it was killed, by a reboot for example, `tracker-db` is read-only and `make deploy-status` says so. Run
+`make database-abort`: it returns to the old server, or answers that the new one is already in place and that the
+command is `make database-rollback`. The same holds for a rollback that was killed.
+The old volume stays read-only on purpose: a server started from it by hand takes no writes until
+`ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf();`. `make database-rollback` does that itself.
 
 ### Secrets
 The tracker keeps no secret in `.env`. `DB_PASSWORD`, `AUTH_SECRET_KEY` and `YOUTUBE_API_KEY` live in

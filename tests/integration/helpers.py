@@ -4,6 +4,7 @@ import base64
 import datetime
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import orjson
@@ -18,6 +19,22 @@ from tracker.common.pagination import Order, Page, PageParams
 
 NOW = datetime.datetime(2024, 3, 15, 12, 30, 45, 123456)  # noqa: DTZ001
 TODAY = NOW.date()
+
+VERSIONS_FILE = Path(__file__).resolve().parents[2] / "deploy" / "versions.env"
+
+
+def parse_versions(text: str) -> dict[str, str]:
+    versions = {}
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, _, value = line.partition("=")
+        versions[name] = value
+    return versions
+
+
+def pinned_versions() -> dict[str, str]:
+    return parse_versions(VERSIONS_FILE.read_text())
 
 
 def day(offset: int) -> datetime.date:

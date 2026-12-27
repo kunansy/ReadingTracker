@@ -40,11 +40,17 @@ build-status:
 		https://api.github.com/repos/kunansy/ReadingTracker/actions/runs \
 		| jq '[.workflow_runs | .[] | select(.name == "Build docker image")] | .[0] | .name,.display_title,.status,.conclusion'
 
-# deploy-tracker, deploy-frontend, deploy-backup, deploy-search, deploy-nginx, deploy-firewall,
-# deploy-system, deploy-secrets, deploy-all, deploy-status, deploy-verify
+# deploy-tracker, deploy-frontend, deploy-backup, deploy-search, deploy-database, deploy-nginx,
+# deploy-firewall, deploy-system, deploy-secrets, deploy-all, deploy-status, deploy-verify
 # VERSION=<v> overrides the version pinned in deploy/versions.env for this run
 deploy-%:
 	@./deploy/deploy.sh $* $(VERSION)
+
+# database-preflight, database-replicate, database-switch, database-abort, database-rollback:
+# another major version of PostgreSQL, see "Upgrading PostgreSQL" in README.md
+# FORCE=1 lets database-rollback leave the data written since the switch behind
+database-%:
+	@./deploy/deploy.sh database-$*
 
 # secrets-init, secrets-unseal, secrets-configure, secrets-deploy-token: OpenBao of the stand,
 # see "Secrets" in README.md
@@ -65,6 +71,11 @@ test-secrets:
 # needs no docker: the steps of deploy/remote/apply.sh against stubs
 test-apply:
 	./deploy/tests/apply-smoke.sh
+
+# needs docker and no container named as those of the stand; DUMP=<file .pgdump> takes the data
+# of a backup instead of the test schema
+test-database-upgrade:
+	./deploy/tests/database-upgrade-smoke.sh
 
 lint-shell:
 	shellcheck -x deploy/deploy.sh deploy/remote/*.sh deploy/tests/*.sh deploy/firewall/rollback.sh \
@@ -113,4 +124,4 @@ dev-logs:
 dev-user:
 	$(DEV_COMPOSE) exec app python3 -m tracker.auth.cli create $(NAME)
 
-.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx test-secrets test-apply lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user
+.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx test-secrets test-apply test-database-upgrade lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user

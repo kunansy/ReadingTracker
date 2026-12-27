@@ -21,6 +21,16 @@ usage: deploy.sh <component> [version]
 components:
   tracker | frontend | backup | search   deploy the version pinned in deploy/versions.env,
                                          or [version] for this run only
+  database                               deploy PostgreSQL of the same major version
+  database-preflight                     check that the database can move to the major version
+                                         pinned in deploy/versions.env; changes nothing
+  database-replicate                     start the new server and copy the database to it
+  database-switch                        make the new server the database; writes are closed
+                                         for seconds, a failure brings the old server back
+  database-abort                         drop the new server before the switch, or return to the
+                                         old one after an interrupted command
+  database-rollback                      return to the old server after the switch; refuses when
+                                         the data have changed, FORCE=1 leaves the changes behind
   secrets                                start OpenBao, the secret storage; it starts sealed
   secrets-init                           initialize an empty OpenBao: prints the unseal keys
                                          and the root token once
@@ -35,7 +45,8 @@ components:
                                          unless a new ssh connection and the site still work
   system                                 upgrade the packages of the VM and purge leftovers;
                                          REBOOT=1 reboots when the upgrade requires it
-  all                                    tracker, frontend, backup, search and nginx, pinned versions;
+  all                                    tracker, frontend, database, backup, search and nginx, pinned;
+                                         a database of another major version stops it;
                                          not firewall, system or secrets
   status                                 pinned versions against what runs on the VM
   verify                                 status, failing unless everything runs its pinned version
@@ -96,7 +107,7 @@ boot_id() {
 }
 
 apply() {
-    ssh ${apply_ssh_options[@]+"${apply_ssh_options[@]}"} "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh $1"
+    ssh ${apply_ssh_options[@]+"${apply_ssh_options[@]}"} "$host" "${apply_env}bash $REMOTE_DEPLOY_DIR/apply.sh $1"
 }
 
 # apply.sh reads the token from stdin: it is in no command line on either machine.
@@ -181,6 +192,7 @@ version_variable() {
         frontend) echo FRONTEND_VERSION ;;
         backup) echo BACKUP_VERSION ;;
         search) echo SEARCH_VERSION ;;
+        database) echo POSTGRES_VERSION ;;
         *) die "component '$1' takes no version" ;;
     esac
 }
@@ -193,6 +205,7 @@ host=${DEPLOY_HOST:-tracker}
 case $component in
     tracker | frontend | backup | search | nginx | system | firewall | all | status | verify | bootstrap) ;;
     secrets | secrets-init | secrets-unseal | secrets-configure | secrets-deploy-token) ;;
+    database | database-preflight | database-replicate | database-switch | database-abort | database-rollback) ;;
     *) usage ;;
 esac
 
@@ -204,6 +217,7 @@ cp "$repo_root/docker-compose.yml" \
     "$repo_root/deploy/versions.env" \
     "$repo_root/deploy/remote/apply.sh" \
     "$repo_root/deploy/remote/bootstrap.sh" \
+    "$repo_root/deploy/remote/database.sh" \
     "$repo_root/deploy/remote/system.sh" \
     "$stage/"
 cp -R "$repo_root/deploy/nginx" "$stage/nginx"
@@ -228,6 +242,10 @@ if [[ -n $version ]]; then
 fi
 
 apply_ssh_options=()
+apply_env=
+if [[ $component == database-rollback && ${FORCE:-} == 1 ]]; then
+    apply_env="FORCE=1 "
+fi
 bootstrap_args=()
 apply_status=0
 if [[ $component == bootstrap ]]; then

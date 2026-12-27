@@ -69,6 +69,8 @@ timestamp() {
 
 # shellcheck source=deploy/remote/system.sh
 . "$(dirname "${BASH_SOURCE[0]}")/system.sh"
+# shellcheck source=deploy/remote/database.sh
+. "$(dirname "${BASH_SOURCE[0]}")/database.sh"
 
 compose() {
     docker compose --project-directory "$PROJECT_DIR" --file "$COMPOSE_FILE" \
@@ -318,6 +320,8 @@ verify_and_revoke_tracker() {
 deploy_tracker() {
     local replaced
 
+    lock_database
+    require_no_database_upgrade
     require_unsealed_secrets
     install_compose
     compose pull --quiet "${TRACKER_SERVICES[@]}"
@@ -366,35 +370,44 @@ unseal_secrets_share() {
     docker exec --interactive --tty "$SECRETS_CONTAINER" bao operator unseal
 }
 
-database_volume() {
-    echo "$(basename "$PROJECT_DIR")_database-volume"
-}
-
-# Prints present or absent: a database that exists keeps the password it was created with.
-database_state() {
+# volume_state <volume>: prints present or absent.
+volume_state() {
     local problem
 
-    if problem=$(docker volume inspect --format '{{.Name}}' "$(database_volume)" 2>&1 >/dev/null); then
+    if problem=$(docker volume inspect --format '{{.Name}}' "$1" 2>&1 >/dev/null); then
         echo present
     elif [[ $problem == *"no such volume"* ]]; then
         echo absent
     else
-        die "cannot tell whether the volume $(database_volume) exists: $problem"
+        die "cannot tell whether the volume $1 exists: $problem"
     fi
+}
+
+# Prints present or absent: a database that exists keeps the password it was created with.
+# A server with another volume counts too: before an upgrade the pinned volume does not exist yet.
+database_state() {
+    local status=0
+
+    container_exists tracker-db || status=$?
+    case $status in
+        0) echo present ;;
+        1) volume_state "$POSTGRES_VOLUME" ;;
+        *) die "cannot tell whether tracker-db exists" ;;
+    esac
 }
 
 # The password is on stdin; Postgres reads it only while it creates the data directory.
 init_database() {
-    local password volume state
+    local password volume=$POSTGRES_VOLUME state
 
-    volume=$(database_volume)
     state=$(database_state)
     [[ $state == absent ]] ||
-        die "the volume $volume exists: its database keeps the password it was created with"
+        die "tracker-db or the volume $volume exists: its database keeps the password it was created with"
     IFS= read -r password || true
     [[ -n $password ]] || die "no database password on stdin"
 
     install_compose
+    docker volume create "$volume" >/dev/null || die "the volume $volume is not created"
     # In a subshell: a failure must not leave the password in a container, nor a volume that blocks a rerun.
     # && and not a new line: set -e is off in a subshell on the left of ||.
     (
@@ -760,6 +773,28 @@ running_version() {
     echo "${image##*:}"
 }
 
+# Without the flavour of the image: 18.7 for postgres:18.7-alpine.
+database_running_version() {
+    local version
+
+    version=$(running_version tracker-db)
+    echo "${version%-alpine}"
+}
+
+# The state of tracker-db, and whether it refuses writes.
+database_health() {
+    local state
+
+    state=$(container_state tracker-db 2>/dev/null) || {
+        echo absent
+        return
+    }
+    if server_read_only_is tracker-db on; then
+        state+=", read-only"
+    fi
+    echo "$state"
+}
+
 active_frontend_version() {
     local target
 
@@ -776,6 +811,11 @@ show_status() {
     # shellcheck disable=SC2059
     {
         printf "$format" COMPONENT PINNED RUNNING STATE
+        printf "$format" tracker-db "$POSTGRES_VERSION" "$(database_running_version)" "$(database_health)"
+        if container_exists tracker-db-next; then
+            printf "$format" tracker-db-next "$POSTGRES_VERSION" \
+                "$(running_version tracker-db-next | sed 's/-alpine$//')" "$(replication_state)"
+        fi
         printf "$format" tracker-app "$TRACKER_VERSION" \
             "$(running_version tracker-app)" "$(container_state tracker-app 2>/dev/null || echo absent)"
         printf "$format" tracker-backup "$BACKUP_VERSION" \
@@ -808,7 +848,7 @@ site_status() {
 
 # Exits non-zero unless every component runs its pinned version and is healthy.
 verify_stand() {
-    local service state
+    local service state slots=
     local -a problems=()
 
     for service in "${ALL_SERVICES[@]}"; do
@@ -818,6 +858,19 @@ verify_stand() {
     for service in "${TRACKER_SERVICES[@]}"; do
         [[ $(running_version "$service") == "$TRACKER_VERSION" ]] || problems+=("$service does not run $TRACKER_VERSION")
     done
+    [[ $(database_running_version) == "$POSTGRES_VERSION" ]] || problems+=("tracker-db does not run $POSTGRES_VERSION")
+    [[ $(server_volume tracker-db 2>/dev/null) == "$POSTGRES_VOLUME" ]] ||
+        problems+=("tracker-db does not keep its data in $POSTGRES_VOLUME")
+    if server_read_only_is tracker-db on; then
+        problems+=("tracker-db is read-only")
+    fi
+    if container_exists tracker-db-next; then
+        problems+=("a database upgrade is in progress; run: make database-switch or make database-abort")
+    fi
+    # Such a slot keeps the WAL until the disk is full.
+    slots=$(database_query tracker-db "SELECT slot_name FROM pg_replication_slots WHERE NOT active;") ||
+        problems+=("cannot read the replication slots of tracker-db")
+    [[ -z $slots ]] || problems+=("inactive replication slots hold the WAL of tracker-db: $(tr '\n' ' ' <<<"$slots")")
     [[ $(running_version tracker-backup) == "$BACKUP_VERSION" ]] || problems+=("tracker-backup does not run $BACKUP_VERSION")
     [[ $(running_version tracker-search) == "$SEARCH_VERSION" ]] || problems+=("tracker-search does not run $SEARCH_VERSION")
     [[ $(running_version "$SECRETS_CONTAINER") == "$OPENBAO_VERSION" ]] ||
@@ -900,7 +953,25 @@ main() {
             init_database
             exit
             ;;
-        backup) deploy_services tracker-backup ;;
+        backup)
+            lock_database
+            require_no_database_upgrade
+            deploy_services tracker-backup
+            ;;
+        database) deploy_database ;;
+        database-preflight)
+            preflight_database
+            exit
+            ;;
+        database-replicate) replicate_database ;;
+        database-switch)
+            switch_database
+            show_status
+            verify_stand
+            exit
+            ;;
+        database-abort) abort_database_upgrade ;;
+        database-rollback) rollback_database ;;
         search) deploy_services tracker-search ;;
         frontend) deploy_frontend ;;
         nginx) deploy_nginx ;;
@@ -918,6 +989,9 @@ main() {
         all)
             read_secrets_token
             require_unsealed_secrets
+            lock_database
+            require_no_database_upgrade
+            require_same_database
             deploy_frontend
             deploy_services "${BACKING_SERVICES[@]}"
             deploy_tracker
