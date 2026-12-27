@@ -1,15 +1,39 @@
+import logging
 import runpy
 from pathlib import Path
 
 import pytest
 from gunicorn.config import Config
 
-from tracker.common import database
+from tracker.common import database, settings
 
 
 GUNICORN_CONF = Path(__file__).resolve().parents[2] / "gunicorn.conf.py"
 HOOKS = {"on_starting", "post_fork"}
-SETTINGS = {"limit_request_line"}
+SERVER_SETTINGS = {
+    "bind": ["0.0.0.0:8000"],
+    "worker_class_str": "asgi",
+    "asgi_loop": "uvloop",
+    "asgi_lifespan": "on",
+    "http_parser": "fast",
+    "accesslog": "-",
+    "errorlog": "-",
+    "forwarded_allow_ips": ["*"],
+    "control_socket_disable": True,
+}
+SETTINGS = {
+    "accesslog",
+    "asgi_lifespan",
+    "asgi_loop",
+    "bind",
+    "control_socket_disable",
+    "errorlog",
+    "forwarded_allow_ips",
+    "http_parser",
+    "limit_request_line",
+    "loglevel",
+    "worker_class",
+}
 
 
 @pytest.fixture
@@ -21,6 +45,35 @@ def test_gunicorn_conf_names_do_not_override_settings(config):
     clashes = (config.keys() & Config().settings.keys()) - HOOKS - SETTINGS
 
     assert clashes == set()
+
+
+@pytest.fixture
+def server_config(config) -> Config:
+    """Make gunicorn validate the settings of the file, as it does on its start."""
+    server_config = Config()
+    for name in SETTINGS:
+        server_config.set(name, config[name])
+    return server_config
+
+
+@pytest.mark.parametrize(("name", "expected"), SERVER_SETTINGS.items())
+def test_server_settings(server_config, name, expected):
+    assert getattr(server_config, name) == expected
+
+
+@pytest.mark.parametrize(
+    ("level", "expected"),
+    [(logging.DEBUG, "debug"), (logging.INFO, "info"), (logging.WARNING, "warning")],
+)
+def test_the_log_level_is_the_one_of_the_tracker(monkeypatch, level, expected):
+    monkeypatch.setattr(settings, "LOGGER_LEVEL", level)
+
+    assert runpy.run_path(str(GUNICORN_CONF))["loglevel"] == expected
+
+
+def test_the_number_of_workers_is_left_to_gunicorn(config):
+    """The file is read again on SIGHUP, when the environment is already cleared."""
+    assert "workers" not in config
 
 
 def test_request_line_limit_is_raised_to_the_gunicorn_maximum(config):

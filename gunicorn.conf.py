@@ -1,4 +1,5 @@
 import functools
+import logging
 import os
 import signal
 
@@ -7,9 +8,28 @@ from gunicorn.workers.base import Worker
 
 from tracker.common import (
     database,
+    settings,
     workers as tracker_workers,
 )
 
+
+# docker-compose.yml publishes the port on the loopback of the host alone.
+bind = "0.0.0.0:8000"
+# No `workers` here: SIGHUP reads this file again, and by then tracker.common.settings
+# has cleared the environment. gunicorn itself reads WEB_CONCURRENCY, once.
+worker_class = "asgi"
+asgi_loop = "uvloop"
+asgi_lifespan = "on"
+http_parser = "fast"
+# nginx is the only client, its address is the one of the docker gateway.
+forwarded_allow_ips = "*"
+
+accesslog = "-"
+errorlog = "-"
+loglevel = logging.getLevelName(settings.LOGGER_LEVEL).lower()
+
+# Its socket lives in the home directory, which is read-only in the container.
+control_socket_disable = True
 
 # A search and its page token share the request line: a long Cyrillic one exceeds
 # the default of 4094 bytes.

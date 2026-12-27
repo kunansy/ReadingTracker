@@ -16,20 +16,21 @@ on:
       - 'docs/**'
       - '.claude/**'
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-python@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        python-version: '3.15'
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      with:
-        version: '0.14.0'
-        enable-cache: true
+        persist-credentials: false
+    - uses: ./.github/actions/setup-uv
 
     - name: Verify uv.lock consistency
       run: uv lock --check
@@ -38,10 +39,7 @@ jobs:
       run: uv sync --locked
 
     - name: Check code
-      run: |
-        uv run --locked ruff check
-        uv run --locked ruff format --check --quiet
-        uv run --locked mypy .
+      run: make lint
 
   tests:
     runs-on: ubuntu-latest
@@ -49,23 +47,17 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-python@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        python-version: '3.15'
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      with:
-        version: '0.14.0'
-        enable-cache: true
+        persist-credentials: false
+    - uses: ./.github/actions/setup-uv
 
     - name: Install dependencies
       run: uv sync --locked
 
     # The embedding model the integration suite makes Manticore download.
     - name: Cache the embedding model of the tests
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/tracker-tests/manticore-models
         key: manticore-models-Xenova-all-MiniLM-L6-v2
@@ -73,13 +65,12 @@ jobs:
     # tests/conftest.py pins the configuration; the integration suite starts
     # its own PostgreSQL and Manticore containers through testcontainers
     - name: Run unit and integration tests with coverage
-      run: |
-        uv run --locked coverage run -m pytest -p no:sugar
-        uv run --locked coverage combine
-        uv run --locked coverage report
+      env:
+        PYTEST_ADDOPTS: -p no:sugar
+      run: make cov
 
     - name: Publish coverage badge
-      uses: py-cov-action/python-coverage-comment-action@v4.6
+      uses: py-cov-action/python-coverage-comment-action@281cb0dcb5b15d4773037d51873558fddc5a7df8 # v4.7
       with:
         GITHUB_TOKEN: ${{ github.token }}
 
@@ -97,21 +88,15 @@ jobs:
       SECRETS_ADDR: http://127.0.0.1:8200
       SECRETS_CREDENTIALS_DIR: deploy/dev/openbao
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-python@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        python-version: '3.15'
-    - uses: actions/setup-node@v4
+        persist-credentials: false
+    - uses: ./.github/actions/setup-uv
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '22'
         cache: npm
         cache-dependency-path: frontend/package-lock.json
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      with:
-        version: '0.14.0'
-        enable-cache: true
 
     - name: Install backend dependencies
       run: uv sync --locked
@@ -138,8 +123,6 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     # The image carries the browsers and their system packages: installing them with apt
     # once took 13 minutes. Its version has to match @playwright/test in package-lock.json.
     container:
@@ -155,10 +138,10 @@ jobs:
       run:
         working-directory: frontend
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '22'
         cache: npm
@@ -180,7 +163,7 @@ jobs:
 
     - name: Upload the Playwright report
       if: ${{ !cancelled() }}
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: playwright-report-${{ matrix.shard }}
         path: frontend/playwright-report/
@@ -188,10 +171,8 @@ jobs:
 
   nginx:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
 
@@ -200,10 +181,8 @@ jobs:
 
   secrets:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
 
@@ -212,10 +191,8 @@ jobs:
 
   apply:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
 
@@ -224,10 +201,8 @@ jobs:
 
   database-upgrade:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
 
@@ -236,10 +211,8 @@ jobs:
 
   shellcheck:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
 

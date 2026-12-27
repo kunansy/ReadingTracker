@@ -10,6 +10,19 @@ x-tracker-img: &tracker-img
 x-secrets-img: &secrets-img
   image: openbao/openbao:${OPENBAO_VERSION:?OPENBAO_VERSION is not set}
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "1m"
+    max-file: "3"
+    compress: "true"
+
+x-hardening: &hardening
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
 # What a tracker container needs to read its secrets from tracker-secrets.
 x-tracker-secrets-env: &tracker-secrets-env
   SECRETS_ADDR: http://tracker-secrets:8200
@@ -27,6 +40,9 @@ x-db: &db
     POSTGRES_DB: ${DB_NAME:?DB_NAME is not set}
   restart: always
   stop_grace_period: 1m
+  # Its entrypoint starts as root and needs capabilities to hand the volume to postgres.
+  security_opt:
+    - no-new-privileges:true
   volumes:
     - database-volume:/var/lib/postgresql
   networks:
@@ -39,12 +55,7 @@ x-db: &db
     retries: 3
     start_period: 60s
     start_interval: 1s
-  logging:
-    driver: json-file
-    options:
-      max-size: "1m"
-      max-file: "3"
-      compress: "true"
+  logging: *logging
 
 services:
   tracker-db:
@@ -61,15 +72,11 @@ services:
     profiles: ["database-upgrade"]
 
   tracker-search:
-    <<: *search-img
+    <<: [*search-img, *hardening]
     container_name: tracker-search
     restart: always
     # The user manticore of the image: without root the entrypoint skips its chown.
     user: "999:999"
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
     ports:
       - "127.0.0.1:9306:9306"
       - "127.0.0.1:9308:9308"
@@ -88,12 +95,14 @@ services:
         hard: -1
     environment:
       - TELEMETRY=0
-    logging:
-      driver: json-file
-      options:
-        max-size: "1m"
-        max-file: "3"
-        compress: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 -P9306 -e 'SHOW STATUS' > /dev/null"]
+      start_period: 2m
+      start_interval: 2s
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    logging: *logging
 
   tracker-backup:
     <<: *backup-img
@@ -110,16 +119,11 @@ services:
       - ./data:/app/data:rw
     networks:
       - tracker-net
-    logging:
-      driver: json-file
-      options:
-        max-size: "1m"
-        max-file: "3"
-        compress: "true"
+    logging: *logging
 
   # Holds the secrets of every service; starts sealed, see "Secrets" in README.md.
   tracker-secrets:
-    <<: *secrets-img
+    <<: [*secrets-img, *hardening]
     container_name: tracker-secrets
     restart: always
     # Set by `make deploy-secrets`: a changed config.hcl recreates the container.
@@ -129,10 +133,6 @@ services:
     environment:
       BAO_ADDR: http://127.0.0.1:8200
     # The image runs as the user openbao and writes to its data volume alone.
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
     read_only: true
     volumes:
       - ./deploy/openbao:/openbao/setup:ro
@@ -153,20 +153,21 @@ services:
         compress: "true"
 
   tracker-app:
-    <<: *tracker-img
+    <<: [*tracker-img, *hardening]
     container_name: tracker-app
     env_file: .env
-    environment: *tracker-secrets-env
+    environment:
+      <<: *tracker-secrets-env
+      WEB_CONCURRENCY: ${API_ASGI_WORKERS:?API_ASGI_WORKERS is not set}
     restart: always
+    read_only: true
+    tmpfs:
+      - /tmp
     ports:
        - "127.0.0.1:${API_PORT:?API_PORT is not set}:8000"
-    # see https://gunicorn.org/asgi/
+    # see https://gunicorn.org/asgi/; the settings are in gunicorn.conf.py
     # TODO: use uwsgi with nginx, https://gunicorn.org/uwsgi/
-    entrypoint: ["gunicorn", "tracker.main:app", "--bind", "0.0.0.0:8000", "--workers",
-                 "${API_ASGI_WORKERS:?API_ASGI_WORKERS is not set}", "--worker-class", "asgi", "--asgi-loop", "uvloop",
-                 "--asgi-lifespan", "on", "--http-parser", "fast",
-                 "--access-logfile", "-", "--error-logfile", "-", "--log-level", "${LOGGER_LEVEL:?LOGGER_LEVEL is not set}",
-                 "--forwarded-allow-ips", "*"]
+    entrypoint: ["gunicorn", "tracker.main:app"]
     networks:
       - tracker-net
       - tracker-secrets-net
@@ -174,18 +175,13 @@ services:
       - ./data:/app/data:rw
       - *tracker-credentials-mount
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/readiness || exit 1"]
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/readiness')"]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 60s
       start_interval: 1s
-    logging:
-      driver: json-file
-      options:
-        max-size: "1m"
-        max-file: "3"
-        compress: "true"
+    logging: *logging
 
 volumes:
   # External: compose neither creates it empty nor removes it with `down -v`.

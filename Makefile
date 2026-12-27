@@ -1,10 +1,7 @@
 # creates and updates .venv itself; --locked fails when uv.lock is behind pyproject.toml
 UV_RUN = uv run --locked
 
-lint:
-	@$(MAKE) lint-ruff
-	@$(MAKE) lint-format
-	@$(MAKE) lint-mypy
+lint: lint-ruff lint-format lint-mypy
 
 test:
 	$(UV_RUN) pytest -vvvv
@@ -101,7 +98,7 @@ gen-api:
 	npm --prefix frontend run gen:api
 
 run:
-	PYTHONPATH=. $(UV_RUN) gunicorn tracker.main:app --bind 127.0.0.1:9999 --worker-class asgi --asgi-loop uvloop --reload
+	PYTHONPATH=. $(UV_RUN) gunicorn tracker.main:app --bind 127.0.0.1:9999 --reload
 
 # An --env-file turns the implicit .env off, hence it is named too; versions.env pins the images.
 DEV_COMPOSE = docker compose $(if $(wildcard .env),--env-file .env) --env-file deploy/versions.env -f docker-compose.dev.yml
@@ -127,4 +124,4 @@ dev-logs:
 dev-user:
 	$(DEV_COMPOSE) exec app python3 -m tracker.auth.cli create $(NAME)
 
-.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch cov cov-show init run gen-api bootstrap test-nginx test-secrets test-apply test-database-upgrade lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user
+.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch build-status cov cov-show init run gen-api bootstrap test-nginx test-secrets test-apply test-database-upgrade lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user

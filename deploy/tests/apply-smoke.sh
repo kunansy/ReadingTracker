@@ -129,7 +129,7 @@ failing() {
 # `docker exec` is the login check of a container.
 # shellcheck disable=SC2329
 stub_tracker_steps() {
-    stub lock_database require_no_database_upgrade require_unsealed_secrets install_compose compose issue_credentials wait_all_healthy revoke_secret_ids docker
+    stub lock_database require_no_database_upgrade require_unsealed_secrets install_compose compose require_server_settings issue_credentials wait_all_healthy revoke_secret_ids docker
     secret_id_accessors() {
         record secret_id_accessors "$@"
         echo earlier-accessor
@@ -168,7 +168,7 @@ tracker_restore() {
     restore_tracker
 }
 
-readonly DEPLOY_STEPS=(lock_database require_no_database_upgrade require_unsealed_secrets install_compose compose secret_id_accessors issue_credentials
+readonly DEPLOY_STEPS=(lock_database require_no_database_upgrade require_unsealed_secrets install_compose compose require_server_settings secret_id_accessors issue_credentials
     compose wait_all_healthy docker revoke_secret_ids)
 
 run tracker_deploy
@@ -190,6 +190,33 @@ check "an unhealthy tracker keeps the earlier secret ids" never_called revoke_se
 
 run tracker_deploy issue_credentials
 check "a deploy without new credentials restarts nothing" called_times "compose up" 0
+
+run tracker_deploy require_server_settings
+check "an image without the server settings gets no credentials" never_called issue_credentials
+check "an image without the server settings restarts nothing" called_times "compose up" 0
+
+# server_settings <exit status of the look into the image>
+# shellcheck disable=SC2329
+server_settings() {
+    stub_image_status=$1
+    compose() {
+        echo kunansy/reading_tracker:312
+    }
+    # shellcheck disable=SC2032
+    docker() {
+        record docker "$@"
+        return "$stub_image_status"
+    }
+    require_server_settings
+}
+
+run server_settings 0
+check "an image with the server settings is deployed" succeeded
+check "the server settings are looked up in the image to deploy" \
+    called "docker run --rm --entrypoint grep kunansy/reading_tracker:312 -q ^worker_class /app/gunicorn.conf.py"
+
+run server_settings 1
+check "an image without the server settings is refused" failed_with "deploy it from its own tag"
 
 run tracker_restore no yes
 check "a stand without a tracker of OpenBao has nothing to restore" succeeded

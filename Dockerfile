@@ -12,8 +12,10 @@ COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /build
 # gunicorn_h1c has no wheels
 RUN apt-get update && apt-get -y install --no-install-recommends gcc libc6-dev
-COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-default-groups --no-cache
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    uv sync --locked --no-default-groups
 
 FROM python:3.15-slim-trixie
 
@@ -22,20 +24,18 @@ ENV PYTHONUNBUFFERED=1
 ENV PYTHONOPTIMIZE=2
 ENV PATH=/opt/venv/bin:$PATH
 
-COPY entrypoint.sh /
-RUN apt-get update \
-    && apt-get -y install --no-install-recommends curl \
-    && ./entrypoint.sh \
-    && rm entrypoint.sh \
-    && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --shell /bin/bash tracker
 
 COPY --from=builder /opt/venv /opt/venv
 
-USER tracker
 WORKDIR /app
 
-COPY /tracker ./tracker
-COPY VERSION ./VERSION
-COPY alembic.ini ./alembic.ini
-COPY gunicorn.conf.py ./gunicorn.conf.py
-COPY /migrations ./migrations
+COPY VERSION alembic.ini gunicorn.conf.py ./
+COPY migrations ./migrations
+COPY tracker ./tracker
+
+# The settings create data/ when it is missing, which a read-only container cannot.
+RUN python3 -m compileall -q tracker migrations \
+    && install --directory --owner=tracker --group=tracker data
+
+USER tracker
