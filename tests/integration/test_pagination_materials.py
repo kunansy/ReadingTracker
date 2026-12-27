@@ -23,9 +23,7 @@ PAGE_SIZE = 3
 ago = factories.days_ago
 
 
-@pytest.fixture(autouse=True)
-def clock(monkeypatch: pytest.MonkeyPatch) -> h.Clock:
-    return h.freeze_clock(monkeypatch)
+pytestmark = pytest.mark.usefixtures("clock")
 
 
 @dataclass(frozen=True)

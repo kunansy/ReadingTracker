@@ -7,6 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 from tests.unit.api import factories
+from tests.unit.helpers import patch_spec
 from tracker.api.v1 import materials as materials_api
 from tracker.common import database, pagination
 from tracker.materials import db as materials_db, schemas
@@ -21,7 +22,7 @@ NOT_FOUND_BODY = {"detail": "NotFoundError: Material not found"}
 
 
 def _patch(mocker, name: str, **kwargs):
-    return mocker.patch.object(materials_db, name, mocker.AsyncMock(**kwargs))
+    return patch_spec(mocker, materials_db, name, **kwargs)
 
 
 NO_QUEUE_FILTERS = {
@@ -41,12 +42,6 @@ def queue_page(mocker):
         "get_queue_page",
         return_value=materials_db.MaterialsPage(items=[], next_token=None, total_count=0),
     )
-
-
-@pytest.fixture
-def today(dependency_overrides):
-    dependency_overrides[database.utc_today] = lambda: factories.TODAY
-    return factories.TODAY
 
 
 async def test_queue_is_listed_without_filters(client, queue_page, today):
@@ -632,12 +627,11 @@ async def test_titles_listing_takes_the_limit_of_material_ids(client, mocker):
 def habr(mocker):
     return SimpleNamespace(
         get_html=_patch(mocker, "get_html", return_value="<html>habr</html>"),
-        parse=mocker.patch.object(
+        parse=patch_spec(
+            mocker,
             materials_db,
             "parse_habr",
-            mocker.Mock(
-                return_value=materials_db.HabrArticle(title="Статья", authors="author")
-            ),
+            return_value=materials_db.HabrArticle(title="Статья", authors="author"),
         ),
     )
 
@@ -1399,16 +1393,14 @@ async def test_repeat_of_a_missing_material_is_404(client, mocker, get_material)
 
 @pytest.fixture
 def first_reading_records(mocker):
-    return mocker.patch.object(
-        reading_log_db, "list_first_reading_records", mocker.AsyncMock(return_value=[])
+    return patch_spec(
+        mocker, reading_log_db, "list_first_reading_records", return_value=[]
     )
 
 
 @pytest.fixture
 def reread_records(mocker):
-    return mocker.patch.object(
-        reading_log_db, "list_reread_records", mocker.AsyncMock(return_value=[])
-    )
+    return patch_spec(mocker, reading_log_db, "list_reread_records", return_value=[])
 
 
 @pytest.fixture

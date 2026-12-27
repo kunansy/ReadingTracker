@@ -3,6 +3,7 @@ from uuid import UUID
 import pytest
 
 from tests.unit.api import factories
+from tests.unit.helpers import patch_spec
 from tracker.api.v1 import notes as notes_api
 from tracker.cards import db as cards_db
 from tracker.common import database, manticoresearch, pagination
@@ -21,30 +22,24 @@ NOT_FOUND_BODY = {"detail": "NotFoundError: Note not found"}
 
 
 def _patch(mocker, name: str, **kwargs):
-    return mocker.patch.object(notes_db, name, mocker.AsyncMock(**kwargs))
+    return patch_spec(mocker, notes_db, name, **kwargs)
 
 
 @pytest.fixture(autouse=True)
 def cards_counts(mocker):
-    return mocker.patch.object(
-        cards_db, "get_notes_cards_count", mocker.AsyncMock(return_value={})
-    )
+    return patch_spec(mocker, cards_db, "get_notes_cards_count", return_value={})
 
 
 @pytest.fixture
 def search_db(mocker):
     return {
-        "search_notes_page": mocker.patch.object(
-            listing,
-            "search_notes_page",
-            mocker.AsyncMock(return_value=factories.page()),
+        "search_notes_page": patch_spec(
+            mocker, listing, "search_notes_page", return_value=factories.page()
         ),
-        "distinct_chapters": mocker.patch.object(
-            manticoresearch, "distinct_chapters", mocker.AsyncMock(return_value={})
+        "distinct_chapters": patch_spec(
+            mocker, manticoresearch, "distinct_chapters", return_value={}
         ),
-        "respelled": mocker.patch.object(
-            manticoresearch, "respelled", mocker.AsyncMock(return_value=None)
-        ),
+        "respelled": patch_spec(mocker, manticoresearch, "respelled", return_value=None),
     }
 
 
@@ -147,13 +142,12 @@ async def test_search_serializes_notes_and_chapters(client, search_db, cards_cou
 
 async def test_search_tells_the_query_it_searched_instead(client, search_db, mocker):
     search_db["respelled"].return_value = "мир"
-    mocker.patch.object(manticoresearch, "count", mocker.AsyncMock(return_value=1))
-    corrected_page = mocker.patch.object(
+    patch_spec(mocker, manticoresearch, "count", return_value=1)
+    corrected_page = patch_spec(
+        mocker,
         listing,
         "search_corrected_notes_page",
-        mocker.AsyncMock(
-            return_value=factories.page([factories.hit("мир", content="Война и `мир`")])
-        ),
+        return_value=factories.page([factories.hit("мир", content="Война и `мир`")]),
     )
 
     response = await client.get(f"{BASE}/search", params={"query": "мыр"})
@@ -219,13 +213,12 @@ _TAGS_QUERY_OF_MAX_LENGTH = " ".join(
 @pytest.mark.parametrize("mode", ["semantic", "hybrid"])
 async def test_search_by_relevance_passes_the_mode(client, mocker, search_db, mode):
     best = factories.hit(content="closest")
-    build = mocker.patch.object(
+    build = patch_spec(
+        mocker,
         notes_api,
         "build_notes_search_result",
-        mocker.AsyncMock(
-            return_value=listing.NotesSearchResult(
-                notes=[best], total_count=1, next_token=None, chapters={}
-            ),
+        return_value=listing.NotesSearchResult(
+            notes=[best], total_count=1, next_token=None, chapters={}
         ),
     )
 
@@ -246,9 +239,7 @@ async def test_search_by_relevance_passes_the_mode(client, mocker, search_db, mo
 @pytest.mark.parametrize("mode", ["semantic", "hybrid"])
 @pytest.mark.parametrize("params", [{}, {"query": ""}, {"query": "   "}])
 async def test_search_by_relevance_needs_a_query(client, mocker, mode, params):
-    build = mocker.patch.object(
-        notes_api, "build_notes_search_result", mocker.AsyncMock()
-    )
+    build = patch_spec(mocker, notes_api, "build_notes_search_result")
 
     response = await client.get(f"{BASE}/search", params={**params, "mode": mode})
 
@@ -363,8 +354,8 @@ def graph_db(mocker):
             "get_material_titles",
             return_value={factories.MATERIAL_ID: "Война и мир"},
         ),
-        "create_graphic": mocker.patch.object(
-            notes_db, "create_graphic", mocker.Mock(return_value="<html>graph</html>")
+        "create_graphic": patch_spec(
+            mocker, notes_db, "create_graphic", return_value="<html>graph</html>"
         ),
     }
 
@@ -545,10 +536,8 @@ async def test_meta(client, mocker, params, material_id):
 @pytest.fixture
 def write_db(mocker):
     return {
-        "get_material": mocker.patch.object(
-            materials_db,
-            "get_material",
-            mocker.AsyncMock(return_value=factories.material()),
+        "get_material": patch_spec(
+            mocker, materials_db, "get_material", return_value=factories.material()
         ),
         "get_link": _patch(
             mocker,
@@ -558,9 +547,7 @@ def write_db(mocker):
         "is_link_cyclic": _patch(mocker, "is_link_cyclic", return_value=False),
         "insert_note": _patch(mocker, "insert_note", return_value=factories.NOTE_ID),
         "update_note": _patch(mocker, "update_note", return_value=None),
-        "index_sync": mocker.patch.object(
-            notes_search, "sync_notes", mocker.AsyncMock()
-        ),
+        "index_sync": patch_spec(mocker, notes_search, "sync_notes"),
     }
 
 
@@ -900,9 +887,7 @@ async def test_update_note_creating_a_cycle_is_400(client, write_db):
 
 @pytest.fixture
 def autocompletion(mocker):
-    return mocker.patch.object(
-        manticoresearch, "autocompletion", mocker.AsyncMock(return_value=[])
-    )
+    return patch_spec(mocker, manticoresearch, "autocompletion", return_value=[])
 
 
 @pytest.mark.parametrize(
@@ -1046,9 +1031,7 @@ async def test_possible_links_of_a_note_without_candidates(client, mocker, get_n
 
 @pytest.fixture
 def similar(mocker):
-    return mocker.patch.object(
-        manticoresearch, "similar", mocker.AsyncMock(return_value=[])
-    )
+    return patch_spec(mocker, manticoresearch, "similar", return_value=[])
 
 
 async def test_similar_notes_are_the_closest_ones_of_the_index(client, get_note, similar):
@@ -1133,8 +1116,8 @@ async def test_links_network_draws_the_linked_notes(client, mocker):
     child = factories.note(note_id=factories.OTHER_NOTE_ID, link_id=root.note_id)
     unrelated = factories.note(note_id=OTHER_MATERIAL_NOTE_ID)
     get_notes = _patch(mocker, "get_notes", return_value=[root, child, unrelated])
-    create_graphic = mocker.patch.object(
-        notes_db, "create_graphic", mocker.Mock(return_value="<html>network</html>")
+    create_graphic = patch_spec(
+        mocker, notes_db, "create_graphic", return_value="<html>network</html>"
     )
 
     response = await client.get(
@@ -1167,8 +1150,8 @@ async def test_links_network_is_drawn_in_the_theme(client, mocker, query, theme,
     child = factories.note(note_id=factories.OTHER_NOTE_ID, link_id=root.note_id)
     _patch(mocker, "get_note", return_value=root)
     _patch(mocker, "get_notes", return_value=[root, child])
-    create_graphic = mocker.patch.object(
-        notes_db, "create_graphic", mocker.Mock(return_value="<html>network</html>")
+    create_graphic = patch_spec(
+        mocker, notes_db, "create_graphic", return_value="<html>network</html>"
     )
 
     response = await client.get(
@@ -1185,7 +1168,7 @@ async def test_links_network_is_drawn_in_the_theme(client, mocker, query, theme,
 @pytest.mark.parametrize("theme", ["sepia", "Dark", ""], ids=["unknown", "case", "empty"])
 async def test_links_network_rejects_an_unknown_theme(client, mocker, theme):
     get_note = _patch(mocker, "get_note", return_value=factories.note())
-    create_graphic = mocker.patch.object(notes_db, "create_graphic", mocker.Mock())
+    create_graphic = patch_spec(mocker, notes_db, "create_graphic")
 
     response = await client.get(
         f"{BASE}/links-network",
@@ -1348,9 +1331,7 @@ async def test_link_reads_require_a_valid_note_id(client, get_note, path, params
 
 @pytest.fixture
 def cards_count(mocker):
-    return mocker.patch.object(
-        cards_db, "get_cards_count", mocker.AsyncMock(return_value=0)
-    )
+    return patch_spec(mocker, cards_db, "get_cards_count", return_value=0)
 
 
 @pytest.mark.parametrize("is_deleted", [False, True], ids=["live", "deleted"])
@@ -1409,7 +1390,7 @@ class TestDeleteAndRestore:
 
     @pytest.fixture(autouse=True)
     def index_sync(self, mocker):
-        return mocker.patch.object(notes_search, "sync_notes", mocker.AsyncMock())
+        return patch_spec(mocker, notes_search, "sync_notes")
 
     async def test_runs_the_action_and_syncs_the_index(
         self, client, mocker, index_sync, method, suffix, db_function
@@ -1457,7 +1438,7 @@ class TestDeleteAndRestore:
 async def test_delete_of_a_linked_note_is_409(client, mocker):
     count_links_to = _patch(mocker, "count_links_to", return_value=2)
     delete = _patch(mocker, "delete_note", return_value=None)
-    index_sync = mocker.patch.object(notes_search, "sync_notes", mocker.AsyncMock())
+    index_sync = patch_spec(mocker, notes_search, "sync_notes")
 
     response = await client.delete(NOTE_URL)
 
@@ -1480,7 +1461,7 @@ async def test_deleted_note_is_readable_and_can_be_restored(client, mocker, card
 
     mocker.patch.object(notes_db, "get_note_or_deleted", get)
     mocker.patch.object(notes_db, "_del_or_restore", set_deleted)
-    mocker.patch.object(notes_search, "sync_notes", mocker.AsyncMock())
+    patch_spec(mocker, notes_search, "sync_notes")
     _patch(mocker, "count_links_to", return_value=0)
 
     async def is_deleted() -> bool:

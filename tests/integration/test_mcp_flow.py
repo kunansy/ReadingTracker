@@ -7,6 +7,7 @@ import httpx
 import pytest
 from mcp import Client
 
+from tests.integration.helpers import PASSWORD
 from tracker.auth import db as auth_db, passwords
 from tracker.common import database
 from tracker.main import app
@@ -16,13 +17,7 @@ from tracker_mcp.server import build_server
 
 
 USERNAME = "claude"
-PASSWORD = "correct horse battery staple"
 MISSING_ID = "018f4e3a-0000-7000-8000-00000000dead"
-
-
-@pytest.fixture(scope="module")
-def password_hash() -> str:
-    return passwords.Argon2Hasher().hash(PASSWORD)
 
 
 @pytest.fixture

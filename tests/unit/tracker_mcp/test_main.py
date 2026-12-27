@@ -1,5 +1,6 @@
 import pytest
 
+from tests.unit.helpers import patch_spec
 from tests.unit.tracker_mcp.test_config import ENVIRONMENT
 from tracker_mcp import __main__ as entry_point, config
 from tracker_mcp.client import TrackerClient
@@ -34,7 +35,7 @@ def test_main_serves_with_the_configuration_of_the_environment(monkeypatch, caps
 
 async def test_serve_runs_the_server_over_stdio_with_a_client_of_the_tracker(mocker):
     server = mocker.Mock(run_stdio_async=mocker.AsyncMock())
-    build_server = mocker.patch.object(entry_point, "build_server", return_value=server)
+    build_server = patch_spec(mocker, entry_point, "build_server", return_value=server)
 
     await entry_point.serve(config.from_env(ENVIRONMENT))
 
@@ -48,7 +49,7 @@ async def test_serve_runs_the_server_over_stdio_with_a_client_of_the_tracker(moc
 
 async def test_serve_builds_a_writing_server_when_the_environment_allows_it(mocker):
     server = mocker.Mock(run_stdio_async=mocker.AsyncMock())
-    build_server = mocker.patch.object(entry_point, "build_server", return_value=server)
+    build_server = patch_spec(mocker, entry_point, "build_server", return_value=server)
 
     await entry_point.serve(
         config.from_env({**ENVIRONMENT, "TRACKER_READ_ONLY": "false"})

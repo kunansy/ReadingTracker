@@ -12,9 +12,7 @@ from tracker.models import enums, models
 FIXED_ID = UUID("018e4a6c-0000-7000-8000-00000000abcd")
 
 
-@pytest.fixture(autouse=True)
-def clock(monkeypatch: pytest.MonkeyPatch) -> h.Clock:
-    return h.freeze_clock(monkeypatch)
+pytestmark = pytest.mark.usefixtures("clock")
 
 
 async def add_card(clock: h.Clock, **card) -> UUID:

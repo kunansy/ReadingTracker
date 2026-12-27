@@ -5,7 +5,15 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from pydantic import ValidationError
 
-from tests.unit.helpers import TODAY, compile_sql, day, make_material, midnight, uid
+from tests.unit.helpers import (
+    TODAY,
+    compile_sql,
+    day,
+    make_material,
+    midnight,
+    patch_spec,
+    uid,
+)
 from tracker.common import database, pagination
 from tracker.common.sort_keys import SEPARATOR
 from tracker.materials import db
@@ -152,7 +160,7 @@ def test_statistics_of_fully_read_but_not_completed_material(frozen_now):
 
 
 def test_statistics_of_completed_material_has_no_forecast(mocker):
-    utcnow = mocker.patch.object(database, "utcnow")
+    utcnow = patch_spec(mocker, database, "utcnow")
     material = make_material(
         pages=40,
         started_at=midnight(-30),
@@ -272,32 +280,23 @@ def test_start_with_time_of_day_is_rejected_by_statistics_model_current_behaviou
 @pytest.fixture
 def statistics_sources(mocker):
     return SimpleNamespace(
-        get_means=mocker.patch.object(
+        get_means=patch_spec(
+            mocker,
             db,
             "get_means",
-            mocker.AsyncMock(return_value={enums.MaterialTypesEnum.book: Decimal("20.4")}),
+            return_value={enums.MaterialTypesEnum.book: Decimal("20.4")},
         ),
-        notes_count=mocker.patch.object(
-            notes_db,
-            "get_notes_count",
-            mocker.AsyncMock(return_value=3),
+        notes_count=patch_spec(mocker, notes_db, "get_notes_count", return_value=3),
+        material_stat=patch_spec(
+            mocker, statistics, "calculate_material_stat", return_value=_log_stat()
         ),
-        material_stat=mocker.patch.object(
-            statistics,
-            "calculate_material_stat",
-            mocker.AsyncMock(return_value=_log_stat()),
-        ),
-        list_rereads=mocker.patch.object(
-            db,
-            "list_rereads",
-            mocker.AsyncMock(return_value=[]),
-        ),
+        list_rereads=patch_spec(mocker, db, "list_rereads", return_value=[]),
     )
 
 
 @pytest.fixture
 def stored(mocker):
-    return mocker.patch.object(db, "get_material", mocker.AsyncMock())
+    return patch_spec(mocker, db, "get_material")
 
 
 async def test_material_statistics_combine_log_notes_and_means(
@@ -365,16 +364,15 @@ async def test_expected_completion_is_counted_from_the_given_day(
 
 
 async def test_get_means_are_the_daily_means_of_the_reading_log(mocker):
-    get_type_totals = mocker.patch.object(
+    get_type_totals = patch_spec(
+        mocker,
         logs_db,
         "get_type_totals",
-        mocker.AsyncMock(
-            return_value={
-                enums.MaterialTypesEnum.lecture: logs_db.TypeTotals(
-                    pages=25, mean_per_day=Decimal("12.5")
-                ),
-            },
-        ),
+        return_value={
+            enums.MaterialTypesEnum.lecture: logs_db.TypeTotals(
+                pages=25, mean_per_day=Decimal("12.5")
+            ),
+        },
     )
 
     assert await db.get_means() == {enums.MaterialTypesEnum.lecture: Decimal("12.5")}
@@ -407,7 +405,7 @@ def _row(material: db.Material, **extra) -> SimpleNamespace:
 
 @pytest.fixture
 def fetch_page(mocker):
-    return mocker.patch.object(pagination, "fetch_page", mocker.AsyncMock())
+    return patch_spec(mocker, pagination, "fetch_page")
 
 
 async def test_completed_page_binds_filters_and_reads_no_statistics(

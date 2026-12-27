@@ -25,6 +25,9 @@ ONE_DAY_SPAN = analytics.TimeSpan(start=LAST_DAY, stop=LAST_DAY, span_size=1)
 
 pytestmark = pytest.mark.usefixtures("frozen_clock")
 
+_log = factories.log_pages
+_note = factories.write_note
+
 
 async def _read(read, span: analytics.TimeSpan) -> dict[datetime.date, int]:
     return await read(from_date=span.start, to_date=span.stop)
@@ -42,14 +45,6 @@ def _days(
         )
         for offset in range(1 - size, 1)
     ]
-
-
-async def _log(material_id: uuid.UUID, date: datetime.date, count: int) -> None:
-    await factories.insert_log(material_id=material_id, count=count, date=date)
-
-
-async def _note(material_id: uuid.UUID, added_at: datetime.datetime) -> uuid.UUID:
-    return await factories.insert_raw_note(material_id=material_id, added_at=added_at)
 
 
 async def _completed(

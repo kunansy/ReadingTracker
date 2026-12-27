@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from tests.unit.helpers import NOW
+from tests.unit.helpers import NOW, patch_spec
 from tracker.auth import cli, db as auth_db
 from tracker.common import database, settings
 
@@ -36,22 +36,22 @@ async def _run(*argv: str, prompt) -> int:
 
 @pytest.fixture
 def add_user(mocker):
-    return mocker.patch.object(auth_db, "add_user", mocker.AsyncMock())
+    return patch_spec(mocker, auth_db, "add_user")
 
 
 @pytest.fixture
 def set_password(mocker):
-    return mocker.patch.object(auth_db, "set_password", mocker.AsyncMock())
+    return patch_spec(mocker, auth_db, "set_password")
 
 
 @pytest.fixture
 def set_read_only(mocker):
-    return mocker.patch.object(auth_db, "set_read_only", mocker.AsyncMock())
+    return patch_spec(mocker, auth_db, "set_read_only")
 
 
 @pytest.fixture
 def find_user(mocker):
-    return mocker.patch.object(auth_db, "find_user", mocker.AsyncMock(return_value=None))
+    return patch_spec(mocker, auth_db, "find_user", return_value=None)
 
 
 @pytest.fixture

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from tests.unit.helpers import NOW, compile_sql, uid
+from tests.unit.helpers import NOW, compile_sql, patch_spec, uid
 from tracker.cards import db, schemas
 from tracker.common import database, pagination
 from tracker.models import enums
@@ -86,11 +86,7 @@ async def test_cards_page_is_bound_to_the_filters(
     mocker, material_id, note_id, token_params
 ):
     expected = pagination.Page(items=[], next_token=None, total_count=0)
-    fetch_page = mocker.patch.object(
-        pagination,
-        "fetch_page",
-        mocker.AsyncMock(return_value=expected),
-    )
+    fetch_page = patch_spec(mocker, pagination, "fetch_page", return_value=expected)
 
     page = await db.get_cards_page(
         material_id=material_id,
@@ -115,7 +111,7 @@ async def test_cards_page_is_bound_to_the_filters(
 
 
 async def test_cards_page_rejects_token_of_another_material(mocker):
-    fetch_page = mocker.patch.object(pagination, "fetch_page", mocker.AsyncMock())
+    fetch_page = patch_spec(mocker, pagination, "fetch_page")
     token = pagination.encode_next_token(
         {"order": "desc", "max_items": "20", "material_id": "", "note_id": ""},
         {"cursor": "c"},

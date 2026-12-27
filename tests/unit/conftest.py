@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 import httpx
 import pytest
 
-from tests.unit.helpers import NOW, SESSION, session_cookies
+from tests.unit.helpers import NOW, SESSION, patch_spec, session_cookies
 from tracker.auth import db as auth_db
 from tracker.common import database, settings
 from tracker.main import app
@@ -48,14 +48,13 @@ def forbid_database(monkeypatch):
 @pytest.fixture(autouse=True)
 def stored_session_state(mocker):
     """What the database holds for the user of the test session."""
-    return mocker.patch.object(
+    return patch_spec(
+        mocker,
         auth_db,
         "get_session_state",
-        mocker.AsyncMock(
-            return_value=auth_db.SessionState(
-                session_version=SESSION.session_version,
-                is_read_only=False,
-            ),
+        return_value=auth_db.SessionState(
+            session_version=SESSION.session_version,
+            is_read_only=False,
         ),
     )
 
@@ -91,7 +90,7 @@ def dependency_overrides():
 
 @pytest.fixture
 def frozen_now(mocker) -> datetime.datetime:
-    mocker.patch.object(database, "utcnow", return_value=NOW)
+    patch_spec(mocker, database, "utcnow", return_value=NOW)
     return NOW
 
 

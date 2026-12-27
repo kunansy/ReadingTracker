@@ -23,9 +23,7 @@ LINK = "https://habr.com/ru/articles/1/"
 TRIPLE = {"title": "Same title", "authors": "Same author", "material_type": BOOK}
 
 
-@pytest.fixture(autouse=True)
-def clock(monkeypatch: pytest.MonkeyPatch) -> h.Clock:
-    return h.freeze_clock(monkeypatch)
+pytestmark = pytest.mark.usefixtures("clock")
 
 
 @pytest.fixture

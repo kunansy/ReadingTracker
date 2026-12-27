@@ -8,7 +8,8 @@ import httpx
 import pytest
 
 from tests.integration import helpers
-from tracker.auth import db as auth_db, passwords
+from tests.integration.helpers import PASSWORD
+from tracker.auth import db as auth_db
 from tracker.main import app
 from tracker.models import models
 
@@ -18,13 +19,7 @@ LOGOUT_URL = "/api/v1/auth/logout"
 ME_URL = "/api/v1/auth/me"
 
 USERNAME = "reader"
-PASSWORD = "correct horse battery staple"
 CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)
-
-
-@pytest.fixture(scope="module")
-def password_hash() -> str:
-    return passwords.Argon2Hasher().hash(PASSWORD)
 
 
 @pytest.fixture

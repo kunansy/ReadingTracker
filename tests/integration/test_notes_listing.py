@@ -17,11 +17,6 @@ pytestmark = pytest.mark.usefixtures("manticore")
 MISSING_ID = uuid.UUID("00000000-0000-4000-8000-000000000000")
 
 
-@pytest.fixture
-async def material_id() -> uuid.UUID:
-    return await factories.insert_material()
-
-
 async def _search(**kwargs: Any) -> list[uuid.UUID]:
     await notes_search.reconcile()
     page = await listing.search_notes_page(

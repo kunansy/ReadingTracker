@@ -1,20 +1,22 @@
-import asyncio
 import os
-import time
+import uuid
 from collections.abc import AsyncGenerator, Iterator
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import aiomysql
-import asyncpg
 import pytest
 import pytest_asyncio
 import sqlalchemy.sql as sa
 from sqlalchemy import URL
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import (
+    CompositeWaitStrategy,
+    ExecWaitStrategy,
+    PortWaitStrategy,
+)
 
-from tests.integration import helpers
+from tests.integration import factories, helpers, helpers_materials
+from tracker.auth import passwords
 from tracker.common import database, manticoresearch, settings
 from tracker.models import models
 
@@ -27,6 +29,13 @@ POSTGRES_PORT = 5432
 POSTGRES_USER = "tracker"
 POSTGRES_PASSWORD = "tracker"
 POSTGRES_DB = "tracker_test"
+# The data of a test run is thrown away: a crash may lose it.
+POSTGRES_COMMAND = (
+    "postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+)
+# The volume of the image, which holds PGDATA.
+POSTGRES_VOLUME = "/var/lib/postgresql"
+POSTGRES_TMPFS_OPTIONS = "size=512m"
 
 MANTICORE_IMAGE = (
     f"manticoresearch/manticore:{helpers.pinned_versions()['SEARCH_VERSION']}"
@@ -57,48 +66,31 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.xdist_group("manticore"))
 
 
-def _wait_until_ready(probe, *, what: str) -> None:
-    deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
-    last_error: Exception | None = None
-    while time.monotonic() < deadline:
-        try:
-            # a worker thread: asyncio.run() here would reset the event loop pytest-asyncio owns
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                pool.submit(asyncio.run, probe()).result()
-        except Exception as e:
-            last_error = e
-            time.sleep(STARTUP_POLL_SECONDS)
-        else:
-            return
-    raise RuntimeError(f"{what} did not become ready: {last_error!r}")
+def _wait_for(query: list[str], *, port: int) -> CompositeWaitStrategy:
+    """Wait for a query to pass inside the container, then for the port on the host."""
+    strategy = CompositeWaitStrategy(ExecWaitStrategy(query), PortWaitStrategy(port))
+    return strategy.with_startup_timeout(STARTUP_TIMEOUT_SECONDS).with_poll_interval(
+        STARTUP_POLL_SECONDS,
+    )
 
 
 @pytest.fixture(scope="session")
 def postgres_container() -> Iterator[DockerContainer]:
+    # Over TCP: the server that initializes an empty database listens on its socket alone.
+    address = ["-h", "127.0.0.1", "-U", POSTGRES_USER, "-d", POSTGRES_DB]
+    query = ["psql", *address, "-c", "SELECT 1"]
     container = (
         DockerContainer(POSTGRES_IMAGE)
         .with_env("POSTGRES_USER", POSTGRES_USER)
         .with_env("POSTGRES_PASSWORD", POSTGRES_PASSWORD)
         .with_env("POSTGRES_DB", POSTGRES_DB)
+        .with_command(POSTGRES_COMMAND)
+        .with_tmpfs_mount(POSTGRES_VOLUME, POSTGRES_TMPFS_OPTIONS)
         .with_exposed_ports(POSTGRES_PORT)
+        .waiting_for(_wait_for(query, port=POSTGRES_PORT))
     )
-    container.start()
     try:
-        host = container.get_container_host_ip()
-        port = int(container.get_exposed_port(POSTGRES_PORT))
-
-        async def probe() -> None:
-            conn = await asyncpg.connect(
-                host=host,
-                port=port,
-                user=POSTGRES_USER,
-                password=POSTGRES_PASSWORD,
-                database=POSTGRES_DB,
-                timeout=2,
-            )
-            await conn.close()
-
-        _wait_until_ready(probe, what="PostgreSQL container")
+        container.start()
         yield container
     finally:
         container.stop()
@@ -154,26 +146,37 @@ def frozen_clock(mocker) -> None:
     mocker.patch.object(database, "utcnow", return_value=helpers.NOW)
 
 
+# not autouse: a module opts in with `usefixtures("clock")`
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> helpers_materials.Clock:
+    return helpers_materials.freeze_clock(monkeypatch)
+
+
+@pytest.fixture
+async def material_id() -> uuid.UUID:
+    return await factories.insert_material()
+
+
+@pytest.fixture(scope="session")
+def password_hash() -> str:
+    return passwords.Argon2Hasher().hash(helpers.PASSWORD)
+
+
 @pytest.fixture(scope="session")
 def manticore_address() -> Iterator[tuple[str, int]]:
     MANTICORE_MODELS_CACHE.mkdir(parents=True, exist_ok=True)
+    query = ["mysql", "-h127.0.0.1", f"-P{MANTICORE_MYSQL_PORT}", "-e", "SHOW STATUS"]
     container = (
         DockerContainer(MANTICORE_IMAGE)
         .with_env("TELEMETRY", "0")
         .with_volume_mapping(str(MANTICORE_MODELS_CACHE), MANTICORE_MODELS_DIR, "rw")
         .with_exposed_ports(MANTICORE_MYSQL_PORT)
+        .waiting_for(_wait_for(query, port=MANTICORE_MYSQL_PORT))
     )
-    container.start()
     try:
+        container.start()
         host = container.get_container_host_ip()
-        port = int(container.get_exposed_port(MANTICORE_MYSQL_PORT))
-
-        async def probe() -> None:
-            conn = await aiomysql.connect(host=host, port=port, connect_timeout=2)
-            conn.close()
-
-        _wait_until_ready(probe, what="Manticore container")
-        yield host, port
+        yield host, int(container.get_exposed_port(MANTICORE_MYSQL_PORT))
     finally:
         container.stop()
 

@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.unit.helpers import day, make_material, midnight, uid
+from tests.unit.helpers import day, make_material, midnight, patch_spec, uid
 from tracker.common import database
 from tracker.materials import db
 from tracker.reading_log import db as log_db
@@ -21,17 +21,14 @@ def _logs(*counts: int) -> list[log_db.LogRecord]:
 @pytest.fixture
 def lookups(mocker, frozen_now):
     return SimpleNamespace(
-        get_material=mocker.patch.object(
+        get_material=patch_spec(
+            mocker,
             db,
             "get_material",
-            mocker.AsyncMock(
-                return_value=make_material(pages=100, started_at=midnight(-5)),
-            ),
+            return_value=make_material(pages=100, started_at=midnight(-5)),
         ),
-        list_first_reading_records=mocker.patch.object(
-            log_db,
-            "list_first_reading_records",
-            mocker.AsyncMock(return_value=_logs(60, 40)),
+        list_first_reading_records=patch_spec(
+            mocker, log_db, "list_first_reading_records", return_value=_logs(60, 40)
         ),
     )
 

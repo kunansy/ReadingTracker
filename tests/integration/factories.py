@@ -139,6 +139,27 @@ async def insert_raw_note(
     return note_id
 
 
+async def log_pages(material_id: uuid.UUID, date: datetime.date, count: int) -> None:
+    await insert_log(material_id=material_id, count=count, date=date)
+
+
+async def write_note(
+    material_id: uuid.UUID,
+    added_at: datetime.datetime,
+    *,
+    link_id: uuid.UUID | None = None,
+    is_deleted: bool = False,
+) -> uuid.UUID:
+    note_id = await insert_raw_note(
+        material_id=material_id,
+        added_at=added_at,
+        link_id=link_id,
+    )
+    if is_deleted:
+        await notes_db.delete_note(note_id=note_id)
+    return note_id
+
+
 async def insert_repeat(
     *,
     material_id: uuid.UUID,
@@ -231,7 +252,9 @@ __all__ = [
     "insert_note_repeat",
     "insert_raw_note",
     "insert_repeat",
+    "log_pages",
     "refresh_repeat_notes_matview",
     "set_columns",
     "start_material",
+    "write_note",
 ]

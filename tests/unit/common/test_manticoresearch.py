@@ -8,6 +8,7 @@ from uuid import UUID
 import aiomysql
 import pytest
 
+from tests.unit.helpers import patch_spec
 from tracker.common import manticoresearch
 from tracker.common.manticoresearch import Note, NoteHit, NotesFilter, SearchPage
 
@@ -1005,15 +1006,17 @@ def test_fused_prefers_a_higher_place_to_a_lower_one():
 
 async def test_hybrid_page_fuses_the_words_and_the_meaning(mocker, embedding_model):
     filters = NotesFilter(query="q", material_id=MATERIAL_ID)
-    matched = mocker.patch.object(
+    matched = patch_spec(
+        mocker,
         manticoresearch,
         "_most_relevant",
-        mocker.AsyncMock(return_value=[_hit(NOTE_ID), _hit(OTHER_ID)]),
+        return_value=[_hit(NOTE_ID), _hit(OTHER_ID)],
     )
-    closest = mocker.patch.object(
+    closest = patch_spec(
+        mocker,
         manticoresearch,
         "semantic_page",
-        mocker.AsyncMock(return_value=[_hit(OTHER_ID), _hit(THIRD_ID)]),
+        return_value=[_hit(OTHER_ID), _hit(THIRD_ID)],
     )
 
     hits = await manticoresearch.hybrid_page(filters, limit=2)
@@ -1027,15 +1030,17 @@ async def test_hybrid_page_finds_the_note_below_the_page_of_both_rankings(
     mocker,
     embedding_model,
 ):
-    mocker.patch.object(
+    patch_spec(
+        mocker,
         manticoresearch,
         "_most_relevant",
-        mocker.AsyncMock(side_effect=lambda _, *, limit: [_hit(NOTE_ID), _hit(THIRD_ID)][:limit]),
+        side_effect=lambda _, *, limit: [_hit(NOTE_ID), _hit(THIRD_ID)][:limit],
     )
-    mocker.patch.object(
+    patch_spec(
+        mocker,
         manticoresearch,
         "semantic_page",
-        mocker.AsyncMock(side_effect=lambda _, *, limit: [_hit(OTHER_ID), _hit(THIRD_ID)][:limit]),
+        side_effect=lambda _, *, limit: [_hit(OTHER_ID), _hit(THIRD_ID)][:limit],
     )
 
     hits = await manticoresearch.hybrid_page(NotesFilter(query="q"), limit=1)
@@ -1049,17 +1054,14 @@ async def test_hybrid_page_searches_an_invalid_query_by_its_meaning(
     embedding_model,
 ):
     filters = NotesFilter(query='"unbalanced')
-    mocker.patch.object(
+    patch_spec(
+        mocker,
         manticoresearch,
         "_most_relevant",
-        mocker.AsyncMock(side_effect=manticoresearch.InvalidQueryException("syntax")),
+        side_effect=manticoresearch.InvalidQueryException("syntax"),
     )
     closest = [_hit(OTHER_ID), _hit(THIRD_ID)]
-    mocker.patch.object(
-        manticoresearch,
-        "semantic_page",
-        mocker.AsyncMock(return_value=closest),
-    )
+    patch_spec(mocker, manticoresearch, "semantic_page", return_value=closest)
 
     assert await manticoresearch.hybrid_page(filters, limit=2) == closest
 
@@ -1068,16 +1070,13 @@ async def test_hybrid_page_fails_when_the_search_by_words_fails(
     mocker,
     embedding_model,
 ):
-    mocker.patch.object(
+    patch_spec(
+        mocker,
         manticoresearch,
         "_most_relevant",
-        mocker.AsyncMock(side_effect=manticoresearch.ManticoreException("down")),
+        side_effect=manticoresearch.ManticoreException("down"),
     )
-    mocker.patch.object(
-        manticoresearch,
-        "semantic_page",
-        mocker.AsyncMock(return_value=[]),
-    )
+    patch_spec(mocker, manticoresearch, "semantic_page", return_value=[])
 
     with pytest.raises(ExceptionGroup) as raised:
         await manticoresearch.hybrid_page(NotesFilter(query="q"), limit=2)
@@ -1089,15 +1088,12 @@ async def test_hybrid_page_fails_when_the_search_by_meaning_fails(
     mocker,
     embedding_model,
 ):
-    mocker.patch.object(
-        manticoresearch,
-        "_most_relevant",
-        mocker.AsyncMock(return_value=[]),
-    )
-    mocker.patch.object(
+    patch_spec(mocker, manticoresearch, "_most_relevant", return_value=[])
+    patch_spec(
+        mocker,
         manticoresearch,
         "semantic_page",
-        mocker.AsyncMock(side_effect=manticoresearch.ManticoreException("down")),
+        side_effect=manticoresearch.ManticoreException("down"),
     )
 
     with pytest.raises(ExceptionGroup) as raised:
@@ -1229,9 +1225,7 @@ def reconciled(mocker, conn):
             "_get_stored": stored,
         }.items():
             calls.attach_mock(
-                mocker.patch.object(
-                    manticoresearch, name, mocker.AsyncMock(return_value=value)
-                ),
+                patch_spec(mocker, manticoresearch, name, return_value=value),
                 name,
             )
         calls.notes = notes

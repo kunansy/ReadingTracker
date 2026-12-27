@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import orjson
 import pytest
 
-from tests.unit.helpers import compile_sql, make_material, uid
+from tests.unit.helpers import compile_sql, make_material, patch_spec, uid
 from tests.unit.materials.helpers import fake_session_factory
 from tracker.common import database, pagination
 from tracker.materials import db
@@ -57,11 +57,7 @@ def queue(mocker):
 
 @pytest.fixture
 def means(mocker):
-    return mocker.patch.object(
-        db,
-        "get_means",
-        mocker.AsyncMock(return_value={BOOK: Decimal(20)}),
-    )
+    return patch_spec(mocker, db, "get_means", return_value={BOOK: Decimal(20)})
 
 
 async def test_every_material_is_expected_as_if_started_today(queue, means):

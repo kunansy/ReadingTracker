@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from tests.unit.helpers import compile_sql
+from tests.unit.helpers import compile_sql, patch_spec
 from tracker.common import database
 from tracker.materials import db as materials_db
 from tracker.models import enums
@@ -82,10 +82,11 @@ class TestGetReadingProgress:
     @pytest.fixture
     def material(self, mocker):
         def install(pages: int):
-            return mocker.patch.object(
+            return patch_spec(
+                mocker,
                 materials_db,
                 "get_material",
-                mocker.AsyncMock(return_value=mocker.Mock(pages=pages)),
+                return_value=mocker.Mock(pages=pages),
             )
 
         return install
@@ -93,10 +94,8 @@ class TestGetReadingProgress:
     @pytest.fixture
     def pages_by_day(self, mocker):
         def install(by_day: dict[datetime.date, int]):
-            return mocker.patch.object(
-                db,
-                "get_material_pages_by_day",
-                mocker.AsyncMock(return_value=by_day),
+            return patch_spec(
+                mocker, db, "get_material_pages_by_day", return_value=by_day
             )
 
         return install
@@ -137,10 +136,11 @@ class TestGetReadingProgress:
         assert progress == db.ReadingProgress(pages=100, days=[])
 
     async def test_missing_material_error_is_propagated(self, mocker, pages_by_day):
-        mocker.patch.object(
+        patch_spec(
+            mocker,
             materials_db,
             "get_material",
-            mocker.AsyncMock(side_effect=database.NotFoundException("not found")),
+            side_effect=database.NotFoundException("not found"),
         )
         pages_by_day({})
 
@@ -154,10 +154,8 @@ class TestGetOutlineShare:
     @pytest.fixture
     def outline(self, mocker):
         def install(stat: dict[Types, dict[bool, int]]):
-            return mocker.patch.object(
-                db,
-                "_calculate_outline_percentage",
-                mocker.AsyncMock(return_value=stat),
+            return patch_spec(
+                mocker, db, "_calculate_outline_percentage", return_value=stat
             )
 
         return install
@@ -215,16 +213,8 @@ class TestGetActivityCalendar:
     def activity(self, mocker):
         def install(pages: dict[datetime.date, int], notes: dict[datetime.date, int]):
             return (
-                mocker.patch.object(
-                    db,
-                    "get_pages_by_day",
-                    mocker.AsyncMock(return_value=pages),
-                ),
-                mocker.patch.object(
-                    db,
-                    "get_notes_by_day",
-                    mocker.AsyncMock(return_value=notes),
-                ),
+                patch_spec(mocker, db, "get_pages_by_day", return_value=pages),
+                patch_spec(mocker, db, "get_notes_by_day", return_value=notes),
             )
 
         return install
@@ -316,10 +306,8 @@ class TestGetNoteDensity:
     @pytest.fixture
     def amounts(self, mocker):
         def install(pages: list, notes: list):
-            return mocker.patch.object(
-                db,
-                "_list_amounts_by_day_and_type",
-                mocker.AsyncMock(side_effect=[pages, notes]),
+            return patch_spec(
+                mocker, db, "_list_amounts_by_day_and_type", side_effect=[pages, notes]
             )
 
         return install
@@ -407,10 +395,8 @@ class TestGetNoteDensity:
 
 class TestGetKnowledgeGrowth:
     async def test_series_cover_the_last_days_ending_today(self, mocker):
-        running_count = mocker.patch.object(
-            db,
-            "_running_count",
-            mocker.AsyncMock(side_effect=[[5, 6, 8], [1, 1, 2], [0, 0, 3]]),
+        running_count = patch_spec(
+            mocker, db, "_running_count", side_effect=[[5, 6, 8], [1, 1, 2], [0, 0, 3]]
         )
 
         growth = await db.get_knowledge_growth(last_days=3, today=TODAY)
@@ -429,7 +415,7 @@ class TestGetKnowledgeGrowth:
         assert cards_call.args[0].table.name == "cards"
 
     async def test_one_day_is_today(self, mocker):
-        mocker.patch.object(db, "_running_count", mocker.AsyncMock(return_value=[4]))
+        patch_spec(mocker, db, "_running_count", return_value=[4])
 
         growth = await db.get_knowledge_growth(last_days=1, today=TODAY)
 

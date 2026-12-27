@@ -12,9 +12,7 @@ ARTICLE = enums.MaterialTypesEnum.article
 COURSE = enums.MaterialTypesEnum.course
 
 
-@pytest.fixture(autouse=True)
-def clock(monkeypatch: pytest.MonkeyPatch) -> h.Clock:
-    return h.freeze_clock(monkeypatch)
+pytestmark = pytest.mark.usefixtures("clock")
 
 
 def book_log_statistics() -> statistics.LogStatistics:

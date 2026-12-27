@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from tests.unit.helpers import compile_sql, day, make_material, midnight, uid
+from tests.unit.helpers import compile_sql, day, make_material, midnight, patch_spec, uid
 from tracker.common import database, pagination
 from tracker.common.sort_keys import SEPARATOR
 from tracker.materials import db as materials_db
@@ -100,20 +100,17 @@ def _logs(*counts: int) -> list[db.LogRecord]:
 @pytest.fixture
 def lookups(mocker, frozen_now):
     return SimpleNamespace(
-        get_reading_materials=mocker.patch.object(
+        get_reading_materials=patch_spec(
+            mocker,
             materials_db,
             "get_reading_materials",
-            mocker.AsyncMock(
-                return_value=[
-                    _reading_material(material_id=uid(2), pages=1),
-                    _reading_material(),
-                ],
-            ),
+            return_value=[
+                _reading_material(material_id=uid(2), pages=1),
+                _reading_material(),
+            ],
         ),
-        list_first_reading_records=mocker.patch.object(
-            db,
-            "list_first_reading_records",
-            mocker.AsyncMock(return_value=_logs(60, 30)),
+        list_first_reading_records=patch_spec(
+            mocker, db, "list_first_reading_records", return_value=_logs(60, 30)
         ),
     )
 
@@ -239,25 +236,15 @@ def _data_of(*material_ids):
 @pytest.fixture
 def reading_now(mocker):
     return SimpleNamespace(
-        is_log_empty=mocker.patch.object(
-            db,
-            "is_log_empty",
-            mocker.AsyncMock(return_value=False),
+        is_log_empty=patch_spec(mocker, db, "is_log_empty", return_value=False),
+        get_last_material_started=patch_spec(
+            mocker, materials_db, "get_last_material_started", return_value=uid(9)
         ),
-        get_last_material_started=mocker.patch.object(
-            materials_db,
-            "get_last_material_started",
-            mocker.AsyncMock(return_value=uid(9)),
+        get_material=patch_spec(
+            mocker, materials_db, "get_material", return_value=_started_material(-1)
         ),
-        get_material=mocker.patch.object(
-            materials_db,
-            "get_material",
-            mocker.AsyncMock(return_value=_started_material(-1)),
-        ),
-        get_last_open_reread_record=mocker.patch.object(
-            db,
-            "get_last_open_reread_record",
-            mocker.AsyncMock(return_value=None),
+        get_last_open_reread_record=patch_spec(
+            mocker, db, "get_last_open_reread_record", return_value=None
         ),
     )
 
@@ -343,7 +330,7 @@ def test_pick_reading_now_ignores_a_material_without_a_start_date():
 
 async def test_nothing_is_read_now_when_the_log_is_empty(mocker, reading_now):
     reading_now.is_log_empty.return_value = True
-    data = mocker.patch.object(db, "data")
+    data = patch_spec(mocker, db, "data")
 
     assert await db.get_material_reading_now() is None
     data.assert_not_called()
@@ -440,11 +427,7 @@ async def test_nothing_is_read_now_when_nothing_was_started(mocker, reading_now)
 @pytest.mark.parametrize("material_id", [MATERIAL_ID, None], ids=["material", "all"])
 async def test_log_records_page_is_bound_to_the_material_filter(mocker, material_id):
     expected = pagination.Page(items=[], next_token=None, total_count=0)
-    fetch_page = mocker.patch.object(
-        pagination,
-        "fetch_page",
-        mocker.AsyncMock(return_value=expected),
-    )
+    fetch_page = patch_spec(mocker, pagination, "fetch_page", return_value=expected)
 
     page = await db.list_log_records_page(
         material_id=material_id,
@@ -479,7 +462,7 @@ async def test_log_records_page_is_bound_to_the_material_filter(mocker, material
 
 
 async def test_log_records_page_is_bound_to_the_date_filters(mocker):
-    fetch_page = mocker.patch.object(pagination, "fetch_page", mocker.AsyncMock())
+    fetch_page = patch_spec(mocker, pagination, "fetch_page")
 
     await db.list_log_records_page(
         material_id=None,
@@ -501,7 +484,7 @@ async def test_log_records_page_is_bound_to_the_date_filters(mocker):
 
 
 async def test_log_records_page_rejects_token_of_another_material(mocker):
-    fetch_page = mocker.patch.object(pagination, "fetch_page", mocker.AsyncMock())
+    fetch_page = patch_spec(mocker, pagination, "fetch_page")
     token = pagination.encode_next_token(
         {"order": "desc", "max_items": "20", "material_id": str(uid(2))},
         {"cursor": "c"},

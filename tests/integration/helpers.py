@@ -20,6 +20,7 @@ from tracker.common.pagination import Order, Page, PageParams
 
 NOW = datetime.datetime(2024, 3, 15, 12, 30, 45, 123456)
 TODAY = NOW.date()
+PASSWORD = "correct horse battery staple"
 
 VERSIONS_FILE = Path(__file__).resolve().parents[2] / "deploy" / "versions.env"
 

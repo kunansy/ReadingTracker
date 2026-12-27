@@ -9,7 +9,6 @@ from tests.integration import factories, helpers
 from tracker.common import database
 from tracker.materials import db as materials_db
 from tracker.models import enums, models
-from tracker.notes import db as notes_db
 from tracker.system import (
     analytics,
     db as system_db,
@@ -25,6 +24,9 @@ MISSING_ID = uuid.UUID("00000000-0000-4000-8000-000000000000")
 
 
 pytestmark = pytest.mark.usefixtures("frozen_clock")
+
+_log = factories.log_pages
+_note = factories.write_note
 
 
 async def _material_with_logs(*, pages: int = 100) -> uuid.UUID:
@@ -198,27 +200,6 @@ async def test_outline_share_lists_the_types_with_completed_materials_in_name_or
 
 async def test_outline_share_on_an_empty_database_is_empty():
     assert await system_db.get_outline_share() == []
-
-
-async def _log(material_id: uuid.UUID, date: datetime.date, count: int) -> None:
-    await factories.insert_log(material_id=material_id, count=count, date=date)
-
-
-async def _note(
-    material_id: uuid.UUID,
-    added_at: datetime.datetime,
-    *,
-    link_id: uuid.UUID | None = None,
-    is_deleted: bool = False,
-) -> uuid.UUID:
-    note_id = await factories.insert_raw_note(
-        material_id=material_id,
-        added_at=added_at,
-        link_id=link_id,
-    )
-    if is_deleted:
-        await notes_db.delete_note(note_id=note_id)
-    return note_id
 
 
 async def _seed_pages() -> uuid.UUID:

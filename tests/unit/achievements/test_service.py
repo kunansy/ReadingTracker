@@ -3,6 +3,7 @@ import uuid
 
 import pytest
 
+from tests.unit.helpers import patch_spec
 from tracker.achievements import db, service
 from tracker.models.enums import AchievementKind as K
 from tracker.system import db as system_db
@@ -607,16 +608,14 @@ def tracker(mocker):
             "get_outlined_materials_by_day": amounts.get("outlined", {}),
         }
         mocks = {
-            name: mocker.patch.object(
-                system_db, name, mocker.AsyncMock(return_value=result)
-            )
+            name: patch_spec(mocker, system_db, name, return_value=result)
             for name, result in reads.items()
         }
-        mocks["list_achievements"] = mocker.patch.object(
-            db, "list_achievements", mocker.AsyncMock(return_value=list(stored))
+        mocks["list_achievements"] = patch_spec(
+            mocker, db, "list_achievements", return_value=list(stored)
         )
-        mocks["insert_achievements"] = mocker.patch.object(
-            db, "insert_achievements", mocker.AsyncMock(return_value=inserted)
+        mocks["insert_achievements"] = patch_spec(
+            mocker, db, "insert_achievements", return_value=inserted
         )
         return mocks
 

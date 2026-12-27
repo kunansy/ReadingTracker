@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
+from tests.unit.helpers import patch_spec
 from tracker.common import database, manticoresearch
 from tracker.notes import db, search
 
@@ -46,7 +47,7 @@ def stores(mocker):
         (manticoresearch, "delete", None),
     ]:
         calls.attach_mock(
-            mocker.patch.object(module, name, mocker.AsyncMock(return_value=value)),
+            patch_spec(mocker, module, name, return_value=value),
             name,
         )
     calls.notes = []
@@ -239,7 +240,7 @@ async def test_reconcile_on_start_is_left_to_the_worker_that_holds_the_lock(
     mocker, reconcile_lock, tracker_log
 ):
     reconcile_lock["is_locked"] = False
-    reconcile = mocker.patch.object(search, "reconcile", mocker.AsyncMock())
+    reconcile = patch_spec(mocker, search, "reconcile")
 
     await search.reconcile_on_start()
 
@@ -259,7 +260,7 @@ async def test_reconcile_on_start_is_left_to_the_worker_that_holds_the_lock(
 async def test_reconcile_on_start_logs_a_failure_and_does_not_stop_the_start(
     mocker, reconcile_lock, tracker_log, error
 ):
-    mocker.patch.object(search, "reconcile", mocker.AsyncMock(side_effect=error))
+    patch_spec(mocker, search, "reconcile", side_effect=error)
 
     await search.reconcile_on_start()
 

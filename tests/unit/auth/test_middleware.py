@@ -7,7 +7,13 @@ import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 from starlette.responses import JSONResponse
 
-from tests.unit.helpers import NOW, SESSION, SESSION_COOKIE_NAME, session_cookies
+from tests.unit.helpers import (
+    NOW,
+    SESSION,
+    SESSION_COOKIE_NAME,
+    patch_spec,
+    session_cookies,
+)
 from tracker.auth import db as auth_db, middleware, sessions, tokens
 from tracker.auth.config import get_auth_config
 from tracker.common import database, settings
@@ -451,7 +457,7 @@ async def test_read_write_user_passes_the_read_only_check(client):
 
 
 async def test_read_only_user_logs_out(client, read_only, mocker):
-    revoke_sessions = mocker.patch.object(auth_db, "revoke_sessions", mocker.AsyncMock())
+    revoke_sessions = patch_spec(mocker, auth_db, "revoke_sessions")
 
     response = await client.post("/api/v1/auth/logout")
 

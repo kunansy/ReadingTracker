@@ -15,7 +15,8 @@ import sqlalchemy.sql as sa
 from fastapi.routing import APIRoute, iter_route_contexts
 
 from tests.integration import factories, helpers
-from tracker.auth import db as auth_db, passwords
+from tests.integration.helpers import PASSWORD
+from tracker.auth import db as auth_db
 from tracker.common import database, manticoresearch
 from tracker.main import app
 from tracker.materials import db as materials_db
@@ -29,7 +30,6 @@ RELOAD_TIMEOUT_SECONDS = 10
 RELOAD_POLL_SECONDS = 0.05
 
 USERNAME = "reader"
-PASSWORD = "correct horse battery staple"
 SEARCHED = "Dogs"
 
 # The login only reads, the parsers fetch a page, the rest is the work of the backup service.
@@ -83,11 +83,6 @@ def read_only_server(postgres_uri):
             await _set_read_only(postgres_uri, is_on=False)
 
     return _read_only
-
-
-@pytest.fixture(scope="module")
-def password_hash() -> str:
-    return passwords.Argon2Hasher().hash(PASSWORD)
 
 
 @pytest.fixture
