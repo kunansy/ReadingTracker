@@ -2,13 +2,12 @@
 
 [Full report](https://htmlpreview.github.io/?https://github.com/kunansy/ReadingTracker/blob/python-coverage-comment-action-data/htmlcov/index.html)
 
-| Name                       |    Stmts |     Miss |   Branch |   BrPart |      Cover |   Missing |
-|--------------------------- | -------: | -------: | -------: | -------: | ---------: | --------: |
-| tracker/main.py            |      132 |        1 |       28 |        1 |     98.75% |       231 |
-| tracker/reading\_log/db.py |      251 |        1 |       78 |        1 |     99.39% |       272 |
-| **TOTAL**                  | **5804** |    **2** | **1022** |    **2** | **99.94%** |           |
+| Name            |    Stmts |     Miss |   Branch |   BrPart |      Cover |   Missing |
+|---------------- | -------: | -------: | -------: | -------: | ---------: | --------: |
+| tracker/main.py |      132 |        1 |       28 |        1 |     98.75% |       231 |
+| **TOTAL**       | **5794** |    **1** | **1020** |    **1** | **99.97%** |           |
 
-102 files skipped due to complete coverage.
+103 files skipped due to complete coverage.
 
 
 ## Setup coverage badge
