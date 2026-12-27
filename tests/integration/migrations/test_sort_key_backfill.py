@@ -17,7 +17,7 @@ ROW_ID = uuid.UUID("22222222-2222-4222-8222-222222222222")
 
 
 async def _backfill(table: str, columns: str, **params: object) -> str:
-    query = f"SELECT {BACKFILL[table]} FROM (SELECT {columns}) AS t"  # noqa: S608
+    query = f"SELECT {BACKFILL[table]} FROM (SELECT {columns}) AS t"
     return await helpers.scalar(query, **params)
 
 
@@ -37,9 +37,9 @@ def test_backfill_covers_every_table_with_a_sort_key():
 @pytest.mark.parametrize(
     "added_at",
     [
-        datetime.datetime(2024, 1, 2, 3, 4, 5),  # noqa: DTZ001
-        datetime.datetime(2024, 1, 2, 3, 4, 5, 6),  # noqa: DTZ001
-        datetime.datetime(1999, 12, 31, 23, 59, 59, 999_999),  # noqa: DTZ001
+        datetime.datetime(2024, 1, 2, 3, 4, 5),
+        datetime.datetime(2024, 1, 2, 3, 4, 5, 6),
+        datetime.datetime(1999, 12, 31, 23, 59, 59, 999_999),
     ],
     ids=["no-fraction", "microseconds", "max-fraction"],
 )

@@ -254,7 +254,7 @@ class TestNoteJson:
             "material_id": MATERIAL_ID,
             "title": None,
             "content": "Content",
-            "added_at": datetime.datetime(2024, 1, 2, 3, 4, 5, 678),  # noqa: DTZ001
+            "added_at": datetime.datetime(2024, 1, 2, 3, 4, 5, 678),
             "chapter": "1",
             "page": 2,
             "tags": {"b", "a"},

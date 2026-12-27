@@ -212,7 +212,7 @@ async def test_next_page_continues_from_the_cursor_of_the_token(queue, means):
 async def test_token_of_another_request_is_rejected(queue, means, token_params):
     token = pagination.encode_next_token(token_params, {"cursor": "c"})
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await db.get_queue_page(
             today=TODAY, params=pagination.PageParams(next_token=token)
         )

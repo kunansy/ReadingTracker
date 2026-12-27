@@ -285,7 +285,7 @@ async def test_list_log_records_page_refuses_a_token_of_other_dates(logs, change
     )
     assert first.next_token is not None
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await db.list_log_records_page(
             material_id=None,
             **(bounds | changed),

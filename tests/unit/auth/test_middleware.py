@@ -133,7 +133,9 @@ async def test_docs_are_served_to_a_session(client, path):
 async def test_refusal_is_logged_at_info_without_the_cookie(anonymous_client, caplog):
     caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
 
-    await anonymous_client.get("/api/v1/cards/", cookies={SESSION_COOKIE_NAME: "forged"})
+    anonymous_client.cookies.set(SESSION_COOKIE_NAME, "forged")
+
+    await anonymous_client.get("/api/v1/cards/")
 
     [record] = [r for r in caplog.records if r.name == settings.LOGGER_NAME]
     assert record.levelno == logging.INFO
@@ -157,7 +159,9 @@ async def test_refusal_is_logged_at_info_without_the_cookie(anonymous_client, ca
     ids=["empty", "garbage", "other-cookie-name", "other-secret"],
 )
 async def test_invalid_cookie_is_refused(anonymous_client, cookies):
-    response = await anonymous_client.get("/api/v1/auth/me", cookies=cookies)
+    anonymous_client.cookies.update(cookies)
+
+    response = await anonymous_client.get("/api/v1/auth/me")
 
     assert response.status_code == 401
 
@@ -331,9 +335,9 @@ async def test_session_state_is_not_read_on_a_public_path(client, stored_session
 async def test_session_state_is_not_read_for_an_unsigned_cookie(
     anonymous_client, stored_session_state
 ):
-    await anonymous_client.get(
-        "/api/v1/auth/me", cookies={SESSION_COOKIE_NAME: "forged"}
-    )
+    anonymous_client.cookies.set(SESSION_COOKIE_NAME, "forged")
+
+    await anonymous_client.get("/api/v1/auth/me")
 
     stored_session_state.assert_not_awaited()
 

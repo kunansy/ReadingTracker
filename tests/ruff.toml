@@ -1,0 +1,8 @@
+extend = "../pyproject.toml"
+
+[lint]
+select = ["B", "F", "PT", "RUF043", "RUF100", "TID251"]
+
+[format]
+# `extend` does not carry `format.exclude` over
+exclude = ["*"]

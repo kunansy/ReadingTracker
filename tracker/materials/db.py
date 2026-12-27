@@ -11,7 +11,6 @@ from uuid import UUID
 import sqlalchemy.sql as sa
 from pydantic import ConfigDict, NonNegativeInt, computed_field, field_validator
 from sqlalchemy import Date, Integer
-from sqlalchemy.engine import Row
 lazy import aiohttp
 lazy import bs4
 
@@ -207,13 +206,13 @@ async def get_materials() -> list[Material]:
 
 
 def _filter_materials(
-    stmt: sa.Select,
+    stmt: database.AnySelect,
     *,
     material_type: enums.MaterialTypesEnum | None = None,
     is_outlined: bool | None = None,
     tags: set[str] | None = None,
     author: str | None = None,
-) -> sa.Select:
+) -> database.AnySelect:
     if material_type:
         stmt = stmt.where(models.Materials.c.material_type == material_type)
     if is_outlined is not None:
@@ -225,18 +224,21 @@ def _filter_materials(
     return stmt
 
 
-def _title_has_words(stmt: sa.Select, title_query: str) -> sa.Select:
+def _title_has_words(stmt: database.AnySelect, title_query: str) -> database.AnySelect:
     for word in title_query.split():
         stmt = stmt.where(models.Materials.c.title.icontains(word, autoescape=True))
     return stmt
 
 
-def _title_is_similar(stmt: sa.Select, title_query: str) -> sa.Select:
+def _title_is_similar(stmt: database.AnySelect, title_query: str) -> database.AnySelect:
     similarity = sa.func.word_similarity(title_query, models.Materials.c.title)
     return stmt.where(similarity >= TITLE_SIMILARITY_THRESHOLD)
 
 
-async def _find_title_match(stmt: sa.Select, title_query: str) -> enums.TitleMatch:
+async def _find_title_match(
+    stmt: database.AnySelect,
+    title_query: str,
+) -> enums.TitleMatch:
     with_words = _title_has_words(stmt, title_query).order_by(None)
     async with database.session() as ses:
         is_found = await ses.scalar(sa.select(with_words.exists()))
@@ -253,7 +255,7 @@ def _token_title_match(continue_from: pagination.TokenMap) -> enums.TitleMatch:
 
 
 async def _resolve_title_match(
-    stmt: sa.Select,
+    stmt: database.AnySelect,
     title_query: str | None,
     request: pagination.PageRequest,
 ) -> enums.TitleMatch | None:
@@ -270,10 +272,10 @@ async def _resolve_title_match(
 
 
 def _filter_title(
-    stmt: sa.Select,
+    stmt: database.AnySelect,
     title_query: str | None,
     title_match: enums.TitleMatch | None,
-) -> sa.Select:
+) -> database.AnySelect:
     if not title_query or title_match is None:
         return stmt
     if title_match is enums.TitleMatch.words:
@@ -292,7 +294,7 @@ def _get_queue_stmt(
     material_type: enums.MaterialTypesEnum | None = None,
     tags: set[str] | None = None,
     author: str | None = None,
-) -> sa.Select:
+) -> database.AnySelect:
     stmt = (
         sa.select(models.Materials)
         .where(models.MATERIAL_IS_QUEUED)
@@ -306,7 +308,7 @@ def _get_queue_stmt(
     )
 
 
-def _get_reading_materials_stmt() -> sa.Select:
+def _get_reading_materials_stmt() -> database.AnySelect:
     last_log_date = (
         sa.select(sa.func.max(models.ReadingLog.c.date))
         .where(models.ReadingLog.c.material_id == models.Materials.c.material_id)
@@ -325,7 +327,7 @@ def _get_completed_materials_stmt(
     is_outlined: bool | None = None,
     tags: set[str] | None = None,
     author: str | None = None,
-) -> sa.Select:
+) -> database.AnySelect:
     stmt = (
         sa.select(models.Materials)
         .where(models.MATERIAL_IS_COMPLETED)
@@ -340,7 +342,7 @@ def _get_completed_materials_stmt(
     )
 
 
-def _to_material(row: Row) -> Material:
+def _to_material(row: database.AnyRow) -> Material:
     return Material.model_validate(row, from_attributes=True)
 
 
@@ -368,8 +370,9 @@ async def get_last_material_started() -> UUID | None:
 
     async with database.session() as ses:
         if material := (await ses.execute(stmt)).first():
-            logger.debug("The last material started='%s'", material.material_id)
-            return material.material_id
+            material_id: UUID = material.material_id
+            logger.debug("The last material started='%s'", material_id)
+            return material_id
 
     logger.debug("The last material started not found")
     return None
@@ -1002,7 +1005,7 @@ async def delete_open_reread(*, reread_id: UUID) -> None:
     logger.debug("Reread deleted")
 
 
-def _to_rereading_material(row: Row, *, pages_read: int) -> RereadingMaterial:
+def _to_rereading_material(row: database.AnyRow, *, pages_read: int) -> RereadingMaterial:
     percent_read = pace.percent_read(pages_read=pages_read, pages=row.pages)
     return RereadingMaterial(
         reread_id=row.reread_id,
@@ -1217,7 +1220,10 @@ async def get_repeats_analytics() -> dict[UUID, RepeatAnalytics]:
     return analytics
 
 
-def _get_repeating_queue_stmt(*, is_outlined: bool) -> tuple[sa.Select, sa.ColumnElement]:
+def _get_repeating_queue_stmt(
+    *,
+    is_outlined: bool,
+) -> tuple[database.AnySelect, sa.ColumnElement[dt.date]]:
     """Completed materials to repeat with the date they should be repeated at.
 
     Ordering by `repeat_at` ASC equals ordering by priority_months DESC.
@@ -1290,7 +1296,7 @@ def _get_repeating_queue_stmt(*, is_outlined: bool) -> tuple[sa.Select, sa.Colum
     return stmt, repeat_at
 
 
-def _to_repeating_queue(row: Row) -> RepeatingQueue:
+def _to_repeating_queue(row: database.AnyRow) -> RepeatingQueue:
     return RepeatingQueue(
         material_id=row.material_id,
         title=row.title,
@@ -1384,7 +1390,7 @@ def parse_habr(html: str) -> HabrArticle:
     if not (title and authors):
         raise ValueError("Title or authors not found")
 
-    return HabrArticle(title=cast("str", title), authors=cast("str", authors))
+    return HabrArticle(title=title, authors=authors)
 
 
 _YOUTUBE_ISO_DURATION = re.compile(
@@ -1465,7 +1471,7 @@ async def get_reading_material_titles() -> dict[UUID, str]:
     )
 
     async with database.session() as ses:
-        titles: dict[UUID, str] = dict((await ses.execute(stmt)).all())  # type: ignore[arg-type]
+        titles: dict[UUID, str] = dict((await ses.execute(stmt)).all())
 
     logger.debug("%s reading materials titles got", len(titles))
     return titles
@@ -1484,7 +1490,7 @@ async def list_material_titles_with_cards() -> dict[UUID, str]:
     )
 
     async with database.session() as ses:
-        titles: dict[UUID, str] = dict((await ses.execute(stmt)).all())  # type: ignore[arg-type]
+        titles: dict[UUID, str] = dict((await ses.execute(stmt)).all())
 
     logger.debug("Titles got")
     return titles

@@ -1,6 +1,5 @@
 import datetime
 from decimal import Decimal
-from types import SimpleNamespace
 from uuid import UUID
 
 import pytest

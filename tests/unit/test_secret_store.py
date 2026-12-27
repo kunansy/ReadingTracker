@@ -457,7 +457,7 @@ def test_secrets_reject_a_short_auth_secret_key():
     stored = {**ALL_STORED, "AUTH_SECRET_KEY": "k" * 31}
 
     with pytest.raises(
-        secret_store.InvalidSecretError, match="AUTH_SECRET_KEY.*at least 32"
+        secret_store.InvalidSecretError, match=r"AUTH_SECRET_KEY.*at least 32"
     ):
         secret_store.Secrets.parse(stored)
 

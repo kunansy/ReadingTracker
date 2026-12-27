@@ -24,7 +24,7 @@ def _info(fmt: int, backup_id: str = "id1") -> backup_pb2.BackupInfo:
     return backup_pb2.BackupInfo(id=backup_id, name=f"{backup_id}.file", format=fmt)
 
 
-FROZEN_NOW = datetime.datetime(2024, 1, 2, 3, 4, 5, 678)  # noqa: DTZ001
+FROZEN_NOW = datetime.datetime(2024, 1, 2, 3, 4, 5, 678)
 
 
 def _frozen_clock() -> datetime.datetime:
@@ -39,13 +39,13 @@ class UnavailableStub:
     def __init__(self) -> None:
         self.error = _rpc_error()
 
-    async def Restore(self, req, *, timeout):  # noqa: N802
+    async def Restore(self, req, *, timeout):
         raise self.error
 
-    async def CreateBackup(self, req, *, timeout):  # noqa: N802
+    async def CreateBackup(self, req, *, timeout):
         raise self.error
 
-    async def DownloadBackup(self, ref, *, timeout):  # noqa: N802
+    async def DownloadBackup(self, ref, *, timeout):
         raise self.error
         yield
 
@@ -59,7 +59,7 @@ class FakeStub:
         self.create_requests: list[backup_pb2.CreateBackupRequest] = []
         self.timeouts: dict[str, float] = {}
 
-    async def Restore(  # noqa: N802
+    async def Restore(
         self,
         req: backup_pb2.RestoreRequest,
         *,
@@ -72,14 +72,14 @@ class FakeStub:
             pre_restore_backup=_info(PG_CUSTOM, "safety"),
         )
 
-    async def DownloadBackup(self, ref: backup_pb2.BackupRef, *, timeout: float):  # noqa: N802
+    async def DownloadBackup(self, ref: backup_pb2.BackupRef, *, timeout: float):
         self.timeouts["DownloadBackup"] = timeout
         self.download_refs.append(ref)
         yield backup_pb2.DownloadChunk(info=self.info)
         for chunk in self.data:
             yield backup_pb2.DownloadChunk(data=chunk)
 
-    async def CreateBackup(  # noqa: N802
+    async def CreateBackup(
         self,
         req: backup_pb2.CreateBackupRequest,
         *,
@@ -188,7 +188,7 @@ class TestDownload:
 
     async def test_info_message_may_come_after_the_data(self):
         class InfoLastStub(FakeStub):
-            async def DownloadBackup(self, ref, *, timeout):  # noqa: N802
+            async def DownloadBackup(self, ref, *, timeout):
                 yield backup_pb2.DownloadChunk(data=b"x")
                 yield backup_pb2.DownloadChunk(info=self.info)
 
@@ -201,7 +201,7 @@ class TestDownload:
 
     async def test_last_info_message_wins(self):
         class TwoInfosStub(FakeStub):
-            async def DownloadBackup(self, ref, *, timeout):  # noqa: N802
+            async def DownloadBackup(self, ref, *, timeout):
                 yield backup_pb2.DownloadChunk(info=_info(PG_CUSTOM, "first"))
                 yield backup_pb2.DownloadChunk(info=_info(PG_CUSTOM, "second"))
 
@@ -215,7 +215,7 @@ class TestDownload:
 
     async def test_stream_without_info_message_raises(self):
         class NoInfoStub(FakeStub):
-            async def DownloadBackup(self, ref, *, timeout):  # noqa: N802
+            async def DownloadBackup(self, ref, *, timeout):
                 yield backup_pb2.DownloadChunk(data=b"x")
 
         stub = NoInfoStub(_info(PG_CUSTOM), [])
@@ -227,7 +227,7 @@ class TestDownload:
 
     async def test_empty_stream_raises(self):
         class EmptyStub(FakeStub):
-            async def DownloadBackup(self, ref, *, timeout):  # noqa: N802
+            async def DownloadBackup(self, ref, *, timeout):
                 return
                 yield
 
@@ -280,7 +280,7 @@ class TestRestore:
         backup_stub,
     ):
         class FailingStub(FakeStub):
-            async def Restore(self, req, *, timeout):  # noqa: N802
+            async def Restore(self, req, *, timeout):
                 raise RuntimeError("boom")
 
         engine = mocker.patch.object(client.database, "engine")
@@ -422,7 +422,7 @@ class TestDownloadLatest:
         error = _rpc_error(grpc.StatusCode.INTERNAL)
 
         class BrokenStreamStub(FakeStub):
-            async def DownloadBackup(self, ref, *, timeout):  # noqa: N802
+            async def DownloadBackup(self, ref, *, timeout):
                 yield backup_pb2.DownloadChunk(info=self.info)
                 yield backup_pb2.DownloadChunk(data=b"x")
                 raise error
@@ -450,7 +450,7 @@ class TestDownloadLatest:
 
     async def test_cancelled_download_leaves_no_file(self, backup_stub, data_dir):
         class CancelledStub(FakeStub):
-            async def DownloadBackup(self, ref, *, timeout):  # noqa: N802
+            async def DownloadBackup(self, ref, *, timeout):
                 yield backup_pb2.DownloadChunk(data=b"x")
                 raise asyncio.CancelledError
 

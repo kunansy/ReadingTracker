@@ -173,7 +173,7 @@ async def test_search_notes_page_rejects_a_token_of_another_search(index):
     for mock in index.values():
         mock.reset_mock()
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await _page(
             NotesFilter(query="other"),
             params=pagination.PageParams(page_size=1, next_token=first.next_token),
@@ -441,7 +441,7 @@ async def test_a_search_by_relevance_returns_the_best_notes_of_one_page(
 
 @pytest.mark.parametrize("mode", [schemas.SearchMode.SEMANTIC, schemas.SearchMode.HYBRID])
 async def test_a_search_by_relevance_has_no_next_page(index, ranked, mode):
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await listing.build_notes_search_result(
             search=schemas.SearchParams(query="q", mode=mode),
             params=pagination.PageParams(next_token="anything"),

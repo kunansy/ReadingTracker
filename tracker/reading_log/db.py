@@ -37,7 +37,7 @@ def _list_log_records_stmt(
     material_id: UUID | None = None,
     from_date: dt.date | None = None,
     to_date: dt.date | None = None,
-) -> sa.Select:
+) -> database.AnySelect:
     stmt = sa.select(models.ReadingLog).order_by(models.ReadingLog.c.date.desc())
 
     if material_id:
@@ -49,7 +49,7 @@ def _list_log_records_stmt(
     return stmt
 
 
-async def _fetch_log_records(stmt: sa.Select) -> list[LogRecord]:
+async def _fetch_log_records(stmt: database.AnySelect) -> list[LogRecord]:
     async with database.session() as ses:
         return [
             LogRecord.model_validate(row, from_attributes=True)
@@ -263,13 +263,10 @@ async def data(
 
 async def is_log_empty() -> bool:
     logger.debug("Checking the log is empty")
-    stmt = sa.select(sa.func.count(1) == 0).select_from(models.ReadingLog)  # type: ignore[arg-type]
+    stmt = sa.select(sa.exists().select_from(models.ReadingLog))
 
     async with database.session() as ses:
-        is_empty = await ses.scalar(stmt)
-
-    if is_empty is None:
-        is_empty = True
+        is_empty = not await ses.scalar(stmt)
 
     logger.debug("Log empty: %s", is_empty)
     return is_empty
@@ -534,10 +531,8 @@ def _amounts_by_day_and_type() -> sa.expression.CTE:
 
 
 async def contains(*, material_id: UUID) -> bool:
-    stmt = (
-        sa.select(sa.func.count(1) >= 1)  # type: ignore[arg-type]
-        .select_from(models.ReadingLog)
-        .where(models.ReadingLog.c.material_id == material_id)
+    stmt = sa.select(
+        sa.exists().where(models.ReadingLog.c.material_id == material_id),
     )
 
     async with database.session() as ses:

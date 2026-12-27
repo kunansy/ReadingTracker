@@ -34,7 +34,7 @@ def test_reads_whether_the_server_is_read_only(value, expected):
 @pytest.mark.parametrize("value", ["0", "no", "False", "FALSE", " false", "off", "1"])
 def test_refuses_a_read_only_value_that_is_not_true_or_false(value):
     with pytest.raises(
-        config.ConfigError, match="^TRACKER_READ_ONLY must be true or false$"
+        config.ConfigError, match=r"^TRACKER_READ_ONLY must be true or false$"
     ):
         config.from_env({**ENVIRONMENT, "TRACKER_READ_ONLY": value})
 

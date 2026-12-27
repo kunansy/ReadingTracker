@@ -33,9 +33,9 @@ from tracker.common import sort_keys
 from tracker.models import enums, models
 
 
-ADDED_AT = datetime.datetime(2024, 1, 1)  # noqa: DTZ001
-STARTED_AT = datetime.datetime(2024, 1, 4)  # noqa: DTZ001
-COMPLETED_AT = datetime.datetime(2024, 2, 5)  # noqa: DTZ001
+ADDED_AT = datetime.datetime(2024, 1, 1)
+STARTED_AT = datetime.datetime(2024, 1, 4)
+COMPLETED_AT = datetime.datetime(2024, 2, 5)
 
 MATERIAL_STATUSES = sa.text(
     "SELECT material_id, started_at, completed_at FROM materials "
@@ -480,7 +480,7 @@ async def test_0008_replaces_the_completed_at_index_by_the_listing_indexes():
 
 
 def _tags(conn: Connection, table: str, key: str, ids: list[uuid.UUID]) -> list:
-    tags = dict(_rows(conn, sa.text(f"SELECT {key}, tags FROM {table}")))  # noqa: S608
+    tags = dict(_rows(conn, sa.text(f"SELECT {key}, tags FROM {table}")))
     return [tags[row_id] for row_id in ids]
 
 
@@ -501,7 +501,7 @@ def _set_tags(
     conn.execute(
         sa.text(
             f"UPDATE {table} SET tags = CAST(:tags AS {_TAGS_CAST[table]}) WHERE {key} = :id"
-        ),  # noqa: S608
+        ),
         {"tags": tags, "id": row_id},
     )
 

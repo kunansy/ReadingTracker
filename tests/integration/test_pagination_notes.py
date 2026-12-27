@@ -285,7 +285,7 @@ async def test_search_rejects_a_token_issued_for_another_request(case):
         update=changed_params,
     )
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await _search(**changed_filters)(params)
 
 
@@ -312,7 +312,7 @@ async def test_links_reject_a_token_with_changed_page_params(changed):
         update=changed,
     )
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await _links(target)(params)
 
 
@@ -321,7 +321,7 @@ async def test_links_reject_a_token_of_another_note():
     other_target, _ = await _insert_links(4)
     first = await _links(target)(PageParams(page_size=2))
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await _links(other_target)(PageParams(page_size=2, next_token=first.next_token))
 
 
@@ -329,7 +329,7 @@ async def test_links_token_is_bound_to_the_spelling_of_the_note_id_current_behav
     target, _ = await _insert_links(4)
     first = await _links(target)(PageParams(page_size=2))
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await _links(str(target).upper())(
             PageParams(page_size=2, next_token=first.next_token),
         )
@@ -346,7 +346,7 @@ async def test_token_of_the_other_listing_is_rejected(name):
         (search_fetch, links_token) if name == "search" else (links_fetch, search_token)
     )
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await fetch(PageParams(page_size=1, next_token=foreign_token))
 
 

@@ -1,4 +1,5 @@
 import datetime
+import re
 import uuid
 from decimal import Decimal
 from types import SimpleNamespace
@@ -407,7 +408,9 @@ def test_material_types_enum_lookup_by_value():
 
 @pytest.mark.parametrize("value", ["Book", "", "podcast", None], ids=repr)
 def test_material_types_enum_rejects_unknown_value(value):
-    with pytest.raises(ValueError):
+    msg = f"{value!r} is not a valid MaterialTypesEnum"
+
+    with pytest.raises(ValueError, match=re.escape(msg)):
         enums.MaterialTypesEnum(value)
 
 

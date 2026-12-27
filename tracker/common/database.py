@@ -10,7 +10,7 @@ import orjson
 import sqlalchemy.sql as sa
 from sqlalchemy import inspect
 from sqlalchemy.dialects.postgresql.dml import OnConflictClause
-from sqlalchemy.engine import CursorResult, Result
+from sqlalchemy.engine import CursorResult, Result, Row
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
@@ -32,6 +32,10 @@ PG_UNIQUE_VIOLATION: Final[str] = "23505"
 PG_READ_ONLY_TRANSACTION: Final[str] = "25006"
 ALEMBIC_CONFIG: Final[str] = "alembic.ini"
 BASELINE_REVISION: Final[str] = "0001"
+
+# The columns of a table are not typed, so neither are the rows of a select of them.
+type AnyRow = Row[*tuple[Any, ...]]
+type AnySelect = sa.Select[*tuple[Any, ...]]
 
 
 class DatabaseException(Exception):
@@ -68,7 +72,7 @@ class ReadOnlyException(DatabaseException):
     pass
 
 
-def _json_serializer(value: Any) -> str:
+def _json_serializer(value: object) -> str:
     return orjson.dumps(value).decode("utf8")
 
 
@@ -148,7 +152,7 @@ def _wrap_error(error: Exception, *, log_msg: str) -> DatabaseException:
 async def session(
     *,
     isolation_level: IsolationLevel | None = None,
-    **kwargs,
+    **kwargs: Any,
 ) -> AsyncGenerator[AsyncSession]:
     """Open a session, at `isolation_level` instead of the level of the engine."""
     bind = engine
@@ -183,7 +187,7 @@ async def session(
 
 
 @asynccontextmanager
-async def transaction(**kwargs) -> AsyncGenerator[AsyncSession]:
+async def transaction(**kwargs: Any) -> AsyncGenerator[AsyncSession]:
     async with session(**kwargs) as ses, ses.begin():
         yield ses
 
@@ -220,15 +224,15 @@ async def readiness() -> bool:
     stmt = sa.text("SELECT 1 + 1 = 2")
     try:
         async with session() as ses:
-            return await ses.scalar(stmt)
+            return bool(await ses.scalar(stmt))
     except Exception as e:
         logger.warning("Fail checking PostgreSQL readiness: %r", e)
         return False
 
 
 @compiles(DropTable, "postgresql")
-def _compile_drop_table(element, compiler, **kwargs) -> str:  # noqa: ANN001, ARG001
-    return compiler.visit_drop_table(element) + " CASCADE"
+def _compile_drop_table(element, compiler, **kwargs: Any) -> str:  # noqa: ANN001, ARG001
+    return f"{compiler.visit_drop_table(element)} CASCADE"
 
 
 # Remove once SQLAlchemy has on_conflict_do_select: sqlalchemy/sqlalchemy#13812.
@@ -244,7 +248,7 @@ class OnConflictDoSelect(OnConflictClause):
 
 
 @compiles(OnConflictDoSelect, "postgresql")
-def _compile_on_conflict_do_select(element, compiler, **kwargs) -> str:  # noqa: ANN001
+def _compile_on_conflict_do_select(element, compiler, **kwargs: Any) -> str:  # noqa: ANN001
     do_nothing = compiler.visit_on_conflict_do_nothing(element, **kwargs)
     return f"{do_nothing.removesuffix('DO NOTHING')}DO SELECT"
 

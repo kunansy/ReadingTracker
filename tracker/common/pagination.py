@@ -7,13 +7,12 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Annotated, Any, Final, TypeGuard
+from typing import Annotated, Any, Final, TypeIs
 
 import orjson
 import sqlalchemy.sql as sa
 from pydantic import Field
 from sqlalchemy import Text
-from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tracker.common import database, settings, sort_keys
@@ -96,7 +95,7 @@ def _is_postgres_text(value: str) -> bool:
     return True
 
 
-def _is_token_map(value: object) -> TypeGuard[TokenMap]:
+def _is_token_map(value: object) -> TypeIs[TokenMap]:
     return isinstance(value, dict) and all(
         isinstance(key, str) and isinstance(val, str) and _is_postgres_text(val)
         for key, val in value.items()
@@ -198,20 +197,20 @@ class PageResponse(CustomBaseModel):
     total_count: int
 
 
-def datetime_part(column: sa.ColumnElement) -> sa.ColumnElement[str]:
+def datetime_part(column: sa.ColumnElement[dt.datetime]) -> sa.ColumnElement[str]:
     return sa.func.to_char(column, 'YYYY-MM-DD"T"HH24:MI:SS.US')
 
 
-def date_part(column: sa.ColumnElement) -> sa.ColumnElement[str]:
+def date_part(column: sa.ColumnElement[dt.date]) -> sa.ColumnElement[str]:
     return sa.func.to_char(column, "YYYY-MM-DD")
 
 
-def int_part(column: sa.ColumnElement) -> sa.ColumnElement[str]:
+def int_part(column: sa.ColumnElement[int]) -> sa.ColumnElement[str]:
     return sa.func.lpad(sa.cast(column, Text), sort_keys.INT_WIDTH, "0")
 
 
-def cursor(*parts: sa.ColumnElement) -> sa.ColumnElement[str]:
-    expr: sa.ColumnElement = parts[0]
+def cursor(*parts: sa.ColumnElement[str]) -> sa.ColumnElement[str]:
+    expr = parts[0]
     for part in parts[1:]:
         expr = expr.concat(sort_keys.SEPARATOR).concat(part)
     return expr.collate(COLLATION)
@@ -292,17 +291,22 @@ class Keyset:
 
 
 def _page_of(
-    stmt: sa.Select,
+    stmt: database.AnySelect,
     *,
     cursor_text: sa.ColumnElement[str],
     order_by: Sequence[sa.ColumnElement[Any]],
     request: PageRequest,
-) -> sa.Select:
+) -> database.AnySelect:
     stmt = stmt.add_columns(cursor_text.label(_CURSOR_COLUMN)).order_by(None)
     return stmt.order_by(*order_by).limit(request.page_size + 1)
 
 
-def _paginate_keyset(stmt: sa.Select, *, key: Keyset, request: PageRequest) -> sa.Select:
+def _paginate_keyset(
+    stmt: database.AnySelect,
+    *,
+    key: Keyset,
+    request: PageRequest,
+) -> database.AnySelect:
     is_desc = request.order == Order.DESC
     if (start := request.cursor) is not None:
         columns = sa.tuple_(*(part.column for part in key.parts))
@@ -319,11 +323,11 @@ def _paginate_keyset(stmt: sa.Select, *, key: Keyset, request: PageRequest) -> s
 
 
 def paginate(
-    stmt: sa.Select,
+    stmt: database.AnySelect,
     *,
     key: sa.ColumnElement[str] | Keyset,
     request: PageRequest,
-) -> sa.Select:
+) -> database.AnySelect:
     """Rows from the cursor inclusive, plus one extra row for the next cursor."""
     if isinstance(key, Keyset):
         return _paginate_keyset(stmt, key=key, request=request)
@@ -349,7 +353,7 @@ def split_items[T](
     return items[:page_size], cursor_of(items[page_size])
 
 
-def split_page[T: Row](
+def split_page[T: database.AnyRow](
     rows: Sequence[T],
     page_size: int,
 ) -> tuple[Sequence[T], str | None]:
@@ -361,17 +365,17 @@ def split_page[T: Row](
     )
 
 
-async def count(ses: AsyncSession, stmt: sa.Select) -> int:
+async def count(ses: AsyncSession, stmt: database.AnySelect) -> int:
     count_stmt = sa.select(sa.func.count()).select_from(stmt.order_by(None).subquery())
     return await ses.scalar(count_stmt) or 0
 
 
 async def fetch_page[T](
-    stmt: sa.Select,
+    stmt: database.AnySelect,
     *,
     key: sa.ColumnElement[str] | Keyset,
     request: PageRequest,
-    to_item: Callable[[Row], T],
+    to_item: Callable[[database.AnyRow], T],
     token_extras: TokenMap | None = None,
 ) -> Page[T]:
     """`token_extras` go into the next token next to the cursor."""

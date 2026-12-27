@@ -96,7 +96,7 @@ async def client(password_hash) -> AsyncGenerator[httpx.AsyncClient]:
         username=USERNAME,
         password_hash=password_hash,
         is_read_only=False,
-        created_at=datetime.datetime(2026, 1, 2, 3, 4, 5),  # noqa: DTZ001
+        created_at=datetime.datetime(2026, 1, 2, 3, 4, 5),
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
@@ -163,7 +163,7 @@ async def _stored_rows() -> dict[str, list[str]]:
     rows = {}
     for table in models.metadata.sorted_tables:
         found = await helpers.fetch_all(
-            f"SELECT t::text FROM {table.name} t ORDER BY 1",  # noqa: S608
+            f"SELECT t::text FROM {table.name} t ORDER BY 1",
         )
         rows[table.name] = [row[0] for row in found]
     sequence = await helpers.fetch_all("SELECT last_value FROM notes_note_number_seq")
@@ -174,7 +174,7 @@ async def _stored_rows() -> dict[str, list[str]]:
 async def _indexed_rows() -> list[Any]:
     async with manticoresearch._cursor() as cur:
         await cur.execute(
-            f"SELECT {manticoresearch._COLUMNS_SQL} FROM notes LIMIT 1000",  # noqa: S608
+            f"SELECT {manticoresearch._COLUMNS_SQL} FROM notes LIMIT 1000",
         )
         return sorted(map(str, await cur.fetchall()))
 
@@ -354,13 +354,16 @@ async def test_connection_opened_before_the_switch_refuses_a_write(
         repeated_at=helpers.NOW,
     )
 
-    with pytest.raises(database.ReadOnlyException):
+    async def write_after_the_switch():
         async with database.autocommit_connection() as conn:
             pid = await conn.scalar(sa.text("SELECT pg_backend_pid()"))
             async with read_only_server():
                 await _wait_for_setting(conn.scalar, "on", sa.text(SHOW_SETTING))
                 assert await conn.scalar(sa.text("SELECT pg_backend_pid()")) == pid
                 await conn.execute(insert)
+
+    with pytest.raises(database.ReadOnlyException):
+        await write_after_the_switch()
 
     assert await factories.count_rows(models.Repeats) == 0
 

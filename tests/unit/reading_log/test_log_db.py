@@ -142,7 +142,7 @@ async def test_first_record_may_cover_the_whole_material(lookups):
 
 @pytest.mark.parametrize("offset", [1, 400], ids=["tomorrow", "far-future"])
 async def test_future_date_is_rejected_before_any_lookup(lookups, offset):
-    with pytest.raises(ValueError, match="^Date could not be in the future$"):
+    with pytest.raises(ValueError, match=r"^Date could not be in the future$"):
         await db.check_record_correct(material_id=MATERIAL_ID, date=day(offset), count=1, today=day(0))
 
     lookups.get_reading_materials.assert_not_awaited()
@@ -166,7 +166,7 @@ async def test_date_is_compared_with_the_given_today_not_with_the_clock(lookups,
 
 @pytest.mark.parametrize("count", [0, -1, -100])
 async def test_non_positive_count_is_rejected_before_any_lookup(lookups, count):
-    with pytest.raises(ValueError, match="^Count must be greater than 0$"):
+    with pytest.raises(ValueError, match=r"^Count must be greater than 0$"):
         await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=count, today=day(0))
 
     lookups.get_reading_materials.assert_not_awaited()
@@ -192,7 +192,7 @@ async def test_material_without_start_date_is_rejected(lookups):
 
 
 async def test_date_before_the_material_start_is_rejected(lookups):
-    with pytest.raises(ValueError, match="^Date 2024-03-04 is before the material start"):
+    with pytest.raises(ValueError, match=r"^Date 2024-03-04 is before the material start"):
         await db.check_record_correct(material_id=MATERIAL_ID, date=day(-6), count=1, today=day(0))
 
 
@@ -212,8 +212,8 @@ async def test_more_pages_than_remain_is_rejected(lookups, count):
     with pytest.raises(
         ValueError,
         match=(
-            "^There are more pages than the material remains: "
-            "total pages read 90, material pages 100$"
+            r"^There are more pages than the material remains: "
+            r"total pages read 90, material pages 100$"
         ),
     ):
         await db.check_record_correct(material_id=MATERIAL_ID, date=day(0), count=count, today=day(0))

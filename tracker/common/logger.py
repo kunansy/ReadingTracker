@@ -1,4 +1,5 @@
 import logging
+from typing import Any, override
 
 from tracker.common import settings
 
@@ -23,12 +24,13 @@ logger.info("Logger configured with level=%s", logger.level)
 
 
 class EndpointLogsFilter(logging.Filter):
-    def __init__(self, endpoint: str, *args, **kwargs):  # noqa: ANN002
+    def __init__(self, endpoint: str, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._path = endpoint
 
+    @override
     def filter(self, record: logging.LogRecord) -> bool:
-        return record.getMessage().find(self._path) == -1
+        return self._path not in record.getMessage()
 
 
 logging.getLogger("gunicorn.access").addFilter(EndpointLogsFilter(endpoint="/readiness"))

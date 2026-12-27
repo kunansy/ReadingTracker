@@ -267,7 +267,7 @@ def _from_unix_time(value: int) -> dt.datetime:
     return dt.datetime.fromtimestamp(value, tz=dt.UTC).replace(tzinfo=None)
 
 
-def _column_value(note: Note, column: str) -> Any:
+def _column_value(note: Note, column: str) -> object:
     match column:
         case "id":
             return str(note.note_id)

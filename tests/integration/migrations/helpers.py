@@ -20,7 +20,7 @@ from tracker.models import models
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_INI = str(REPO_ROOT / "alembic.ini")
 HEAD_REVISION = "0020"
-ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30)  # noqa: DTZ001
+ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30)
 
 
 def alembic_config(**kwargs: Any) -> Config:
@@ -63,7 +63,7 @@ async def reset_schema_to_head() -> None:
 async def schema_snapshot() -> dict[str, Any]:
     """Columns, indexes and unique constraints of every table, to compare two schemas."""
 
-    def snapshot(sync_conn) -> dict[str, Any]:  # noqa: ANN001
+    def snapshot(sync_conn) -> dict[str, Any]:
         inspector = inspect(sync_conn)
         return {
             table: {
