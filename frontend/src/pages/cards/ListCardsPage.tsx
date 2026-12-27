@@ -1,14 +1,14 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { api, PAGE_SIZE, unwrap } from "../../api/client";
+import { PAGE_SIZE } from "../../api/client";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { NoteContent } from "../../components/NoteContent";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
-import { cardKeys } from "../../cards/queries";
+import { cardListOptions, readCardFilters } from "../../cards/queries";
 import { useMaterialsWithCardsTitles } from "../../materials/queries";
 import { staggerStyle } from "../../motion/stagger";
 
@@ -16,30 +16,15 @@ import "../../styles/cards/cards_list.css";
 
 export function ListCardsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const materialId = searchParams.get("material_id") ?? "";
-  const noteId = searchParams.get("note_id") ?? "";
+  const filters = readCardFilters(searchParams);
+  const { materialId, noteId } = filters;
   const pagination = useCursorPagination(PAGE_SIZE, JSON.stringify([materialId, noteId]), "desc");
-  const nextToken = pagination.cursor;
 
   const materialsTitlesQ = useMaterialsWithCardsTitles();
 
   const cardsQ = useQuery({
-    queryKey: cardKeys.list({ materialId, noteId, nextToken, order: pagination.order }),
+    ...cardListOptions(filters, pagination.cursor, pagination.order),
     placeholderData: keepPreviousData,
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/cards/", {
-          params: {
-            query: {
-              material_id: materialId || undefined,
-              note_id: noteId || undefined,
-              next_token: nextToken,
-              page_size: PAGE_SIZE,
-              order: pagination.order,
-            },
-          },
-        }),
-      ),
   });
 
   const materialsTitles = materialsTitlesQ.data;

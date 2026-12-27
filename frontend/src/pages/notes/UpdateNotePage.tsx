@@ -8,6 +8,7 @@ import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Comb
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { materialKeys, useMaterialTitles } from "../../materials/queries";
+import { noteIdOf } from "../../notes/noteId";
 import { noteKeys, useNote, useNoteTags } from "../../notes/queries";
 import { SimilarNotes } from "./SimilarNotes";
 import { TagNotes } from "./TagNotes";
@@ -26,9 +27,7 @@ export function UpdateNotePage() {
   const { noteId: noteIdParam } = useParams();
   const [searchParams] = useSearchParams();
 
-  const noteId = [noteIdParam, searchParams.get("note_id")]
-    .map((id) => (id ?? "").trim())
-    .find(isUuid);
+  const noteId = noteIdOf(noteIdParam, searchParams);
   if (!noteId) {
     return <p className="error">Invalid note id</p>;
   }

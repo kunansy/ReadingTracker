@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { api, errorMessage, PAGE_SIZE, unwrap } from "../../api/client";
+import { errorMessage, PAGE_SIZE } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
@@ -14,32 +14,17 @@ import { CompletedMaterialCard } from "./CompletedMaterialCard";
 import { useRereadDialog } from "./useRereadDialog";
 import { MaterialSearchFields } from "../../materials/MaterialSearchFields";
 import { SimilarTitlesNotice } from "../../materials/SearchMatch";
-import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
+import { completedListOptions, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
 import {
   MATERIAL_SEARCH_DEBOUNCE_MS,
-  readMaterialSearch,
-  toMaterialFilters,
+  readCompletedSearch,
+  toCompletedFilters,
   writeMaterialSearch,
-  type MaterialSearch,
+  type CompletedSearch,
 } from "../../materials/search";
 
 import "../../styles/materials/card.css";
 import "../../styles/materials/completed.css";
-
-type OutlinedParam = "true" | "false" | "";
-
-type CompletedSearch = MaterialSearch & { is_outlined: OutlinedParam };
-
-function readOutlinedParam(value: string | null): OutlinedParam {
-  return value === "true" || value === "false" ? value : "";
-}
-
-function readCompletedSearch(params: URLSearchParams): CompletedSearch {
-  return {
-    ...readMaterialSearch(params),
-    is_outlined: readOutlinedParam(params.get("is_outlined")),
-  };
-}
 
 export function ListCompletedMaterialsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -48,34 +33,14 @@ export function ListCompletedMaterialsPage() {
 
   const debouncedForm = useDebounce(formState, MATERIAL_SEARCH_DEBOUNCE_MS);
 
-  const filters = useMemo(
-    () => ({
-      ...toMaterialFilters(debouncedForm),
-      is_outlined: debouncedForm.is_outlined ? debouncedForm.is_outlined === "true" : undefined,
-    }),
-    [debouncedForm],
-  );
+  const filters = useMemo(() => toCompletedFilters(debouncedForm), [debouncedForm]);
   const filtersKey = JSON.stringify(filters);
 
   const pagination = useCursorPagination(PAGE_SIZE, filtersKey, "desc");
-  const nextToken = pagination.cursor;
 
   const q = useQuery({
-    queryKey: materialKeys.completedList(filters, nextToken, pagination.order),
+    ...completedListOptions(filters, pagination.cursor, pagination.order),
     placeholderData: keepPreviousData,
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/materials/completed", {
-          params: {
-            query: {
-              ...filters,
-              next_token: nextToken,
-              page_size: PAGE_SIZE,
-              order: pagination.order,
-            },
-          },
-        }),
-      ),
   });
   const materialTagsQ = useMaterialTags();
   const materialAuthorsQ = useMaterialAuthors();
@@ -96,7 +61,7 @@ export function ListCompletedMaterialsPage() {
     updateURL(formState);
   };
 
-  const handleOutlinedChange = (value: OutlinedParam) => {
+  const handleOutlinedChange = (value: CompletedSearch["is_outlined"]) => {
     setFormState((prev) => ({ ...prev, is_outlined: value }));
   };
 
