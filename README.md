@@ -92,7 +92,7 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-backup` | the fastbackup image, pinned as `BACKUP_VERSION` |
 | `make deploy-search` | the official Manticore image, pinned as `SEARCH_VERSION` |
 | `make deploy-database` | the latest minor version of PostgreSQL within the major one pinned as `POSTGRES_VERSION`; when there is a new image, the site is down for a few seconds |
-| `make deploy-secrets` | the OpenBao image and its config; a restarted OpenBao is sealed, see [Secrets](#secrets) |
+| `make deploy-secrets` | the latest patch version of OpenBao within the minor one pinned as `OPENBAO_VERSION`, and its config; a restarted OpenBao is sealed, see [Secrets](#secrets) |
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
 | `make deploy-firewall` | the nftables rules of the VM: ssh, http, https and ping in, the rest dropped |
 | `make deploy-system` | package upgrades of the VM (apt, and snap for certbot), purge of leftovers; `REBOOT=1` reboots when required |
@@ -202,7 +202,7 @@ fastbackup does not use OpenBao: `tracker-backup` reads `DB_PASSWORD` and `DRIVE
 
 | Command | Does |
 |---|---|
-| `make deploy-secrets` | starts OpenBao or applies a new version or `config.hcl` of it, either of which restarts it sealed; only this command, `make secrets-configure` and `make bootstrap` upload `deploy/openbao/` |
+| `make deploy-secrets` | starts OpenBao or applies its latest patch version or a new `config.hcl`, either of which restarts it sealed; only this command, `make secrets-configure` and `make bootstrap` upload `deploy/openbao/` |
 | `make secrets-init` | initializes an empty OpenBao; prints the unseal keys and the root token once |
 | `make secrets-unseal` | asks for unseal keys until the seal opens, then brings the tracker back |
 | `make secrets-configure` | writes the policies and AppRoles of `deploy/openbao/`; asks for an administrator token |
@@ -212,7 +212,10 @@ fastbackup does not use OpenBao: `tracker-backup` reads `DB_PASSWORD` and `DRIVE
 
 #### Sealed OpenBao
 OpenBao starts sealed after every restart of its container: a reboot of the VM, or a `make deploy-secrets`
-that brings a new version or a new `config.hcl`.
+that brings a new version or a new `config.hcl`. `OPENBAO_VERSION` names no patch version, so any
+`make deploy-secrets`, and a rerun of `make bootstrap`, may bring one: have the unseal keys at hand. To go back to an earlier patch version,
+pin it in full, `OPENBAO_VERSION=2.7.3` for example, and run `make deploy-secrets` again.
+
 A tracker process that is running keeps working, it holds its secrets in memory; but none can start,
 so after a reboot the site is down. `make deploy-status` and `make deploy-verify` show the seal.
 

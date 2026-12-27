@@ -509,6 +509,45 @@ check "a deploy of OpenBao without its config fails" failed_with "cannot read th
 check "a deploy of OpenBao without its config starts nothing" called_times "compose hash= up" 0
 cp "$repo_root/deploy/openbao/config.hcl" "$deploy_dir/openbao/config.hcl"
 
+# secrets_version_of <output of bao version>: nothing for a container that does not answer.
+# shellcheck disable=SC2329
+secrets_version_of() {
+    stub_report=$1
+    docker() {
+        case $1 in
+            exec) [[ -n $stub_report ]] && echo "$stub_report" ;;
+            inspect) echo openbao/openbao:2.7 ;;
+        esac
+    }
+    secrets_server_version
+}
+
+secrets_version_is() {
+    [[ $status -eq 0 && $(<"$stdout") == "$1" ]]
+}
+
+run secrets_version_of "OpenBao v2.7.4 (0123abcd), committed 2026-12-17T00:00:00Z"
+check "the version of OpenBao names the patch" secrets_version_is 2.7.4
+run secrets_version_of ""
+check "an OpenBao that does not answer has the version of its tag" secrets_version_is 2.7
+run secrets_version_of "unexpected"
+check "an unknown report of OpenBao gives the version of its tag" secrets_version_is 2.7
+
+# shellcheck disable=SC2329
+status_of_secrets() {
+    docker() { return 1; }
+    container_exists() { return 1; }
+    database_server_version() { echo 18.7; }
+    database_health() { echo healthy; }
+    installed_nginx_version() { echo 1.31.0; }
+    firewall_state() { echo loaded; }
+    secrets_state() { echo sealed; }
+    secrets_server_version() { echo 2.7.4; }
+    show_status
+}
+run status_of_secrets
+check "the status names the patch version of OpenBao" grep -qE '^tracker-secrets +[^ ]+ +2\.7\.4 +sealed$' "$stdout"
+
 # shellcheck disable=SC2329
 secrets_configure() {
     stub_subnet=$1

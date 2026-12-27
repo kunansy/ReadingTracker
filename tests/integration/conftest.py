@@ -28,7 +28,9 @@ POSTGRES_USER = "tracker"
 POSTGRES_PASSWORD = "tracker"
 POSTGRES_DB = "tracker_test"
 
-MANTICORE_IMAGE = "manticoresearch/manticore:32.1.3"
+MANTICORE_IMAGE = (
+    f"manticoresearch/manticore:{helpers.pinned_versions()['SEARCH_VERSION']}"
+)
 MANTICORE_MYSQL_PORT = 9306
 # A small English model: the tests of the search by meaning are written in English.
 MANTICORE_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2"
