@@ -106,11 +106,11 @@ NOTE_CASES = [
     ("007", 3),
     ("Глава 12", 4),
     ("1.2", 5),
-    ("12345678901", 6),
+    ("1234567890", 6),
     ("1", 2_147_483_647),
     ("000", 7),
     ("٣", 8),
-    ("1" * 256, 9),
+    ("a" * 256, 9),
 ]
 
 
@@ -124,7 +124,7 @@ NOTE_CASES = [
         "leading-zeros",
         "cyrillic",
         "dotted",
-        "eleven-digits",
+        "ten-digits",
         "max-page",
         "only-zeros",
         "non-ascii-digit",
@@ -148,6 +148,29 @@ async def test_notes_backfill_matches_python(chapter, page):
         page=page,
         note_id=ROW_ID,
     )
+
+
+@pytest.mark.parametrize(
+    "chapter", ["12345678901", "1" * 256], ids=["eleven-digits", "max-length"]
+)
+async def test_notes_backfill_does_not_truncate_a_chapter_python_refuses(chapter):
+    result = await _backfill(
+        "notes",
+        "CAST(:material_id AS uuid) AS material_id, CAST(:chapter AS text) AS chapter,"
+        " CAST(6 AS integer) AS page, CAST(:note_id AS uuid) AS note_id",
+        material_id=MATERIAL_ID,
+        chapter=chapter,
+        note_id=ROW_ID,
+    )
+
+    assert result == f"{MATERIAL_ID}$${chapter}$$0000000006$${ROW_ID}"
+    with pytest.raises(ValueError, match="chapter"):
+        sort_keys.note_sort_key(
+            material_id=MATERIAL_ID,
+            chapter=chapter,
+            page=6,
+            note_id=ROW_ID,
+        )
 
 
 async def test_notes_backfill_pads_a_negative_page_differently_current_behaviour():

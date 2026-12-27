@@ -15,6 +15,8 @@ SEPARATOR: Final[str] = "$$"
 DATETIME_FORMAT: Final[str] = "%Y-%m-%dT%H:%M:%S.%f"
 DATE_FORMAT: Final[str] = "%Y-%m-%d"
 INT_WIDTH: Final[int] = 10
+# The page column is int4.
+MAX_PAGE: Final[int] = 2**31 - 1
 
 
 def join(*parts: str) -> str:
@@ -33,6 +35,11 @@ def chapter_digits(chapter: str | None) -> str:
 
 def chapter_int(chapter: str | None) -> int:
     return int(chapter_digits(chapter))
+
+
+def is_chapter_within_width(chapter: str | None) -> bool:
+    """Whether the number of the chapter fits the padding, so that its key sorts by it."""
+    return len(chapter_digits(chapter)) <= INT_WIDTH
 
 
 def _moment(value: dt.datetime) -> str:
@@ -70,6 +77,11 @@ def note_sort_key(
     page: int,
     note_id: UUID | str,
 ) -> str:
+    # A wider number is not padded and sorts before the narrower ones.
+    if not is_chapter_within_width(chapter):
+        raise ValueError(f"A chapter holds at most {INT_WIDTH} digits")
+    if page > MAX_PAGE:
+        raise ValueError(f"A page is at most {MAX_PAGE}")
     return join(
         str(material_id),
         pad_int(chapter_digits(chapter)),

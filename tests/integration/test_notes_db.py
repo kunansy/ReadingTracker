@@ -78,7 +78,7 @@ async def test_insert_note_returns_the_generated_id(material_id, mocker):
         ("Глава 12", 2_147_483_647),
         ("no digits", 5),
         ("1.2", 3),
-        ("12345678901", 9),
+        ("1234567890", 9),
     ],
     ids=[
         "empty",
@@ -87,7 +87,7 @@ async def test_insert_note_returns_the_generated_id(material_id, mocker):
         "cyrillic-max-page",
         "no-digits",
         "dotted",
-        "over-width",
+        "exactly-width",
     ],
 )
 async def test_insert_note_sort_key_matches_the_generator(material_id, chapter, page):
@@ -105,6 +105,21 @@ async def test_insert_note_sort_key_matches_the_generator(material_id, chapter, 
         page=page,
         note_id=note_id,
     )
+
+
+async def test_insert_note_refuses_a_chapter_wider_than_the_key(material_id):
+    with pytest.raises(ValueError, match="chapter"):
+        await notes_db.insert_note(
+            material_id=material_id,
+            link_id=None,
+            title=None,
+            content="Content of the note.",
+            chapter="12345678901",
+            page=1,
+            tags=[],
+        )
+
+    assert await factories.count_rows(models.Notes) == 0
 
 
 async def test_insert_note_numbers_follow_the_sequence(material_id):
@@ -194,7 +209,7 @@ async def test_insert_note_rejects_content_over_the_column_limit(material_id):
     ids=["at-the-limit", "one-over"],
 )
 async def test_insert_note_chapter_length_limit(material_id, length, is_accepted):
-    chapter = "9" * length
+    chapter = "c" * length
 
     if is_accepted:
         note_id = await factories.insert_note(material_id=material_id, chapter=chapter)

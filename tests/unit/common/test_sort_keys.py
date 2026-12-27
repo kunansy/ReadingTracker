@@ -227,13 +227,30 @@ def test_note_sort_keys_order_pages_numerically_up_to_int32_max():
     assert ordered == sorted(pages)
 
 
-def test_note_sort_keys_with_more_chapter_digits_than_width_current_behaviour():
-    # 11 chapter digits are not padded, so "10000000000" sorts before "9999999999"
-    chapters = ["9999999999", "1.0.0.0.0.0.0.0.0.0.0"]
+@pytest.mark.parametrize(
+    "chapter",
+    ["10000000000", "1.0.0.0.0.0.0.0.0.0.0", "1" * 256],
+    ids=["eleven-digits", "dotted", "max-length"],
+)
+def test_note_sort_key_refuses_a_chapter_with_more_digits_than_the_width(chapter):
+    with pytest.raises(ValueError, match="chapter"):
+        _note_key(chapter, 1)
 
-    ordered = sorted(chapters, key=lambda chapter: _note_key(chapter, 1))
 
-    assert ordered == ["1.0.0.0.0.0.0.0.0.0.0", "9999999999"]
+@pytest.mark.parametrize(
+    "chapter",
+    ["9999999999", "00000000001", "Part 9.999.999.999"],
+    ids=["exactly-width", "leading-zeros", "dotted"],
+)
+def test_note_sort_key_takes_a_chapter_with_as_many_digits_as_the_width(chapter):
+    assert sort_keys.INT_WIDTH == 10
+    assert len(_note_key(chapter, 1).split(sort_keys.SEPARATOR)[1]) == 10
+
+
+@pytest.mark.parametrize("page", [2**31, 10_000_000_000], ids=["int4", "width"])
+def test_note_sort_key_refuses_a_page_the_column_can_not_hold(page):
+    with pytest.raises(ValueError, match="page"):
+        _note_key("1", page)
 
 
 def test_note_sort_keys_with_negative_pages_current_behaviour():

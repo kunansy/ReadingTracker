@@ -112,9 +112,33 @@ class TestAddNoteRequest:
             _add(**{field: "not-a-uuid"})
 
     def test_chapter_at_the_limit_is_accepted(self):
-        chapter = "1" * MAX_CHAPTER_LENGTH
+        chapter = "a" * MAX_CHAPTER_LENGTH
 
         assert _add(chapter=chapter).chapter == chapter
+
+    @pytest.mark.parametrize(
+        "chapter",
+        ["9999999999", "00000000001", "9.999.999.999 and no more"],
+        ids=["exactly-width", "leading-zeros", "dotted"],
+    )
+    def test_chapter_with_ten_digits_is_accepted(self, chapter):
+        assert _add(chapter=chapter).chapter == chapter
+
+    @pytest.mark.parametrize(
+        "chapter",
+        ["10000000000", "1.0.0.0.0.0.0.0.0.0.0", "1" * MAX_CHAPTER_LENGTH],
+        ids=["eleven-digits", "dotted", "max-length"],
+    )
+    def test_chapter_with_more_than_ten_digits_is_rejected(self, chapter):
+        with pytest.raises(ValidationError, match="chapter"):
+            _add(chapter=chapter)
+
+    def test_page_at_the_limit_of_the_column_is_accepted(self):
+        assert _add(page=2_147_483_647).page == 2_147_483_647
+
+    def test_page_over_the_limit_of_the_column_is_rejected(self):
+        with pytest.raises(ValidationError, match="page"):
+            _add(page=2_147_483_648)
 
     def test_chapter_over_the_limit_is_rejected(self):
         with pytest.raises(ValidationError, match="chapter"):
@@ -164,9 +188,33 @@ class TestUpdateNoteRequest:
             _update(page=-1)
 
     def test_chapter_at_the_limit_is_accepted(self):
-        chapter = "1" * MAX_CHAPTER_LENGTH
+        chapter = "a" * MAX_CHAPTER_LENGTH
 
         assert _update(chapter=chapter).chapter == chapter
+
+    @pytest.mark.parametrize(
+        "chapter",
+        ["9999999999", "00000000001", "9.999.999.999 and no more"],
+        ids=["exactly-width", "leading-zeros", "dotted"],
+    )
+    def test_chapter_with_ten_digits_is_accepted(self, chapter):
+        assert _update(chapter=chapter).chapter == chapter
+
+    @pytest.mark.parametrize(
+        "chapter",
+        ["10000000000", "1.0.0.0.0.0.0.0.0.0.0", "1" * MAX_CHAPTER_LENGTH],
+        ids=["eleven-digits", "dotted", "max-length"],
+    )
+    def test_chapter_with_more_than_ten_digits_is_rejected(self, chapter):
+        with pytest.raises(ValidationError, match="chapter"):
+            _update(chapter=chapter)
+
+    def test_page_at_the_limit_of_the_column_is_accepted(self):
+        assert _update(page=2_147_483_647).page == 2_147_483_647
+
+    def test_page_over_the_limit_of_the_column_is_rejected(self):
+        with pytest.raises(ValidationError, match="page"):
+            _update(page=2_147_483_648)
 
     def test_chapter_over_the_limit_is_rejected(self):
         with pytest.raises(ValidationError, match="chapter"):
