@@ -82,6 +82,9 @@ def _validation_detail(exc: RequestValidationError) -> str:
     return "; ".join(parts) if parts else repr(exc)
 
 
+# READ_ONLY_MSG promises the write to work in a minute.
+_READ_ONLY_RETRY_AFTER_SECONDS = 60
+
 _CLIENT_DATABASE_ERRORS: frozendict[
     type[database.DatabaseException],
     tuple[int, str],
@@ -102,6 +105,14 @@ async def database_exception_handler(request: Request, exc: database.DatabaseExc
         return JSONResponse(
             status_code=400,
             content={"detail": database.INVALID_NEXT_TOKEN_MSG},
+        )
+
+    if isinstance(exc, database.ReadOnlyException):
+        logger.info("The database is read-only, (%s)", request.url)
+        return JSONResponse(
+            status_code=HTTPStatus.SERVICE_UNAVAILABLE,
+            content={"detail": database.READ_ONLY_MSG},
+            headers={"Retry-After": str(_READ_ONLY_RETRY_AFTER_SECONDS)},
         )
 
     for exc_type, (status_code, prefix) in _CLIENT_DATABASE_ERRORS.items():

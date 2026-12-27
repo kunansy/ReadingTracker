@@ -329,6 +329,20 @@ async def test_logout_that_cannot_revoke_keeps_the_cookie(
     assert failure.exc_info is None
 
 
+async def test_logout_from_a_read_only_database_keeps_the_cookie(
+    client, revoke_sessions, tracker_log
+):
+    revoke_sessions.side_effect = database.ReadOnlyException(database.READ_ONLY_MSG)
+
+    response = await client.post(LOGOUT_URL)
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": database.READ_ONLY_MSG}
+    assert response.headers["retry-after"] == "60"
+    assert "set-cookie" not in response.headers
+    assert tracker_log(logging.WARNING) == []
+
+
 async def test_logout_clears_the_cookie(client, revoke_sessions):
     response = await client.post(LOGOUT_URL)
 

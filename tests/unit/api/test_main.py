@@ -20,6 +20,7 @@ from tracker.system import analytics
 
 
 NOTE_PATH = f"/api/v1/notes/{factories.NOTE_ID}"
+READ_ONLY_DETAIL = "The database is read-only for maintenance, try again in a minute"
 
 
 def _request(path: str = "/api/v1/cards/") -> Request:
@@ -137,6 +138,33 @@ async def test_exception_group_is_answered_by_the_handler_of_a_nested_leaf():
 
     assert response.status_code == 404
     assert _body(response) == {"detail": "NotFoundError: Note not found"}
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        database.ReadOnlyException(database.READ_ONLY_MSG),
+        ExceptionGroup("failed", [database.ReadOnlyException(database.READ_ONLY_MSG)]),
+    ],
+    ids=["plain", "group"],
+)
+async def test_write_to_a_read_only_database_is_503_and_not_an_error(
+    client, mocker, tracker_log, exc
+):
+    mocker.patch.object(notes_db, "count_links_to", mocker.AsyncMock(return_value=0))
+    mocker.patch.object(notes_db, "delete_note", mocker.AsyncMock(side_effect=exc))
+
+    response = await client.delete(NOTE_PATH)
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "60"
+    assert response.json() == {"detail": READ_ONLY_DETAIL}
+    [record] = tracker_log(logging.INFO)
+    assert record.levelno == logging.INFO
+    assert record.exc_info is None
+    assert record.getMessage() == (
+        f"The database is read-only, (http://test{NOTE_PATH})"
+    )
 
 
 async def test_exception_group_is_answered_by_its_first_error():

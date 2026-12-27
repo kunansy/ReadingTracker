@@ -27,6 +27,7 @@ from tracker.models import models
 
 
 PG_UNIQUE_VIOLATION: Final[str] = "23505"
+PG_READ_ONLY_TRANSACTION: Final[str] = "25006"
 ALEMBIC_CONFIG: Final[str] = "alembic.ini"
 BASELINE_REVISION: Final[str] = "0001"
 
@@ -51,6 +52,15 @@ INVALID_NEXT_TOKEN_MSG: Final[str] = "Invalid nextToken"  # noqa: S105
 
 
 class InvalidNextTokenException(DatabaseException):
+    pass
+
+
+READ_ONLY_MSG: Final[str] = (
+    "The database is read-only for maintenance, try again in a minute"
+)
+
+
+class ReadOnlyException(DatabaseException):
     pass
 
 
@@ -112,6 +122,16 @@ class IsolationLevel(StrEnum):
     SERIALIZABLE = "SERIALIZABLE"
 
 
+def _wrap_error(error: Exception, *, log_msg: str) -> DatabaseException:
+    """Log the error and return the one to raise instead of it."""
+    if getattr(getattr(error, "orig", None), "pgcode", None) == PG_READ_ONLY_TRANSACTION:
+        logger.info("Write refused, the database is read-only")
+        return ReadOnlyException(READ_ONLY_MSG)
+
+    logger.error(log_msg, exc_info=error)
+    return DatabaseException(error)
+
+
 @asynccontextmanager
 async def session(
     *,
@@ -142,10 +162,10 @@ async def session(
         await new_session.rollback()
         raise
     except Exception as e:
-        logger.exception("Error with the session")
+        wrapped = _wrap_error(e, log_msg="Error with the session")
 
         await new_session.rollback()
-        raise DatabaseException(e) from e
+        raise wrapped from e
     finally:
         await new_session.close()
 
@@ -163,8 +183,7 @@ async def _bare_connection(bind: AsyncEngine) -> AsyncGenerator[AsyncConnection]
         async with bind.connect() as conn:
             yield conn
     except (SQLAlchemyError, OSError) as e:
-        logger.exception("Error with the connection")
-        raise DatabaseException(e) from e
+        raise _wrap_error(e, log_msg="Error with the connection") from e
 
 
 def connection(

@@ -75,6 +75,8 @@ async def logout(
                 user_id=session.user_id,
                 session_version=session.session_version,
             )
+        except database.ReadOnlyException:
+            raise
         except database.DatabaseException:
             # The cookie stays: dropping it would look like a logout that did not happen.
             # database.session() has already logged the traceback.
