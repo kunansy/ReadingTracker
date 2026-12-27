@@ -9,8 +9,8 @@ from tracker.auth import tokens
 
 
 SECRET = b"a-secret-of-at-least-32-characters!"
-ISSUED_AT = datetime.datetime(2026, 1, 1, 10, 0, 0)
-EXPIRES_AT = datetime.datetime(2026, 1, 31, 10, 0, 0)
+ISSUED_AT = datetime.datetime(2026, 1, 1, 10, 0, 0, tzinfo=datetime.UTC)
+EXPIRES_AT = datetime.datetime(2026, 1, 31, 10, 0, 0, tzinfo=datetime.UTC)
 SESSION = tokens.Session(
     user_id=UUID("018e9dbe-1d3d-7a5a-b437-9bfa65171b42"),
     username="reader",

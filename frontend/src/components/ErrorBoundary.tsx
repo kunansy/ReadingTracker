@@ -1,5 +1,8 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
+import { reloadWindow } from "../utils/reloadWindow";
+import { PageError } from "./PageError";
+
 interface ErrorBoundaryProps {
   children: ReactNode;
   /** The failure is dropped when this changes, so that navigation leaves a broken page. */
@@ -13,10 +16,6 @@ interface ErrorBoundaryProps {
 // The last alternative is what Vite throws for the stylesheet of a chunk.
 const CHUNK_LOAD_FAILURE =
   /dynamically imported module|importing a module script failed|error loading dynamically|unable to preload css/i;
-
-function reloadWindow(): void {
-  window.location.reload();
-}
 
 interface ErrorBoundaryState {
   error: Error | null;
@@ -50,22 +49,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return this.props.fallback;
     }
     return (
-      <div className="page-error" role="alert">
-        <p>This page failed to show: {error.message}</p>
-        <button
-          type="button"
-          className="submit-button"
-          onClick={() => {
-            if (CHUNK_LOAD_FAILURE.test(error.message)) {
-              (this.props.reload ?? reloadWindow)();
-              return;
-            }
-            this.setState({ error: null });
-          }}
-        >
-          Try again
-        </button>
-      </div>
+      <PageError
+        message={error.message}
+        onRetry={() => {
+          if (CHUNK_LOAD_FAILURE.test(error.message)) {
+            (this.props.reload ?? reloadWindow)();
+            return;
+          }
+          this.setState({ error: null });
+        }}
+      />
     );
   }
 }

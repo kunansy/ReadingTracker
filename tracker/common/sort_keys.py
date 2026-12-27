@@ -35,8 +35,15 @@ def chapter_int(chapter: str | None) -> int:
     return int(chapter_digits(chapter))
 
 
+def _moment(value: dt.datetime) -> str:
+    # astimezone() would read a naive value in the time zone of the process.
+    if value.tzinfo is None:
+        raise ValueError("A sort key needs a time with a time zone")
+    return value.astimezone(dt.UTC).strftime(DATETIME_FORMAT)
+
+
 def material_sort_key(*, added_at: dt.datetime, material_id: UUID | str) -> str:
-    return join(added_at.strftime(DATETIME_FORMAT), str(material_id))
+    return join(_moment(added_at), str(material_id))
 
 
 def reading_log_sort_key(
@@ -53,7 +60,7 @@ def reread_sort_key(*, started_at: dt.date, reread_id: UUID | str) -> str:
 
 
 def card_sort_key(*, added_at: dt.datetime, card_id: UUID | str) -> str:
-    return join(added_at.strftime(DATETIME_FORMAT), str(card_id))
+    return join(_moment(added_at), str(card_id))
 
 
 def note_sort_key(

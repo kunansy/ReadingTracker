@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   hasMaterialFilters,
+  readCompletedSearch,
   readMaterialSearch,
+  readOnlyOutlined,
+  toCompletedFilters,
   toMaterialFilters,
   writeMaterialSearch,
 } from "./search";
@@ -83,5 +86,29 @@ describe("writeMaterialSearch", () => {
     const params = new URLSearchParams(writeMaterialSearch(search));
 
     expect(readMaterialSearch(params)).toEqual(search);
+  });
+});
+
+describe("the outline filter of the completed materials", () => {
+  it.each([
+    ["is_outlined=true", true],
+    ["is_outlined=false", false],
+    ["is_outlined=maybe", undefined],
+    ["", undefined],
+  ])("reads %j as %s", (query, expected) => {
+    const search = readCompletedSearch(new URLSearchParams(`title_query=sicp&${query}`));
+
+    expect(toCompletedFilters(search)).toEqual({ title_query: "sicp", is_outlined: expected });
+  });
+});
+
+describe("readOnlyOutlined", () => {
+  it.each([
+    ["only_outlined=on", true],
+    ["only_outlined=true", true],
+    ["only_outlined=false", false],
+    ["", false],
+  ])("reads %j as %s", (query, expected) => {
+    expect(readOnlyOutlined(new URLSearchParams(query))).toBe(expected);
   });
 });

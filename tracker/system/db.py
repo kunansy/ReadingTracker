@@ -178,7 +178,7 @@ async def get_outline_share() -> list[OutlineShare]:
 
 
 def _note_day() -> sa.ColumnElement[dt.date]:
-    return sa.func.date(models.Notes.c.added_at)
+    return database.utc_day(models.Notes.c.added_at)
 
 
 def _in_days(
@@ -196,10 +196,6 @@ def _in_days(
     return conditions
 
 
-def _midnight(date: dt.date) -> dt.datetime:
-    return dt.datetime.combine(date, dt.time.min)
-
-
 def _added_in_days(
     added_at: sa.ColumnElement[dt.datetime],
     *,
@@ -209,10 +205,10 @@ def _added_in_days(
     """Like `_in_days`, on a column of moments: `date(added_at)` would use no index."""
     conditions = []
     if from_date:
-        conditions.append(added_at >= _midnight(from_date))
+        conditions.append(added_at >= database.utc_midnight(from_date))
     # No day follows the last one there is.
     if to_date and to_date < dt.date.max:
-        conditions.append(added_at < _midnight(to_date + ONE_DAY))
+        conditions.append(added_at < database.utc_midnight(to_date + ONE_DAY))
     return conditions
 
 
@@ -269,7 +265,7 @@ async def _count_by_day(
     from_date: dt.date | None,
     to_date: dt.date | None,
 ) -> dict[dt.date, int]:
-    day = sa.func.date(column)
+    day = database.utc_day(column)
     stmt = (
         sa.select(day.label("date"), sa.func.count(1).label("cnt"))
         .where(column.is_not(None))
@@ -325,7 +321,7 @@ async def get_outlined_materials_by_day(
         )
         .group_by(models.Notes.c.material_id)
     ).cte("last_notes")
-    day = sa.func.date(last_notes.c.added_at)
+    day = database.utc_day(last_notes.c.added_at)
     stmt = (
         sa.select(day.label("date"), sa.func.count(1).label("cnt"))
         .select_from(models.Materials)
@@ -545,7 +541,7 @@ async def _running_count(
     """Rows added by the end of each of `dates`, consecutive days."""
     # Everything added before the first day falls into the single NULL day.
     day = sa.case(
-        (added_at >= _midnight(dates[0]), sa.func.date(added_at)),
+        (added_at >= database.utc_midnight(dates[0]), database.utc_day(added_at)),
         else_=None,
     ).label("day")
     stmt = (

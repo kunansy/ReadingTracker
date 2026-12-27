@@ -75,11 +75,11 @@ def frozen_clock(mocker):
     mocker.patch.object(database, "dt", fake_module)
 
 
-def test_utcnow_is_naive_utc(frozen_clock):
+def test_utcnow_is_aware_utc(frozen_clock):
     result = database.utcnow()
 
-    assert result == datetime.datetime(2024, 2, 29, 23, 59, 59, 123456)
-    assert result.tzinfo is None
+    assert result == datetime.datetime(2024, 2, 29, 23, 59, 59, 123456, tzinfo=datetime.UTC)
+    assert result.tzinfo is datetime.UTC
 
 
 def test_utcnow_asks_the_clock_for_utc(mocker):
@@ -107,7 +107,7 @@ def test_utc_today_is_the_date_of_utcnow(mocker):
         mocker,
         database,
         "utcnow",
-        return_value=datetime.datetime(2024, 12, 31, 23, 59, 59, 999_999),
+        return_value=datetime.datetime(2024, 12, 31, 23, 59, 59, 999_999, tzinfo=datetime.UTC),
     )
 
     assert database.utc_today() == datetime.date(2024, 12, 31)

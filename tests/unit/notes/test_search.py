@@ -25,7 +25,7 @@ def _record(**fields: Any) -> db.Note:
         "material_id": MATERIAL_ID,
         "title": "Title",
         "content": "content",
-        "added_at": datetime.datetime(2026, 1, 2, 3, 4, 5),
+        "added_at": datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
         "chapter": "3",
         "page": 10,
         "tags": ["tag"],

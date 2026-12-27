@@ -18,6 +18,13 @@ import { NoteActionError } from "./NoteActionError";
 import { useNoteActions } from "./useNoteActions";
 import { useNoteMenuItems } from "./useNoteMenuItems";
 import { noteKeys, noteQueryOptions, useNotesMeta } from "../../notes/queries";
+import {
+  FULLTEXT_MODE,
+  notesSearchOptions,
+  parseSearchMode,
+  readNotesSearch,
+  SEARCH_PAGE_SIZE,
+} from "../../notes/search";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useDebounce } from "../../lib/debounce";
 import { sanitizeTagsQuery } from "../../tags";
@@ -28,10 +35,6 @@ import { staggerStyle } from "../../motion/stagger";
 import "../../styles/notes/notes.css";
 import "../../styles/notes/chapters_nav.css";
 
-const SEARCH_PAGE_SIZE = 10;
-// A ranking has no next page: its one page is longer.
-const RANKED_PAGE_SIZE = 20;
-const FULLTEXT_MODE: SearchMode = "fulltext";
 const SEARCH_MODE_LABELS: Record<SearchMode, string> = {
   fulltext: "By words",
   semantic: "By meaning",
@@ -45,13 +48,6 @@ const SEARCH_MODE_HINTS: Record<SearchMode, string> = {
 const SEARCH_MODES = Object.keys(SEARCH_MODE_LABELS) as SearchMode[];
 const AUTOCOMPLETE_LIMIT = 5;
 const AUTOCOMPLETE_DEBOUNCE_MS = 250;
-
-function parseSearchMode(value: string | null): SearchMode {
-  if (value !== null && Object.hasOwn(SEARCH_MODE_LABELS, value)) {
-    return value as SearchMode;
-  }
-  return FULLTEXT_MODE;
-}
 
 function groupNotesByMaterialAndChapter(notes: SearchNotesItem[]) {
   const order: string[] = [];
@@ -171,25 +167,15 @@ export function SearchNotesPage() {
   const notesRootRef = useRef<HTMLDivElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
-  const materialId = searchParams.get("material_id") ?? "";
-  const query = searchParams.get("query") ?? "";
-  const tagsQuery = searchParams.get("tags_query") ?? "";
-  const chosenMode = parseSearchMode(searchParams.get("mode"));
-  // Without a query there is nothing to rank by: the notes are listed.
-  const mode = query ? chosenMode : FULLTEXT_MODE;
+  const search = readNotesSearch(searchParams);
+  const { materialId, chapter, query, tagsQuery, mode } = search;
   const isRanked = mode !== FULLTEXT_MODE;
-  // An empty chapter is one too: the notes without a chapter.
-  const chapter = materialId ? searchParams.get("chapter") : null;
   const navigate = useNavigate();
   const pagination = useCursorPagination(
     SEARCH_PAGE_SIZE,
     JSON.stringify([materialId, chapter, query, tagsQuery, mode]),
     "asc",
   );
-  const nextToken = isRanked ? undefined : pagination.cursor;
-  const order = isRanked ? undefined : pagination.order;
-  const rankedMode = isRanked ? mode : undefined;
-  const pageSize = isRanked ? RANKED_PAGE_SIZE : SEARCH_PAGE_SIZE;
 
   const [hintInput, setHintInput] = useState("");
   const [tagsNotice, setTagsNotice] = useState<string | null>(null);
@@ -199,35 +185,9 @@ export function SearchNotesPage() {
   const metaQ = useNotesMeta(materialId);
 
   const searchQ = useQuery({
-    queryKey: noteKeys.search({
-      materialId,
-      chapter,
-      query,
-      tagsQuery,
-      rankedMode,
-      pageSize,
-      nextToken,
-      order,
-    }),
+    ...notesSearchOptions(search, pagination.cursor, pagination.order),
     // A ranking is not shown under the name of another one.
     placeholderData: isRanked ? undefined : keepPreviousData,
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/notes/search", {
-          params: {
-            query: {
-              material_id: materialId || undefined,
-              chapter: chapter ?? undefined,
-              query: query || undefined,
-              tags_query: tagsQuery || undefined,
-              mode: rankedMode,
-              next_token: nextToken,
-              page_size: pageSize,
-              order,
-            },
-          },
-        }),
-      ),
   });
 
   const titles = metaQ.data?.titles;

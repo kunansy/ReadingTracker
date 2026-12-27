@@ -463,7 +463,7 @@ async def test_repeat_serializes_the_page(client, mocker):
         notes_count=4,
         cards_count=0,
         repeats_count=2,
-        completed_at=datetime.datetime(2026, 1, 30, 10, 0),
+        completed_at=datetime.datetime(2026, 1, 30, 10, 0, tzinfo=datetime.UTC),
         last_repeated_at=None,
         priority_days=-3,
         priority_months=1.5,
@@ -1032,8 +1032,8 @@ def get_material(mocker):
 async def test_get_material(client, get_material):
     get_material.return_value = factories.material(
         link="https://example.com/book",
-        started_at=datetime.datetime(2026, 1, 10),
-        completed_at=datetime.datetime(2026, 1, 30),
+        started_at=datetime.datetime(2026, 1, 10, tzinfo=datetime.UTC),
+        completed_at=datetime.datetime(2026, 1, 30, tzinfo=datetime.UTC),
     )
 
     response = await client.get(MATERIAL_URL)
@@ -1203,7 +1203,7 @@ async def test_start_material_rejects_a_started_material(
     client, start, get_material, body
 ):
     get_material.return_value = factories.material(
-        started_at=datetime.datetime(2026, 1, 10)
+        started_at=datetime.datetime(2026, 1, 10, tzinfo=datetime.UTC)
     )
 
     response = await client.post(f"{MATERIAL_URL}/start", json=body)
@@ -1471,13 +1471,13 @@ async def test_completion_info_of_a_missing_material_is_404(
     first_reading_records.assert_not_awaited()
 
 
-COMPLETED_AT = datetime.datetime(2026, 1, 30, 12, 0)
+COMPLETED_AT = datetime.datetime(2026, 1, 30, 12, 0, tzinfo=datetime.UTC)
 
 
 @pytest.fixture
 def completed_material(get_material):
     get_material.return_value = factories.material(
-        started_at=datetime.datetime(2026, 1, 10),
+        started_at=datetime.datetime(2026, 1, 10, tzinfo=datetime.UTC),
         completed_at=COMPLETED_AT,
     )
     return get_material
@@ -1563,7 +1563,7 @@ async def test_reread_with_an_invalid_start_date_is_rejected(
     "material",
     [
         factories.material(),
-        factories.material(started_at=datetime.datetime(2026, 1, 10)),
+        factories.material(started_at=datetime.datetime(2026, 1, 10, tzinfo=datetime.UTC)),
     ],
     ids=["queued", "reading"],
 )

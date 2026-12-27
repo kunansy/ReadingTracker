@@ -112,7 +112,7 @@ def test_chapter_int(chapter, expected):
 
 def test_material_sort_key():
     result = sort_keys.material_sort_key(
-        added_at=datetime.datetime(2024, 1, 2, 3, 4, 5, 6),
+        added_at=datetime.datetime(2024, 1, 2, 3, 4, 5, 6, tzinfo=datetime.UTC),
         material_id=MATERIAL_ID,
     )
 
@@ -121,16 +121,32 @@ def test_material_sort_key():
 
 def test_material_sort_key_accepts_string_id():
     result = sort_keys.material_sort_key(
-        added_at=datetime.datetime(2024, 12, 31, 23, 59, 59, 999_999),
+        added_at=datetime.datetime(2024, 12, 31, 23, 59, 59, 999_999, tzinfo=datetime.UTC),
         material_id="id",
     )
 
     assert result == "2024-12-31T23:59:59.999999$$id"
 
 
+@pytest.mark.parametrize("hours", [-12, 3, 14])
+def test_datetime_sort_keys_do_not_depend_on_the_zone_of_the_value(hours):
+    zone = datetime.timezone(datetime.timedelta(hours=hours))
+    moment = datetime.datetime(2024, 1, 2, 3, 4, 5, 6, datetime.UTC).astimezone(zone)
+
+    material_key = sort_keys.material_sort_key(added_at=moment, material_id="id")
+    card_key = sort_keys.card_sort_key(added_at=moment, card_id="id")
+
+    assert material_key == card_key == "2024-01-02T03:04:05.000006$$id"
+
+
+def test_a_datetime_sort_key_of_a_naive_value_is_refused():
+    with pytest.raises(ValueError, match=r"^A sort key needs a time with a time zone$"):
+        sort_keys.material_sort_key(added_at=datetime.datetime(2024, 1, 2), material_id="id")
+
+
 def test_card_sort_key():
     result = sort_keys.card_sort_key(
-        added_at=datetime.datetime(2024, 1, 2),
+        added_at=datetime.datetime(2024, 1, 2, tzinfo=datetime.UTC),
         card_id=OTHER_ID,
     )
 
@@ -153,7 +169,7 @@ def test_reading_log_sort_key():
 def test_reading_log_sort_key_drops_time_of_a_datetime():
     result = sort_keys.reading_log_sort_key(
         material_id="m",
-        date=datetime.datetime(2024, 1, 2, 23, 59, 59),
+        date=datetime.datetime(2024, 1, 2, 23, 59, 59, tzinfo=datetime.UTC),
         log_id="l",
     )
 
@@ -251,7 +267,7 @@ def test_note_sort_keys_of_different_materials_group_by_material():
     ids=["card", "material"],
 )
 def test_datetime_sort_keys_order_by_time(make_key):
-    base = datetime.datetime(2024, 1, 1)
+    base = datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC)
     moments = [
         base + datetime.timedelta(microseconds=999_999),
         base + datetime.timedelta(days=366),
@@ -267,7 +283,7 @@ def test_datetime_sort_keys_order_by_time(make_key):
 
 
 def test_datetime_sort_keys_with_equal_time_order_by_id():
-    moment = datetime.datetime(2024, 1, 1)
+    moment = datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC)
 
     first = sort_keys.card_sort_key(added_at=moment, card_id=MATERIAL_ID)
     second = sort_keys.card_sort_key(added_at=moment, card_id=OTHER_ID)

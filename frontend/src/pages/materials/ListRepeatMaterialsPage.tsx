@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { isInteractiveTarget } from "../../utils/isInteractiveTarget";
 
-import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
+import { api, errorMessage, PAGE_SIZE, unwrapEmpty } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { ActionsButton } from "../../components/ActionsButton";
 import { useContextMenu, type MenuItem } from "../../contexts/ContextMenuContext";
@@ -12,7 +12,8 @@ import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
-import { materialKeys } from "../../materials/queries";
+import { materialKeys, repeatListOptions } from "../../materials/queries";
+import { readOnlyOutlined } from "../../materials/search";
 import { formatDate } from "../../utils/formatDate";
 import { staggerStyle } from "../../motion/stagger";
 import { useCelebration } from "../../motivation/useCelebration";
@@ -31,23 +32,13 @@ export function ListRepeatMaterialsPage() {
   const navigate = useNavigate();
   const { triggers } = useContextMenu();
 
-  const onlyOutlined =
-    searchParams.get("only_outlined") === "on" || searchParams.get("only_outlined") === "true";
+  const onlyOutlined = readOnlyOutlined(searchParams);
 
   const pagination = useCursorPagination(PAGE_SIZE, String(onlyOutlined), "asc");
-  const nextToken = pagination.cursor;
-
-  const query = {
-    only_outlined: onlyOutlined || undefined,
-    next_token: nextToken,
-    page_size: PAGE_SIZE,
-    order: pagination.order,
-  };
 
   const q = useQuery({
-    queryKey: materialKeys.repeat(query),
+    ...repeatListOptions(onlyOutlined, pagination.cursor, pagination.order),
     placeholderData: keepPreviousData,
-    queryFn: () => unwrap(api.GET("/api/v1/materials/repeat", { params: { query } })),
   });
 
   const celebrate = useCelebration();

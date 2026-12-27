@@ -204,7 +204,7 @@ class _Stamped(schemas.CustomBaseModel):
     maybe_at: schemas.UtcDatetime | None = None
 
 
-def test_utc_datetime_marks_a_naive_database_value_as_utc():
+def test_utc_datetime_marks_a_naive_value_as_utc():
     stamped = _Stamped(at=datetime.datetime(2026, 1, 2, 3, 4, 5))
 
     assert stamped.model_dump(mode="json") == {

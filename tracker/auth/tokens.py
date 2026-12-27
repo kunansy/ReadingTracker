@@ -37,12 +37,12 @@ def _signature(payload: str, *, secret: bytes) -> bytes:
     return hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest()
 
 
-def _to_timestamp(naive_utc: dt.datetime) -> int:
-    return int(naive_utc.replace(tzinfo=dt.UTC).timestamp())
+def _to_timestamp(moment: dt.datetime) -> int:
+    return int(moment.timestamp())
 
 
 def _from_timestamp(timestamp: int) -> dt.datetime:
-    return dt.datetime.fromtimestamp(timestamp, dt.UTC).replace(tzinfo=None)
+    return dt.datetime.fromtimestamp(timestamp, dt.UTC)
 
 
 def _strict_int(value: object) -> int:

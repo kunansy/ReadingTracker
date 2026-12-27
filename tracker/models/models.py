@@ -59,7 +59,7 @@ EMPTY_TAGS: Final = sqlalchemy.text("'[]'::jsonb")
 
 
 def _utc_now() -> dt.datetime:
-    return dt.datetime.now(dt.UTC).replace(tzinfo=None)
+    return dt.datetime.now(dt.UTC)
 
 
 metadata = MetaData(
@@ -98,10 +98,10 @@ Materials = Table(
     ),
     Column("tags", JSONB, nullable=False, server_default=EMPTY_TAGS),
     Column("link", Unicode(MAX_MATERIAL_LINK_LENGTH), nullable=True),
-    Column("added_at", DateTime, default=_utc_now),
+    Column("added_at", DateTime(timezone=True), default=_utc_now),
     Column("is_outlined", Boolean, default=False),
-    Column("started_at", DateTime, nullable=True),
-    Column("completed_at", DateTime, nullable=True),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("completed_at", DateTime(timezone=True), nullable=True),
     SortKey(),
     UIX_MATERIALS_LINK,
     UIX_MATERIALS_TYPE_AUTHORS_TITLE,
@@ -159,7 +159,7 @@ Notes = Table(
     ),
     Column("title", Unicode(MAX_NOTE_TITLE_LENGTH), nullable=True, unique=True),
     Column("content", Unicode(MAX_NOTE_CONTENT_LENGTH)),
-    Column("added_at", DateTime, default=_utc_now, index=True),
+    Column("added_at", DateTime(timezone=True), default=_utc_now, index=True),
     Column("chapter", Unicode(MAX_CHAPTER_LENGTH)),
     Column("page", Integer),
     Column("tags", JSONB, nullable=False, server_default=EMPTY_TAGS),
@@ -184,7 +184,7 @@ Cards = Table(
     Column("note_id", UUID, index=True),
     Column("question", Unicode),
     Column("answer", Unicode, nullable=True),
-    Column("added_at", DateTime, default=_utc_now),
+    Column("added_at", DateTime(timezone=True), default=_utc_now),
     SortKey(),
 )
 
@@ -193,7 +193,7 @@ Repeats = Table(
     metadata,
     PrimaryKey("repeat_id"),
     Column("material_id", UUID, index=True),
-    Column("repeated_at", DateTime, default=_utc_now),
+    Column("repeated_at", DateTime(timezone=True), default=_utc_now),
 )
 
 Rereads = Table(
@@ -227,7 +227,7 @@ NoteRepeatsHistory = Table(
     PrimaryKey("repeat_id"),
     Column("note_id", UUID, index=True),
     Column("user_id", BigInteger, comment="Telegram user id"),
-    Column("repeated_at", DateTime, default=_utc_now),
+    Column("repeated_at", DateTime(timezone=True), default=_utc_now),
 )
 
 Achievements = Table(
@@ -238,7 +238,7 @@ Achievements = Table(
     Column("threshold", Integer),
     Column("period", Date, nullable=True, comment="Week or month of a periodic one"),
     Column("earned_at", Date),
-    Column("seen_at", DateTime, nullable=True),
+    Column("seen_at", DateTime(timezone=True), nullable=True),
     UniqueConstraint(
         "kind",
         "threshold",
@@ -256,6 +256,6 @@ Users = Table(
     Column("password_hash", Unicode(256)),
     Column("session_version", Integer, server_default="0"),
     Column("is_read_only", Boolean, server_default=sqlalchemy.false()),
-    Column("created_at", DateTime, default=_utc_now),
+    Column("created_at", DateTime(timezone=True), default=_utc_now),
     UniqueConstraint("username", name="uix_users_username"),
 )
