@@ -227,11 +227,15 @@ secret_id_accessors() {
     esac
 }
 
+service_image() {
+    compose config --images "$1" || die "docker-compose.yml names no image for $1"
+}
+
 # The user a credential file must belong to: the one the image of the service runs as.
 service_owner() {
     local image
 
-    image=$(compose config --images "$1") || die "docker-compose.yml names no image for $1"
+    image=$(service_image "$1")
     # shellcheck disable=SC2016
     docker run --rm --entrypoint sh "$image" -c 'echo "$(id -u):$(id -g)"'
 }
@@ -308,6 +312,16 @@ has_credentials() {
     sudo test -s "$SECRETS_CREDENTIALS_ROOT/$1/secret_id"
 }
 
+# docker-compose.yml leaves the settings of the server to gunicorn.conf.py. An image from before
+# that starts the default worker on the loopback of the container and serves nothing.
+require_server_settings() {
+    local image
+
+    image=$(service_image "$TRACKER_ROLE_SERVICE")
+    docker run --rm --entrypoint grep "$image" -q '^worker_class' /app/gunicorn.conf.py ||
+        die "$image is older than the server settings in gunicorn.conf.py: deploy it from its own tag, 'git switch --detach <version>' and 'make deploy-tracker'"
+}
+
 # verify_and_revoke_tracker <accessors, one a line>
 # The earlier secret ids go only after every container has read its secrets with the new one.
 verify_and_revoke_tracker() {
@@ -325,6 +339,7 @@ deploy_tracker() {
     require_unsealed_secrets
     install_compose
     compose pull --quiet "${TRACKER_SERVICES[@]}"
+    require_server_settings
     replaced=$(secret_id_accessors "$TRACKER_ROLE")
     issue_credentials "$TRACKER_ROLE" "$TRACKER_ROLE_SERVICE"
     # Recreated even when nothing else changed: the containers must start with the new secret id.

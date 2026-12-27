@@ -103,6 +103,8 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 
 `VERSION=<version>` deploys another version for one run, which is also the rollback: `make deploy-frontend VERSION=291`.
 A tracker rollback does not downgrade the database schema.
+The settings of gunicorn come with the image, in `gunicorn.conf.py`. The images up to 312 have none there, so
+`make deploy-tracker` refuses them; roll back to one from its own tag: `git switch --detach 312`, then `make deploy-tracker`.
 
 The tracker rebuilds the search index from PostgreSQL on its start, and recreates the table when its schema is another.
 So a release that changes the notes table of Manticore is deployed as `make deploy-search` and then `make deploy-tracker`.
@@ -169,7 +171,7 @@ has the new data. There are two ways back:
 - The same procedure in the other direction keeps every change: pin the old version and a volume name that is not in use.
 
 The tracker after version 311 needs PostgreSQL 19: on 18 it adds no material and no note (`500`). Before either way
-back to 18 deploy the older one: `make deploy-tracker VERSION=311`.
+back to 18 deploy the older one from its tag: `git switch --detach 311`, then `make deploy-tracker`.
 
 The switch survives a lost ssh connection; its output is in `~/tracker/database-switch.log` on the VM.
 When it was killed, by a reboot for example, `tracker-db` is read-only and `make deploy-status` says so. Run
@@ -228,7 +230,7 @@ may still restart them: `make deploy-system` then fails at its end and tells to 
 
 Docker must be the docker-ce package, which `make bootstrap` installs. The unit of the docker snap stops
 every container with its daemon, so `live-restore` does nothing there, and its AppArmor profile refuses
-`no-new-privileges`, which `tracker-secrets` runs with.
+`no-new-privileges`, which every container but `tracker-backup` runs with.
 
 #### Changing a secret
 On the VM, in a shell of the container, which keeps no history: `docker exec -it tracker-secrets sh`.

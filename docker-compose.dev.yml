@@ -1,7 +1,17 @@
 # Local debugging stand: `make dev`. Not for deployment, see docker-compose.yml for that.
 name: tracker-dev
 
+x-hardening: &hardening
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
 x-app: &app
+  <<: *hardening
+  read_only: true
+  tmpfs:
+    - /tmp
   build:
     context: .
   image: tracker-dev-app
@@ -38,7 +48,7 @@ x-secrets-img: &secrets-img
 services:
   # OpenBao in dev mode: unsealed, in memory, with the root token "dev".
   secrets:
-    <<: *secrets-img
+    <<: [*secrets-img, *hardening]
     command: ["server", "-dev"]
     environment:
       BAO_DEV_ROOT_TOKEN_ID: dev
@@ -52,7 +62,7 @@ services:
       retries: 30
 
   secrets-init:
-    <<: *secrets-img
+    <<: [*secrets-img, *hardening]
     entrypoint: ["sh", "-c", "sh /openbao/setup/configure.sh && sh /seed_secrets.sh"]
     environment:
       BAO_ADDR: http://secrets:8200
@@ -73,6 +83,8 @@ services:
 
   db:
     image: postgres:${POSTGRES_VERSION:?POSTGRES_VERSION is not set, start the stand with make}-alpine
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_USER: docker
       POSTGRES_PASSWORD: docker
@@ -88,13 +100,10 @@ services:
       retries: 30
 
   search:
+    <<: *hardening
     image: manticoresearch/manticore:${SEARCH_VERSION:?SEARCH_VERSION is not set, start the stand with make}
     # The user manticore of the image: without root the entrypoint skips its chown.
     user: "999:999"
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
     environment:
       - TELEMETRY=0
     volumes:
@@ -130,23 +139,22 @@ services:
 
   app:
     <<: *app
-    command: ["gunicorn", "tracker.main:app", "--bind", "0.0.0.0:8000", "--workers", "1",
-              "--worker-class", "asgi", "--asgi-loop", "uvloop", "--asgi-lifespan", "on",
-              "--reload", "--access-logfile", "-", "--error-logfile", "-", "--log-level", "debug",
-              "--forwarded-allow-ips", "*"]
+    command: ["gunicorn", "tracker.main:app", "--reload"]
     ports:
       - "127.0.0.1:${DEV_API_PORT:-8000}:8000"
     depends_on:
       init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/readiness || exit 1"]
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/readiness')"]
       interval: 5s
       timeout: 5s
       retries: 12
 
   frontend:
     image: node:22-alpine
+    security_opt:
+      - no-new-privileges:true
     working_dir: /app
     environment:
       API_PROXY_TARGET: http://app:8000
