@@ -285,6 +285,7 @@ async def test_search_rejects_a_tags_query_with_a_tag_over_the_limit(client, sea
         ({"page_size": 0}, "query.page_size"),
         ({"page_size": 101}, "query.page_size"),
         ({"next_token": "a" * (pagination.MAX_TOKEN_LENGTH + 1)}, "query.next_token"),
+        ({"chapter": "10000000000"}, "query.chapter"),
     ],
     ids=[
         "query-too-long",
@@ -294,6 +295,7 @@ async def test_search_rejects_a_tags_query_with_a_tag_over_the_limit(client, sea
         "page-size-zero",
         "page-size-over-max",
         "token-too-long",
+        "chapter-of-eleven-digits",
     ],
 )
 async def test_search_rejects_invalid_query(client, search_db, params, location):
@@ -602,6 +604,14 @@ async def test_add_note_normalizes_content_and_tags(client, write_db):
         ({"link_id": "x"}, "body.link_id: Input should be a valid UUID"),
         ({"chapter": "c" * 300}, "body.chapter: String should have at most"),
         (
+            {"chapter": "10000000000"},
+            "body.chapter: Value error, A chapter holds at most 10 digits",
+        ),
+        (
+            {"page": 2_147_483_648},
+            "body.page: Input should be less than or equal to 2147483647",
+        ),
+        (
             {"note_id": str(factories.NOTE_ID)},
             "body.note_id: Extra inputs are not permitted",
         ),
@@ -615,6 +625,8 @@ async def test_add_note_normalizes_content_and_tags(client, write_db):
         "too-many-tags",
         "bad-link",
         "long-chapter",
+        "chapter-of-eleven-digits",
+        "page-over-int4",
         "extra",
     ],
 )
@@ -745,10 +757,19 @@ async def test_update_note_with_every_field(client, write_db):
     [
         {"material_id": str(factories.MATERIAL_ID), "content": "c"},
         _update_body(page=-1),
+        _update_body(page=2_147_483_648),
+        _update_body(chapter="1.0.0.0.0.0.0.0.0.0.0"),
         _update_body(extra=1),
         _update_body(material_id=None),
     ],
-    ids=["nullable-fields-omitted", "negative-page", "extra", "null-material"],
+    ids=[
+        "nullable-fields-omitted",
+        "negative-page",
+        "page-over-int4",
+        "chapter-of-eleven-digits",
+        "extra",
+        "null-material",
+    ],
 )
 async def test_update_note_rejects_invalid_body(client, write_db, body):
     response = await client.patch(NOTE_URL, json=body)

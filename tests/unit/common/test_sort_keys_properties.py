@@ -20,6 +20,13 @@ chapters = st.text() | st.text(alphabet="0123456789. ")
 chapters_within_width = chapters.filter(
     lambda chapter: len(sort_keys.chapter_digits(chapter)) <= MAX_CHAPTER_DIGITS,
 )
+# The significant digits alone count: the key drops the leading zeros.
+chapters_over_width = st.builds(
+    "{}{}{}".format,
+    st.text(alphabet="0. ", max_size=3),
+    st.integers(min_value=10**MAX_CHAPTER_DIGITS).map(str),
+    st.text(alphabet="0123456789. ", max_size=5),
+)
 pages = st.integers(min_value=0, max_value=MAX_INT4)
 # Any moment, and the moments of one second, which only the microseconds tell apart.
 moments = st.datetimes(timezones=st.just(UTC)) | st.builds(
@@ -100,7 +107,7 @@ def test_note_keys_sort_by_material_then_chapter_then_page_then_id(rows):
     _assert_same_order(*rows, _note_key)
 
 
-@given(chapters)
+@given(chapters_within_width)
 def test_the_key_of_a_note_reads_the_number_of_the_chapter_alone(chapter):
     number = sort_keys.chapter_int(chapter)
 
@@ -109,14 +116,10 @@ def test_the_key_of_a_note_reads_the_number_of_the_chapter_alone(chapter):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="BUG: pad_int leaves a chapter of 11 digits wider than the padding",
-)
-@given(chapters, chapters)
-@example("9999999999", "10000000000")
-def test_note_keys_sort_by_any_chapter(first, second):
+@given(chapters_within_width, chapters_within_width)
+@example("999999999", "1000000000")
+@example("9999999999", "1.0.0.0.0.0.0.0.0.0")
+def test_note_keys_sort_by_any_chapter_the_key_holds(first, second):
     _assert_same_order(
         (ANY_ID, sort_keys.chapter_int(first), 0, ANY_ID),
         (ANY_ID, sort_keys.chapter_int(second), 0, ANY_ID),
@@ -124,14 +127,26 @@ def test_note_keys_sort_by_any_chapter(first, second):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="BUG: pad_int leaves a page of 11 digits wider than the padding",
-)
-@given(st.integers(min_value=0), st.integers(min_value=0))
-@example(9_999_999_999, 10_000_000_000)
-def test_note_keys_sort_by_a_page_the_column_can_not_hold(first, second):
+@given(pages, pages)
+@example(999_999_999, 1_000_000_000)
+@example(MAX_INT4 - 1, MAX_INT4)
+def test_note_keys_sort_by_any_page_the_column_holds(first, second):
     _assert_same_order(
         (ANY_ID, 0, first, ANY_ID), (ANY_ID, 0, second, ANY_ID), _note_key
     )
+
+
+@given(chapters_over_width, pages)
+@example("10000000000", 0)
+@example("1.0.0.0.0.0.0.0.0.0.0", 0)
+def test_a_chapter_with_more_digits_than_the_key_holds_gets_no_key(chapter, page):
+    with pytest.raises(ValueError, match="chapter"):
+        _note_key((ANY_ID, chapter, page, ANY_ID))
+
+
+@given(chapters_within_width, st.integers(min_value=MAX_INT4 + 1))
+@example("", 2_147_483_648)
+@example("", 10_000_000_000)
+def test_a_page_the_column_can_not_hold_gets_no_key(chapter, page):
+    with pytest.raises(ValueError, match="page"):
+        _note_key((ANY_ID, chapter, page, ANY_ID))

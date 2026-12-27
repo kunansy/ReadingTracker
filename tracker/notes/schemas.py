@@ -4,11 +4,13 @@ from typing import Annotated
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     Field,
     NonNegativeInt,
     field_validator,
 )
 
+from tracker.common import sort_keys
 from tracker.common.pagination import PageParams, PageResponse
 from tracker.common.schemas import (
     MAX_SEARCH_QUERY_LENGTH,
@@ -31,7 +33,19 @@ LINK_PATTERN = re.compile(
 )
 
 
-type Chapter = Annotated[str, Field(max_length=MAX_CHAPTER_LENGTH)]
+def _check_chapter_digits(chapter: str) -> str:
+    if not sort_keys.is_chapter_within_width(chapter):
+        raise ValueError(f"A chapter holds at most {sort_keys.INT_WIDTH} digits")
+    return chapter
+
+
+type Chapter = Annotated[
+    str,
+    Field(max_length=MAX_CHAPTER_LENGTH),
+    AfterValidator(_check_chapter_digits),
+]
+# Not a `type` alias: the field stays an inline integer in the OpenAPI document.
+Page = Annotated[int, Field(ge=0, le=sort_keys.MAX_PAGE)]
 type NoteTitle = Annotated[str, Field(max_length=MAX_NOTE_TITLE_LENGTH)]
 type NoteContent = Annotated[str, Field(max_length=MAX_NOTE_CONTENT_LENGTH)]
 
@@ -51,7 +65,7 @@ class AddNoteRequest(_NoteBody):
     tags: Tags = Field(default_factory=list)
     link_id: UUID | None = None
     chapter: Chapter = ""
-    page: NonNegativeInt = 0
+    page: Page = 0
 
 
 class AddNoteResponse(CustomBaseModel):
@@ -65,7 +79,7 @@ class UpdateNoteRequest(_NoteBody):
     content: NoteContent
     tags: Tags = Field(default_factory=list)
     chapter: Chapter = ""
-    page: NonNegativeInt = 0
+    page: Page = 0
 
 
 class SearchMode(StrEnum):
