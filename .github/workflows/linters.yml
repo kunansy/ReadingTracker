@@ -25,30 +25,23 @@ jobs:
       with:
         python-version: '3.15'
 
-    - name: Install Poetry
-      run: |
-        curl -sSL https://install.python-poetry.org | python3 -
-        echo "$HOME/.local/bin" >> $GITHUB_PATH
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: '0.14.0'
+        enable-cache: true
 
-    - name: Validate the pyproject.toml
-      run: |
-        poetry check
-
-    - name: Verify poetry.lock consistency
-      run: |
-        poetry check --lock
+    - name: Verify uv.lock consistency
+      run: uv lock --check
 
     - name: Install dependencies
-      run: |
-        poetry config virtualenvs.create false
-        poetry install --no-interaction --no-root
-        pip install types-protobuf
+      run: uv sync --locked
 
     - name: Check code
       run: |
-        poetry run ruff check
-        poetry run ruff format --check --quiet
-        poetry run mypy .
+        uv run --locked ruff check
+        uv run --locked ruff format --check --quiet
+        uv run --locked mypy .
 
   tests:
     runs-on: ubuntu-latest
@@ -61,15 +54,14 @@ jobs:
       with:
         python-version: '3.15'
 
-    - name: Install Poetry
-      run: |
-        curl -sSL https://install.python-poetry.org | python3 -
-        echo "$HOME/.local/bin" >> $GITHUB_PATH
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: '0.14.0'
+        enable-cache: true
 
     - name: Install dependencies
-      run: |
-        poetry config virtualenvs.create false
-        poetry install --no-interaction --no-root
+      run: uv sync --locked
 
     # The embedding model the integration suite makes Manticore download.
     - name: Cache the embedding model of the tests
@@ -82,9 +74,9 @@ jobs:
     # its own PostgreSQL and Manticore containers through testcontainers
     - name: Run unit and integration tests with coverage
       run: |
-        coverage run -m pytest -p no:sugar
-        coverage combine
-        coverage report
+        uv run --locked coverage run -m pytest -p no:sugar
+        uv run --locked coverage combine
+        uv run --locked coverage report
 
     - name: Publish coverage badge
       uses: py-cov-action/python-coverage-comment-action@v4.6
@@ -115,15 +107,14 @@ jobs:
         cache: npm
         cache-dependency-path: frontend/package-lock.json
 
-    - name: Install Poetry
-      run: |
-        curl -sSL https://install.python-poetry.org | python3 -
-        echo "$HOME/.local/bin" >> $GITHUB_PATH
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: '0.14.0'
+        enable-cache: true
 
     - name: Install backend dependencies
-      run: |
-        poetry config virtualenvs.create false
-        poetry install --no-interaction --no-root
+      run: uv sync --locked
 
     - name: Install frontend dependencies
       working-directory: frontend

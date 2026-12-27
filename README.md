@@ -49,7 +49,7 @@ PostgreSQL, Manticore, OpenBao, the backend and the Vite dev server. It needs no
 The backend reads its secrets from OpenBao, as it does when deployed; here OpenBao runs in dev mode,
 unsealed and in memory, and every start stores the dev secrets in it again.
 Every start migrates the database and rebuilds the search index. Changes in `tracker/` reload the backend,
-changes in `frontend/` reach the browser through HMR; a changed `poetry.lock` needs `make dev` again.
+changes in `frontend/` reach the browser through HMR; a changed `uv.lock` needs `make dev` again.
 There is no backup service, so backup and restore answer 503.
 
 | Command | What it does |
@@ -63,6 +63,20 @@ There is no backup service, so backup and restore answer 503.
 
 A run outside Docker (`make run`, `make init`, `make gen-api`) needs OpenBao too: `make dev-secrets` starts
 only that part of the stand, and the `SECRETS_*` values of `env.template` point to it.
+
+### Tests and linters
+They run on the host and need [uv](https://docs.astral.sh/uv/getting-started/installation/), 0.14.0 or later.
+Every `make` target runs its tool through `uv run`, which creates `.venv` and keeps it in step with `uv.lock`:
+there is nothing to install or activate first.
+
+| Command | What it does |
+|---|---|
+| `make lint` | ruff and mypy; `make fmt` formats and fixes |
+| `make test-unit` | the unit tests, without Docker |
+| `make test-integration` | the integration tests, needs a running Docker daemon |
+| `make cov` | every test with the coverage gate |
+| `uv run pytest <path>` | one file or test |
+| `uv add <package>`, `uv add --dev <package>` | add a dependency and update `uv.lock` |
 
 ### Deployment
 The stand is described in this repo: `docker-compose.yml`, the pinned versions in `deploy/versions.env`
@@ -323,15 +337,14 @@ docker exec -it tracker-app python3 -m tracker.auth.cli create claude --read-onl
 docker exec -it tracker-app python3 -m tracker.auth.cli set-access claude read-write
 ```
 
-Install the dependencies (`poetry install --only mcp --no-root`), keep the password in the macOS Keychain and
-register the server:
+Keep the password in the macOS Keychain and register the server; `uv` installs its dependencies on the first start:
 ```shell
 security add-generic-password -s tracker-mcp -a claude -w
 
 claude mcp add tracker --scope user \
   -e TRACKER_URL=https://<your-domain> -e TRACKER_USERNAME=claude -- \
   sh -c 'TRACKER_PASSWORD=$(security find-generic-password -s tracker-mcp -w) \
-         exec poetry -C /path/to/ReadingTracker run python -m tracker_mcp'
+         exec uv run --directory /path/to/ReadingTracker --frozen --only-group mcp python -m tracker_mcp'
 ```
 
 The server is read-only unless told otherwise: it offers only the tools that read. To let the client write, give the

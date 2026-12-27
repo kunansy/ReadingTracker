@@ -1,24 +1,35 @@
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+
+FROM python:3.15-slim-trixie AS builder
+
+ENV PYTHONOPTIMIZE=2
+ENV UV_COMPILE_BYTECODE=1
+ENV UV_LINK_MODE=copy
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv
+ENV UV_PYTHON_DOWNLOADS=never
+
+COPY --from=uv /uv /usr/local/bin/uv
+WORKDIR /build
+# gunicorn_h1c has no wheels
+RUN apt-get update && apt-get -y install --no-install-recommends gcc libc6-dev
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-default-groups --no-cache
+
 FROM python:3.15-slim-trixie
 
 LABEL maintainer="<k@kunansy.ru>"
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONOPTIMIZE=2
+ENV PATH=/opt/venv/bin:$PATH
 
-COPY poetry.lock pyproject.toml entrypoint.sh /
-
+COPY entrypoint.sh /
 RUN apt-get update \
-    && apt-get -y install gcc curl g++ libffi-dev build-essential cargo pkg-config \
-    && pip install -U pip poetry~=2.4.0 --no-cache-dir \
-    && poetry config virtualenvs.create false \
-    && poetry install --only main -n --no-root \
+    && apt-get -y install --no-install-recommends curl \
     && ./entrypoint.sh \
-    && rm poetry.lock pyproject.toml entrypoint.sh  \
-    && apt-get remove gcc g++ build-essential cargo pkg-config -y \
-    && pip uninstall -y poetry \
-    && apt-get autoremove -y \
-    && apt-get clean autoclean \
-    && rm -rf /var/lib/apt/lists/* \
-    && rm -rf /var/lib/{apt,dpkg,cache,log}/
+    && rm entrypoint.sh \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /opt/venv /opt/venv
 
 USER tracker
 WORKDIR /app

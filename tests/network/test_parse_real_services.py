@@ -20,7 +20,7 @@ def real_youtube_settings(monkeypatch):
     if settings.YOUTUBE_API_KEY.get_secret_value() == DUMMY_YOUTUBE_API_KEY:
         pytest.skip(
             "the test environment pins a dummy YOUTUBE_API_KEY; run with "
-            "NETWORK_YOUTUBE_API_KEY=<real key> poetry run pytest tests/network -m network",
+            "NETWORK_YOUTUBE_API_KEY=<real key> uv run pytest tests/network -m network",
         )
 
 
