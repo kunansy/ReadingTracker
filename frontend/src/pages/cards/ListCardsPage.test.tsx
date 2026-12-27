@@ -67,6 +67,17 @@ describe("ListCardsPage", () => {
     );
   });
 
+  it.each([
+    ["audiobook", "Chapter: 3", "Minute: 42"],
+    ["course", "Block: 3", "Lecture: 42"],
+  ] as const)("names the place in %s as its notes do", async (type, chapter, place) => {
+    stub({ body: page({ items: [card({ material_type: type })] }) });
+    renderAt(<ListCardsPage />, "/cards");
+
+    expect(await screen.findByText(chapter)).toBeTruthy();
+    expect(screen.getByText(place)).toBeTruthy();
+  });
+
   it("leaves the answer out of a card that has none", async () => {
     stub({ body: page({ items: [card({ answer: null })] }) });
     renderAt(<ListCardsPage />, "/cards");

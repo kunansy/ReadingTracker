@@ -11,6 +11,7 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { cardListOptions, readCardFilters } from "../../cards/queries";
 import { useMaterialsWithCardsTitles } from "../../materials/queries";
 import { staggerStyle } from "../../motion/stagger";
+import { locationLabels } from "../notes/locationLabels";
 
 import "../../styles/cards/cards_list.css";
 
@@ -103,6 +104,7 @@ export function ListCardsPage() {
           />
           <div>
             {data.map((item, index) => {
+              const { pageName, chapterName } = locationLabels(item.material_type);
               return (
                 <div
                   key={item.card_id}
@@ -120,8 +122,14 @@ export function ListCardsPage() {
                       {" "}
                       «{item.material_title}»/{item.material_authors}/{item.material_type}{" "}
                     </p>
-                    <p className="txt material-page"> Chapter: {item.note_chapter} </p>
-                    <p className="txt material-page"> Page: {item.note_page} </p>
+                    <p className="txt material-page">
+                      {" "}
+                      {chapterName}: {item.note_chapter}{" "}
+                    </p>
+                    <p className="txt material-page">
+                      {" "}
+                      {pageName}: {item.note_page}{" "}
+                    </p>
                     <p className="txt note-id">
                       <Link className="plain-link" to={`/notes/${item.note_id}`}>
                         Note ID: {item.note_id}

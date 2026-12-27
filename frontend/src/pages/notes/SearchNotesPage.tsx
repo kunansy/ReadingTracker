@@ -14,6 +14,7 @@ import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { chapterLabel, fromOptionValue, toOptionValue } from "./chapters";
 import { ChaptersNav } from "./ChaptersNav";
+import { locationLabels } from "./locationLabels";
 import { NoteActionError } from "./NoteActionError";
 import { useNoteActions } from "./useNoteActions";
 import { useNoteMenuItems } from "./useNoteMenuItems";
@@ -80,16 +81,6 @@ function groupNotesByMaterialAndChapter(notes: SearchNotesItem[]) {
     out.push({ materialId, chapters });
   }
   return out;
-}
-
-function labelsForMaterialType(t: string | undefined) {
-  if (t === "lecture") {
-    return { pageName: "Minute", chapterName: "Chapter" };
-  }
-  if (t === "course") {
-    return { pageName: "Lecture", chapterName: "Block" };
-  }
-  return { pageName: "Page", chapterName: "Chapter" };
 }
 
 function RankBadge({ rank, total }: { rank: number; total: number }) {
@@ -359,7 +350,7 @@ export function SearchNotesPage() {
     }
   };
   const materialTypes = metaQ.data?.material_types ?? {};
-  const materialChapterName = labelsForMaterialType(materialTypes[materialKey]).chapterName;
+  const materialChapterName = locationLabels(materialTypes[materialKey]).chapterName;
   const materialNotes = metaQ.data?.material_notes ?? {};
   const knownTags = metaQ.data?.tags ?? [];
 
@@ -541,7 +532,7 @@ export function SearchNotesPage() {
                   note={note}
                   position={<RankBadge rank={index + 1} total={data.notes.length} />}
                   staggerIndex={index}
-                  pageName={labelsForMaterialType(materialTypes[note.material_id]).pageName}
+                  pageName={locationLabels(materialTypes[note.material_id]).pageName}
                   materialTitle={titles?.byId[note.material_id] ?? "Without material"}
                   menuItems={() => noteMenuItems(note)}
                   onCopyId={() => {
@@ -554,7 +545,7 @@ export function SearchNotesPage() {
             <div ref={notesRootRef}>
               {grouped.map((group, gi) => {
                 const mt = materialTypes[group.materialId];
-                const { pageName, chapterName } = labelsForMaterialType(mt);
+                const { pageName, chapterName } = locationLabels(mt);
                 const materialNotesCount =
                   materialNotes[group.materialId] ?? group.chapters.flatMap((c) => c.notes).length;
                 const notesCount = chapter === null ? materialNotesCount : data.total_count;
