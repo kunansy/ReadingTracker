@@ -1,7 +1,5 @@
 name: Linters
 
-# If these checks become required, replace paths-ignore: a workflow it skips leaves a required
-# check pending.
 on:
   push:
     branches: [master]
@@ -9,12 +7,9 @@ on:
       - '**.md'
       - 'docs/**'
       - '.claude/**'
+  # No paths-ignore: the required check "ci" of a skipped workflow would stay pending.
   pull_request:
     branches: [master]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.claude/**'
 
 permissions:
   contents: read
@@ -24,7 +19,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        # The merge commit of a pull request and its parents.
+        fetch-depth: 2
+
+    - name: Look for changes outside the documentation
+      id: diff
+      env:
+        EVENT: ${{ github.event_name }}
+      run: |
+        code=true
+        if [ "$EVENT" = pull_request ]; then
+          files="$(git diff --name-only HEAD^1 HEAD -- . ':!*.md' ':!docs' ':!.claude')"
+          if [ -z "$files" ]; then
+            code=false
+          fi
+        fi
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+
   lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,6 +64,8 @@ jobs:
       run: make lint
 
   tests:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -75,6 +99,8 @@ jobs:
         GITHUB_TOKEN: ${{ github.token }}
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     env:
       DB_HOST: localhost
@@ -122,6 +148,8 @@ jobs:
         npm run test:coverage
 
   e2e:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # The image carries the browsers and their system packages: installing them with apt
     # once took 13 minutes. Its version has to match @playwright/test in package-lock.json.
@@ -170,6 +198,8 @@ jobs:
         retention-days: 7
 
   nginx:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,6 +210,8 @@ jobs:
       run: ./deploy/tests/nginx-smoke.sh
 
   secrets:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -190,6 +222,8 @@ jobs:
       run: ./deploy/tests/openbao-smoke.sh
 
   apply:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -200,6 +234,8 @@ jobs:
       run: ./deploy/tests/apply-smoke.sh
 
   database-upgrade:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -210,6 +246,8 @@ jobs:
       run: ./deploy/tests/database-upgrade-smoke.sh
 
   shellcheck:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -218,3 +256,23 @@ jobs:
 
     - name: Lint the deploy scripts
       run: make lint-shell
+
+  # The one check that the rules of master require.
+  ci:
+    needs:
+    - changes
+    - lint
+    - tests
+    - frontend
+    - e2e
+    - nginx
+    - secrets
+    - apply
+    - database-upgrade
+    - shellcheck
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+    - name: Fail if a job failed or was cancelled
+      if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      run: exit 1
