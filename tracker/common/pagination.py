@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Annotated, Any, Final, TypeIs
+from typing import Annotated, Any, Final, TypeGuard
 
 import orjson
 import sqlalchemy.sql as sa
@@ -95,7 +95,7 @@ def _is_postgres_text(value: str) -> bool:
     return True
 
 
-def _is_token_map(value: object) -> TypeIs[TokenMap]:
+def _is_token_map(value: object) -> TypeGuard[TokenMap]:
     return isinstance(value, dict) and all(
         isinstance(key, str) and isinstance(val, str) and _is_postgres_text(val)
         for key, val in value.items()
