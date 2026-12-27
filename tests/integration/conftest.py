@@ -57,6 +57,8 @@ STARTUP_TIMEOUT_SECONDS = 60
 STARTUP_POLL_SECONDS = 0.3
 
 
+# first: xdist reads the groups in the same hook
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items):
     for item in items:
         if INTEGRATION_DIR in Path(item.path).parents:
