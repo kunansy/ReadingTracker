@@ -34,7 +34,7 @@ fmt:
 	@$(UV_RUN) ruff check --fix
 
 patch:
-	@$(UV_RUN) bumpversion --commit --tag version
+	@$(UV_RUN) bump-my-version bump version
 
 build-status:
 	@curl -L --silent \
