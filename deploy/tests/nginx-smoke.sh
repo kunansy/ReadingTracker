@@ -147,7 +147,7 @@ check_security_headers() {
     check "$where isolates its window" "cross-origin-opener-policy: same-origin" "$headers"
     check "$where refuses foreign embedding" "cross-origin-resource-policy: same-origin" "$headers"
     check "$where forbids type sniffing" "x-content-type-options: nosniff" "$headers"
-    check "$where forbids foreign framing" "x-frame-options: sameorigin" "$headers"
+    check "$where forbids framing" "x-frame-options: deny" "$headers"
     check "$where has a referrer policy" "referrer-policy: strict-origin-when-cross-origin" "$headers"
     check "$where has a permissions policy" "permissions-policy: camera=(), microphone=(), geolocation=()" "$headers"
 }
@@ -222,8 +222,6 @@ run_checks() {
     check "client route serves the index" "smoke index" "$(site_curl https://kunansy.ru/notes/1)"
     check "api is proxied" "upstream /api/v1/x" "$(site_curl https://kunansy.ru/api/v1/x)"
     check "docs are proxied" "upstream /docs" "$(site_curl https://kunansy.ru/docs)"
-    check "links graph is proxied" "upstream /api/v1/notes/links-network" \
-        "$(site_curl 'https://kunansy.ru/api/v1/notes/links-network?note_id=1')"
     check "login is proxied" "upstream POST /api/v1/auth/login" "$(site_curl --request POST "$LOGIN_URL")"
     check "refused login is in the auth log" "] 401" "$(auth_log)"
     check_absent "auth log has no field of the request" "auth/login" "$(auth_log)"
@@ -248,7 +246,6 @@ run_checks() {
     check_security_headers "index" https://kunansy.ru/
     check_security_headers "asset" https://kunansy.ru/assets/app.js
     check_security_headers "api" https://kunansy.ru/api/v1/x
-    check_security_headers "links graph" 'https://kunansy.ru/api/v1/notes/links-network?note_id=1'
     # The frontend is same-origin, so no other origin is invited to read the API.
     check_absent "api sends no CORS headers" "access-control-" \
         "$(headers_of https://kunansy.ru/api/v1/x --header 'Origin: https://other.example')"
@@ -279,15 +276,8 @@ run_checks() {
 
     csp=$(site_curl --dump-header - --output /dev/null https://kunansy.ru/ | grep -i '^content-security-policy:' || true)
     check "index has a CSP" "default-src 'self';" "$csp"
-    check "index lets frontend 312 load its styles" \
-        "style-src 'self' 'unsafe-inline' https://stackpath.bootstrapcdn.com https://fonts.googleapis.com " "$csp"
-    check "index lets frontend 312 load its fonts" "font-src 'self' https://fonts.gstatic.com " "$csp"
-    check "links graph has its own CSP" "default-src 'none'" \
-        "$(site_curl --dump-header - --output /dev/null 'https://kunansy.ru/api/v1/notes/links-network?note_id=1')"
-    check "index lets the notes graph of frontend 312 run its scripts" \
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com;" "$csp"
-    check "index lets the notes graph of frontend 312 load its styles" \
-        "https://fonts.googleapis.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; font-src" "$csp"
+    check "index runs only its own scripts" "script-src 'self';" "$csp"
+    check_absent "index asks no CDN" "cdn" "$csp"
 }
 
 command -v docker >/dev/null || die "docker is required"

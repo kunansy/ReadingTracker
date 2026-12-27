@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { mockApi } from "./support/mockApi";
@@ -15,15 +13,6 @@ const HOSTILE_NOTE = [
   "[a link](javascript:alert(1))",
   "**bold**",
 ].join(" ");
-
-/** The policy of the site without the CDN origins and the inline scripts of older releases. */
-const POLICY = readFileSync(
-  new URL("../../deploy/nginx/conf.d/kunansy.ru.conf", import.meta.url),
-  "utf8",
-)
-  .match(/Content-Security-Policy "(default-src 'self'[^"]*)"/)![1]!
-  .replace(/ https:\/\/[^ ;]*(jsdelivr|cloudflare|bootstrapcdn|googleapis|gstatic)[^ ;]*/g, "")
-  .replace("script-src 'self' 'unsafe-inline'", "script-src 'self'");
 
 /** One note alone, so that a press is sure to reach it. */
 async function openSingleNote(page: Page, content = "**Replication** keeps a copy") {
@@ -200,34 +189,5 @@ test.describe("notes graph", () => {
     await expect.poll(nodeColor).not.toBe(light);
     await expect(canvas).toHaveAttribute("data-marked", "true");
     expect(requests()).toBe(1);
-  });
-
-  test("works under a policy without inline scripts and other origins", async ({ page }) => {
-    expect(POLICY).toContain("script-src 'self';");
-    expect(POLICY).toContain("font-src 'self';");
-    const refused: string[] = [];
-    page.on("console", (message) => {
-      if (/content.security.policy/i.test(message.text())) {
-        refused.push(message.text());
-      }
-    });
-    await page.route("**/notes/graph", async (route) => {
-      const response = await route.fetch();
-      const headers = { ...response.headers(), "content-security-policy": POLICY };
-      await route.fulfill({ response, headers });
-    });
-    await openSingleNote(page);
-    await noteLink(page).focus();
-
-    await expect(tooltip(page)).toContainText("Replication keeps a copy");
-    expect(refused).toEqual([]);
-
-    // The policy is in force: a script in the page is refused.
-    await page.evaluate(() => {
-      const script = document.createElement("script");
-      script.textContent = "window.hacked = true";
-      document.head.append(script);
-    });
-    await expect.poll(() => refused.length).toBeGreaterThan(0);
   });
 });

@@ -1,7 +1,20 @@
+import { readFileSync } from "node:fs";
+
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-export default defineConfig({
+const NGINX_CONFIG = new URL("../deploy/nginx/conf.d/kunansy.ru.conf", import.meta.url);
+
+/** The policy nginx serves the site with, so that the e2e tests run under it. */
+function sitePolicy(): string {
+  const policy = /Content-Security-Policy "([^"]+)"/.exec(readFileSync(NGINX_CONFIG, "utf8"))?.[1];
+  if (!policy) {
+    throw new Error("the nginx config has no Content-Security-Policy");
+  }
+  return policy;
+}
+
+export default defineConfig(({ isPreview }) => ({
   plugins: [react()],
   base: "/",
   build: {
@@ -19,6 +32,8 @@ export default defineConfig({
       thresholds: { statements: 84, branches: 77, functions: 81, lines: 85 },
     },
   },
+  // Only the preview reads the file: the image of the frontend is built without it.
+  preview: isPreview ? { headers: { "Content-Security-Policy": sitePolicy() } } : {},
   server: {
     port: 8001,
     strictPort: true,
@@ -29,4 +44,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

@@ -105,6 +105,7 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 A tracker rollback does not downgrade the database schema.
 The settings of gunicorn come with the image, in `gunicorn.conf.py`. The images up to 312 have none there, so
 `make deploy-tracker` refuses them; roll back to one from its own tag: `git switch --detach 312`, then `make deploy-tracker`.
+The frontend up to 312 also needs the nginx config of that tag, which allows its CDNs: run `make deploy-nginx` there too.
 
 The tracker rebuilds the search index from PostgreSQL on its start, and recreates the table when its schema is another.
 So a release that changes the notes table of Manticore is deployed as `make deploy-search` and then `make deploy-tracker`.
