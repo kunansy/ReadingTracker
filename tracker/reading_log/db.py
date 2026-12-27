@@ -41,7 +41,7 @@ def _list_log_records_stmt(
     stmt = sa.select(models.ReadingLog).order_by(models.ReadingLog.c.date.desc())
 
     if material_id:
-        stmt = stmt.where(models.ReadingLog.c.material_id == str(material_id))
+        stmt = stmt.where(models.ReadingLog.c.material_id == material_id)
     if from_date:
         stmt = stmt.where(from_date <= models.ReadingLog.c.date)
     if to_date:
@@ -96,7 +96,7 @@ async def get_rereads_pages_read(*, reread_ids: Sequence[UUID]) -> dict[UUID, in
             models.ReadingLog.c.reread_id,
             sa.func.sum(models.ReadingLog.c.count).label("pages_read"),
         )
-        .where(models.ReadingLog.c.reread_id.in_([str(id_) for id_ in reread_ids]))
+        .where(models.ReadingLog.c.reread_id.in_(reread_ids))
         .group_by(models.ReadingLog.c.reread_id)
     )
 
@@ -161,7 +161,7 @@ async def list_log_records_page(
 async def get_log_record(*, log_id: UUID) -> LogRecord:
     logger.debug("Getting log record, id=%s", log_id)
 
-    stmt = sa.select(models.ReadingLog).where(models.ReadingLog.c.log_id == str(log_id))
+    stmt = sa.select(models.ReadingLog).where(models.ReadingLog.c.log_id == log_id)
 
     async with database.session() as ses:
         if row := (await ses.execute(stmt)).one_or_none():
@@ -347,8 +347,8 @@ async def get_material_reading_now() -> UUID | None:
 
 def _insert_log_record_stmt(
     *,
-    log_id: str,
-    material_id: str | UUID,
+    log_id: UUID,
+    material_id: UUID,
     count: int,
     date: dt.date,
     reread_id: UUID | None = None,
@@ -360,7 +360,7 @@ def _insert_log_record_stmt(
             date=date,
             log_id=log_id,
         ),
-        "material_id": str(material_id),
+        "material_id": material_id,
         "count": count,
         "date": date,
         "reread_id": reread_id,
@@ -411,12 +411,12 @@ async def insert_reread_record(
         database.check_inserted_one(result, entity="Reading log")
 
     logger.debug("Reread log record inserted, id=%s", log_id)
-    return UUID(log_id)
+    return log_id
 
 
 async def insert_log_record(
     *,
-    material_id: str | UUID,
+    material_id: UUID,
     count: int,
     date: dt.date,
 ) -> UUID:
@@ -441,7 +441,7 @@ async def insert_log_record(
     database.check_inserted_one(result, entity="Reading log")
 
     logger.debug("Log record inserted, id=%s", log_id)
-    return UUID(log_id)
+    return log_id
 
 
 async def check_record_correct(

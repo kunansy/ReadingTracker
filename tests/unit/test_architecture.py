@@ -417,7 +417,7 @@ KNOWN_TERNARIES = {
     "tracker/common/manticoresearch.py": 5,
     "tracker/common/pagination.py": 5,
     "tracker/main.py": 2,
-    "tracker/notes/db.py": 3,
+    "tracker/notes/db.py": 1,
     "tracker/reading_log/db.py": 1,
     "tracker_mcp/client.py": 1,
     "tracker_mcp/server.py": 1,

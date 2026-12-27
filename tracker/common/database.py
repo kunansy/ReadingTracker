@@ -8,7 +8,7 @@ from uuid import UUID
 
 import orjson
 import sqlalchemy.sql as sa
-from sqlalchemy import inspect
+from sqlalchemy import URL, inspect
 from sqlalchemy.dialects.postgresql.dml import OnConflictClause
 from sqlalchemy.engine import CursorResult, Result, Row
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -76,18 +76,30 @@ def _json_serializer(value: object) -> str:
     return orjson.dumps(value).decode("utf8")
 
 
-engine = create_async_engine(
-    settings.DB_URI,
-    isolation_level=settings.DB_ISOLATION_LEVEL,
-    pool_size=settings.DB_POOL_SIZE,
-    connect_args={
-        "timeout": settings.DB_TIMEOUT,
-        "statement_cache_size": 50,
-        "max_cached_statement_lifetime": 0,
-    },
-    json_deserializer=orjson.loads,
-    json_serializer=_json_serializer,
-)
+def create_engine(uri: URL | str) -> AsyncEngine:
+    server_settings = {
+        "application_name": "tracker",
+        "timezone": "UTC",
+        "statement_timeout": f"{settings.DB_STATEMENT_TIMEOUT}s",
+        "idle_in_transaction_session_timeout": (
+            f"{settings.DB_IDLE_IN_TRANSACTION_TIMEOUT}s"
+        ),
+    }
+    return create_async_engine(
+        uri,
+        isolation_level=settings.DB_ISOLATION_LEVEL,
+        pool_size=settings.DB_POOL_SIZE,
+        pool_pre_ping=True,
+        connect_args={
+            "timeout": settings.DB_TIMEOUT,
+            "server_settings": server_settings,
+        },
+        json_deserializer=orjson.loads,
+        json_serializer=_json_serializer,
+    )
+
+
+engine = create_engine(settings.DB_URI)
 
 
 def utcnow() -> dt.datetime:

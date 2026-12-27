@@ -1,7 +1,9 @@
 import datetime
+import re
 import uuid
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from tests.integration import factories, helpers
 from tracker.common import database
@@ -346,6 +348,115 @@ async def test_notes_by_day_stop_at_the_inclusive_date():
     assert await system_db.get_notes_by_day(to_date=helpers.day(-6)) == {
         helpers.day(-6): 1,
     }
+
+
+@pytest.mark.parametrize("get_by_day", [system_db.get_pages_by_day, system_db.get_notes_by_day])
+async def test_the_last_day_there_is_leaves_the_range_open(get_by_day):
+    await _seed_notes()
+    await _seed_pages()
+
+    assert await get_by_day(to_date=D.max) == await get_by_day()
+
+
+async def test_notes_of_the_last_moment_of_a_day_belong_to_it():
+    material_id = await factories.insert_material()
+    last_moment = helpers.at(helpers.day(-1)) + datetime.timedelta(days=1, microseconds=-1)
+    await _note(material_id, last_moment)
+
+    yesterday = await system_db.get_notes_by_day(to_date=helpers.day(-1))
+    today = await system_db.get_notes_by_day(from_date=helpers.day(0))
+
+    assert yesterday == {helpers.day(-1): 1}
+    assert today == {}
+
+
+NOTES_INDEX = "ix_notes_added_at"
+LAST_WEEK = {"from_date": helpers.day(-6), "to_date": helpers.day(0)}
+HISTORY_DAYS = 2000
+
+
+async def _fill_with_history(conn: AsyncConnection) -> None:
+    """Add a completed material and a note for each day, so that a range selects few rows.
+
+    On an almost empty table every index costs the same, and the planner takes any.
+    """
+    materials, notes = [], []
+    for days_ago in range(HISTORY_DAYS):
+        row_id = uuid.uuid4()
+        moment = helpers.at(helpers.day(-days_ago))
+        materials.append(
+            {
+                "material_id": row_id,
+                "title": str(row_id),
+                "authors": "Author",
+                "pages": 1,
+                "added_at": moment,
+                "started_at": moment,
+                "completed_at": moment,
+                "sort_key": str(row_id),
+            }
+        )
+        notes.append(
+            {
+                "note_id": row_id,
+                "material_id": row_id,
+                "content": "Note.",
+                "chapter": "",
+                "page": 1,
+                "added_at": moment,
+                "sort_key": str(row_id),
+            }
+        )
+    await conn.execute(models.Materials.insert(), materials)
+    await conn.execute(models.Notes.insert(), notes)
+    await conn.exec_driver_sql("ANALYZE materials, notes")
+
+
+@pytest.mark.parametrize(
+    ("read", "table", "index"),
+    [
+        (lambda: system_db.get_notes_by_day(**LAST_WEEK), "notes", NOTES_INDEX),
+        (
+            lambda: system_db.get_outlined_materials_by_day(**LAST_WEEK),
+            "notes",
+            NOTES_INDEX,
+        ),
+        (
+            lambda: system_db.get_note_density(months=2, today=helpers.TODAY),
+            "notes",
+            NOTES_INDEX,
+        ),
+        (
+            lambda: system_db.get_completed_materials_by_day(**LAST_WEEK),
+            "materials",
+            "ix_materials_completed_at_sort_key",
+        ),
+    ],
+    ids=["notes", "outlined", "density", "completed"],
+)
+async def test_a_range_of_days_is_read_from_the_index(read, table, index):
+    with helpers.captured_statements() as statements:
+        await read()
+
+    ranges = [
+        (statement, parameters)
+        for statement, parameters in statements
+        if f"FROM {table}" in statement
+    ]
+    assert ranges
+    async with database.engine.connect() as conn:
+        await _fill_with_history(conn)
+        plans = [
+            await helpers.explain_on(conn, statement, parameters)
+            for statement, parameters in ranges
+        ]
+        await conn.rollback()
+
+    for plan in plans:
+        assert index in plan, plan
+        # the bounds are an index condition, not a filter over the whole index
+        [condition] = re.findall(r"Index Cond: .*_at .*", plan)
+        assert len(re.findall(r"(?:added|completed)_at [<>]", condition)) == 2, plan
 
 
 @pytest.mark.parametrize(

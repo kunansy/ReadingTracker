@@ -478,6 +478,23 @@ async def test_application_serves_while_the_search_is_reconciled(mocker):
     assert is_cancelled is True
 
 
+async def test_application_keeps_the_connections_to_the_search_while_it_runs(mocker):
+    pools = []
+
+    async def reconcile() -> None:
+        pools.append(manticoresearch._pool)
+
+    mocker.patch.object(notes_search, "reconcile_on_start", reconcile)
+
+    async with main.app.router.lifespan_context(main.app):
+        await asyncio.sleep(0)
+        assert manticoresearch._pool is not None
+
+    assert manticoresearch._pool is None
+    [pool] = pools
+    assert pool.closed is True
+
+
 async def test_application_stops_cleanly_after_a_failed_reconciliation(mocker):
     mocker.patch.object(
         notes_search,

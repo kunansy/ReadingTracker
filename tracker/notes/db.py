@@ -91,9 +91,9 @@ async def get_material_titles() -> dict[UUID, str]:
 
 def _get_note_stmt(
     *,
-    note_id: UUID | str | None = None,
-    material_id: UUID | str | None = None,
-    link_id: UUID | str | None = None,
+    note_id: UUID | None = None,
+    material_id: UUID | None = None,
+    link_id: UUID | None = None,
 ) -> database.AnySelect:
     notes_model = models.Notes.alias("n")
     stmt = (
@@ -103,16 +103,16 @@ def _get_note_stmt(
     )
 
     if note_id:
-        stmt = stmt.where(notes_model.c.note_id == str(note_id))
+        stmt = stmt.where(notes_model.c.note_id == note_id)
     if material_id:
-        stmt = stmt.where(notes_model.c.material_id == str(material_id))
+        stmt = stmt.where(notes_model.c.material_id == material_id)
     if link_id:
-        stmt = stmt.where(notes_model.c.link_id == str(link_id))
+        stmt = stmt.where(notes_model.c.link_id == link_id)
 
     return stmt
 
 
-async def get_notes(*, material_id: UUID | str | None = None) -> list[Note]:
+async def get_notes(*, material_id: UUID | None = None) -> list[Note]:
     logger.debug("Getting notes material_id=%s", material_id)
 
     stmt = _get_note_stmt(material_id=material_id)
@@ -204,16 +204,15 @@ async def insert_note(
             page=page,
             note_id=note_id,
         ),
-        "material_id": str(material_id),
+        "material_id": material_id,
         "title": title,
         "content": content,
         "chapter": chapter,
         "page": page,
         "tags": tags,
-        "link_id": str(link_id) if link_id else None,
+        "link_id": link_id,
     }
 
-    new_id = UUID(note_id)
     stmt = (
         models.Notes.insert()
         .values(values)
@@ -229,10 +228,10 @@ async def insert_note(
         result = await ses.execute(stmt)
         database.check_inserted_one(result, entity="Note")
         # Inside the transaction: a refused duplicate rolls the links count back.
-        database.check_not_existing(result.scalar_one(), new_id=new_id, entity="Note")
+        database.check_not_existing(result.scalar_one(), new_id=note_id, entity="Note")
 
     logger.debug("Note_id='%s' inserted", note_id)
-    return new_id
+    return note_id
 
 
 async def update_note(
@@ -255,13 +254,13 @@ async def update_note(
             page=page,
             note_id=note_id,
         ),
-        "material_id": str(material_id),
+        "material_id": material_id,
         "title": title,
         "content": content,
         "page": page,
         "chapter": chapter,
         "tags": tags,
-        "link_id": str(link_id) if link_id else None,
+        "link_id": link_id,
     }
 
     stmt = models.Notes.update().values(values).where(models.Notes.c.note_id == note_id)
@@ -423,6 +422,8 @@ async def locked_notes(note_ids: Collection[UUID]) -> AsyncGenerator[list[Note]]
     # Under REPEATABLE READ the snapshot is older than the wait for the lock.
     level = database.IsolationLevel.READ_COMMITTED
     async with database.connection(isolation_level=level) as conn, conn.begin():
+        # Another writer may hold a lock while Manticore embeds a whole batch of notes.
+        await conn.execute(sa.text("SET LOCAL statement_timeout = 0"))
         for note_id in sorted(note_ids):
             lock = sa.select(
                 sa.func.pg_advisory_xact_lock(
@@ -453,13 +454,13 @@ async def _get_tags() -> list[str]:
     return tags
 
 
-async def _get_material_tags(material_id: str | UUID) -> list[str]:
+async def _get_material_tags(material_id: UUID) -> list[str]:
     logger.debug("Getting tags for material_id=%s", material_id)
 
     tag = _note_tag()
     stmt = (
         sa.select(tag)
-        .where(models.Notes.c.material_id == str(material_id))
+        .where(models.Notes.c.material_id == material_id)
         .group_by(tag)
         .order_by(sa.func.count().desc(), tag)
     )
@@ -696,7 +697,7 @@ def create_graphic(graph: nx.DiGraph, *, theme: Theme, **kwargs: Any) -> str:
     return resp
 
 
-async def get_sorted_tags(*, material_id: str | UUID | None) -> list[str]:
+async def get_sorted_tags(*, material_id: UUID | None) -> list[str]:
     """Get tags especially for the material.
 
     Means there should be tags from the notes
@@ -724,7 +725,7 @@ async def get_sorted_tags(*, material_id: str | UUID | None) -> list[str]:
 
 async def get_links_from_page(
     *,
-    note_id: UUID | str,
+    note_id: UUID,
     params: pagination.PageParams,
 ) -> pagination.Page[Note]:
     stmt = _get_note_stmt(link_id=note_id)

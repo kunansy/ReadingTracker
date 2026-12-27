@@ -12,7 +12,7 @@ from tracker.models import models
 from tracker.reading_log import db
 
 
-FIXED_ID = "018e4a6c-0000-7000-8000-00000000abcd"
+FIXED_ID = UUID("018e4a6c-0000-7000-8000-00000000abcd")
 
 
 @pytest.fixture(autouse=True)
@@ -39,9 +39,9 @@ async def test_insert_log_record_stores_every_column(clock, mocker):
 
     log_id = await db.insert_log_record(material_id=material_id, count=17, date=helpers.day(-1))
 
-    assert log_id == UUID(FIXED_ID)
+    assert log_id == FIXED_ID
     assert await factories.fetch_row(models.ReadingLog, log_id) == {
-        "log_id": UUID(FIXED_ID),
+        "log_id": FIXED_ID,
         "material_id": material_id,
         "count": 17,
         "date": datetime.date(2024, 3, 14),
@@ -134,7 +134,7 @@ async def test_reading_log_date_column_default_stores_a_date(clock):
     async with database.session() as ses:
         await ses.execute(stmt)
 
-    row = await factories.fetch_row(models.ReadingLog, UUID(FIXED_ID))
+    row = await factories.fetch_row(models.ReadingLog, FIXED_ID)
     assert type(row["date"]) is datetime.date
     assert before <= row["date"] <= models._utc_now().date()
 

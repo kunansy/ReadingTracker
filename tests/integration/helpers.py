@@ -12,6 +12,7 @@ import sqlalchemy.sql as sa
 from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Row
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from tracker.common import database, pagination
 from tracker.common.pagination import Order, Page, PageParams
@@ -137,6 +138,16 @@ async def explain(statement: sa.Select | str, parameters: Any = None) -> str:
     On a test-sized table the planner prefers a sequential scan or a bitmap scan plus a sort,
     which says nothing about whether an index can serve the query in order.
     """
+    async with database.engine.connect() as conn:
+        plan = await explain_on(conn, statement, parameters)
+        await conn.rollback()
+    return plan
+
+
+async def explain_on(
+    conn: AsyncConnection, statement: sa.Select | str, parameters: Any = None
+) -> str:
+    """`explain` in the open transaction, which the caller rolls back."""
     if isinstance(statement, sa.Select):
         statement = str(
             statement.compile(
@@ -145,10 +156,8 @@ async def explain(statement: sa.Select | str, parameters: Any = None) -> str:
             ),
         )
 
-    async with database.engine.connect() as conn:
-        for setting in ("enable_seqscan", "enable_bitmapscan", "enable_sort"):
-            await conn.exec_driver_sql(f"SET LOCAL {setting} = off")
-        rows = (await conn.exec_driver_sql(f"EXPLAIN {statement}", parameters)).all()
-        await conn.rollback()
+    for setting in ("enable_seqscan", "enable_bitmapscan", "enable_sort"):
+        await conn.exec_driver_sql(f"SET LOCAL {setting} = off")
+    rows = (await conn.exec_driver_sql(f"EXPLAIN {statement}", parameters)).all()
 
     return "\n".join(row[0] for row in rows)

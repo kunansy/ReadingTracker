@@ -47,6 +47,9 @@ REVISION_0017 = load("0017_pg_trgm.py")
 REVISION_0018 = load("0018_rereads.py")
 REVISION_0019 = load("0019_notes_markdown.py")
 REVISION_0020 = load("0020_notes_formulas.py")
+REVISION_0021 = load("0021_notes_number_identity.py")
+REVISION_0022 = load("0022_notes_added_at_index.py")
+REVISION_0023 = load("0023_constraint_names.py")
 ALL_REVISIONS = (
     REVISION_0001,
     REVISION_0002,
@@ -68,6 +71,9 @@ ALL_REVISIONS = (
     REVISION_0018,
     REVISION_0019,
     REVISION_0020,
+    REVISION_0021,
+    REVISION_0022,
+    REVISION_0023,
 )
 
 

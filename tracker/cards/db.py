@@ -32,7 +32,7 @@ async def get_notes_with_cards(*, material_id: UUID | None = None) -> set[UUID]:
     stmt = sa.select(models.Cards.c.note_id).distinct()
 
     if material_id:
-        stmt = stmt.where(models.Cards.c.material_id == str(material_id))
+        stmt = stmt.where(models.Cards.c.material_id == material_id)
 
     async with database.session() as ses:
         note_ids = await ses.scalars(stmt)
@@ -55,8 +55,8 @@ async def add_card(
         "card_id": card_id,
         "added_at": added_at,
         "sort_key": sort_keys.card_sort_key(added_at=added_at, card_id=card_id),
-        "material_id": str(material_id),
-        "note_id": str(note_id),
+        "material_id": material_id,
+        "note_id": note_id,
         "question": question,
         "answer": answer,
     }
@@ -68,13 +68,13 @@ async def add_card(
     database.check_inserted_one(result, entity="Card")
 
     logger.debug("Card %r added", card_id)
-    return UUID(card_id)
+    return card_id
 
 
 def _get_cards_stmt(
     *,
     note_id: UUID | None = None,
-    material_id: UUID | str | None = None,
+    material_id: UUID | None = None,
 ) -> database.AnySelect:
     stmt = (
         sa.select(
@@ -95,16 +95,16 @@ def _get_cards_stmt(
         .order_by(models.Cards.c.added_at.desc())
     )
     if note_id:
-        stmt = stmt.where(models.Cards.c.note_id == str(note_id))
+        stmt = stmt.where(models.Cards.c.note_id == note_id)
     if material_id:
-        stmt = stmt.where(models.Cards.c.material_id == str(material_id))
+        stmt = stmt.where(models.Cards.c.material_id == material_id)
     return stmt
 
 
 async def get_cards(
     *,
     note_id: UUID | None = None,
-    material_id: UUID | str | None = None,
+    material_id: UUID | None = None,
 ) -> list[Card]:
     logger.info("Getting all cards")
 
@@ -174,9 +174,9 @@ async def get_cards_count(
 
     stmt = sa.select(sa.func.count(1)).select_from(models.Cards)
     if note_id:
-        stmt = stmt.where(models.Cards.c.note_id == str(note_id))
+        stmt = stmt.where(models.Cards.c.note_id == note_id)
     if material_id:
-        stmt = stmt.where(models.Cards.c.material_id == str(material_id))
+        stmt = stmt.where(models.Cards.c.material_id == material_id)
 
     async with database.session() as ses:
         return await ses.scalar(stmt) or 0

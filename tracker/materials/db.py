@@ -2,7 +2,7 @@ import asyncio
 import datetime as dt
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Final, cast
@@ -309,15 +309,35 @@ def _get_queue_stmt(
 
 
 def _get_reading_materials_stmt() -> database.AnySelect:
-    last_log_date = (
-        sa.select(sa.func.max(models.ReadingLog.c.date))
-        .where(models.ReadingLog.c.material_id == models.Materials.c.material_id)
-        .scalar_subquery()
-    )
     return (
         sa.select(models.Materials)
         .where(models.MATERIAL_IS_READING)
-        .order_by(last_log_date.desc())
+        .order_by(models.Materials.c.sort_key)
+    )
+
+
+def _get_last_log_dates_stmt(
+    material_ids: Collection[UUID],
+) -> sa.Select[UUID, dt.date]:
+    return (
+        sa.select(
+            models.ReadingLog.c.material_id,
+            sa.func.max(models.ReadingLog.c.date).label("last_date"),
+        )
+        .where(models.ReadingLog.c.material_id.in_(material_ids))
+        .group_by(models.ReadingLog.c.material_id)
+    )
+
+
+def _by_last_log_date(
+    materials: Iterable[Material],
+    last_log_dates: Mapping[UUID, dt.date],
+) -> list[Material]:
+    """Sort by the last record, the latest first; the ones without records lead."""
+    return sorted(
+        materials,
+        key=lambda material: last_log_dates.get(material.material_id, dt.date.max),
+        reverse=True,
     )
 
 
@@ -351,7 +371,12 @@ async def get_reading_materials() -> list[Material]:
 
     stmt = _get_reading_materials_stmt()
     async with database.session() as ses:
-        reading_materials = [_to_material(row) for row in (await ses.execute(stmt)).all()]
+        materials = [_to_material(row) for row in (await ses.execute(stmt)).all()]
+        material_ids = [material.material_id for material in materials]
+        rows = (await ses.execute(_get_last_log_dates_stmt(material_ids))).all()
+
+    last_log_dates = {row.material_id: row.last_date for row in rows}
+    reading_materials = _by_last_log_date(materials, last_log_dates)
 
     logger.info("%s reading materials found", len(reading_materials))
     return reading_materials
@@ -677,9 +702,7 @@ async def get_titles(*, material_ids: Sequence[UUID] | None = None) -> dict[UUID
 
     stmt = sa.select(models.Materials.c.material_id, models.Materials.c.title)
     if material_ids is not None:
-        stmt = stmt.where(
-            models.Materials.c.material_id.in_([str(id_) for id_ in material_ids]),
-        )
+        stmt = stmt.where(models.Materials.c.material_id.in_(material_ids))
 
     async with database.session() as ses:
         return {row.material_id: row.title for row in (await ses.execute(stmt)).all()}
@@ -730,11 +753,10 @@ async def insert_material(
         database.check_inserted_one(result, entity="Material")
         stored_id = result.scalar_one()
 
-    new_id = UUID(material_id)
-    database.check_not_existing(stored_id, new_id=new_id, entity="Material")
+    database.check_not_existing(stored_id, new_id=material_id, entity="Material")
 
     logger.debug("Material inserted, id=%r", material_id)
-    return new_id
+    return material_id
 
 
 async def update_material(
@@ -944,7 +966,7 @@ async def start_reread(*, material_id: UUID, started_at: dt.date) -> UUID:
     reread_id = models.generate_id()
     values = {
         "reread_id": reread_id,
-        "material_id": str(material_id),
+        "material_id": material_id,
         "started_at": started_at,
         "sort_key": sort_keys.reread_sort_key(started_at=started_at, reread_id=reread_id),
     }
@@ -956,7 +978,7 @@ async def start_reread(*, material_id: UUID, started_at: dt.date) -> UUID:
     database.check_inserted_one(result, entity="Reread")
 
     logger.debug("Reread started, id=%s", reread_id)
-    return UUID(reread_id)
+    return reread_id
 
 
 def complete_reread_stmt(*, reread_id: UUID, completed_at: dt.date | None) -> sa.Update:
@@ -1181,7 +1203,6 @@ def _get_priority_days(priority_days: dt.timedelta | None) -> int:
 
 
 def _utc_today_param() -> sa.ColumnElement[dt.date]:
-    # `now()` would give the date in the session time zone, not in UTC.
     return sa.literal(database.utc_today(), type_=Date)
 
 

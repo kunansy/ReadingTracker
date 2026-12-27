@@ -196,6 +196,26 @@ def _in_days(
     return conditions
 
 
+def _midnight(date: dt.date) -> dt.datetime:
+    return dt.datetime.combine(date, dt.time.min)
+
+
+def _added_in_days(
+    added_at: sa.ColumnElement[dt.datetime],
+    *,
+    from_date: dt.date | None,
+    to_date: dt.date | None,
+) -> list[sa.ColumnElement[bool]]:
+    """Like `_in_days`, on a column of moments: `date(added_at)` would use no index."""
+    conditions = []
+    if from_date:
+        conditions.append(added_at >= _midnight(from_date))
+    # No day follows the last one there is.
+    if to_date and to_date < dt.date.max:
+        conditions.append(added_at < _midnight(to_date + ONE_DAY))
+    return conditions
+
+
 async def _get_amounts_by_day(stmt: sa.Select[dt.date, int]) -> dict[dt.date, int]:
     """Run a statement of `date` and `cnt` columns."""
     async with database.session() as ses:
@@ -230,7 +250,13 @@ async def get_notes_by_day(
     stmt = (
         sa.select(_note_day().label("date"), sa.func.count(1).label("cnt"))
         .where(~models.Notes.c.is_deleted)
-        .where(*_in_days(_note_day(), from_date=from_date, to_date=to_date))
+        .where(
+            *_added_in_days(
+                models.Notes.c.added_at,
+                from_date=from_date,
+                to_date=to_date,
+            ),
+        )
         .group_by(_note_day())
     )
 
@@ -247,7 +273,7 @@ async def _count_by_day(
     stmt = (
         sa.select(day.label("date"), sa.func.count(1).label("cnt"))
         .where(column.is_not(None))
-        .where(*_in_days(day, from_date=from_date, to_date=to_date))
+        .where(*_added_in_days(column, from_date=from_date, to_date=to_date))
         .group_by(day)
     )
 
@@ -290,7 +316,13 @@ async def get_outlined_materials_by_day(
             models.Notes.c.material_id,
         )
         .where(~models.Notes.c.is_deleted)
-        .where(*_in_days(_note_day(), from_date=from_date, to_date=to_date))
+        .where(
+            *_added_in_days(
+                models.Notes.c.added_at,
+                from_date=from_date,
+                to_date=to_date,
+            ),
+        )
         .group_by(models.Notes.c.material_id)
     ).cte("last_notes")
     day = sa.func.date(last_notes.c.added_at)
@@ -474,8 +506,7 @@ async def get_note_density(*, months: int, today: dt.date) -> NoteDensity:
                 sa.func.count(1),
                 models.Notes.c.material_id,
                 ~models.Notes.c.is_deleted,
-                _note_day() >= start,
-                _note_day() <= today,
+                *_added_in_days(models.Notes.c.added_at, from_date=start, to_date=today),
             ),
         )
     pages_rows, notes_rows = pages_task.result(), notes_task.result()
@@ -512,12 +543,15 @@ async def _running_count(
     *where: sa.ColumnElement[bool],
 ) -> list[int]:
     """Rows added by the end of each of `dates`, consecutive days."""
-    added = sa.func.date(added_at)
     # Everything added before the first day falls into the single NULL day.
-    day = sa.case((added >= dates[0], added), else_=None).label("day")
+    day = sa.case(
+        (added_at >= _midnight(dates[0]), sa.func.date(added_at)),
+        else_=None,
+    ).label("day")
     stmt = (
         sa.select(day, sa.func.count(1).label("cnt"))
-        .where(added <= dates[-1], *where)
+        .where(*_added_in_days(added_at, from_date=None, to_date=dates[-1]))
+        .where(*where)
         .group_by(sa.literal_column("day"))
     )
 

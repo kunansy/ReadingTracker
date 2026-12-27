@@ -18,7 +18,7 @@ from tracker.reading_log import db as logs_db
 BOOK = enums.MaterialTypesEnum.book
 ARTICLE = enums.MaterialTypesEnum.article
 LECTURE = enums.MaterialTypesEnum.lecture
-FIXED_ID = "018e4a6c-0000-7000-8000-00000000abcd"
+FIXED_ID = UUID("018e4a6c-0000-7000-8000-00000000abcd")
 LINK = "https://habr.com/ru/articles/1/"
 TRIPLE = {"title": "Same title", "authors": "Same author", "material_type": BOOK}
 
@@ -75,9 +75,9 @@ async def test_insert_material_stores_every_column(mocker):
         link="https://example.com/clean-code",
     )
 
-    assert material_id == UUID(FIXED_ID)
+    assert material_id == FIXED_ID
     assert await factories.fetch_row(models.Materials, material_id) == {
-        "material_id": UUID(FIXED_ID),
+        "material_id": FIXED_ID,
         "title": "Clean Code",
         "authors": "Robert Martin",
         "pages": 464,
@@ -338,6 +338,17 @@ async def test_reading_materials_go_from_the_most_recently_read(clock):
         read_yesterday,
         read_long_ago,
     ]
+
+
+async def test_reading_materials_of_one_day_go_in_insertion_order(clock):
+    never_read = [await h.reading(clock, started=helpers.day(-9)) for _ in range(2)]
+    read_today = [await h.reading(clock, started=helpers.day(-9)) for _ in range(2)]
+    for material_id in reversed(read_today):
+        await logs_db.insert_log_record(material_id=material_id, count=1, date=helpers.TODAY)
+
+    materials = await db.get_reading_materials()
+
+    assert [m.material_id for m in materials] == [*never_read, *read_today]
 
 
 async def test_completed_materials_go_from_the_earliest_completion(clock):

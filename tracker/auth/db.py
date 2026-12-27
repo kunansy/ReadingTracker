@@ -83,7 +83,7 @@ async def add_user(
     database.check_inserted_one(result, entity="User")
 
     logger.info("User %r added", username)
-    return UUID(user_id)
+    return user_id
 
 
 async def set_password(*, username: str, password_hash: str) -> None:

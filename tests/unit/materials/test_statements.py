@@ -16,10 +16,6 @@ MATERIAL_COLUMNS = (
     "materials.material_type, materials.tags, materials.link, materials.added_at, "
     "materials.is_outlined, materials.started_at, materials.completed_at, materials.sort_key"
 )
-LAST_LOG_DATE = (
-    "(SELECT max(reading_log.date) AS max_1 FROM reading_log "
-    "WHERE reading_log.material_id = materials.material_id)"
-)
 READING_MATERIALS = (
     f"{MATERIAL_COLUMNS} FROM materials "
     "WHERE materials.started_at IS NOT NULL AND materials.completed_at IS NULL"
@@ -35,10 +31,20 @@ def test_queued_materials_are_not_started_ordered_by_sort_key():
     )
 
 
-def test_reading_materials_are_ordered_by_the_last_log_date():
+def test_reading_materials_are_read_in_a_stable_order():
     sql = compile_sql(db._get_reading_materials_stmt())
 
-    assert sql == f"{READING_MATERIALS} ORDER BY {LAST_LOG_DATE} DESC"
+    assert sql == f"{READING_MATERIALS} ORDER BY materials.sort_key"
+
+
+def test_last_log_dates_are_grouped_by_the_material():
+    sql = compile_sql(db._get_last_log_dates_stmt([uid(1), uid(2)]))
+
+    assert sql == (
+        "SELECT reading_log.material_id, max(reading_log.date) AS last_date "
+        f"FROM reading_log WHERE reading_log.material_id IN ('{uid(1)}', '{uid(2)}') "
+        "GROUP BY reading_log.material_id"
+    )
 
 
 def test_completed_materials_without_filters():
@@ -428,14 +434,18 @@ async def test_material_tags_are_unnested_deduplicated_and_sorted_by_code_point_
 async def test_reading_materials_are_parsed_from_the_reading_statement(mocker):
     material = make_material(started_at=midnight(-1))
     result = SimpleNamespace(all=lambda: [SimpleNamespace(**material.model_dump())])
-    session = mocker.Mock(execute=mocker.AsyncMock(return_value=result))
+    no_logs = SimpleNamespace(all=list)
+    session = mocker.Mock(execute=mocker.AsyncMock(side_effect=[result, no_logs]))
     mocker.patch.object(database, "session", fake_session_factory(session))
 
     materials = await db.get_reading_materials()
 
     assert materials == [material]
-    [stmt] = session.execute.await_args.args
+    [stmt, logs_stmt] = [call.args[0] for call in session.execute.await_args_list]
     assert compile_sql(stmt) == compile_sql(db._get_reading_materials_stmt())
+    assert compile_sql(logs_stmt) == compile_sql(
+        db._get_last_log_dates_stmt([material.material_id]),
+    )
 
 
 def test_to_material_ignores_computed_columns_and_keeps_strings_as_stored():

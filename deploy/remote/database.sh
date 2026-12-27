@@ -677,10 +677,9 @@ reload_tracker() {
 
 # tracker_is_ready <requests in a row>
 tracker_is_ready() {
-    # shellcheck disable=SC2016
-    docker exec tracker-app sh -c 'for _ in $(seq "$0"); do
-        curl --silent --fail --max-time 5 --output /dev/null http://localhost:8000/readiness || exit 1
-    done' "$1"
+    docker exec tracker-app python3 -c 'import sys, urllib.request
+for _ in range(int(sys.argv[1])):
+    urllib.request.urlopen("http://localhost:8000/readiness", timeout=5).close()' "$1" 2>/dev/null
 }
 
 # The kernel picks the worker of a connection: several requests for each make it likely

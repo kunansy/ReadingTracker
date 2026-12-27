@@ -4,7 +4,9 @@ import itertools
 import uuid
 from typing import Any
 
+import aiomysql
 import pytest
+from aiomysql import pool as pool_module
 
 from tracker.common import manticoresearch, settings, sort_keys
 from tracker.common.manticoresearch import NotesFilter
@@ -887,6 +889,85 @@ async def test_cursor_wraps_exceptions_raised_inside_the_block(manticore):
             raise error
 
     assert exc_info.value.__cause__ is error
+
+
+async def test_calls_in_a_row_share_one_connection(manticore, mocker):
+    connect = mocker.spy(pool_module, "connect")
+
+    async with manticoresearch.connection_pool():
+        await _insert(ENGLISH)
+        for _ in range(3):
+            page = await manticoresearch.search_page(
+                NotesFilter(query="go"), cursor=None, is_desc=False, limit=5
+            )
+            assert page.total_found is not None
+            assert await manticoresearch.count(NotesFilter()) == 1
+            assert await manticoresearch.readiness() in {True, False}
+
+    assert connect.call_count == 1
+
+
+async def test_calls_at_once_get_a_connection_each_and_leave_none_open(manticore, mocker):
+    opened: list[aiomysql.Connection] = []
+
+    async def connect(**params) -> aiomysql.Connection:
+        conn = await aiomysql.connect(**params)
+        opened.append(conn)
+        return conn
+
+    mocker.patch.object(pool_module, "connect", connect)
+
+    async with manticoresearch.connection_pool():
+        async with manticoresearch._cursor(), manticoresearch._cursor():
+            assert [conn.closed for conn in opened] == [False, False]
+        assert await manticoresearch.count(NotesFilter()) == 0
+        assert len(opened) == 2
+
+    assert [conn.closed for conn in opened] == [True, True]
+
+
+async def test_a_connection_closed_by_the_server_is_replaced(manticore, mocker):
+    connect = mocker.spy(pool_module, "connect")
+
+    async with manticoresearch.connection_pool():
+        async with manticoresearch._connection() as conn:
+            pass
+        conn._reader.feed_eof()
+
+        assert await manticoresearch.count(NotesFilter()) == 0
+
+    assert connect.call_count == 2
+
+
+@pytest.mark.parametrize("is_pooled", [True, False])
+async def test_a_failed_block_leaves_no_documents(manticore, monkeypatch, is_pooled):
+    if not is_pooled:
+        monkeypatch.setattr(manticoresearch, "_pool", None)
+    row = manticoresearch._to_row(_note())
+
+    async def fail_after_a_write() -> None:
+        async with manticoresearch._cursor() as cur:
+            await cur.execute(manticoresearch.REPLACE_QUERY, row)
+            raise RuntimeError("boom")
+
+    with pytest.raises(manticoresearch.ManticoreException):
+        await fail_after_a_write()
+
+    assert await manticoresearch.count(NotesFilter()) == 0
+
+
+@pytest.mark.parametrize("is_pooled", [True, False])
+async def test_every_connection_compares_the_sort_key_by_its_bytes(
+    manticore,
+    monkeypatch,
+    is_pooled,
+):
+    if not is_pooled:
+        monkeypatch.setattr(manticoresearch, "_pool", None)
+
+    async with manticoresearch._cursor() as cur:
+        await cur.execute("SHOW VARIABLES LIKE 'collation_connection'")
+        assert await cur.fetchall() == (("collation_connection", "binary"),)
 
 
 async def test_readiness_follows_the_five_seconds_uptime_rule(manticore):

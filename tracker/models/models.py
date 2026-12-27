@@ -1,6 +1,6 @@
 import datetime as dt
 import uuid
-from typing import Any, Final, override
+from typing import Any, Final
 
 import sqlalchemy
 from sqlalchemy import (
@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
+    Identity,
     Index,
     Integer,
     MetaData,
@@ -16,7 +17,6 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.sql.type_api import UserDefinedType
 
 from tracker.models import enums
 
@@ -47,18 +47,8 @@ def PrimaryKey(*args: Any, **kwargs: Any) -> sqlalchemy.Column[Any]:
     return Column(*args, **kwargs)
 
 
-class Serial(UserDefinedType[int]):
-    """Sqlalchemy have no postgres Serial type."""
-
-    cache_ok = True
-
-    @override
-    def get_col_spec(self, **kw: Any) -> str:
-        return "serial"
-
-
-def generate_id() -> str:
-    return str(uuid.uuid7())
+def generate_id() -> uuid.UUID:
+    return uuid.uuid7()
 
 
 def SortKey() -> sqlalchemy.Column[str]:
@@ -72,7 +62,15 @@ def _utc_now() -> dt.datetime:
     return dt.datetime.now(dt.UTC).replace(tzinfo=None)
 
 
-metadata = MetaData()
+metadata = MetaData(
+    naming_convention={
+        "ix": "ix_%(column_0_N_label)s",
+        "uq": "uix_%(table_name)s_%(column_0_N_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_N_name)s",
+        "pk": "pk_%(table_name)s",
+    },
+)
 
 # A material conflicts through one of these at most: the second one covers only
 # the materials without a link.
@@ -151,7 +149,7 @@ Notes = Table(
     "notes",
     metadata,
     PrimaryKey("note_id"),
-    Column("note_number", Serial),
+    Column("note_number", Integer, Identity()),
     Column("material_id", UUID, index=True),
     Column(
         "link_id",
@@ -161,7 +159,7 @@ Notes = Table(
     ),
     Column("title", Unicode(MAX_NOTE_TITLE_LENGTH), nullable=True, unique=True),
     Column("content", Unicode(MAX_NOTE_CONTENT_LENGTH)),
-    Column("added_at", DateTime, default=_utc_now),
+    Column("added_at", DateTime, default=_utc_now, index=True),
     Column("chapter", Unicode(MAX_CHAPTER_LENGTH)),
     Column("page", Integer),
     Column("tags", JSONB, nullable=False, server_default=EMPTY_TAGS),
