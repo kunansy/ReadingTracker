@@ -1,4 +1,10 @@
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { api, ApiError, unwrap, unwrapEmpty } from "../api/client";
 import type { LoginRequest, SessionResponse } from "../api/schema";
@@ -27,13 +33,17 @@ export async function fetchSession(): Promise<SessionResponse | null> {
   }
 }
 
-export function useSession() {
-  return useQuery({
+export function sessionOptions() {
+  return queryOptions({
     queryKey: authKeys.session,
     queryFn: fetchSession,
     retry: false,
     staleTime: Infinity,
   });
+}
+
+export function useSession() {
+  return useQuery(sessionOptions());
 }
 
 export function useLogin() {

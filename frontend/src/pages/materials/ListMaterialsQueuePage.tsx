@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { api, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
+import { api, PAGE_SIZE, unwrapEmpty } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { ScrollArrows } from "../../components/ScrollArrows";
@@ -14,7 +14,12 @@ import { useUrlState } from "../../hooks/useUrlState";
 import { useDebounce } from "../../lib/debounce";
 import { MaterialSearchFields } from "../../materials/MaterialSearchFields";
 import { MatchedAuthors, MatchedTitle, SimilarTitlesNotice } from "../../materials/SearchMatch";
-import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
+import {
+  materialKeys,
+  queueListOptions,
+  useMaterialAuthors,
+  useMaterialTags,
+} from "../../materials/queries";
 import {
   MATERIAL_SEARCH_DEBOUNCE_MS,
   hasMaterialFilters,
@@ -74,23 +79,9 @@ export function ListMaterialsQueuePage() {
   const isSearched = hasMaterialFilters(filters);
 
   const pagination = useCursorPagination(PAGE_SIZE, JSON.stringify(filters), "desc");
-  const nextToken = pagination.cursor;
 
   const q = useQuery({
-    queryKey: materialKeys.queueList(filters, nextToken, pagination.order),
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/materials/queue", {
-          params: {
-            query: {
-              ...filters,
-              next_token: nextToken,
-              page_size: PAGE_SIZE,
-              order: pagination.order,
-            },
-          },
-        }),
-      ),
+    ...queueListOptions(filters, pagination.cursor, pagination.order),
     placeholderData: keepPreviousData,
   });
   const materialTagsQ = useMaterialTags();

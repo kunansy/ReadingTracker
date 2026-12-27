@@ -19,6 +19,12 @@ export type MaterialFilters = {
   author?: string;
 };
 
+type OutlinedParam = "true" | "false" | "";
+
+export type CompletedSearch = MaterialSearch & { is_outlined: OutlinedParam };
+
+export type CompletedFilters = MaterialFilters & { is_outlined?: boolean };
+
 export function readMaterialSearch(params: URLSearchParams): MaterialSearch {
   const tags = params.get("tags_query");
   return {
@@ -36,6 +42,30 @@ export function toMaterialFilters(search: MaterialSearch): MaterialFilters {
     title_query: search.title_query.trim() || undefined,
     author: search.author.trim() || undefined,
   };
+}
+
+function readOutlinedParam(value: string | null): OutlinedParam {
+  return value === "true" || value === "false" ? value : "";
+}
+
+export function readCompletedSearch(params: URLSearchParams): CompletedSearch {
+  return {
+    ...readMaterialSearch(params),
+    is_outlined: readOutlinedParam(params.get("is_outlined")),
+  };
+}
+
+export function toCompletedFilters(search: CompletedSearch): CompletedFilters {
+  return {
+    ...toMaterialFilters(search),
+    is_outlined: search.is_outlined ? search.is_outlined === "true" : undefined,
+  };
+}
+
+/** Whether the repeat queue is limited to the outlined materials. */
+export function readOnlyOutlined(params: URLSearchParams): boolean {
+  const value = params.get("only_outlined");
+  return value === "on" || value === "true";
 }
 
 /** The filters as URL parameters: an empty filter is left out. */

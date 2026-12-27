@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  queryOptions,
   skipToken,
   useMutation,
   useQuery,
@@ -13,12 +14,10 @@ import type {
   Order,
   ReadingProgressItem,
 } from "../api/schema";
-import type { MaterialFilters } from "./search";
+import type { CompletedFilters, MaterialFilters } from "./search";
 import { sortTitles, type MaterialTitles } from "./titles";
 
 const LOOKUP_STALE_TIME_MS = 5 * 60 * 1000;
-
-type CompletedFilters = MaterialFilters & { is_outlined?: boolean };
 
 export const materialKeys = {
   all: ["materials"],
@@ -46,12 +45,20 @@ export const materialKeys = {
     ["materials", "completed", "list", filters, nextToken, order] as const,
 } as const;
 
-export function useMaterialTags() {
-  return useQuery({
+/*
+ * The options of a request are shared by the page and by the loader of its route: the same key
+ * and stale time, or the page would ask again for what the loader has asked for.
+ */
+export function materialTagsOptions() {
+  return queryOptions({
     queryKey: materialKeys.tags,
     queryFn: () => unwrap(api.GET("/api/v1/materials/tags")),
     staleTime: LOOKUP_STALE_TIME_MS,
   });
+}
+
+export function useMaterialTags() {
+  return useQuery(materialTagsOptions());
 }
 
 export function useMaterialAuthors() {
@@ -66,21 +73,29 @@ function toSortedTitles(response: ListMaterialTitlesResponse): MaterialTitles {
   return sortTitles(response.items);
 }
 
-export function useMaterialTitles() {
-  return useQuery({
+export function materialTitlesOptions() {
+  return queryOptions({
     queryKey: materialKeys.titles,
     queryFn: () => unwrap(api.GET("/api/v1/materials/titles")),
     select: toSortedTitles,
   });
 }
 
-export function useReadMaterialTitles() {
-  return useQuery({
+export function useMaterialTitles() {
+  return useQuery(materialTitlesOptions());
+}
+
+export function readMaterialTitlesOptions() {
+  return queryOptions({
     queryKey: materialKeys.readTitles,
     queryFn: () => unwrap(api.GET("/api/v1/materials/read-titles")),
     select: toSortedTitles,
     staleTime: LOOKUP_STALE_TIME_MS,
   });
+}
+
+export function useReadMaterialTitles() {
+  return useQuery(readMaterialTitlesOptions());
 }
 
 export function useMaterialReadingNow() {
@@ -118,8 +133,8 @@ export function useMaterialsWithCardsTitles() {
   });
 }
 
-export function useMaterial(materialId: string | null | undefined) {
-  return useQuery({
+export function materialOptions(materialId: string | null | undefined) {
+  return queryOptions({
     queryKey: materialKeys.byId(materialId ?? ""),
     queryFn: materialId
       ? () =>
@@ -132,13 +147,21 @@ export function useMaterial(materialId: string | null | undefined) {
   });
 }
 
-/** How far the materials being read are, by material id. */
-export function useReadingProgress() {
-  return useQuery({
+export function useMaterial(materialId: string | null | undefined) {
+  return useQuery(materialOptions(materialId));
+}
+
+export function readingProgressOptions() {
+  return queryOptions({
     queryKey: materialKeys.readingProgress,
     queryFn: () => unwrap(api.GET("/api/v1/materials/reading/progress")),
     select: byMaterialId,
   });
+}
+
+/** How far the materials being read are, by material id. */
+export function useReadingProgress() {
+  return useQuery(readingProgressOptions());
 }
 
 function byMaterialId(
@@ -147,9 +170,8 @@ function byMaterialId(
   return new Map(response.items.map((item) => [item.material_id, item]));
 }
 
-/** The statistics of a material being read or completed; nothing is requested without an id. */
-export function useMaterialAnalytics(materialId: string | null) {
-  return useQuery({
+export function materialAnalyticsOptions(materialId: string | null) {
+  return queryOptions({
     queryKey: materialKeys.analytics(materialId ?? ""),
     queryFn: materialId
       ? () =>
@@ -162,17 +184,89 @@ export function useMaterialAnalytics(materialId: string | null) {
   });
 }
 
+/** The statistics of a material being read or completed; nothing is requested without an id. */
+export function useMaterialAnalytics(materialId: string | null) {
+  return useQuery(materialAnalyticsOptions(materialId));
+}
+
+export function queueListOptions(
+  filters: MaterialFilters,
+  nextToken: string | undefined,
+  order: Order,
+) {
+  return queryOptions({
+    queryKey: materialKeys.queueList(filters, nextToken, order),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/materials/queue", {
+          params: { query: { ...filters, next_token: nextToken, page_size: PAGE_SIZE, order } },
+        }),
+      ),
+  });
+}
+
+export function readingListOptions(nextToken: string | undefined, order: Order) {
+  return queryOptions({
+    queryKey: materialKeys.readingList(nextToken, order),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/materials/reading", {
+          params: { query: { next_token: nextToken, page_size: PAGE_SIZE, order } },
+        }),
+      ),
+  });
+}
+
+export function completedListOptions(
+  filters: CompletedFilters,
+  nextToken: string | undefined,
+  order: Order,
+) {
+  return queryOptions({
+    queryKey: materialKeys.completedList(filters, nextToken, order),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/materials/completed", {
+          params: { query: { ...filters, next_token: nextToken, page_size: PAGE_SIZE, order } },
+        }),
+      ),
+  });
+}
+
+export function repeatListOptions(
+  isOnlyOutlined: boolean,
+  nextToken: string | undefined,
+  order: Order,
+) {
+  const query = {
+    only_outlined: isOnlyOutlined || undefined,
+    next_token: nextToken,
+    page_size: PAGE_SIZE,
+    order,
+  };
+  return queryOptions({
+    queryKey: materialKeys.repeat(query),
+    queryFn: () => unwrap(api.GET("/api/v1/materials/repeat", { params: { query } })),
+  });
+}
+
 /** A page of the completed materials that are being read once more. */
-export function useRereadingMaterials(nextToken: string | undefined, order: Order) {
-  return useQuery({
+export function rereadingListOptions(nextToken: string | undefined, order: Order) {
+  return queryOptions({
     queryKey: materialKeys.rereadingList(nextToken, order),
-    placeholderData: keepPreviousData,
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/materials/rereading", {
           params: { query: { next_token: nextToken, page_size: PAGE_SIZE, order } },
         }),
       ),
+  });
+}
+
+export function useRereadingMaterials(nextToken: string | undefined, order: Order) {
+  return useQuery({
+    ...rereadingListOptions(nextToken, order),
+    placeholderData: keepPreviousData,
   });
 }
 

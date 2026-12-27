@@ -1,10 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { createMemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { createQueryClient } from "./auth/queryClient";
+import { createRoutes } from "./routes";
 
 vi.mock("./api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api/client")>();
@@ -57,26 +58,19 @@ function callsTo(method: string, path: string): Call[] {
   return calls.filter((call) => call.method === method && call.path === path);
 }
 
-function LocationProbe() {
-  const location = useLocation();
-  return <span data-testid="location">{`${location.pathname}${location.search}`}</span>;
-}
-
 let queryClient: QueryClient;
+let router: ReturnType<typeof createMemoryRouter>;
 
 function renderAt(path: string) {
   queryClient = createQueryClient();
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <App queryClient={queryClient} />
-      <LocationProbe />
-    </MemoryRouter>,
-  );
+  router = createMemoryRouter(createRoutes(queryClient), { initialEntries: [path] });
+  render(<App queryClient={queryClient} router={router} />);
 }
 
 async function expectLocation(expected: string) {
   await waitFor(() => {
-    expect(screen.getByTestId("location").textContent).toBe(expected);
+    const { pathname, search } = router.state.location;
+    expect(`${pathname}${search}`).toBe(expected);
   });
 }
 
@@ -99,6 +93,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  router.dispose();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -115,6 +111,30 @@ describe("App routes", () => {
 
     expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
     expect(calls).toEqual([]);
+  });
+
+  it("asks once for what the loader and the page both need", async () => {
+    stubApi({ [`GET ${ME}`]: { status: 200, body: SESSION }, ...CARDS_SECTION });
+
+    renderAt("/cards?material_id=42");
+
+    expect(await screen.findByText("Total 0 cards found")).toBeTruthy();
+    expect(callsTo("GET", ME).length).toBe(1);
+    expect(callsTo("GET", "/api/v1/cards/").length).toBe(1);
+  });
+
+  it("shows an error instead of an empty screen when a layout fails to render", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stubApi({
+      [`GET ${ME}`]: { status: 200, body: SESSION },
+      // An answer without the list the announcer reads: it renders outside the shell.
+      "GET /api/v1/system/achievements": { status: 200, body: { unseen: {} } },
+    });
+
+    renderAt("/cards");
+
+    expect((await screen.findByText(/This page failed to show/)).textContent).toContain("filter");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it("redirects the root path to materials for a logged in user", async () => {

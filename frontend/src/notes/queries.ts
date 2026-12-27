@@ -40,8 +40,8 @@ function withSortedTitles(meta: GetNotesMetaResponse) {
 }
 
 /** An empty `materialId` loads the meta of all materials. */
-export function useNotesMeta(materialId = "") {
-  return useQuery({
+export function notesMetaOptions(materialId = "") {
+  return queryOptions({
     queryKey: noteKeys.meta(materialId),
     queryFn: () =>
       unwrap(
@@ -52,6 +52,10 @@ export function useNotesMeta(materialId = "") {
     select: withSortedTitles,
     staleTime: META_STALE_TIME_MS,
   });
+}
+
+export function useNotesMeta(materialId = "") {
+  return useQuery(notesMetaOptions(materialId));
 }
 
 export function noteQueryOptions(noteId: string) {

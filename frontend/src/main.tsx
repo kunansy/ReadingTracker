@@ -1,8 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import { createBrowserRouter } from "react-router-dom";
 
 import { App } from "./App";
+import { createQueryClient } from "./auth/queryClient";
+import { createRoutes } from "./routes";
 
 import "./styles/reset.css";
 import "./styles/tokens.css";
@@ -16,10 +18,11 @@ if (!rootEl) {
   throw new Error("root element missing");
 }
 
+const queryClient = createQueryClient();
+const router = createBrowserRouter(createRoutes(queryClient));
+
 createRoot(rootEl).render(
   <StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <App queryClient={queryClient} router={router} />
   </StrictMode>,
 );
