@@ -636,6 +636,21 @@ async def test_add_note_rejects_invalid_body(client, write_db, patch, detail):
     write_db["insert_note"].assert_not_awaited()
 
 
+async def test_add_note_names_the_note_that_has_the_title(client, write_db):
+    write_db["insert_note"].side_effect = database.AlreadyExistsException(
+        "Note already exists",
+        existing_id=factories.OTHER_NOTE_ID,
+    )
+
+    response = await client.post(
+        f"{BASE}/add", json={"material_id": str(factories.MATERIAL_ID), "content": "c"}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["existing_id"] == str(factories.OTHER_NOTE_ID)
+    write_db["index_sync"].assert_not_awaited()
+
+
 async def test_add_note_does_not_index_a_note_that_was_not_inserted(client, write_db):
     write_db["insert_note"].side_effect = database.NotFoundException("Material not found")
 

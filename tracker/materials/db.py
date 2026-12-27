@@ -711,14 +711,27 @@ async def insert_material(
             "material_type": material_type,
         },
     )
+    unique_index = models.UIX_MATERIALS_LINK
+    if link is None:
+        unique_index = models.UIX_MATERIALS_TYPE_AUTHORS_TITLE
+    stmt = stmt.ext(database.OnConflictDoSelect(constraint=unique_index)).returning(
+        models.Materials.c.material_id,
+    )
 
-    async with database.session() as ses:
+    # At REPEATABLE READ a duplicate committed concurrently is a serialization error
+    # instead of a conflict.
+    async with database.session(
+        isolation_level=database.IsolationLevel.READ_COMMITTED,
+    ) as ses:
         result = await ses.execute(stmt)
+        database.check_inserted_one(result, entity="Material")
+        stored_id = result.scalar_one()
 
-    database.check_inserted_one(result, entity="Material")
+    new_id = UUID(material_id)
+    database.check_not_existing(stored_id, new_id=new_id, entity="Material")
 
     logger.debug("Material inserted, id=%r", material_id)
-    return UUID(material_id)
+    return new_id
 
 
 async def update_material(

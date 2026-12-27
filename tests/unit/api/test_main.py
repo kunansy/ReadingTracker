@@ -3,6 +3,7 @@ import logging
 import os
 import subprocess
 import sys
+from uuid import UUID
 
 import orjson
 import pytest
@@ -35,6 +36,11 @@ def _request(path: str = "/api/v1/cards/") -> Request:
             "headers": [],
         },
     )
+
+
+EXISTING_ID = UUID("01900000-0000-7000-8000-000000000001")
+# A duplicate of these answers 409 with the id of the stored record.
+NAMING_THE_EXISTING_RECORD = {"POST /api/v1/materials/", "POST /api/v1/notes/add"}
 
 
 def _body(response) -> dict:
@@ -91,6 +97,23 @@ async def test_client_database_error_is_mapped_to_its_status(
     assert response.status_code == status_code
     assert response.json() == {"detail": detail}
     assert tracker_log(logging.WARNING) == []
+
+
+@pytest.mark.parametrize("is_grouped", [False, True], ids=["plain", "in-a-group"])
+async def test_already_exists_error_names_the_existing_record(client, mocker, is_grouped):
+    exc = database.AlreadyExistsException("Note already exists", existing_id=EXISTING_ID)
+    if is_grouped:
+        exc = ExceptionGroup("failed", [exc])
+    mocker.patch.object(notes_db, "count_links_to", mocker.AsyncMock(return_value=0))
+    mocker.patch.object(notes_db, "delete_note", mocker.AsyncMock(side_effect=exc))
+
+    response = await client.delete(NOTE_PATH)
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "AlreadyExistsError: Note already exists",
+        "existing_id": str(EXISTING_ID),
+    }
 
 
 @pytest.mark.parametrize(
@@ -529,7 +552,7 @@ def _api_operations() -> list[tuple[str, dict]]:
 def test_every_operation_declares_the_error_body(status):
     error_ref = {"$ref": "#/components/schemas/ErrorResponse"}
 
-    undeclared = [
+    undeclared = {
         name
         for name, operation in _api_operations()
         if operation["responses"]
@@ -538,9 +561,27 @@ def test_every_operation_declares_the_error_body(status):
         .get("application/json", {})
         .get("schema")
         != error_ref
-    ]
+    }
 
-    assert undeclared == []
+    expected = set()
+    if status == "409":
+        expected = NAMING_THE_EXISTING_RECORD
+    assert undeclared == expected
+
+
+def test_operations_naming_the_existing_record_declare_its_id():
+    operations = dict(_api_operations())
+
+    for name in NAMING_THE_EXISTING_RECORD:
+        conflict = operations[name]["responses"]["409"]
+        assert conflict["description"] == "Conflict with the stored state"
+        assert conflict["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/AlreadyExistsResponse"
+        }
+
+    schema = main.app.openapi()["components"]["schemas"]["AlreadyExistsResponse"]
+    assert schema["required"] == ["detail", "existing_id"]
+    assert schema["properties"]["existing_id"]["format"] == "uuid"
 
 
 def test_error_body_is_a_single_message():

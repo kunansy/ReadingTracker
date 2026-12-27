@@ -2,7 +2,7 @@ import datetime
 import logging
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql, sqlite
@@ -855,3 +855,58 @@ async def test_create_db_runs_migration_off_the_event_loop(mocker):
 
     migrate.assert_called_once_with()
     assert threads != [threading.get_ident()]
+
+
+@pytest.mark.parametrize(
+    ("table", "target", "sql"),
+    [
+        (
+            models.Materials,
+            {"constraint": models.UIX_MATERIALS_LINK},
+            "ON CONFLICT (link) DO SELECT RETURNING materials.material_id",
+        ),
+        (
+            models.Materials,
+            {"constraint": models.UIX_MATERIALS_TYPE_AUTHORS_TITLE},
+            "ON CONFLICT (material_type, authors, title) WHERE link IS NULL "
+            "DO SELECT RETURNING materials.material_id",
+        ),
+        (
+            models.Notes,
+            {"index_elements": [models.Notes.c.title]},
+            "ON CONFLICT (title) DO SELECT RETURNING notes.note_id",
+        ),
+    ],
+    ids=["whole-index", "partial-index", "column"],
+)
+def test_on_conflict_do_select_is_compiled(table, target, sql):
+    [key] = table.primary_key.columns
+    stmt = (
+        table.insert()
+        .values(title="Title")
+        .ext(database.OnConflictDoSelect(**target))
+        .returning(key)
+    )
+
+    assert str(stmt.compile(dialect=postgresql.dialect())).endswith(sql)
+
+
+def test_on_conflict_do_select_requires_a_target():
+    with pytest.raises(ValueError, match="conflict target"):
+        database.OnConflictDoSelect()
+
+
+def test_check_not_existing_accepts_the_inserted_row():
+    new_id = uuid4()
+
+    database.check_not_existing(new_id, new_id=new_id, entity="Note")
+
+
+def test_check_not_existing_refuses_another_row():
+    stored_id = uuid4()
+
+    with pytest.raises(database.AlreadyExistsException) as exc_info:
+        database.check_not_existing(stored_id, new_id=uuid4(), entity="Note")
+
+    assert exc_info.value.existing_id == stored_id
+    assert str(exc_info.value) == f"Note already exists, id={stored_id}"

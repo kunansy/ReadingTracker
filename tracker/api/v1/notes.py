@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 
 from tracker.cards import db as cards_db
 from tracker.common import manticoresearch
-from tracker.common.errors import JSON_ERROR_RESPONSES
+from tracker.common.errors import ALREADY_EXISTS_RESPONSES, JSON_ERROR_RESPONSES
 from tracker.common.pagination import PageParams
 from tracker.common.theme import DEFAULT_THEME, Theme
 from tracker.materials import db as materials_db
@@ -140,7 +140,12 @@ async def _check_note_refs(*, material_id: UUID, link_id: UUID | None) -> None:
     await asyncio.gather(materials_db.get_material(material_id=material_id), *link_lookup)
 
 
-@router.post("/add", status_code=201, response_model=schemas.AddNoteResponse)
+@router.post(
+    "/add",
+    status_code=201,
+    response_model=schemas.AddNoteResponse,
+    responses=ALREADY_EXISTS_RESPONSES,
+)
 async def add_note(note: schemas.AddNoteRequest):
     await _check_note_refs(material_id=note.material_id, link_id=note.link_id)
 

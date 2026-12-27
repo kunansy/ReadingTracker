@@ -213,16 +213,26 @@ async def insert_note(
         "link_id": str(link_id) if link_id else None,
     }
 
-    stmt = models.Notes.insert().values(values)
+    new_id = UUID(note_id)
+    stmt = (
+        models.Notes.insert()
+        .values(values)
+        .ext(database.OnConflictDoSelect(index_elements=[models.Notes.c.title]))
+        .returning(models.Notes.c.note_id)
+    )
 
     async with _links_count_transaction() as ses:
+        # The target is locked before the title is taken, as in `update_note`:
+        # the other order deadlocks with an update that gives the target this title.
         if link_id:
             await _shift_links_counts(ses, {link_id: 1}, required=link_id)
         result = await ses.execute(stmt)
         database.check_inserted_one(result, entity="Note")
+        # Inside the transaction: a refused duplicate rolls the links count back.
+        database.check_not_existing(result.scalar_one(), new_id=new_id, entity="Note")
 
     logger.debug("Note_id='%s' inserted", note_id)
-    return UUID(note_id)
+    return new_id
 
 
 async def update_note(
@@ -308,22 +318,23 @@ async def _shift_links_counts(
 
 
 async def _del_or_restore(*, note_id: UUID, is_deleted: bool) -> Note:
+    # `old` in RETURNING is the row before the update.
+    old = models.Notes.alias("old")
     stmt = (
         models.Notes.update()
         .values(is_deleted=is_deleted)
         .where(models.Notes.c.note_id == note_id)
-        .returning(models.Notes)
+        .returning(models.Notes, old.c.is_deleted.label("was_deleted"))
     )
 
     async with _links_count_transaction() as ses:
-        current = await _lock_note(ses, note_id)
-        if current is not None and current.is_deleted != is_deleted:
-            await _shift_links_counts(ses, {current.link_id: -1 if is_deleted else 1})
         result = await ses.execute(stmt)
         database.check_updated_one(result, entity="Note", entity_id=note_id)
         row = result.one()
+        if row.was_deleted != is_deleted:
+            await _shift_links_counts(ses, {row.link_id: -1 if is_deleted else 1})
 
-    return Note.model_validate(row, from_attributes=True)
+    return _to_note(row)
 
 
 async def is_link_cyclic(*, note_id: UUID, link_id: UUID) -> bool:

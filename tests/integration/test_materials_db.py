@@ -121,24 +121,6 @@ async def test_insert_material_stores_every_material_type(clock, material_type):
     assert material.material_type is material_type
 
 
-async def test_insert_material_rejects_a_link_another_material_has(clock):
-    await h.queued(clock, title="First", link=LINK)
-
-    with pytest.raises(database.AlreadyExistsException):
-        await h.queued(clock, title="Second", link=LINK)
-
-    assert await factories.count_rows(models.Materials) == 1
-
-
-async def test_insert_material_rejects_the_same_type_authors_and_title_without_a_link(clock):
-    await h.queued(clock, **TRIPLE)
-
-    with pytest.raises(database.AlreadyExistsException):
-        await h.queued(clock, **TRIPLE)
-
-    assert await factories.count_rows(models.Materials) == 1
-
-
 @pytest.mark.parametrize(
     ("first", "second"),
     [

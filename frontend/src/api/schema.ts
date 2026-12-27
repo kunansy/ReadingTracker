@@ -1109,6 +1109,16 @@ export interface components {
              */
             note_id: string;
         };
+        /** AlreadyExistsResponse */
+        AlreadyExistsResponse: {
+            /** Detail */
+            detail: string;
+            /**
+             * Existing Id
+             * Format: uuid
+             */
+            existing_id: string;
+        };
         /** AutocompletionResponse */
         AutocompletionResponse: {
             /** Autocompletions */
@@ -2389,6 +2399,7 @@ export type AchievementKind = components['schemas']['AchievementKind'];
 export type ActivityDay = components['schemas']['ActivityDay'];
 export type AddNoteRequest = components['schemas']['AddNoteRequest'];
 export type AddNoteResponse = components['schemas']['AddNoteResponse'];
+export type AlreadyExistsResponse = components['schemas']['AlreadyExistsResponse'];
 export type AutocompletionResponse = components['schemas']['AutocompletionResponse'];
 export type BackupResponse = components['schemas']['BackupResponse'];
 export type Chapter = components['schemas']['Chapter'];
@@ -3180,7 +3191,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
+                    "application/json": components["schemas"]["AlreadyExistsResponse"];
                 };
             };
             /** @description The request is invalid */
@@ -5881,7 +5892,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
+                    "application/json": components["schemas"]["AlreadyExistsResponse"];
                 };
             };
             /** @description The request is invalid */
