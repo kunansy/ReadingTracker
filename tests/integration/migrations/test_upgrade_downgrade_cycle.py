@@ -25,9 +25,9 @@ CARD = uuid.UUID("40000000-0000-4000-8000-000000000001")
 REPEAT = uuid.UUID("50000000-0000-4000-8000-000000000001")
 NOTE_REPEAT = uuid.UUID("60000000-0000-4000-8000-000000000001")
 
-ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30, 123456)  # noqa: DTZ001
-STARTED_AT = datetime.datetime(2024, 1, 4)  # noqa: DTZ001
-COMPLETED_AT = datetime.datetime(2024, 2, 5)  # noqa: DTZ001
+ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30, 123456)
+STARTED_AT = datetime.datetime(2024, 1, 4)
+COMPLETED_AT = datetime.datetime(2024, 2, 5)
 LOG_DATE = datetime.date(2024, 1, 6)
 
 TABLES_AT_HEAD = [
@@ -125,7 +125,7 @@ async def _seed_at_0001() -> None:
 
 
 async def _sort_keys(table: str, id_column: str) -> dict[uuid.UUID, str]:
-    rows = await helpers.fetch_all(f"SELECT {id_column}, sort_key FROM {table}")  # noqa: S608
+    rows = await helpers.fetch_all(f"SELECT {id_column}, sort_key FROM {table}")
     return {row[0]: row[1] for row in rows}
 
 

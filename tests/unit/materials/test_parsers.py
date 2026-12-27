@@ -46,7 +46,7 @@ def test_parse_habr_ignores_title_outside_the_article_header():
     </body></html>
     """
 
-    with pytest.raises(ValueError, match="^Title or authors not found$"):
+    with pytest.raises(ValueError, match=r"^Title or authors not found$"):
         db.parse_habr(html)
 
 
@@ -56,19 +56,19 @@ def test_parse_habr_ignores_title_outside_the_article_header():
     ids=["empty", "empty-document", "plain-text", "empty-header"],
 )
 def test_parse_habr_without_title_and_authors_raises(html):
-    with pytest.raises(ValueError, match="^Title or authors not found$"):
+    with pytest.raises(ValueError, match=r"^Title or authors not found$"):
         db.parse_habr(html)
 
 
 @pytest.mark.parametrize("title", [None, "", "   "], ids=["no-tag", "empty-tag", "blank-tag"])
 def test_parse_habr_without_title_raises(title):
-    with pytest.raises(ValueError, match="^Title or authors not found$"):
+    with pytest.raises(ValueError, match=r"^Title or authors not found$"):
         db.parse_habr(_habr_page(title=title))
 
 
 @pytest.mark.parametrize("author", [None, "", "   "], ids=["no-tag", "empty-tag", "blank-tag"])
 def test_parse_habr_without_authors_raises(author):
-    with pytest.raises(ValueError, match="^Title or authors not found$"):
+    with pytest.raises(ValueError, match=r"^Title or authors not found$"):
         db.parse_habr(_habr_page(author=author))
 
 
@@ -153,7 +153,7 @@ def test_parse_duration_rounds_to_minutes(iso_duration, expected_minutes):
     ],
 )
 def test_parse_duration_rejects_unsupported_format(invalid):
-    with pytest.raises(ValueError, match="^unsupported duration format: "):
+    with pytest.raises(ValueError, match=r"^unsupported duration format: "):
         db._parse_duration(invalid)
 
 
@@ -293,7 +293,7 @@ async def test_parse_youtube_passes_total_timeout(http, kwargs, expected_total):
 async def test_parse_youtube_of_unknown_video_raises_value_error(http):
     http(FakeResponse(json_data={"items": []}))
 
-    with pytest.raises(ValueError, match="^No items found$"):
+    with pytest.raises(ValueError, match=r"^No items found$"):
         await db.parse_youtube("unknown")
 
 

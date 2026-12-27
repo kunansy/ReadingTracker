@@ -265,7 +265,7 @@ async def test_title_match_rejects_a_token_without_a_known_match(mocker, continu
     session = _ExistsSession(is_found=True)
     mocker.patch.object(database, "session", fake_session_factory(session))
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await db._resolve_title_match(
             db._get_queue_stmt(), "война", _next_page(**continue_from)
         )

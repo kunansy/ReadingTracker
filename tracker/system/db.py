@@ -196,7 +196,7 @@ def _in_days(
     return conditions
 
 
-async def _get_amounts_by_day(stmt: sa.Select) -> dict[dt.date, int]:
+async def _get_amounts_by_day(stmt: sa.Select[dt.date, int]) -> dict[dt.date, int]:
     """Run a statement of `date` and `cnt` columns."""
     async with database.session() as ses:
         rows = (await ses.execute(stmt)).all()
@@ -436,7 +436,7 @@ async def _list_amounts_by_day_and_type(
     amount: sa.ColumnElement[int],
     material_id: sa.ColumnElement[UUID],
     *where: sa.ColumnElement[bool],
-) -> list[Row]:
+) -> list[Row[dt.date, enums.MaterialTypesEnum | None, int]]:
     # A row whose material is gone still counts for its month, with no type.
     stmt = (
         sa.select(

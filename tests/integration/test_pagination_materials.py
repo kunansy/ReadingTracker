@@ -465,7 +465,7 @@ async def test_token_is_rejected_with_changed_page_params(clock, listing, change
         update=changed
     )
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await listing.fetch(params)
 
 
@@ -522,7 +522,7 @@ async def test_forged_cursor_of_a_keyset_listing_is_rejected(clock, listing, cur
     await listing.seed(clock, 2)
     first = await listing.fetch(PageParams(page_size=1))
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await listing.fetch(
             PageParams(page_size=1, next_token=helpers.with_cursor(first.next_token, cursor)),
         )
@@ -595,7 +595,7 @@ async def test_logs_listing_rejects_a_token_of_the_cards_listing(clock):
 
     # both listings bind the same params (order, max_items, material_id): only the cursor
     # of a card, which is not a date, tells the token apart
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await logs_db.list_log_records_page(
             material_id=None,
             params=PageParams(page_size=1, next_token=cards_page.next_token),
@@ -618,7 +618,7 @@ async def test_reading_and_rereading_listings_reject_the_tokens_of_each_other(
     page = await LISTINGS[issuer].fetch(PageParams(page_size=1))
     assert page.next_token is not None
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await LISTINGS[reader].fetch(PageParams(page_size=1, next_token=page.next_token))
 
 
@@ -645,7 +645,7 @@ async def test_cards_token_is_rejected_for_another_material(clock):
         material_id=None, params=PageParams(page_size=1)
     )
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await cards_db.get_cards_page(
             material_id=h.MISSING_ID,
             params=PageParams(page_size=1, next_token=first.next_token),
@@ -690,7 +690,7 @@ async def test_cards_token_is_rejected_for_another_note(clock):
         material_id=None, params=PageParams(page_size=1)
     )
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await cards_db.get_cards_page(
             material_id=None,
             note_id=h.MISSING_ID,
@@ -726,7 +726,7 @@ async def test_logs_token_is_rejected_for_another_material(clock):
         params=PageParams(page_size=1),
     )
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await logs_db.list_log_records_page(
             material_id=h.MISSING_ID,
             params=PageParams(page_size=1, next_token=first.next_token),
@@ -800,7 +800,7 @@ async def test_completed_token_is_rejected_with_a_changed_filter(clock, changed)
     await seed_completed(clock, 2)
     first = await materials_db.get_completed_page(params=PageParams(page_size=1))
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await materials_db.get_completed_page(
             **changed,
             params=PageParams(page_size=1, next_token=first.next_token),
@@ -839,7 +839,7 @@ async def test_repeating_queue_token_is_rejected_with_a_changed_filter(clock):
         params=PageParams(page_size=1),
     )
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await materials_db.get_repeating_queue_page(
             is_outlined=True,
             params=PageParams(page_size=1, next_token=first.next_token),
@@ -1025,7 +1025,7 @@ async def test_searched_queue_token_is_rejected_with_a_changed_filter(clock, cha
     book = enums.MaterialTypesEnum.book
     first = await materials_db.get_queue_page(today=ago(0), material_type=book, params=PageParams(page_size=1))
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         await materials_db.get_queue_page(
             today=ago(0),
             **{"material_type": book, **changed},

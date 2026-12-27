@@ -17,7 +17,7 @@ from tracker.common import database, pagination
 from tracker.common.pagination import Order, Page, PageParams
 
 
-NOW = datetime.datetime(2024, 3, 15, 12, 30, 45, 123456)  # noqa: DTZ001
+NOW = datetime.datetime(2024, 3, 15, 12, 30, 45, 123456)
 TODAY = NOW.date()
 
 VERSIONS_FILE = Path(__file__).resolve().parents[2] / "deploy" / "versions.env"
@@ -120,7 +120,7 @@ def captured_statements() -> Iterator[list[tuple[str, Any]]]:
     """Statements the application sends to PostgreSQL, with their parameters."""
     statements: list[tuple[str, Any]] = []
 
-    def capture(conn, cursor, statement, parameters, context, executemany) -> None:  # noqa: ANN001, ARG001
+    def capture(conn, cursor, statement, parameters, context, executemany) -> None:
         statements.append((statement, parameters))
 
     sync_engine = database.engine.sync_engine

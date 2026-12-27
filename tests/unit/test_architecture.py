@@ -337,31 +337,6 @@ def test_controllers_name_only_schemas_modules_schemas():
     } == {}
 
 
-def _relative_imports(tree: ast.AST) -> int:
-    return sum(
-        isinstance(node, ast.ImportFrom) and node.level > 0 for node in ast.walk(tree)
-    )
-
-
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        ("from . import db", 1),
-        ("from .db import Note", 1),
-        ("from .. import common", 1),
-        ("from tracker.system import db", 0),
-        ("import tracker.system.db", 0),
-    ],
-)
-def test_relative_imports_are_counted(source, expected):
-    assert _relative_imports(ast.parse(source)) == expected
-
-
-def test_the_package_has_no_relative_imports():
-    """The import rules above read absolute names only."""
-    assert [name for name, tree in _modules().items() if _relative_imports(tree)] == []
-
-
 # What a `schemas.py` may import of the tracker: no `db.py` and no service module.
 # A module of pure functions over a value of a request is neither.
 PURE_MODULES = ("tracker.notes.text",)
@@ -502,22 +477,6 @@ def test_python_has_no_new_ternaries():
 
     assert len(paths) > 150
     assert {name: count for name, count in found.items() if count} == KNOWN_TERNARIES
-
-
-def test_python_does_not_import_the_standard_json():
-    paths = [
-        path
-        for package in ("tracker", "tracker_mcp", "tests", "migrations")
-        for path in sorted((ROOT / package).rglob("*.py"))
-    ]
-    paths.append(ROOT / "gunicorn.conf.py")
-
-    assert len(paths) > 150
-    assert [
-        path.relative_to(ROOT).as_posix()
-        for path in paths
-        if _imports_package(ast.parse(path.read_text()), "json")
-    ] == []
 
 
 def test_the_mcp_server_does_not_import_the_tracker():

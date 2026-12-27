@@ -3,8 +3,7 @@ import logging
 import os
 from pathlib import Path
 
-from environs import Env
-from marshmallow.validate import OneOf
+from environs import Env, validate
 from sqlalchemy import URL
 
 from tracker import secret_store
@@ -46,7 +45,7 @@ with env.prefixed("DB_"):
     DB_ISOLATION_LEVEL = env(
         "ISOLATION_LEVEL",
         "REPEATABLE READ",
-        validate=OneOf(
+        validate=validate.OneOf(
             ["READ UNCOMMITTED", "READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"],
             error="invalid isolation level",
         ),
@@ -82,7 +81,7 @@ with env.prefixed("MANTICORE_"):
     MANTICORE_EMBEDDING_MODEL = env(
         "EMBEDDING_MODEL",
         "BAAI/bge-m3",
-        validate=OneOf(
+        validate=validate.OneOf(
             MANTICORE_EMBEDDING_MODELS,
             error="invalid embedding model: expected one of {choices}",
         ),

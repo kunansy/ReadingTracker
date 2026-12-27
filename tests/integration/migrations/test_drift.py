@@ -26,7 +26,7 @@ def _ignore_serial(
     metadata_column,
     inspected_type,
     metadata_type,
-):  # noqa: ANN001, ARG001
+):
     # PostgreSQL reports a serial column as INTEGER with a sequence default
     if isinstance(metadata_type, models.Serial):
         return False

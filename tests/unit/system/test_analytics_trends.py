@@ -48,8 +48,8 @@ class TestGetTrend:
     @pytest.fixture
     def completions(self, mocker):
         completed_at = {
-            "first": datetime.datetime(2024, 1, 6, 23, 59),  # noqa: DTZ001
-            "second": datetime.datetime(2023, 12, 31, 10, 0),  # noqa: DTZ001
+            "first": datetime.datetime(2024, 1, 6, 23, 59),
+            "second": datetime.datetime(2023, 12, 31, 10, 0),
         }
         return mocker.patch.object(
             logs_db,

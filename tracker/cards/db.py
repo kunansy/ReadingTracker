@@ -75,7 +75,7 @@ def _get_cards_stmt(
     *,
     note_id: UUID | None = None,
     material_id: UUID | str | None = None,
-) -> sa.Select:
+) -> database.AnySelect:
     stmt = (
         sa.select(
             models.Cards,

@@ -19,7 +19,7 @@ ME_URL = "/api/v1/auth/me"
 
 USERNAME = "reader"
 PASSWORD = "correct horse battery staple"
-CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)  # noqa: DTZ001
+CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)
 
 
 @pytest.fixture(scope="module")

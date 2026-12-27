@@ -28,7 +28,7 @@ async def material_id() -> uuid.UUID:
 async def _documents() -> dict[uuid.UUID, manticoresearch.Note]:
     async with manticoresearch._cursor() as cur:
         await cur.execute(
-            f"SELECT {manticoresearch._COLUMNS_SQL} FROM notes LIMIT 1000",  # noqa: S608
+            f"SELECT {manticoresearch._COLUMNS_SQL} FROM notes LIMIT 1000",
         )
         notes = [manticoresearch._from_row(row) for row in await cur.fetchall()]
 
@@ -182,7 +182,7 @@ async def test_sync_notes_does_not_hide_an_unexpected_error_under_the_lock(
         manticoresearch, "upsert", mocker.AsyncMock(side_effect=RuntimeError("bug"))
     )
 
-    with pytest.raises(RuntimeError, match="^bug$"):
+    with pytest.raises(RuntimeError, match=r"^bug$"):
         await search.sync_notes(note_id)
 
 

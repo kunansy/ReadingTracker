@@ -6,6 +6,7 @@ Create Date: 2026-11-08
 """
 
 from collections.abc import Sequence
+from typing import Any, override
 
 import sqlalchemy as sa
 from alembic import op
@@ -21,10 +22,11 @@ COLUMN_NAME = "index"
 CONSTRAINT_NAME = "uix_materials_index"
 
 
-class _Serial(UserDefinedType):
+class _Serial(UserDefinedType[int]):
     cache_ok = True
 
-    def get_col_spec(self, **kw) -> str:  # noqa: ARG002
+    @override
+    def get_col_spec(self, **kw: Any) -> str:
         return "serial"
 
 

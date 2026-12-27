@@ -72,7 +72,7 @@ def test_normalize_tags(raw, expected):
     ids=["hyphen", "comma", "dot", "plus", "inner-hash", "only-underscore", "too-long"],
 )
 def test_normalize_tags_rejects_invalid_tags(raw):
-    with pytest.raises(ValueError, match="^Invalid tags$"):
+    with pytest.raises(ValueError, match=r"^Invalid tags$"):
         schemas.normalize_tags(raw)
 
 
@@ -86,7 +86,7 @@ def test_tags_drop_a_leading_hash_and_edge_underscores():
 
 @pytest.mark.parametrize("tag", ["a-b", "", "a b"], ids=["hyphen", "empty", "space"])
 def test_tags_reject_a_non_word_tag(tag):
-    with pytest.raises(ValidationError, match="tags.0"):
+    with pytest.raises(ValidationError, match=r"tags\.0"):
         _TagsModel(tags=[tag])
 
 

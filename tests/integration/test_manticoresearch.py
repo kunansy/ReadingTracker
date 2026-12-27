@@ -10,7 +10,7 @@ from tracker.common import manticoresearch, settings, sort_keys
 from tracker.common.manticoresearch import NotesFilter
 
 
-ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30)  # noqa: DTZ001
+ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30)
 RUSSIAN = "Собаки бегают по лесу."
 ENGLISH = "Dogs are running in the forest."
 READY_UPTIME_SECONDS = 5
@@ -606,7 +606,7 @@ async def test_delete_without_notes_does_not_reach_manticore():
 async def _stored_notes() -> list[manticoresearch.Note]:
     async with manticoresearch._cursor() as cur:
         await cur.execute(
-            f"SELECT {manticoresearch._COLUMNS_SQL} FROM notes "  # noqa: S608
+            f"SELECT {manticoresearch._COLUMNS_SQL} FROM notes "
             "ORDER BY id ASC LIMIT 1000",
         )
         return [manticoresearch._from_row(row) for row in await cur.fetchall()]

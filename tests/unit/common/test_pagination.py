@@ -201,7 +201,7 @@ def test_next_token_round_trip(continue_from):
 )
 def test_decode_rejects_bad_base64(token):
     with pytest.raises(
-        database.InvalidNextTokenException, match="^Invalid nextToken$"
+        database.InvalidNextTokenException, match=r"^Invalid nextToken$"
     ):
         pagination.decode_and_check_next_token(_signed(token), PARAMS)
 
@@ -221,7 +221,7 @@ def test_decode_rejects_bad_json(raw):
     token = _signed(base64.urlsafe_b64encode(raw).decode())
 
     with pytest.raises(
-        database.InvalidNextTokenException, match="^Invalid nextToken$"
+        database.InvalidNextTokenException, match=r"^Invalid nextToken$"
     ):
         pagination.decode_and_check_next_token(token, PARAMS)
 
@@ -253,7 +253,7 @@ def test_decode_rejects_bad_json(raw):
 )
 def test_decode_rejects_wrong_shape(payload):
     with pytest.raises(
-        database.InvalidNextTokenException, match="^Invalid nextToken$"
+        database.InvalidNextTokenException, match=r"^Invalid nextToken$"
     ):
         pagination.decode_and_check_next_token(_raw_token(_versioned(payload)), PARAMS)
 
@@ -285,7 +285,7 @@ def test_decode_rejects_wrong_shape(payload):
 )
 def test_decode_rejects_non_string_maps(payload):
     with pytest.raises(
-        database.InvalidNextTokenException, match="^Invalid nextToken$"
+        database.InvalidNextTokenException, match=r"^Invalid nextToken$"
     ):
         pagination.decode_and_check_next_token(_raw_token(_versioned(payload)), PARAMS)
 
@@ -307,7 +307,7 @@ def test_decode_rejects_token_issued_for_other_params(request_params):
 
     with pytest.raises(
         database.InvalidNextTokenException,
-        match="^Invalid nextToken$",
+        match=r"^Invalid nextToken$",
     ):
         pagination.decode_and_check_next_token(token, request_params)
 
@@ -321,7 +321,7 @@ def test_decode_rejects_token_without_cursor(continue_from):
     token = _raw_token({"v": 1, "params": PARAMS, "continue_from": continue_from})
 
     with pytest.raises(
-        database.InvalidNextTokenException, match="^Invalid nextToken$"
+        database.InvalidNextTokenException, match=r"^Invalid nextToken$"
     ):
         pagination.decode_and_check_next_token(token, PARAMS)
 
@@ -338,21 +338,21 @@ def test_decode_accepts_a_signed_payload_of_the_current_version():
 def test_decode_rejects_another_version(version):
     payload = {"v": version, "params": PARAMS, "continue_from": {"cursor": "x"}}
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         pagination.decode_and_check_next_token(_raw_token(payload), PARAMS)
 
 
 def test_decode_rejects_a_payload_without_a_version():
     payload = {"params": PARAMS, "continue_from": {"cursor": "x"}}
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         pagination.decode_and_check_next_token(_raw_token(payload), PARAMS)
 
 
 def test_decode_rejects_a_token_without_a_signature():
     body = PINNED_TOKEN.partition(".")[0]
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         pagination.decode_and_check_next_token(body, PARAMS)
 
 
@@ -361,7 +361,7 @@ def test_decode_rejects_a_payload_changed_after_signing():
     forged = {"v": 1, "params": PARAMS, "continue_from": {"cursor": "9999"}}
     body = base64.urlsafe_b64encode(orjson.dumps(forged)).decode()
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         pagination.decode_and_check_next_token(f"{body}.{signature}", PARAMS)
 
 
@@ -373,7 +373,7 @@ def test_decode_rejects_a_payload_changed_after_signing():
 def test_decode_rejects_a_wrong_signature(signature):
     body = PINNED_TOKEN.partition(".")[0]
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         pagination.decode_and_check_next_token(f"{body}.{signature}", PARAMS)
 
 
@@ -391,7 +391,7 @@ def test_signing_key_is_not_the_session_secret(mocker):
 def test_decode_rejects_cursor_that_cannot_be_encoded_as_utf8():
     token = _signed_json(rb'{"v":1,"params":{},"continue_from":{"cursor":"\ud800"}}')
 
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         pagination.decode_and_check_next_token(token, {})
 
 
@@ -604,7 +604,7 @@ def test_page_request_rejects_token_of_another_request(params, filters):
 
     with pytest.raises(
         database.InvalidNextTokenException,
-        match="^Invalid nextToken$",
+        match=r"^Invalid nextToken$",
     ):
         pagination.page_request(params, default_order=Order.ASC, **filters)
 
@@ -620,7 +620,7 @@ def test_page_request_token_for_none_filter_matches_empty_filter_current_behavio
 
 
 def test_page_request_rejects_malformed_token():
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         pagination.page_request(PageParams(next_token="~"), default_order=Order.ASC)
 
 
@@ -987,7 +987,7 @@ def test_keyset_text_is_the_cursor_of_its_parts():
                 pagination.text_key(models.Materials.c.sort_key),
             )),
             "2024-01-02T03:04:05.000006$$k",
-            (datetime.datetime(2024, 1, 2, 3, 4, 5, 6), "k"),  # noqa: DTZ001
+            (datetime.datetime(2024, 1, 2, 3, 4, 5, 6), "k"),
         ),
         (
             pagination.Keyset((
@@ -1046,7 +1046,7 @@ NOTE_KEYSET = pagination.Keyset((
     ],
 )
 def test_keyset_start_rejects_a_malformed_cursor(key, cursor):
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         key.start(cursor)
 
 
@@ -1080,7 +1080,7 @@ DATETIME_KEYSET = pagination.Keyset((
     ],
 )
 def test_keyset_start_accepts_only_the_emitted_format(key, cursor):
-    with pytest.raises(database.InvalidNextTokenException, match="^Invalid nextToken$"):
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
         key.start(cursor)
 
 

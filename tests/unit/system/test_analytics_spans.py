@@ -1,6 +1,4 @@
 import datetime
-import decimal
-import statistics
 from decimal import Decimal
 
 import pytest

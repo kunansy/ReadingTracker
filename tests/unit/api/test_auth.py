@@ -305,7 +305,9 @@ async def test_logout_revokes_the_sessions_of_the_cookie(client, revoke_sessions
 async def test_logout_without_a_valid_cookie_revokes_nothing(
     anonymous_client, revoke_sessions, cookies
 ):
-    response = await anonymous_client.post(LOGOUT_URL, cookies=cookies)
+    anonymous_client.cookies.update(cookies)
+
+    response = await anonymous_client.post(LOGOUT_URL)
 
     assert response.status_code == 204
     assert "Max-Age=0" in response.headers["set-cookie"]

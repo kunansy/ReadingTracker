@@ -1,6 +1,6 @@
 import datetime as dt
 import uuid
-from typing import Final
+from typing import Any, Final, override
 
 import sqlalchemy
 from sqlalchemy import (
@@ -31,13 +31,13 @@ MAX_NOTE_CONTENT_LENGTH: Final[int] = 65_536
 MAX_CARD_TEXT_LENGTH: Final[int] = 65_536
 
 
-def Column(*args, **kwargs) -> sqlalchemy.Column:
+def Column(*args: Any, **kwargs: Any) -> sqlalchemy.Column[Any]:
     """Make columns not nullable by default."""
     kwargs["nullable"] = kwargs.get("nullable", False)
     return sqlalchemy.Column(*args, **kwargs)
 
 
-def PrimaryKey(*args, **kwargs) -> sqlalchemy.Column:
+def PrimaryKey(*args: Any, **kwargs: Any) -> sqlalchemy.Column[Any]:
     if len(args) == 1:
         args = *args, UUID
 
@@ -47,12 +47,13 @@ def PrimaryKey(*args, **kwargs) -> sqlalchemy.Column:
     return Column(*args, **kwargs)
 
 
-class Serial(UserDefinedType):
+class Serial(UserDefinedType[int]):
     """Sqlalchemy have no postgres Serial type."""
 
     cache_ok = True
 
-    def get_col_spec(self, **kw) -> str:  # noqa: ARG002
+    @override
+    def get_col_spec(self, **kw: Any) -> str:
         return "serial"
 
 
@@ -60,7 +61,7 @@ def generate_id() -> str:
     return str(uuid.uuid7())
 
 
-def SortKey() -> sqlalchemy.Column:
+def SortKey() -> sqlalchemy.Column[str]:
     return Column("sort_key", Unicode(512, collation="C"), nullable=False, unique=True)
 
 

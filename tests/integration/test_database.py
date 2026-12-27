@@ -12,12 +12,12 @@ from sqlalchemy.sql.ddl import DropTable
 
 from tests.integration import factories, helpers
 from tests.integration.migrations import helpers as migration_helpers
-from tracker.common import database, settings
+from tracker.common import database
 from tracker.models import models
 
 
 MATERIAL_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
-ADDED_AT = datetime.datetime(2024, 1, 1)  # noqa: DTZ001
+ADDED_AT = datetime.datetime(2024, 1, 1)
 
 
 def _material_insert(material_id: uuid.UUID = MATERIAL_ID, **columns) -> sa.Insert:
@@ -63,10 +63,13 @@ async def test_session_does_not_expose_uncommitted_rows():
 
 
 async def test_session_rolls_back_when_the_block_raises():
-    with pytest.raises(database.DatabaseException):
+    async def fail_after_a_write():
         async with database.session() as ses:
             await ses.execute(_material_insert())
             raise RuntimeError("boom")
+
+    with pytest.raises(database.DatabaseException):
+        await fail_after_a_write()
 
     assert await factories.count_rows(models.Materials) == 0
 
@@ -84,10 +87,13 @@ async def test_session_wraps_a_foreign_exception_current_behaviour():
 
 
 async def test_session_keeps_a_not_found_raised_inside_it_and_rolls_back():
-    with pytest.raises(database.NotFoundException, match="^missing$"):
+    async def fail_after_a_write():
         async with database.session() as ses:
             await ses.execute(_material_insert(title="Rolled back", material_type="book"))
             raise database.NotFoundException("missing")
+
+    with pytest.raises(database.NotFoundException, match=r"^missing$"):
+        await fail_after_a_write()
 
     assert await factories.count_rows(models.Materials) == 0
 
@@ -145,20 +151,26 @@ async def test_transaction_commits_all_statements_together():
 
 
 async def test_transaction_rolls_back_every_statement_on_an_error():
-    with pytest.raises(database.AlreadyExistsException):
+    async def insert_a_duplicate():
         async with database.transaction() as ses:
             await ses.execute(_material_insert(uuid.uuid4()))
             await ses.execute(_material_insert())
             await ses.execute(_material_insert())
 
+    with pytest.raises(database.AlreadyExistsException):
+        await insert_a_duplicate()
+
     assert await factories.count_rows(models.Materials) == 0
 
 
 async def test_transaction_rolls_back_when_the_block_raises():
-    with pytest.raises(database.DatabaseException, match="boom"):
+    async def fail_after_a_write():
         async with database.transaction() as ses:
             await ses.execute(_material_insert())
             raise RuntimeError("boom")
+
+    with pytest.raises(database.DatabaseException, match="boom"):
+        await fail_after_a_write()
 
     assert await factories.count_rows(models.Materials) == 0
 

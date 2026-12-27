@@ -8,6 +8,7 @@ Create Date: 2026-10-28
 """
 
 from collections.abc import Sequence
+from typing import Any, override
 
 import sqlalchemy as sa
 from alembic import op
@@ -23,14 +24,15 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
-class _Serial(UserDefinedType):
+class _Serial(UserDefinedType[int]):
     cache_ok = True
 
-    def get_col_spec(self, **kw) -> str:  # noqa: ARG002
+    @override
+    def get_col_spec(self, **kw: Any) -> str:
         return "serial"
 
 
-def _pk(name: str) -> sa.Column:
+def _pk(name: str) -> sa.Column[Any]:
     return sa.Column(name, UUID, primary_key=True, nullable=False)
 
 

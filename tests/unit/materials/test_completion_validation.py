@@ -71,14 +71,14 @@ async def test_missing_material_raises_not_found(lookups):
         "Material id=1 not found"
     )
 
-    with pytest.raises(database.NotFoundException, match="Material id=.* not found"):
+    with pytest.raises(database.NotFoundException, match=r"Material id=.* not found"):
         await db.is_completion_request_valid(material_id=MATERIAL_ID)
 
 
 async def test_not_started_material_is_rejected(lookups):
     lookups.get_material.return_value = make_material(started_at=None)
 
-    with pytest.raises(ValueError, match="^Material is not started$"):
+    with pytest.raises(ValueError, match=r"^Material is not started$"):
         await db.is_completion_request_valid(material_id=MATERIAL_ID)
 
 
@@ -88,13 +88,13 @@ async def test_already_completed_material_is_rejected(lookups):
         completed_at=midnight(-1),
     )
 
-    with pytest.raises(ValueError, match="^Material is already completed$"):
+    with pytest.raises(ValueError, match=r"^Material is already completed$"):
         await db.is_completion_request_valid(material_id=MATERIAL_ID)
 
 
 @pytest.mark.parametrize("offset", [1, 365], ids=["tomorrow", "next-year"])
 async def test_completion_in_the_future_is_rejected(lookups, offset):
-    with pytest.raises(ValueError, match="^Completion date must not be in the future$"):
+    with pytest.raises(ValueError, match=r"^Completion date must not be in the future$"):
         await db.is_completion_request_valid(
             material_id=MATERIAL_ID,
             completed_at=day(offset),
@@ -102,7 +102,7 @@ async def test_completion_in_the_future_is_rejected(lookups, offset):
 
 
 async def test_completion_before_the_start_is_rejected(lookups):
-    with pytest.raises(ValueError, match="^Completion date must not be before the start date$"):
+    with pytest.raises(ValueError, match=r"^Completion date must not be before the start date$"):
         await db.is_completion_request_valid(
             material_id=MATERIAL_ID,
             completed_at=day(-6),
@@ -112,7 +112,7 @@ async def test_completion_before_the_start_is_rejected(lookups):
 async def test_material_without_reading_logs_is_rejected(lookups):
     lookups.list_first_reading_records.return_value = []
 
-    with pytest.raises(ValueError, match="^Reading logs not found$"):
+    with pytest.raises(ValueError, match=r"^Reading logs not found$"):
         await db.is_completion_request_valid(material_id=MATERIAL_ID)
 
 
@@ -120,14 +120,14 @@ async def test_material_without_reading_logs_is_rejected(lookups):
 async def test_material_with_unread_or_extra_pages_is_rejected(lookups, counts):
     lookups.list_first_reading_records.return_value = _logs(*counts)
 
-    with pytest.raises(ValueError, match="^Invalid pages count, something is unread$"):
+    with pytest.raises(ValueError, match=r"^Invalid pages count, something is unread$"):
         await db.is_completion_request_valid(material_id=MATERIAL_ID)
 
 
 async def test_state_errors_take_precedence_over_date_errors(lookups):
     lookups.get_material.return_value = make_material(started_at=None)
 
-    with pytest.raises(ValueError, match="^Material is not started$"):
+    with pytest.raises(ValueError, match=r"^Material is not started$"):
         await db.is_completion_request_valid(
             material_id=MATERIAL_ID,
             completed_at=day(10),

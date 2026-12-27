@@ -59,7 +59,7 @@ _SEARCH_SYNC_LOCK_CLASS: Final[int] = 7_306
 _NODE_LABEL_LENGTH: Final[int] = 50
 
 
-def _to_note(row: Row) -> Note:
+def _to_note(row: database.AnyRow) -> Note:
     return Note.model_validate(row, from_attributes=True)
 
 
@@ -94,7 +94,7 @@ def _get_note_stmt(
     note_id: UUID | str | None = None,
     material_id: UUID | str | None = None,
     link_id: UUID | str | None = None,
-) -> sa.Select:
+) -> database.AnySelect:
     notes_model = models.Notes.alias("n")
     stmt = (
         sa.select(notes_model)
@@ -159,7 +159,7 @@ async def get_all_notes_count() -> dict[UUID, int]:
     stmt = (
         sa.select(
             models.Notes.c.material_id.label("material_id"),
-            sa.func.count(1).label("count"),  # type: ignore[arg-type]
+            sa.func.count(1).label("count"),
         )
         .select_from(models.Notes)
         .where(~models.Notes.c.is_deleted)
@@ -167,7 +167,7 @@ async def get_all_notes_count() -> dict[UUID, int]:
     )
 
     async with database.session() as ses:
-        return dict((await ses.execute(stmt)).all())  # type: ignore[arg-type]
+        return dict((await ses.execute(stmt)).all())
 
 
 async def get_notes_count(*, material_id: UUID) -> int:
@@ -278,7 +278,7 @@ async def update_note(
     logger.debug("Note updated")
 
 
-async def _lock_note(ses: AsyncSession, note_id: UUID) -> Row | None:
+async def _lock_note(ses: AsyncSession, note_id: UUID) -> Row[UUID | None, bool] | None:
     stmt = (
         sa.select(models.Notes.c.link_id, models.Notes.c.is_deleted)
         .where(models.Notes.c.note_id == note_id)
@@ -368,7 +368,7 @@ async def count_links_to(*, note_id: UUID) -> int:
     logger.debug("Counting notes linked to note_id='%s'", note_id)
 
     stmt = (
-        sa.select(sa.func.count(1))  # type: ignore[arg-type]
+        sa.select(sa.func.count(1))
         .select_from(models.Notes)
         .where(models.Notes.c.link_id == note_id)
         .where(~models.Notes.c.is_deleted)
@@ -671,7 +671,7 @@ def _paint_page(page: str, palette: GraphPalette) -> str:
     return page.replace("</head>", f"{style}</head>", 1)
 
 
-def create_graphic(graph: nx.DiGraph, *, theme: Theme, **kwargs) -> str:
+def create_graphic(graph: nx.DiGraph, *, theme: Theme, **kwargs: Any) -> str:
     logger.debug(
         "Creating graphic for graph with %s nodes, %s edges",
         len(graph.nodes),

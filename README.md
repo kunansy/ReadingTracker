@@ -388,7 +388,7 @@ The backend keeps every store behind one module. `tests/unit/test_architecture.p
 - The clock is read in the controller: a read or a calculation of "the last days" takes `today` as an argument.
 - `GET /materials/reading/progress` is not paginated on purpose. It returns the progress of every material being
   read in one answer: only a few are read at a time, and the page joins the progress to its cards by `material_id`.
-- Imports are absolute: the rules above are checked by the dotted names of the imports.
+- Imports are absolute (ruff checks it): the rules above are checked by the dotted names of the imports.
 
 The code style rules:
 
@@ -396,7 +396,7 @@ The code style rules:
   the rule are listed in the test. The frontend may render conditionally.
 - A model is created from ready values. A comprehension, a conversion or a calculation gets a name
   on its own line before the constructor call.
-- Python code does not import the standard `json`, the tests included: use `orjson`.
+- Python code does not import the standard `json`, the tests included: use `orjson`. Ruff checks it.
 
 `tracker/common/database.py` and `tracker/common/pagination.py` are the database infrastructure.
 

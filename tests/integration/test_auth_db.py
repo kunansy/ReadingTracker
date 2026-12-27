@@ -10,7 +10,7 @@ from tracker.common import database
 from tracker.models import models
 
 
-CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)  # noqa: DTZ001
+CREATED_AT = datetime.datetime(2026, 1, 2, 3, 4, 5)
 
 
 async def _add(
