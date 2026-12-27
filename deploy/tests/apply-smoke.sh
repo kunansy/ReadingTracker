@@ -680,13 +680,15 @@ preflight() {
 
 run preflight
 check "a source that can be upgraded passes the preflight" succeeded
+run preflight "stub_tag=17"
+check "an image tag without the minor version passes the preflight" succeeded
 check "the preflight names the privileges that stay behind" grep -qF "reader=c/docker" "$stdout"
 while IFS='|' read -r change expected; do
     run preflight "$change"
     check "the preflight refuses with $change" failed_with "$expected"
 done <<'CASES'
 stub_version=18.1 stub_tag=18.1|one major version
-stub_tag=17|not 17.2: pin
+stub_tag=16|not 17.2: pin
 stub_source_volume=tracker_database-volume|give the new version its own
 stub_target=present|the volume tracker_database-volume exists
 stub_wal_level=replica|wal_level is replica

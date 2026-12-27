@@ -24,7 +24,7 @@ def test_parse_versions_skips_comments_and_blank_lines():
 async def test_server_is_the_pinned_postgres():
     version = await helpers.scalar("SHOW server_version")
 
-    assert version == helpers.pinned_versions()["POSTGRES_VERSION"]
+    assert version.startswith(f"{helpers.pinned_versions()['POSTGRES_VERSION']}.")
 
 
 async def test_factories_write_rows_the_test_reads_back():

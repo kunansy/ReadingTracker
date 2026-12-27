@@ -7,8 +7,8 @@
 # shellcheck disable=SC2030,SC2031
 set -euo pipefail
 
-readonly OLD_VERSION=18.7
-readonly NEW_VERSION=19.0
+readonly OLD_VERSION=18
+readonly NEW_VERSION=19
 readonly NETWORK=tracker-net
 readonly DATABASE_USER=smoke
 readonly DATABASE_NAME=smoke
@@ -149,7 +149,7 @@ sql() {
 }
 
 server_is() {
-    [[ $(sql tracker-db "SHOW server_version;") == "$1" ]] &&
+    [[ $(sql tracker-db "SHOW server_version;") == "$1".* ]] &&
         [[ $(sql tracker-db "SHOW default_transaction_read_only;") == off ]] &&
         [[ $(docker inspect --format '{{range .Mounts}}{{.Name}}{{end}}' tracker-db) == "$2" ]]
 }
@@ -206,7 +206,7 @@ SCRIPT
     cat >"$work/bin/curl" <<'SCRIPT'
 #!/bin/sh
 version=$(psql --no-psqlrc --tuples-only --no-align --command 'SHOW server_version') || exit 1
-[ "$version" != "$(cat /control/fail-on 2>/dev/null)" ]
+[ "${version%%.*}" != "$(cat /control/fail-on 2>/dev/null)" ]
 SCRIPT
     cat >"$work/bin/python3" <<'SCRIPT'
 #!/bin/sh
