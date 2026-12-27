@@ -211,6 +211,8 @@ async def test_search_token_anchors_on_the_first_row_of_the_next_page():
             "order": "asc",
             "max_items": str(PAGE_SIZE),
             "material_id": "",
+            "chapter": "",
+            "has_chapter": "False",
             "query": "",
             "tags": "",
         },
@@ -234,15 +236,17 @@ async def test_links_token_anchors_on_the_first_row_of_the_next_page():
 
 async def test_search_token_records_every_filter():
     material_id = await factories.insert_material()
+    chapter = "1.2"
     for page in range(3):
         await factories.insert_note(
             material_id=material_id,
+            chapter=chapter,
             content="Одно слово.",
             page=page,
             tags=["b", "a"],
         )
 
-    page = await _search(material_id=material_id, query="Слово", tags={"b", "a"})(
+    page = await _search(material_id=material_id, chapter=chapter, query="Слово", tags={"b", "a"})(
         PageParams(page_size=1),
     )
 
@@ -250,6 +254,8 @@ async def test_search_token_records_every_filter():
         "order": "asc",
         "max_items": "1",
         "material_id": str(material_id),
+        "chapter": chapter,
+        "has_chapter": "True",
         "query": "Слово",
         "tags": "a,b",
     }
@@ -271,6 +277,8 @@ CHANGED_SEARCH_REQUESTS = {
     "page-size": ({}, {"page_size": 3}),
     "order": ({}, {"order": Order.DESC}),
     "material": ({"material_id": uuid.UUID(int=1)}, {}),
+    "chapter": ({"chapter": "1"}, {}),
+    "no-chapter": ({"chapter": ""}, {}),
     "tags": ({"tags": {"a"}}, {}),
     "query": ({"query": "other"}, {}),
 }

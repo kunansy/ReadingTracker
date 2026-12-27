@@ -2,6 +2,7 @@ import asyncio
 import dataclasses
 from collections.abc import Coroutine
 from typing import Any
+from uuid import UUID
 
 from tracker.common import database, manticoresearch, pagination
 from tracker.notes import schemas
@@ -35,6 +36,9 @@ async def _page(
         params,
         default_order=pagination.Order.ASC,
         material_id=asked.material_id,
+        chapter=asked.chapter,
+        # A token writes no chapter and an empty one the same way.
+        has_chapter=asked.chapter is not None,
         query=asked.query,
         tags=asked.tags,
     )
@@ -100,13 +104,23 @@ async def _corrected(
     return candidate
 
 
+async def _chapters(searched: manticoresearch.NotesFilter) -> dict[UUID, list[str]]:
+    """Get the chapters to choose from: only the notes of one material have them."""
+    if searched.material_id is None:
+        return {}
+
+    return await manticoresearch.distinct_chapters(
+        dataclasses.replace(searched, chapter=None),
+    )
+
+
 async def _with_chapters(
     page: Coroutine[Any, Any, pagination.Page[manticoresearch.NoteHit]],
     searched: manticoresearch.NotesFilter,
 ) -> dict[str, Any]:
     async with asyncio.TaskGroup() as tg:
         get_page_task = tg.create_task(page)
-        get_chapters_task = tg.create_task(manticoresearch.distinct_chapters(searched))
+        get_chapters_task = tg.create_task(_chapters(searched))
 
     found = get_page_task.result()
     return {
@@ -132,12 +146,14 @@ async def _most_relevant_result(
     else:
         hits = await manticoresearch.hybrid_page(filters, limit=params.page_size)
 
+    # A note found by meaning may have no word of the query.
+    chapters = await _chapters(dataclasses.replace(filters, query=None))
+
     return {
         "notes": hits,
         "total_count": len(hits),
         "next_token": None,
-        # The menu of the chapters follows the listing order, which a ranking has not.
-        "chapters": {},
+        "chapters": chapters,
         "corrected_query": None,
     }
 
@@ -151,6 +167,7 @@ async def build_notes_search_result(
     filters = manticoresearch.NotesFilter(
         query=search.query,
         material_id=search.material_id,
+        chapter=search.chapter,
         tags=frozenset(search.requested_tags()),
     )
     if search.mode != schemas.SearchMode.FULLTEXT:

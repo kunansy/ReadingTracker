@@ -78,6 +78,15 @@ class SearchMode(StrEnum):
 
 class SearchParams(TagsSearchParams):
     material_id: UUID | None = None
+    chapter: Annotated[
+        Chapter | None,
+        Field(
+            description=(
+                "A chapter of the material, exactly as the notes have it; "
+                "empty for the notes without a chapter. Needs material_id."
+            ),
+        ),
+    ] = None
     query: Annotated[str | None, Field(max_length=MAX_SEARCH_QUERY_LENGTH)] = None
     mode: Annotated[
         SearchMode,
@@ -156,7 +165,13 @@ class SearchNotesItem(CustomBaseModel):
 
 class SearchNotesResponse(PageResponse):
     notes: list[SearchNotesItem]
-    chapters: dict[UUID, list[str]]
+    chapters: dict[UUID, list[str]] = Field(
+        description=(
+            "Every chapter of the found notes in the listing order, whatever chapter "
+            "is asked for; empty without material_id. For a ranking, every chapter of "
+            "the material with the tags, whatever the query is"
+        ),
+    )
     corrected_query: str | None = Field(
         default=None,
         description="The query searched instead of the asked one, which found nothing",

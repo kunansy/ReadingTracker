@@ -124,6 +124,8 @@ async def test_search_notes_page_token_anchors_on_the_extra_row(index):
             "order": "asc",
             "max_items": "2",
             "material_id": "",
+            "chapter": "",
+            "has_chapter": "False",
             "query": "war",
             "tags": "",
         },
@@ -181,6 +183,27 @@ async def test_search_notes_page_rejects_a_token_of_another_search(index):
 
     for mock in index.values():
         mock.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("chapter", "other"),
+    [("1", "2"), ("1", None), (None, ""), ("", None)],
+    ids=["another", "all-after-one", "no-chapter-after-all", "all-after-no-chapter"],
+)
+async def test_search_notes_page_rejects_a_token_of_another_chapter(
+    index, chapter, other
+):
+    index["search_page"].return_value = _found(_indexed("a"), _indexed("b"), total=2)
+    first = await _page(
+        NotesFilter(material_id=factories.MATERIAL_ID, chapter=chapter),
+        params=pagination.PageParams(page_size=1),
+    )
+
+    with pytest.raises(database.InvalidNextTokenException, match=r"^Invalid nextToken$"):
+        await _page(
+            NotesFilter(material_id=factories.MATERIAL_ID, chapter=other),
+            params=pagination.PageParams(page_size=1, next_token=first.next_token),
+        )
 
 
 async def test_search_notes_page_returns_the_documents_of_the_index(index):
@@ -259,6 +282,36 @@ async def test_build_notes_search_result_without_a_query(index, query):
     )
 
 
+async def test_build_notes_search_result_without_a_material_reads_no_chapters(index):
+    result = await listing.build_notes_search_result(
+        search=schemas.SearchParams(query="war", tags_query="a"),
+        params=pagination.PageParams(),
+    )
+
+    assert result["chapters"] == {}
+    index["distinct_chapters"].assert_not_awaited()
+
+
+@pytest.mark.parametrize("chapter", ["2", ""], ids=["chapter", "no-chapter"])
+async def test_build_notes_search_result_of_a_chapter_keeps_the_other_chapters(
+    index, chapter
+):
+    index["distinct_chapters"].return_value = {factories.MATERIAL_ID: ["", "1", "2"]}
+
+    result = await listing.build_notes_search_result(
+        search=schemas.SearchParams(material_id=factories.MATERIAL_ID, chapter=chapter),
+        params=pagination.PageParams(),
+    )
+
+    assert result["chapters"] == {factories.MATERIAL_ID: ["", "1", "2"]}
+    assert index["search_page"].await_args.args[0] == NotesFilter(
+        material_id=factories.MATERIAL_ID, chapter=chapter
+    )
+    index["distinct_chapters"].assert_awaited_once_with(
+        NotesFilter(material_id=factories.MATERIAL_ID)
+    )
+
+
 async def test_build_notes_search_result_fails_when_the_search_engine_fails(index):
     index["search_page"].side_effect = manticoresearch.ManticoreException("down")
 
@@ -283,7 +336,10 @@ async def test_a_query_that_finds_nothing_is_searched_as_its_correction(index):
     index["count"].return_value = 1
     index["distinct_chapters"].side_effect = [{}, {factories.MATERIAL_ID: ["3"]}]
 
-    result = await _result("превет")
+    result = await listing.build_notes_search_result(
+        search=schemas.SearchParams(query="превет", material_id=factories.MATERIAL_ID),
+        params=pagination.PageParams(),
+    )
 
     assert result == {
         "notes": [_indexed("a")],
@@ -408,11 +464,13 @@ async def test_a_search_by_relevance_returns_the_best_notes_of_one_page(
     first = _indexed("b", content="first")
     second = _indexed("a", note_id=factories.OTHER_NOTE_ID, content="second")
     ranked[searched].return_value = [first, second]
+    index["distinct_chapters"].return_value = {factories.MATERIAL_ID: ["1", "2"]}
 
     result = await listing.build_notes_search_result(
         search=schemas.SearchParams(
             query="по смыслу",
             material_id=factories.MATERIAL_ID,
+            chapter="2",
             tags_query="b a",
             mode=mode,
         ),
@@ -423,20 +481,24 @@ async def test_a_search_by_relevance_returns_the_best_notes_of_one_page(
         "notes": [first, second],
         "total_count": 2,
         "next_token": None,
-        "chapters": {},
+        "chapters": {factories.MATERIAL_ID: ["1", "2"]},
         "corrected_query": None,
     }
     ranked[searched].assert_awaited_once_with(
         NotesFilter(
             query="по смыслу",
             material_id=factories.MATERIAL_ID,
+            chapter="2",
             tags=frozenset({"a", "b"}),
         ),
         limit=7,
     )
     ranked[skipped].assert_not_awaited()
-    for full_text_read in index.values():
-        full_text_read.assert_not_awaited()
+    index["distinct_chapters"].assert_awaited_once_with(
+        NotesFilter(material_id=factories.MATERIAL_ID, tags=frozenset({"a", "b"}))
+    )
+    for name in ("search_page", "count", "respelled"):
+        index[name].assert_not_awaited()
 
 
 @pytest.mark.parametrize("mode", [schemas.SearchMode.SEMANTIC, schemas.SearchMode.HYBRID])

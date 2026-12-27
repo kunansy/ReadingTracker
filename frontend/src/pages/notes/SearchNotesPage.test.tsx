@@ -581,6 +581,214 @@ function searchRequests(fetchMock: ReturnType<typeof stubFetch>) {
     .map((url) => url.searchParams);
 }
 
+describe("SearchNotesPage chapters", () => {
+  const CHAPTERS_RESPONSE = {
+    ...SEARCH_RESPONSE,
+    total_count: 3,
+    chapters: { [MATERIAL_ID]: ["", "1", "2"] },
+  };
+  const MATERIAL_URL = `/notes?material_id=${MATERIAL_ID}`;
+
+  function searchCalls(fetchMock: ReturnType<typeof stubFetch>) {
+    return fetchMock.mock.calls
+      .map(([request]) => new URL(request.url))
+      .filter((url) => url.pathname.endsWith("/search"))
+      .map((url) => url.searchParams);
+  }
+
+  const chaptersNav = () => screen.queryByRole("navigation", { name: "Chapters" });
+
+  it("offers the chapters of the chosen material", async () => {
+    stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(MATERIAL_URL);
+
+    const nav = await screen.findByRole("navigation", { name: "Chapters" });
+
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["All chapters", "No chapter", "Chapter 1", "Chapter 2"]);
+  });
+
+  it.each([
+    ["no material is chosen", "/notes", CHAPTERS_RESPONSE],
+    ["a chapter has no material", "/notes?chapter=1", CHAPTERS_RESPONSE],
+    ["the notes are ranked", `${MATERIAL_URL}&query=a&mode=semantic`, CHAPTERS_RESPONSE],
+    ["there is one chapter", MATERIAL_URL, SEARCH_RESPONSE],
+  ])("offers no chapters when %s", async (_, url, response) => {
+    stubFetch({}, response);
+    renderPage(url);
+
+    await screen.findAllByText(/Note id:/);
+
+    expect(chaptersNav()).toBeNull();
+  });
+
+  it("does not ask for a chapter without a material", async () => {
+    const fetchMock = stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage("/notes?chapter=1");
+
+    await screen.findAllByText(/Note id:/);
+
+    expect(searchCalls(fetchMock).map((params) => params.has("chapter"))).toEqual([false]);
+  });
+
+  it("shows the notes of the picked chapter from the first page, with the other filters", async () => {
+    const fetchMock = stubFetch({}, { ...CHAPTERS_RESPONSE, next_token: "second" });
+    renderPage(`${MATERIAL_URL}&query=foo`);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Next »" }))[0] as HTMLElement);
+    await waitFor(() => {
+      expect(searchCalls(fetchMock).at(-1)?.get("next_token")).toBe("second");
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: "Chapter 2" }));
+
+    await waitFor(() => {
+      expect(searchCalls(fetchMock).at(-1)?.get("chapter")).toBe("2");
+    });
+    const last = searchCalls(fetchMock).at(-1);
+    expect(last?.has("next_token")).toBe(false);
+    expect(last?.get("query")).toBe("foo");
+    expect(last?.get("material_id")).toBe(MATERIAL_ID);
+  });
+
+  it("asks for the notes without a chapter by an empty one", async () => {
+    const fetchMock = stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(`${MATERIAL_URL}&chapter=`);
+
+    const link = await screen.findByRole("link", { name: "No chapter" });
+
+    expect(link.getAttribute("aria-current")).toBe("true");
+    expect(searchCalls(fetchMock).map((params) => params.get("chapter"))).toEqual([""]);
+  });
+
+  it("counts the notes of the chapter and keeps the total of the material in its title", async () => {
+    stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(`${MATERIAL_URL}&chapter=1`);
+
+    expect(await screen.findByText("1 / 3")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "«Material» (7)" })).toBeTruthy();
+  });
+
+  it("keeps the way back when the chapter has no notes", async () => {
+    stubFetch({}, { ...CHAPTERS_RESPONSE, notes: [], chapters: {} });
+    renderPage(`${MATERIAL_URL}&chapter=9`);
+
+    expect(await screen.findByText("No notes found")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "All chapters" }).getAttribute("href")).toBe(
+      MATERIAL_URL,
+    );
+  });
+
+  const chapterField = () => screen.findByLabelText<HTMLSelectElement>("Chapter");
+  const submit = () => fireEvent.click(screen.getByRole("button", { name: "Search" }));
+
+  it("offers the chapters of the menu in the form", async () => {
+    stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(`${MATERIAL_URL}&chapter=1`);
+
+    const field = await chapterField();
+
+    expect([...field.options].map((option) => option.text)).toEqual([
+      "All chapters",
+      "No chapter",
+      "Chapter 1",
+      "Chapter 2",
+    ]);
+    expect(field.selectedOptions[0]?.text).toBe("Chapter 1");
+  });
+
+  it("has no chapter field without a material", async () => {
+    stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage("/notes");
+
+    await screen.findAllByText(/Note id:/);
+
+    expect(screen.queryByLabelText("Chapter")).toBeNull();
+  });
+
+  it.each([
+    ["Chapter 2", "2"],
+    ["No chapter", ""],
+    ["All chapters", null],
+  ])("searches in %s chosen in the form", async (label, expected) => {
+    const fetchMock = stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(`${MATERIAL_URL}&chapter=1`);
+    const field = await chapterField();
+    const option = [...field.options].find(({ text }) => text === label);
+
+    fireEvent.change(field, { target: { value: option?.value } });
+    fireEvent.change(screen.getByLabelText("Query"), { target: { value: "foo" } });
+    submit();
+
+    await waitFor(() => {
+      expect(searchCalls(fetchMock).at(-1)?.get("query")).toBe("foo");
+    });
+    expect(searchCalls(fetchMock).at(-1)?.get("chapter")).toBe(expected);
+  });
+
+  it("searches by meaning in the chosen chapter", async () => {
+    const fetchMock = stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(`${MATERIAL_URL}&chapter=2&query=foo&mode=semantic`);
+
+    expect((await chapterField()).selectedOptions[0]?.text).toBe("Chapter 2");
+    expect(searchCalls(fetchMock).at(-1)?.get("chapter")).toBe("2");
+  });
+
+  it("forgets the chapter when another material is chosen", async () => {
+    const fetchMock = stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(`${MATERIAL_URL}&chapter=1`);
+
+    fireEvent.change(await screen.findByLabelText("Material"), { target: { value: "other" } });
+    submit();
+
+    await waitFor(() => {
+      expect(searchCalls(fetchMock).at(-1)?.get("material_id")).toBe("other");
+    });
+    expect(searchCalls(fetchMock).at(-1)?.has("chapter")).toBe(false);
+  });
+
+  it("follows the menu and keeps what is typed", async () => {
+    stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(MATERIAL_URL);
+    fireEvent.change(await screen.findByLabelText("Query"), { target: { value: "draft" } });
+
+    fireEvent.click(screen.getByRole("link", { name: "Chapter 2" }));
+
+    await waitFor(async () => {
+      expect((await chapterField()).selectedOptions[0]?.text).toBe("Chapter 2");
+    });
+    expect(screen.getByLabelText<HTMLInputElement>("Query").value).toBe("draft");
+  });
+
+  it("keeps a chosen chapter that the query leaves without notes", async () => {
+    stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(`${MATERIAL_URL}&chapter=9`);
+
+    expect((await chapterField()).selectedOptions[0]?.text).toBe("Chapter 9");
+  });
+
+  it.each([
+    ["scrolls back to the start of the notes when it is above the screen", -500, 1],
+    ["does not scroll when the start of the notes is on the screen", 100, 0],
+  ])("%s", async (_, top, scrolls) => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    stubFetch({}, CHAPTERS_RESPONSE);
+    renderPage(MATERIAL_URL);
+    const link = await screen.findByRole("link", { name: "Chapter 2" });
+    const rect = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, top, 100, 100));
+
+    fireEvent.click(link);
+    rect.mockRestore();
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(scrolls);
+  });
+});
+
 describe("SearchNotesPage search by meaning", () => {
   const RANKED_RESPONSE = {
     ...SEARCH_RESPONSE,

@@ -401,13 +401,26 @@ async def test_delete_removes_the_documents_by_their_id(conn):
             ["tags IN (%s)", "tags IN (%s)"],
             ["a", "b"],
         ),
+        (NotesFilter(chapter="1.2"), ["chapter=%s"], ["1.2"]),
+        (NotesFilter(chapter=""), ["chapter=%s"], [""]),
         (
-            NotesFilter(query="q", material_id=MATERIAL_ID, tags=frozenset({"t"})),
-            ["MATCH(%s)", "material_id=%s", "tags IN (%s)"],
-            ["q", str(MATERIAL_ID), "t"],
+            NotesFilter(
+                query="q", material_id=MATERIAL_ID, chapter="3", tags=frozenset({"t"})
+            ),
+            ["MATCH(%s)", "material_id=%s", "chapter=%s", "tags IN (%s)"],
+            ["q", str(MATERIAL_ID), "3", "t"],
         ),
     ],
-    ids=["none", "empty-query", "query", "material", "sorted-tags", "all"],
+    ids=[
+        "none",
+        "empty-query",
+        "query",
+        "material",
+        "sorted-tags",
+        "chapter",
+        "no-chapter",
+        "all",
+    ],
 )
 def test_conditions_of_the_filter(filters, conditions, args):
     assert manticoresearch._conditions(filters) == (conditions, args)

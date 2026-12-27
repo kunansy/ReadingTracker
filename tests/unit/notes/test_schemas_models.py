@@ -179,6 +179,7 @@ class TestSearchParams:
 
         assert params.model_dump() == {
             "material_id": None,
+            "chapter": None,
             "query": None,
             "tags_query": None,
             "mode": schemas.SearchMode.FULLTEXT,

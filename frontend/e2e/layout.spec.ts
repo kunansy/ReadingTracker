@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { mockApi } from "./support/mockApi";
+import { mockApi, mockUuid } from "./support/mockApi";
 import { APP_ROUTES } from "./support/routes";
 import { MIN_TAP_PX, SUBPIXEL_TOLERANCE_PX } from "./support/tapTarget";
 
@@ -140,21 +140,62 @@ for (const path of MATERIAL_LISTS) {
   });
 }
 
-test("the chapter groups of the notes menu stand one under another", async ({ page }) => {
-  await openRoute(page, "/notes");
-  await page.locator("summary", { hasText: "Menu" }).click();
+const CHAPTERS_PATH = `/notes?material_id=${mockUuid("material", 0)}`;
+const WIDE_SCREEN_PX = 1024;
 
-  const groups = await page.locator(".menu-items > div").evaluateAll((elements) =>
-    elements.map((element) => {
-      const { top, bottom } = element.getBoundingClientRect();
-      return { top, bottom };
-    }),
-  );
+test("the chapters stand beside the notes on a wide screen and stay there on scroll", async ({
+  page,
+}) => {
+  test.skip((page.viewportSize()?.width ?? 0) < WIDE_SCREEN_PX, "the chapters are collapsed");
+  await openRoute(page, CHAPTERS_PATH);
+  const nav = page.getByRole("navigation", { name: "Chapters" });
 
-  expect(groups.length).toBeGreaterThan(1);
-  for (const [index, group] of groups.slice(1).entries()) {
-    expect
-      .soft(group.top, "top of a group, px")
-      .toBeGreaterThanOrEqual((groups[index]?.bottom ?? 0) - SUBPIXEL_TOLERANCE_PX);
+  await expect(nav.getByRole("link").first()).toBeVisible();
+  await page.locator("div.note").last().scrollIntoViewIfNeeded();
+
+  await expect(nav).toBeInViewport({ ratio: 1 });
+  const navBox = await nav.boundingBox();
+  const noteBox = await page.locator("div.note").last().boundingBox();
+  expect((navBox?.x ?? 0) + (navBox?.width ?? 0)).toBeLessThanOrEqual(noteBox?.x ?? 0);
+});
+
+test("the chapters open and close on a narrow screen", async ({ page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) >= WIDE_SCREEN_PX, "the chapters are a panel");
+  await openRoute(page, CHAPTERS_PATH);
+  const nav = page.getByRole("navigation", { name: "Chapters" });
+  const toggle = nav.getByRole("button");
+  await expect(nav.getByRole("link")).toHaveCount(0);
+
+  await toggle.click();
+  await nav.getByRole("link").nth(1).click();
+
+  await expect(page).toHaveURL(/chapter=/);
+  await expect(nav.getByRole("link")).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+});
+
+test("a picked chapter brings the start of the notes back into sight", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openRoute(page, CHAPTERS_PATH);
+  const nav = page.getByRole("navigation", { name: "Chapters" });
+  if ((page.viewportSize()?.width ?? 0) < WIDE_SCREEN_PX) {
+    await nav.getByRole("button").click();
   }
+  await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+
+  // A pointer click would scroll the page to the link first.
+  await nav.getByRole("link").nth(1).dispatchEvent("click");
+
+  await expect(page).toHaveURL(/chapter=/);
+  const { navTop, headerBottom } = await nav.evaluate((element) => {
+    const header = document.querySelector("header");
+    return {
+      navTop: element.getBoundingClientRect().top,
+      headerBottom: header?.getBoundingClientRect().bottom ?? 0,
+    };
+  });
+  expect(navTop).toBeGreaterThanOrEqual(Math.max(0, headerBottom));
+  expect(navTop).toBeLessThan(page.viewportSize()?.height ?? 0);
 });

@@ -3069,6 +3069,7 @@
               },
               "type": "array"
             },
+            "description": "Every chapter of the found notes in the listing order, whatever chapter is asked for; empty without material_id. For a ranking, every chapter of the material with the tags, whatever the query is",
             "propertyNames": {
               "format": "uuid"
             },
@@ -9034,6 +9035,22 @@
                 }
               ],
               "title": "Material Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "chapter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Chapter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Chapter"
             }
           },
           {

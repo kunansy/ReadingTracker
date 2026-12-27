@@ -166,6 +166,46 @@ async def test_distinct_chapters_apply_the_search_filters(material_id, notes):
     assert await _chapters(query="bird") == {}
 
 
+@pytest.mark.parametrize("chapter", ["1", "", "Chapter 1", "chapter 1", "Глава 2"])
+async def test_search_notes_page_of_a_chapter_matches_it_exactly(material_id, chapter):
+    created = {}
+    for name in ("1", "", "Chapter 1", "chapter 1", "Глава 2", "глава 2"):
+        created[name] = await factories.insert_note(material_id=material_id, chapter=name)
+    other_material_id = await factories.insert_material()
+    await factories.insert_note(material_id=other_material_id, chapter=chapter)
+
+    found = await _search(material_id=material_id, chapter=chapter)
+
+    assert found == [created[chapter]]
+
+
+@pytest.mark.parametrize("notes_count", [2, 3], ids=["page-size", "one-more"])
+async def test_search_result_walks_the_pages_of_one_chapter(material_id, notes_count):
+    created = [
+        await factories.insert_note(material_id=material_id, chapter="2", page=page)
+        for page in range(1, notes_count + 1)
+    ]
+    for chapter in ("1", "3"):
+        await factories.insert_note(material_id=material_id, chapter=chapter)
+    await notes_search.reconcile()
+    search = schemas.SearchParams(material_id=material_id, chapter="2")
+
+    found = []
+    next_token = None
+    for _ in range((notes_count + 1) // 2):
+        result = await listing.build_notes_search_result(
+            search=search,
+            params=PageParams(page_size=2, next_token=next_token),
+        )
+        next_token = result["next_token"]
+        found.extend(hit.note.note_id for hit in result["notes"])
+        assert result["total_count"] == notes_count
+        assert result["chapters"] == {material_id: ["1", "2", "3"]}
+
+    assert found == created
+    assert next_token is None
+
+
 async def test_distinct_chapters_on_an_empty_database_are_empty():
     assert await _chapters() == {}
 
@@ -194,10 +234,7 @@ async def test_build_notes_search_result_reads_everything_from_the_index(notes):
     assert found.matched_words
     assert [hit.note.content for hit in result["notes"]] == [first["content"]]
     assert result["total_count"] == 2
-    assert result["chapters"] == {
-        first["material_id"]: ["1"],
-        second["material_id"]: ["1"],
-    }
+    assert result["chapters"] == {}
     assert [hit.note.note_id for hit in rest["notes"]] == [second["note_id"]]
     assert rest["next_token"] is None
 

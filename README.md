@@ -542,6 +542,9 @@ every note with the model `MANTICORE_EMBEDDING_MODEL` and keeps the vector in th
 | `semantic` | the notes closest to the query by meaning | the `page_size` best notes, the closest first |
 | `hybrid` | both, fused by Reciprocal Rank Fusion | the `page_size` best notes, the matched words highlighted |
 
+The chapters are listed only for a search with `material_id`. The parameter `chapter` leaves the notes of one of
+them, an empty value the notes without a chapter; it needs `material_id` and works in every mode.
+
 `semantic` and `hybrid` need a query and have no next page. `/api/v1/notes/similar` lists the notes closest to
 a note. The MCP tools are `search_notes` (argument `mode`) and `list_similar_notes`.
 
