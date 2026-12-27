@@ -773,12 +773,17 @@ running_version() {
     echo "${image##*:}"
 }
 
-# Without the flavour of the image: 18.7 for postgres:18.7-alpine.
+# The tag of the image without its flavour: 19 for postgres:19-alpine.
 database_running_version() {
     local version
 
     version=$(running_version tracker-db)
     echo "${version%-alpine}"
+}
+
+# With the minor version, which the tag does not name.
+database_server_version() {
+    server_version tracker-db 2>/dev/null || database_running_version
 }
 
 # The state of tracker-db, and whether it refuses writes.
@@ -811,7 +816,7 @@ show_status() {
     # shellcheck disable=SC2059
     {
         printf "$format" COMPONENT PINNED RUNNING STATE
-        printf "$format" tracker-db "$POSTGRES_VERSION" "$(database_running_version)" "$(database_health)"
+        printf "$format" tracker-db "$POSTGRES_VERSION" "$(database_server_version)" "$(database_health)"
         if container_exists tracker-db-next; then
             printf "$format" tracker-db-next "$POSTGRES_VERSION" \
                 "$(running_version tracker-db-next | sed 's/-alpine$//')" "$(replication_state)"

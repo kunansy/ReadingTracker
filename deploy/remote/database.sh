@@ -125,8 +125,13 @@ compose_database() {
     POSTGRES_VERSION=$1 POSTGRES_VOLUME=$2 compose up --detach --no-build --no-deps "$3"
 }
 
+# version_matches <server version> <image tag>: 19.1 matches the tags 19.1 and 19.
+version_matches() {
+    [[ $1 == "$2" || $1 == "$2".* ]]
+}
+
 server_answers() {
-    [[ $(server_version "$1" 2>/dev/null) == "$2" ]] &&
+    version_matches "$(server_version "$1" 2>/dev/null)" "$2" &&
         docker exec "$1" pg_isready --quiet --host 127.0.0.1
 }
 
@@ -244,8 +249,8 @@ check_versions() {
     [[ $(major_version "$version") != "$(major_version "$POSTGRES_VERSION")" ]] ||
         problem "$version and $POSTGRES_VERSION are one major version; run: make deploy-database"
     # The way back starts the same image again.
-    [[ $image_version == "$version" ]] ||
-        problem "$DATABASE_CONTAINER runs the image tag $image_version, not $version: pin POSTGRES_VERSION=$version and run 'make deploy-database' first"
+    version_matches "$version" "$image_version" ||
+        problem "$DATABASE_CONTAINER runs the image tag $image_version, not $version: pin POSTGRES_VERSION=$(major_version "$version") and run 'make deploy-database' first"
     [[ $volume != "$POSTGRES_VOLUME" ]] ||
         problem "POSTGRES_VOLUME is still the volume of PostgreSQL $version: give the new version its own"
 }
@@ -880,7 +885,8 @@ switch_database() {
     trap "rm -rf '$work'" EXIT
     check_switch "$work"
     install_compose
-    version=$(server_version "$DATABASE_CONTAINER") || die "$DATABASE_CONTAINER does not answer"
+    # The tag of the image, which is on the host: a failed switch must not wait for a pull.
+    version=$(database_running_version)
     volume=$(server_volume "$DATABASE_CONTAINER") || die "cannot read the volume of $DATABASE_CONTAINER"
     run_to_the_end "$PROJECT_DIR/database-switch.log" perform_switch "$version" "$volume"
 }

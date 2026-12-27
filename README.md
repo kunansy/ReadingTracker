@@ -91,7 +91,7 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-frontend` | the frontend bundle, switched atomically |
 | `make deploy-backup` | the fastbackup image, pinned as `BACKUP_VERSION` |
 | `make deploy-search` | the official Manticore image, pinned as `SEARCH_VERSION` |
-| `make deploy-database` | the PostgreSQL image, pinned as `POSTGRES_VERSION`, within one major version; the site is down for a few seconds |
+| `make deploy-database` | the latest minor version of PostgreSQL within the major one pinned as `POSTGRES_VERSION`; when there is a new image, the site is down for a few seconds |
 | `make deploy-secrets` | the OpenBao image and its config; a restarted OpenBao is sealed, see [Secrets](#secrets) |
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
 | `make deploy-firewall` | the nftables rules of the VM: ssh, http, https and ping in, the rest dropped |

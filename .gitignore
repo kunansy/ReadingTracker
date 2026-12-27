@@ -133,3 +133,6 @@ data/
 # SPA build output (npm --prefix frontend run build)
 frontend/dist/
 frontend/node_modules/
+
+# backups of the database
+*.pgdump
