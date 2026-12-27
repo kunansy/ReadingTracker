@@ -34,6 +34,11 @@ def youtube_link(video_id: str) -> HttpUrl:
     )
 
 
+def habr_page_url(link: HttpUrl) -> str:
+    """Get the address to load: only the path is taken from the link."""
+    return f"https://habr.com{link.path or '/'}"
+
+
 def _habr_article_link(link: HttpUrl) -> str | None:
     if link.host not in HABR_HOSTS:
         return None
