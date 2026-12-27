@@ -1,21 +1,20 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
-import { api, PAGE_SIZE, unwrap } from "../../api/client";
+import { PAGE_SIZE } from "../../api/client";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useReadMaterialTitles } from "../../materials/queries";
-import { readingLogKeys } from "../../reading_log/queries";
+import { readingLogListOptions, readReadingLogFilters } from "../../reading_log/queries";
 import { staggerStyle } from "../../motion/stagger";
 
 export function ListReadingLogsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const materialId = searchParams.get("material_id") ?? "";
-  const fromDate = searchParams.get("from_date") ?? "";
-  const toDate = searchParams.get("to_date") ?? "";
+  const chosen = readReadingLogFilters(searchParams);
+  const { materialId, fromDate, toDate } = chosen;
   const filters = { material_id: materialId, from_date: fromDate, to_date: toDate };
   const setFilters = (patch: Partial<typeof filters>) => {
     const next = { ...filters, ...patch };
@@ -26,34 +25,12 @@ export function ListReadingLogsPage() {
     [materialId, fromDate, toDate].join("\u0000"),
     "desc",
   );
-  const nextToken = pagination.cursor;
 
   const materialsTitlesQ = useReadMaterialTitles();
 
   const logsQ = useQuery({
-    queryKey: readingLogKeys.list({
-      materialId,
-      fromDate,
-      toDate,
-      nextToken,
-      order: pagination.order,
-    }),
+    ...readingLogListOptions(chosen, pagination.cursor, pagination.order),
     placeholderData: keepPreviousData,
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/reading_logs/", {
-          params: {
-            query: {
-              material_id: materialId || undefined,
-              from_date: fromDate || undefined,
-              to_date: toDate || undefined,
-              next_token: nextToken,
-              page_size: PAGE_SIZE,
-              order: pagination.order,
-            },
-          },
-        }),
-      ),
   });
 
   const materialsTitles = materialsTitlesQ.data;

@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { api, errorMessage, PAGE_SIZE, unwrap, unwrapEmpty } from "../../api/client";
+import { api, errorMessage, PAGE_SIZE, unwrapEmpty } from "../../api/client";
 import type { ReadingProgressItem } from "../../api/schema";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
@@ -11,7 +11,12 @@ import { formatDate } from "../../utils/formatDate";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
-import { materialKeys, useMaterialAnalytics, useReadingProgress } from "../../materials/queries";
+import {
+  materialKeys,
+  readingListOptions,
+  useMaterialAnalytics,
+  useReadingProgress,
+} from "../../materials/queries";
 import { useCelebration } from "../../motivation/useCelebration";
 import { completeAction } from "../../motivation/describeEffect";
 import { DateDialog } from "./DateDialog";
@@ -60,23 +65,10 @@ export function ListReadingMaterialsPage() {
   const navigate = useNavigate();
   const materialMenuItems = useReadingMenuItems();
   const pagination = useCursorPagination(PAGE_SIZE, "", "desc");
-  const nextToken = pagination.cursor;
 
   const q = useQuery({
-    queryKey: materialKeys.readingList(nextToken, pagination.order),
+    ...readingListOptions(pagination.cursor, pagination.order),
     placeholderData: keepPreviousData,
-    queryFn: () =>
-      unwrap(
-        api.GET("/api/v1/materials/reading", {
-          params: {
-            query: {
-              next_token: nextToken,
-              page_size: PAGE_SIZE,
-              order: pagination.order,
-            },
-          },
-        }),
-      ),
   });
 
   // The list never waits for the progress: it fills its place in the cards when it arrives.
