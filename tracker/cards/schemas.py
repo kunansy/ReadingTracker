@@ -2,10 +2,15 @@ from uuid import UUID
 
 from pydantic import Field
 
-from tracker.common.pagination import PageResponse
+from tracker.common.pagination import PageParams, PageResponse
 from tracker.common.schemas import CustomBaseModel, UtcDatetime
 from tracker.models import enums
 from tracker.models.models import MAX_CARD_TEXT_LENGTH
+
+
+class ListCardsParams(PageParams):
+    material_id: UUID | None = None
+    note_id: UUID | None = None
 
 
 class _ListCardsItem(CustomBaseModel):

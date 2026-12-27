@@ -10,6 +10,7 @@ from tracker.models.enums import AchievementKind as K
 
 BASE = "/api/v1/system/achievements"
 TODAY = datetime.date(2024, 3, 15)
+NOW = datetime.datetime(2024, 3, 15, 12, 30)
 MONDAY = datetime.date(2024, 3, 11)
 ACHIEVEMENT_ID = uuid.UUID("018e0000-0000-7000-8000-000000000001")
 OTHER_ID = uuid.UUID("018e0000-0000-7000-8000-000000000002")
@@ -110,6 +111,12 @@ def layer(mocker):
     }
 
 
+@pytest.fixture
+def now(dependency_overrides):
+    dependency_overrides[database.utcnow] = lambda: NOW
+    return NOW
+
+
 async def test_achievements_are_read_for_today(client, layer, frozen_now):
     response = await client.get(BASE)
 
@@ -119,16 +126,16 @@ async def test_achievements_are_read_for_today(client, layer, frozen_now):
     layer["award"].assert_not_awaited()
 
 
-async def test_award_stores_and_reports_the_achievements(client, layer, frozen_now):
+async def test_award_stores_and_reports_the_achievements(client, layer, now):
     response = await client.post(f"{BASE}/award")
 
     assert response.status_code == 200
     assert response.json() == STATE_JSON
-    layer["award"].assert_awaited_once_with(now=frozen_now)
+    layer["award"].assert_awaited_once_with(now=now)
     layer["get_achievements"].assert_not_awaited()
 
 
-async def test_seen_marks_the_given_achievements_once_each(client, layer, frozen_now):
+async def test_seen_marks_the_given_achievements_once_each(client, layer, now):
     ids = [str(OTHER_ID), str(ACHIEVEMENT_ID), str(OTHER_ID)]
 
     response = await client.post(f"{BASE}/seen", json={"achievement_ids": ids})
@@ -137,7 +144,7 @@ async def test_seen_marks_the_given_achievements_once_each(client, layer, frozen
     assert response.json() == {"seen": 2}
     layer["mark_seen"].assert_awaited_once_with(
         achievement_ids=[ACHIEVEMENT_ID, OTHER_ID],
-        seen_at=frozen_now,
+        seen_at=now,
     )
 
 

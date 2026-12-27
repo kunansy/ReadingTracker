@@ -3,10 +3,10 @@ import datetime as dt
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 
+from tracker.api.clock import Today
 from tracker.common import database
-from tracker.common.pagination import PageParams
 from tracker.materials import (
     db as materials_db,
     rereads,
@@ -17,30 +17,20 @@ from tracker.reading_log import db, schemas
 router = APIRouter(prefix="/reading_logs", tags=["reading-logs-api"])
 
 
-@router.get("/", response_model=schemas.ListReadingLogsResponse)
+@router.get("/")
 async def list_reading_logs(
-    params: Annotated[PageParams, Depends()],
-    material_id: UUID | None = None,
-    from_date: Annotated[
-        dt.date | None,
-        Query(description="First day, inclusive"),
-    ] = None,
-    to_date: Annotated[dt.date | None, Query(description="Last day, inclusive")] = None,
-):
-    if from_date and to_date and from_date > to_date:
+    params: Annotated[schemas.ListReadingLogsParams, Query()],
+) -> schemas.ListReadingLogsResponse:
+    if params.from_date and params.to_date and params.from_date > params.to_date:
         raise HTTPException(status_code=400, detail="from_date is after to_date")
 
     page = await db.list_log_records_page(
-        material_id=material_id,
-        from_date=from_date,
-        to_date=to_date,
+        material_id=params.material_id,
+        from_date=params.from_date,
+        to_date=params.to_date,
         params=params,
     )
-    return {
-        "items": page.items,
-        "next_token": page.next_token,
-        "total_count": page.total_count,
-    }
+    return schemas.ListReadingLogsResponse.model_validate(page, from_attributes=True)
 
 
 async def _create_reread_record(
@@ -93,7 +83,6 @@ async def _create_reread_record(
 @router.post(
     "/",
     status_code=201,
-    response_model=schemas.CreateReadingLogsResponse,
     description=(
         "Log a material being read, or the open reread of a completed one; "
         "the record that reads the reread to the end completes it"
@@ -101,12 +90,12 @@ async def _create_reread_record(
 )
 async def create_log_record(
     log: schemas.CreateReadingLogsRequest,
-    today: Annotated[dt.date, Depends(database.utc_today)],
-):
+    today: Today,
+) -> schemas.CreateReadingLogsResponse:
     reread = await materials_db.get_open_reread(material_id=log.material_id)
     if reread is not None:
         log_id = await _create_reread_record(log, reread=reread, today=today)
-        return {"log_id": log_id}
+        return schemas.CreateReadingLogsResponse(log_id=log_id)
 
     try:
         await db.check_record_correct(
@@ -124,9 +113,10 @@ async def create_log_record(
         count=log.count,
     )
 
-    return {"log_id": log_id}
+    return schemas.CreateReadingLogsResponse(log_id=log_id)
 
 
-@router.get("/material-reading-now", response_model=schemas.GetMaterialReadingNowResponse)
-async def get_material_reading_now():
-    return {"material_id": await db.get_material_reading_now()}
+@router.get("/material-reading-now")
+async def get_material_reading_now() -> schemas.GetMaterialReadingNowResponse:
+    material_id = await db.get_material_reading_now()
+    return schemas.GetMaterialReadingNowResponse(material_id=material_id)

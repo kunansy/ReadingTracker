@@ -4111,40 +4111,6 @@
         "parameters": [
           {
             "in": "query",
-            "name": "material_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Material Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "note_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Note Id"
-            }
-          },
-          {
-            "in": "query",
             "name": "next_token",
             "required": false,
             "schema": {
@@ -4186,6 +4152,40 @@
                 }
               ],
               "title": "Order"
+            }
+          },
+          {
+            "in": "query",
+            "name": "material_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "note_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note Id"
             }
           }
         ],
@@ -4801,6 +4801,51 @@
           },
           {
             "in": "query",
+            "name": "next_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Token"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Order"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order"
+            }
+          },
+          {
+            "in": "query",
             "name": "material_type",
             "required": false,
             "schema": {
@@ -4869,51 +4914,6 @@
                 }
               ],
               "title": "Is Outlined"
-            }
-          },
-          {
-            "in": "query",
-            "name": "next_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 4096,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Next Token"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "order",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/Order"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Order"
             }
           }
         ],
@@ -5290,6 +5290,51 @@
           },
           {
             "in": "query",
+            "name": "next_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Token"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Order"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order"
+            }
+          },
+          {
+            "in": "query",
             "name": "material_type",
             "required": false,
             "schema": {
@@ -5342,51 +5387,6 @@
                 }
               ],
               "title": "Author"
-            }
-          },
-          {
-            "in": "query",
-            "name": "next_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 4096,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Next Token"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "order",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/Order"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Order"
             }
           }
         ],
@@ -5998,16 +5998,6 @@
         "parameters": [
           {
             "in": "query",
-            "name": "only_outlined",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Only Outlined",
-              "type": "boolean"
-            }
-          },
-          {
-            "in": "query",
             "name": "next_token",
             "required": false,
             "schema": {
@@ -6049,6 +6039,16 @@
                 }
               ],
               "title": "Order"
+            }
+          },
+          {
+            "in": "query",
+            "name": "only_outlined",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Only Outlined",
+              "type": "boolean"
             }
           }
         ],
@@ -8438,16 +8438,6 @@
         "parameters": [
           {
             "in": "query",
-            "name": "note_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Note Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "next_token",
             "required": false,
             "schema": {
@@ -8489,6 +8479,16 @@
                 }
               ],
               "title": "Order"
+            }
+          },
+          {
+            "in": "query",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
             }
           }
         ],
@@ -9022,65 +9022,6 @@
           },
           {
             "in": "query",
-            "name": "material_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Material Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "chapter",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/Chapter"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Chapter"
-            }
-          },
-          {
-            "in": "query",
-            "name": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Query"
-            }
-          },
-          {
-            "in": "query",
-            "name": "mode",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/SearchMode",
-              "default": "fulltext"
-            }
-          },
-          {
-            "in": "query",
             "name": "next_token",
             "required": false,
             "schema": {
@@ -9122,6 +9063,69 @@
                 }
               ],
               "title": "Order"
+            }
+          },
+          {
+            "in": "query",
+            "name": "material_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material Id"
+            }
+          },
+          {
+            "description": "A chapter of the material, exactly as the notes have it; empty for the notes without a chapter. Needs material_id.",
+            "in": "query",
+            "name": "chapter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Chapter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A chapter of the material, exactly as the notes have it; empty for the notes without a chapter. Needs material_id.",
+              "title": "Chapter"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Query"
+            }
+          },
+          {
+            "description": "fulltext: the notes with the words of the query, in the listing order, paged and counted. semantic: the page_size notes closest to the query by meaning. hybrid: the page_size best notes by words and by meaning. semantic and hybrid need a query, have no next page and ignore order.",
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SearchMode",
+              "default": "fulltext",
+              "description": "fulltext: the notes with the words of the query, in the listing order, paged and counted. semantic: the page_size notes closest to the query by meaning. hybrid: the page_size best notes by words and by meaning. semantic and hybrid need a query, have no next page and ignore order."
             }
           }
         ],
@@ -9983,6 +9987,51 @@
         "parameters": [
           {
             "in": "query",
+            "name": "next_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Token"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Order"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order"
+            }
+          },
+          {
+            "in": "query",
             "name": "material_id",
             "required": false,
             "schema": {
@@ -10034,51 +10083,6 @@
               ],
               "description": "Last day, inclusive",
               "title": "To Date"
-            }
-          },
-          {
-            "in": "query",
-            "name": "next_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 4096,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Next Token"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "order",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/Order"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Order"
             }
           }
         ],

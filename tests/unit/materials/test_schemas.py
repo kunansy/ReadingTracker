@@ -180,17 +180,29 @@ def test_tags_query_with_a_non_word_tag_is_rejected(tags_query):
     ],
     ids=["enum", "enum-value", "empty-string", "none"],
 )
-def test_get_material_type(material_type, expected):
+def test_an_empty_material_type_is_no_filter(material_type, expected):
     params = schemas.SearchParams(material_type=material_type)
 
-    assert params.get_material_type() is expected
+    assert params.material_type is expected
+
+
+@pytest.mark.parametrize("field", ["title_query", "author"])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, None), ("", None), ("   ", None), (" a  b ", "a  b"), ("a" * 100, "a" * 100)],
+    ids=["none", "empty", "blank", "trimmed", "longest"],
+)
+def test_a_blank_search_text_is_no_filter(field, value, expected):
+    params = schemas.SearchParams(**{field: value})
+
+    assert getattr(params, field) == expected
 
 
 def test_search_params_defaults():
     params = schemas.SearchParams()
 
     assert (params.material_type, params.is_outlined, params.tags_query) == (None, None, None)
-    assert params.get_material_type() is None
+    assert (params.title_query, params.author) == (None, None)
     assert params.requested_tags() == set()
 
 

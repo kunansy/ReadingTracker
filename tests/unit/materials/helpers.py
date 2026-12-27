@@ -1,7 +1,6 @@
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from typing import Any
-
+from typing import Any, Literal
 
 
 def fake_session_factory(session: object) -> Callable[..., Any]:
@@ -25,6 +24,14 @@ class FakeResponse:
         self._raise_for_status_exc = raise_for_status_exc
         self.calls: list[str] = []
         self.text_encodings: list[str] = []
+        self.is_released = False
+
+    async def __aenter__(self) -> "FakeResponse":
+        return self
+
+    async def __aexit__(self, exc_type: object, exc: object, tb: object) -> bool:
+        self.is_released = True
+        return False
 
     async def json(self) -> Any:
         self.calls.append("json")
@@ -54,18 +61,25 @@ class FakeSession:
         self.is_closed = True
         return False
 
-    async def get(self, url: str, *, params: dict[str, Any] | None = None) -> FakeResponse:
+    @asynccontextmanager
+    async def get(
+        self, url: str, *, params: dict[str, Any] | None = None
+    ) -> AsyncGenerator[FakeResponse]:
         self.get_calls.append((url, params))
-        return self._response
+        # `raise_for_status=True` of the session refuses the response before it is given.
+        self._response.raise_for_status()
+        async with self._response as response:
+            yield response
 
 
 class FakeClientSessionFactory:
-    """Stands in for `aiohttp.ClientSession` and records the timeout it was built with."""
+    """Stands in for `aiohttp.ClientSession(raise_for_status=True)`; records the timeout."""
 
     def __init__(self, session: FakeSession) -> None:
         self.session = session
         self.timeouts: list[Any] = []
 
-    def __call__(self, *, timeout: Any) -> FakeSession:
+    def __call__(self, *, timeout: Any, raise_for_status: Literal[True]) -> FakeSession:
+        assert raise_for_status is True
         self.timeouts.append(timeout)
         return self.session

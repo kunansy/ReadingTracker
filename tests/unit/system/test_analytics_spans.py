@@ -2,6 +2,7 @@ import datetime
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 from tests.unit.system.conftest import build_statistics
 from tracker.common import database
@@ -186,11 +187,11 @@ class TestTimeSpan:
         assert str(e.value) == "Start is better than stop: 1970-01-02 > 1970-01-01"
 
     @pytest.mark.parametrize("missing", ["start", "stop", "span_size"])
-    def test_missing_field_raises_key_error_current_behaviour(self, missing):
+    def test_missing_field_is_a_validation_error(self, missing):
         values = {"start": D(2024, 1, 1), "stop": D(2024, 1, 1), "span_size": 1}
         del values[missing]
 
-        with pytest.raises(KeyError, match=missing):
+        with pytest.raises(ValidationError, match=rf"^1 validation error.*\n{missing}\n"):
             analytics.TimeSpan(**values)
 
     def test_iter_yields_every_day_including_borders(self):

@@ -387,10 +387,10 @@ The backend keeps every store behind one module. `tests/unit/test_architecture.p
 - Code that joins several stores lives in a service module of the domain: `tracker/notes/search.py` copies
   the notes of PostgreSQL to Manticore.
 - A model follows its role. The result of a query lives in `db.py`, next to the query. A request or a response
-  of the API lives in `schemas.py`, and a controller takes its `response_model` only from there.
+  of the API lives in `schemas.py`, and a controller takes its response schema only from there.
   A structure that only a calculation uses may stay in the module of the calculation
   (`TimeSpan` in `tracker/system/analytics.py`).
-- A route that answers with a body declares its `response_model`. The routes without a body
+- A route that answers with a body declares its schema as the return annotation. The routes without a schema
   (204, a file, a probe) are listed in the test.
 - `schemas.py` imports no `db.py` and no service module. A module of pure functions over the text of a request
   (`tracker/notes/text.py`) is neither: it imports nothing of the tracker. A response that mirrors a model of the database

@@ -403,7 +403,7 @@ async def get_last_material_started() -> UUID | None:
     return None
 
 
-def _convert_duration_to_period(duration: dt.timedelta | int) -> str:
+def convert_duration_to_period(duration: dt.timedelta | int) -> str:
     if isinstance(duration, dt.timedelta):
         total_days = duration.days
     else:
@@ -428,7 +428,7 @@ def _get_total_reading_duration(
     completion_date = completed_at or database.utcnow()
     duration = completion_date - started_at + dt.timedelta(days=1)
 
-    return _convert_duration_to_period(duration)
+    return convert_duration_to_period(duration)
 
 
 def _get_material_statistics(
@@ -1375,10 +1375,10 @@ async def count_repeating_queue() -> int:
 
 async def get_html(link: str, *, http_timeout: int = 5) -> str:
     timeout = aiohttp.ClientTimeout(http_timeout)
-    async with aiohttp.ClientSession(timeout=timeout) as ses:
-        resp = await ses.get(str(link))
-        resp.raise_for_status()
-
+    async with (
+        aiohttp.ClientSession(timeout=timeout, raise_for_status=True) as ses,
+        ses.get(link) as resp,
+    ):
         return await resp.text("utf-8")
 
 
@@ -1448,11 +1448,11 @@ async def parse_youtube(video_id: str, *, http_timeout: int = 5) -> YoutubeVideo
     }
 
     timeout = aiohttp.ClientTimeout(http_timeout)
-    async with aiohttp.ClientSession(timeout=timeout) as ses:
-        resp = await ses.get(settings.YOUTUBE_API_URL, params=params)
-
+    async with (
+        aiohttp.ClientSession(timeout=timeout, raise_for_status=True) as ses,
+        ses.get(settings.YOUTUBE_API_URL, params=params) as resp,
+    ):
         resp_json = await resp.json()
-        resp.raise_for_status()
 
     if not resp_json["items"]:
         raise ValueError("No items found")

@@ -183,6 +183,9 @@ class TestSearchParams:
             "query": None,
             "tags_query": None,
             "mode": schemas.SearchMode.FULLTEXT,
+            "next_token": None,
+            "page_size": 20,
+            "order": None,
         }
         assert params.requested_tags() == set()
 

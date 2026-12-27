@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
+    BeforeValidator,
     Field,
     HttpUrl,
     NonNegativeFloat,
@@ -12,7 +14,7 @@ from pydantic import (
     UrlConstraints,
 )
 
-from tracker.common.pagination import PageResponse
+from tracker.common.pagination import PageParams, PageResponse
 from tracker.common.schemas import (
     CustomBaseModel,
     Tags,
@@ -188,31 +190,40 @@ MAX_SEARCH_TEXT_LENGTH: typing.Final[int] = 100
 _NO_ZERO_BYTE: typing.Final[str] = r"^[^\x00]*$"
 
 
-class MaterialSearchParams(TagsSearchParams):
-    material_type: enums.MaterialTypesEnum | Literal[""] | None = None
-    title_query: Annotated[
-        str | None,
-        Field(max_length=MAX_SEARCH_TEXT_LENGTH, pattern=_NO_ZERO_BYTE),
-    ] = None
-    author: Annotated[
-        str | None,
-        Field(max_length=MAX_SEARCH_TEXT_LENGTH, pattern=_NO_ZERO_BYTE),
-    ] = None
-
-    def get_material_type(self) -> enums.MaterialTypesEnum | None:
-        if isinstance(self.material_type, enums.MaterialTypesEnum):
-            return self.material_type
+def _empty_to_none(value: object) -> object:
+    if value == "":
         return None
+    return value
 
-    def get_title_query(self) -> str | None:
-        return self.title_query or None
 
-    def get_author(self) -> str | None:
-        return self.author or None
+# Not `type`: a PEP 695 alias becomes a component of the OpenAPI document.
+MaterialTypeFilter = Annotated[
+    enums.MaterialTypesEnum | None,
+    BeforeValidator(
+        _empty_to_none,
+        json_schema_input_type=enums.MaterialTypesEnum | Literal[""] | None,
+    ),
+]
+# After the constraints: the model strips a blank text to an empty one first.
+SearchText = Annotated[
+    str | None,
+    Field(max_length=MAX_SEARCH_TEXT_LENGTH, pattern=_NO_ZERO_BYTE),
+    AfterValidator(_empty_to_none),
+]
+
+
+class MaterialSearchParams(PageParams, TagsSearchParams):
+    material_type: MaterialTypeFilter = None
+    title_query: SearchText = None
+    author: SearchText = None
 
 
 class SearchParams(MaterialSearchParams):
     is_outlined: bool | None = None
+
+
+class RepeatingQueueParams(PageParams):
+    only_outlined: bool = False
 
 
 class GetMaterialTagsResponse(CustomBaseModel):
@@ -220,7 +231,7 @@ class GetMaterialTagsResponse(CustomBaseModel):
 
 
 class GetAuthorsResponse(CustomBaseModel):
-    authors: typing.Iterable[str]
+    authors: list[str]
 
 
 class StartMaterialRequest(CustomBaseModel):

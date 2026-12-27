@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import computed_field
 
 from tracker.common.schemas import CustomBaseModel
-from tracker.materials.db import _convert_duration_to_period
+from tracker.materials import db as materials_db
 from tracker.models import enums
 from tracker.reading_log import db
 
@@ -34,7 +34,7 @@ class TrackerStatistics(CustomBaseModel):
 
     @computed_field
     def duration_period(self) -> str:
-        return _convert_duration_to_period(self.duration)
+        return materials_db.convert_duration_to_period(self.duration)
 
     @computed_field
     def total_pages_read(self) -> int:

@@ -9,7 +9,7 @@ from pydantic import (
     field_validator,
 )
 
-from tracker.common.pagination import PageResponse
+from tracker.common.pagination import PageParams, PageResponse
 from tracker.common.schemas import (
     MAX_SEARCH_QUERY_LENGTH,
     CustomBaseModel,
@@ -76,7 +76,7 @@ class SearchMode(StrEnum):
     HYBRID = auto()
 
 
-class SearchParams(TagsSearchParams):
+class SearchParams(PageParams, TagsSearchParams):
     material_id: UUID | None = None
     chapter: Annotated[
         Chapter | None,
@@ -202,6 +202,10 @@ class ListPossibleLinksItem(CustomBaseModel):
 
 class ListPossibleNoteLinksResponse(CustomBaseModel):
     items: list[ListPossibleLinksItem]
+
+
+class GetNoteLinksParams(PageParams):
+    note_id: UUID
 
 
 class GetNoteLinksItem(CustomBaseModel):

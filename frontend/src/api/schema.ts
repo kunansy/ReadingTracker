@@ -2818,11 +2818,11 @@ export interface operations {
     list_cards_api_v1_cards__get: {
         parameters: {
             query?: {
-                material_id?: string | null;
-                note_id?: string | null;
                 next_token?: string | null;
                 page_size?: number;
                 order?: components["schemas"]["Order"] | null;
+                material_id?: string | null;
+                note_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -3340,13 +3340,13 @@ export interface operations {
         parameters: {
             query?: {
                 tags_query?: string | null;
+                next_token?: string | null;
+                page_size?: number;
+                order?: components["schemas"]["Order"] | null;
                 material_type?: components["schemas"]["MaterialTypesEnum"] | "" | null;
                 title_query?: string | null;
                 author?: string | null;
                 is_outlined?: boolean | null;
-                next_token?: string | null;
-                page_size?: number;
-                order?: components["schemas"]["Order"] | null;
             };
             header?: never;
             path?: never;
@@ -3660,12 +3660,12 @@ export interface operations {
         parameters: {
             query?: {
                 tags_query?: string | null;
-                material_type?: components["schemas"]["MaterialTypesEnum"] | "" | null;
-                title_query?: string | null;
-                author?: string | null;
                 next_token?: string | null;
                 page_size?: number;
                 order?: components["schemas"]["Order"] | null;
+                material_type?: components["schemas"]["MaterialTypesEnum"] | "" | null;
+                title_query?: string | null;
+                author?: string | null;
             };
             header?: never;
             path?: never;
@@ -4176,10 +4176,10 @@ export interface operations {
     list_repeating_queue_api_v1_materials_repeat_get: {
         parameters: {
             query?: {
-                only_outlined?: boolean;
                 next_token?: string | null;
                 page_size?: number;
                 order?: components["schemas"]["Order"] | null;
+                only_outlined?: boolean;
             };
             header?: never;
             path?: never;
@@ -6147,10 +6147,10 @@ export interface operations {
     get_note_links_api_v1_notes_links_get: {
         parameters: {
             query: {
-                note_id: string;
                 next_token?: string | null;
                 page_size?: number;
                 order?: components["schemas"]["Order"] | null;
+                note_id: string;
             };
             header?: never;
             path?: never;
@@ -6565,13 +6565,15 @@ export interface operations {
         parameters: {
             query?: {
                 tags_query?: string | null;
-                material_id?: string | null;
-                chapter?: components["schemas"]["Chapter"] | null;
-                query?: string | null;
-                mode?: components["schemas"]["SearchMode"];
                 next_token?: string | null;
                 page_size?: number;
                 order?: components["schemas"]["Order"] | null;
+                material_id?: string | null;
+                /** @description A chapter of the material, exactly as the notes have it; empty for the notes without a chapter. Needs material_id. */
+                chapter?: components["schemas"]["Chapter"] | null;
+                query?: string | null;
+                /** @description fulltext: the notes with the words of the query, in the listing order, paged and counted. semantic: the page_size notes closest to the query by meaning. hybrid: the page_size best notes by words and by meaning. semantic and hybrid need a query, have no next page and ignore order. */
+                mode?: components["schemas"]["SearchMode"];
             };
             header?: never;
             path?: never;
@@ -7291,14 +7293,14 @@ export interface operations {
     list_reading_logs_api_v1_reading_logs__get: {
         parameters: {
             query?: {
+                next_token?: string | null;
+                page_size?: number;
+                order?: components["schemas"]["Order"] | null;
                 material_id?: string | null;
                 /** @description First day, inclusive */
                 from_date?: string | null;
                 /** @description Last day, inclusive */
                 to_date?: string | null;
-                next_token?: string | null;
-                page_size?: number;
-                order?: components["schemas"]["Order"] | null;
             };
             header?: never;
             path?: never;

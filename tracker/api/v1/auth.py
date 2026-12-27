@@ -1,8 +1,8 @@
-import datetime as dt
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from tracker.api.clock import Now
 from tracker.auth import cookies, db, passwords, schemas, sessions, tokens
 from tracker.auth.config import AuthConfig, get_auth_config
 from tracker.auth.dependencies import current_session, get_hasher
@@ -15,14 +15,14 @@ router = APIRouter(prefix="/auth", tags=["auth-api"])
 _NO_STORE = "no-store"
 
 
-@router.post("/login", response_model=schemas.SessionResponse)
+@router.post("/login")
 async def login(
     credentials: schemas.LoginRequest,
     response: Response,
     hasher: Annotated[passwords.Hasher, Depends(get_hasher)],
     config: Annotated[AuthConfig, Depends(get_auth_config)],
-    now: Annotated[dt.datetime, Depends(database.utcnow)],
-):
+    now: Now,
+) -> schemas.SessionResponse:
     user = await db.find_user(username=credentials.username)
     try:
         is_password_valid = await passwords.verify(
@@ -57,7 +57,7 @@ async def login(
     response.headers["Cache-Control"] = _NO_STORE
 
     logger.info("User %r logged in", user.username)
-    return {"username": user.username}
+    return schemas.SessionResponse(username=user.username)
 
 
 @router.post("/logout", status_code=204)
@@ -65,8 +65,8 @@ async def logout(
     request: Request,
     response: Response,
     config: Annotated[AuthConfig, Depends(get_auth_config)],
-    now: Annotated[dt.datetime, Depends(database.utcnow)],
-):
+    now: Now,
+) -> None:
     # The path is public, so the middleware has not read the cookie.
     session = sessions.read_session(request.cookies, config=config, now=now)
     if session is not None:
@@ -87,10 +87,10 @@ async def logout(
     response.headers["Cache-Control"] = _NO_STORE
 
 
-@router.get("/me", response_model=schemas.SessionResponse)
+@router.get("/me")
 async def get_session(
     session: Annotated[tokens.Session, Depends(current_session)],
     response: Response,
-):
+) -> schemas.SessionResponse:
     response.headers["Cache-Control"] = _NO_STORE
-    return {"username": session.username}
+    return schemas.SessionResponse(username=session.username)

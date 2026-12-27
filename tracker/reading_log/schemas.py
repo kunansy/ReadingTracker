@@ -1,10 +1,17 @@
 import datetime as dt
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import NonNegativeInt, PositiveInt
+from pydantic import Field, NonNegativeInt, PositiveInt
 
-from tracker.common.pagination import PageResponse
+from tracker.common.pagination import PageParams, PageResponse
 from tracker.common.schemas import CustomBaseModel
+
+
+class ListReadingLogsParams(PageParams):
+    material_id: UUID | None = None
+    from_date: Annotated[dt.date | None, Field(description="First day, inclusive")] = None
+    to_date: Annotated[dt.date | None, Field(description="Last day, inclusive")] = None
 
 
 class _ListLogRecordItem(CustomBaseModel):

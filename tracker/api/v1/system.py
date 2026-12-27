@@ -1,15 +1,15 @@
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks
-from fastapi.params import Depends
+from fastapi import APIRouter, BackgroundTasks, Query
 
 from tracker.achievements import (
     db as achievements_db,
     schemas as achievements_schemas,
     service as achievements,
 )
+from tracker.api.clock import Now, Today
 from tracker.backup import client as backup_client
-from tracker.common import database, workers
+from tracker.common import workers
 from tracker.common.logger import logger
 from tracker.reading_log import statistics
 from tracker.system import analytics, db, schemas
@@ -27,123 +27,149 @@ TREND_READERS: dict[schemas.TrendKind, analytics.AmountsReader] = {
 router = APIRouter(prefix="/system", tags=["system-api"])
 
 
-@router.get("/summary", response_model=schemas.GetSystemSummaryResponse)
-async def get_system_summary():
-    return {"tracker_statistics": await statistics.get_tracker_statistics()}
+@router.get("/summary")
+async def get_system_summary() -> schemas.GetSystemSummaryResponse:
+    stat = await statistics.get_tracker_statistics()
+    if stat is None:
+        return schemas.GetSystemSummaryResponse(tracker_statistics=None)
+
+    tracker_statistics = schemas.TrackerStatistics.model_validate(
+        stat,
+        from_attributes=True,
+    )
+    return schemas.GetSystemSummaryResponse(tracker_statistics=tracker_statistics)
 
 
-@router.get("/analytics/overview", response_model=schemas.GetOverviewResponse)
-async def get_analytics_overview():
-    return await analytics.get_overview(today=database.utc_today())
+@router.get("/analytics/overview")
+async def get_analytics_overview(today: Today) -> schemas.GetOverviewResponse:
+    overview = await analytics.get_overview(today=today)
+    return schemas.GetOverviewResponse.model_validate(overview, from_attributes=True)
 
 
-@router.get("/analytics/trend", response_model=schemas.GetTrendResponse)
-async def get_analytics_trend(r: Annotated[schemas.GetTrendRequest, Depends()]):
-    return await analytics.get_trend(
+@router.get("/analytics/trend")
+async def get_analytics_trend(
+    r: Annotated[schemas.GetTrendRequest, Query()],
+    today: Today,
+) -> schemas.GetTrendResponse:
+    trend = await analytics.get_trend(
         TREND_READERS[r.kind],
         span_size=r.last_days,
-        today=database.utc_today(),
+        today=today,
         marks_completions=r.kind is schemas.TrendKind.reading,
     )
+    return schemas.GetTrendResponse.model_validate(trend, from_attributes=True)
 
 
-@router.get("/analytics/total-read", response_model=schemas.GetTotalReadResponse)
+@router.get("/analytics/total-read")
 async def get_analytics_total_read(
-    r: Annotated[schemas.GetTotalReadRequest, Depends()],
-):
-    return await analytics.get_span_total_read_statistics(
+    r: Annotated[schemas.GetTotalReadRequest, Query()],
+    today: Today,
+) -> schemas.GetTotalReadResponse:
+    total_read = await analytics.get_span_total_read_statistics(
         span_size=r.last_days,
-        today=database.utc_today(),
+        today=today,
     )
+    return schemas.GetTotalReadResponse.model_validate(total_read, from_attributes=True)
 
 
-@router.get(
-    "/analytics/reading-progress",
-    response_model=schemas.GetReadingProgressResponse,
-)
+@router.get("/analytics/reading-progress")
 async def get_analytics_reading_progress(
-    r: Annotated[schemas.GetReadingProgressRequest, Depends()],
-):
-    return await db.get_reading_progress(
+    r: Annotated[schemas.GetReadingProgressRequest, Query()],
+) -> schemas.GetReadingProgressResponse:
+    progress = await db.get_reading_progress(
         material_id=r.material_id,
         last_days=r.last_days,
     )
-
-
-@router.get("/analytics/outline-share", response_model=schemas.GetOutlineShareResponse)
-async def get_analytics_outline_share():
-    return {"items": await db.get_outline_share()}
-
-
-@router.get(
-    "/analytics/activity-calendar",
-    response_model=schemas.GetActivityCalendarResponse,
-)
-async def get_analytics_activity_calendar():
-    return await db.get_activity_calendar(today=database.utc_today())
-
-
-@router.get(
-    "/analytics/outline-candidates",
-    response_model=schemas.GetOutlineCandidatesResponse,
-)
-async def get_analytics_outline_candidates():
-    return {"items": await db.list_outline_candidates()}
-
-
-@router.get("/analytics/note-density", response_model=schemas.GetNoteDensityResponse)
-async def get_analytics_note_density(
-    r: Annotated[schemas.GetNoteDensityRequest, Depends()],
-):
-    return await db.get_note_density(months=r.months, today=database.utc_today())
-
-
-@router.get(
-    "/analytics/knowledge-growth",
-    response_model=schemas.GetKnowledgeGrowthResponse,
-)
-async def get_analytics_knowledge_growth(
-    r: Annotated[schemas.GetKnowledgeGrowthRequest, Depends()],
-):
-    return await db.get_knowledge_growth(
-        last_days=r.last_days,
-        today=database.utc_today(),
+    return schemas.GetReadingProgressResponse.model_validate(
+        progress,
+        from_attributes=True,
     )
 
 
-@router.get(
-    "/achievements",
-    response_model=achievements_schemas.GetAchievementsResponse,
-)
-async def get_achievements():
-    return await achievements.get_achievements(today=database.utc_today())
+@router.get("/analytics/outline-share")
+async def get_analytics_outline_share() -> schemas.GetOutlineShareResponse:
+    shares = await db.get_outline_share()
+    items = [
+        schemas.OutlineShare.model_validate(share, from_attributes=True)
+        for share in shares
+    ]
+    return schemas.GetOutlineShareResponse(items=items)
 
 
-@router.post(
-    "/achievements/award",
-    response_model=achievements_schemas.GetAchievementsResponse,
-)
-async def award_achievements():
-    return await achievements.award(now=database.utcnow())
+@router.get("/analytics/activity-calendar")
+async def get_analytics_activity_calendar(
+    today: Today,
+) -> schemas.GetActivityCalendarResponse:
+    activity = await db.get_activity_calendar(today=today)
+    return schemas.GetActivityCalendarResponse.model_validate(
+        activity,
+        from_attributes=True,
+    )
 
 
-@router.post(
-    "/achievements/seen",
-    response_model=achievements_schemas.MarkAchievementsSeenResponse,
-)
+@router.get("/analytics/outline-candidates")
+async def get_analytics_outline_candidates() -> schemas.GetOutlineCandidatesResponse:
+    candidates = await db.list_outline_candidates()
+    items = [
+        schemas.OutlineCandidate.model_validate(candidate, from_attributes=True)
+        for candidate in candidates
+    ]
+    return schemas.GetOutlineCandidatesResponse(items=items)
+
+
+@router.get("/analytics/note-density")
+async def get_analytics_note_density(
+    r: Annotated[schemas.GetNoteDensityRequest, Query()],
+    today: Today,
+) -> schemas.GetNoteDensityResponse:
+    density = await db.get_note_density(months=r.months, today=today)
+    return schemas.GetNoteDensityResponse.model_validate(density, from_attributes=True)
+
+
+@router.get("/analytics/knowledge-growth")
+async def get_analytics_knowledge_growth(
+    r: Annotated[schemas.GetKnowledgeGrowthRequest, Query()],
+    today: Today,
+) -> schemas.GetKnowledgeGrowthResponse:
+    growth = await db.get_knowledge_growth(last_days=r.last_days, today=today)
+    return schemas.GetKnowledgeGrowthResponse.model_validate(growth, from_attributes=True)
+
+
+@router.get("/achievements")
+async def get_achievements(
+    today: Today,
+) -> achievements_schemas.GetAchievementsResponse:
+    state = await achievements.get_achievements(today=today)
+    return achievements_schemas.GetAchievementsResponse.model_validate(
+        state,
+        from_attributes=True,
+    )
+
+
+@router.post("/achievements/award")
+async def award_achievements(
+    now: Now,
+) -> achievements_schemas.GetAchievementsResponse:
+    state = await achievements.award(now=now)
+    return achievements_schemas.GetAchievementsResponse.model_validate(
+        state,
+        from_attributes=True,
+    )
+
+
+@router.post("/achievements/seen")
 async def mark_achievements_seen(
     r: achievements_schemas.MarkAchievementsSeenRequest,
-):
+    now: Now,
+) -> achievements_schemas.MarkAchievementsSeenResponse:
     achievement_ids = sorted(set(r.achievement_ids))
-    await achievements_db.mark_seen(
-        achievement_ids=achievement_ids,
-        seen_at=database.utcnow(),
-    )
-    return {"seen": len(achievement_ids)}
+    await achievements_db.mark_seen(achievement_ids=achievement_ids, seen_at=now)
+    seen = len(achievement_ids)
+    return achievements_schemas.MarkAchievementsSeenResponse(seen=seen)
 
 
-@router.post("/backup", response_model=schemas.BackupResponse)
-async def backup_api():
+@router.post("/backup")
+async def backup_api() -> schemas.BackupResponse:
     backup_id = await backup_client.backup()
 
     try:
@@ -154,8 +180,8 @@ async def backup_api():
     return schemas.BackupResponse.model_validate(stat)
 
 
-@router.post("/restore", response_model=schemas.RestoreResponse)
-async def restore_api(background_tasks: BackgroundTasks):
+@router.post("/restore")
+async def restore_api(background_tasks: BackgroundTasks) -> schemas.RestoreResponse:
     await backup_client.restore()
 
     # Other workers keep pooled connections to the replaced tables and types.

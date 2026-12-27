@@ -4,7 +4,7 @@ from uuid import UUID
 import pytest
 
 from tests.unit.api import factories
-from tracker.cards import db as cards_db
+from tracker.cards import db as cards_db, schemas
 from tracker.common import database, pagination
 from tracker.materials import db as materials_db
 from tracker.notes import db as notes_db
@@ -26,7 +26,7 @@ async def test_list_cards_returns_an_empty_page(client, get_cards_page):
     assert response.status_code == 200
     assert response.json() == {"items": [], "next_token": None, "total_count": 0}
     get_cards_page.assert_awaited_once_with(
-        material_id=None, note_id=None, params=pagination.PageParams()
+        material_id=None, note_id=None, params=schemas.ListCardsParams()
     )
 
 
@@ -65,8 +65,12 @@ async def test_list_cards_passes_filter_and_page_params(client, get_cards_page):
     get_cards_page.assert_awaited_once_with(
         material_id=factories.MATERIAL_ID,
         note_id=factories.NOTE_ID,
-        params=pagination.PageParams(
-            page_size=7, order=pagination.Order.ASC, next_token="token"
+        params=schemas.ListCardsParams(
+            material_id=factories.MATERIAL_ID,
+            note_id=factories.NOTE_ID,
+            page_size=7,
+            order=pagination.Order.ASC,
+            next_token="token",
         ),
     )
 

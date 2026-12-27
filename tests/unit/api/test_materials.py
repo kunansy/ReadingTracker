@@ -60,7 +60,7 @@ async def test_queue_is_listed_without_filters(client, queue_page, today):
         "title_match": None,
     }
     queue_page.assert_awaited_once_with(
-        **NO_QUEUE_FILTERS, today=today, params=pagination.PageParams()
+        **NO_QUEUE_FILTERS, today=today, params=schemas.MaterialSearchParams()
     )
 
 
@@ -117,7 +117,7 @@ async def test_queue_passes_the_filters(client, queue_page, today, params, expec
     queue_page.assert_awaited_once_with(
         **{**NO_QUEUE_FILTERS, **expected},
         today=today,
-        params=pagination.PageParams(page_size=2),
+        params=schemas.MaterialSearchParams(**params, page_size=2),
     )
 
 
@@ -148,7 +148,7 @@ async def test_queue_takes_empty_form_values_for_no_filters(client, queue_page, 
 
     assert response.status_code == 200
     queue_page.assert_awaited_once_with(
-        **NO_QUEUE_FILTERS, today=today, params=pagination.PageParams()
+        **NO_QUEUE_FILTERS, today=today, params=schemas.MaterialSearchParams()
     )
 
 
@@ -381,7 +381,7 @@ async def test_completed_passes_filters(client, mocker, params, expected):
     assert response.status_code == 200
     get_page.assert_awaited_once_with(
         **{**NO_COMPLETED_FILTERS, **expected},
-        params=pagination.PageParams(),
+        params=schemas.SearchParams(**params),
     )
 
 
@@ -453,7 +453,8 @@ async def test_repeat_passes_the_outlined_filter(client, mocker, params, is_outl
         "total_count": 0,
     }
     get_page.assert_awaited_once_with(
-        is_outlined=is_outlined, params=pagination.PageParams()
+        is_outlined=is_outlined,
+        params=schemas.RepeatingQueueParams(only_outlined=is_outlined),
     )
 
 
@@ -1162,8 +1163,7 @@ async def test_update_material_that_is_missing_is_404(client, update_material):
 
 
 @pytest.fixture
-def start(mocker, get_material):
-    mocker.patch.object(database, "utc_today", return_value=factories.TODAY)
+def start(mocker, get_material, today):
     return _patch(mocker, "start_material", return_value=None)
 
 
