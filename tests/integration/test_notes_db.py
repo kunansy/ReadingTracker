@@ -149,18 +149,6 @@ async def test_insert_note_tags_round_trip_through_jsonb(material_id, tags):
     assert (await notes_db.get_note(note_id=note_id)).tags == tags
 
 
-async def test_insert_note_rejects_a_duplicate_title(material_id):
-    await factories.insert_note(material_id=material_id, title="Unique title")
-
-    with pytest.raises(database.AlreadyExistsException):
-        await factories.insert_note(
-            material_id=await factories.insert_material(),
-            title="Unique title",
-        )
-
-    assert await factories.count_rows(models.Notes) == 1
-
-
 async def test_insert_note_allows_several_notes_without_a_title(material_id):
     first = await factories.insert_note(material_id=material_id, title=None)
     second = await factories.insert_note(material_id=material_id, title=None)

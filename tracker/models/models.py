@@ -73,6 +73,18 @@ def _utc_now() -> dt.datetime:
 
 metadata = MetaData()
 
+# A material conflicts through one of these at most: the second one covers only
+# the materials without a link.
+UIX_MATERIALS_LINK: Final = Index("uix_materials_link", "link", unique=True)
+UIX_MATERIALS_TYPE_AUTHORS_TITLE: Final = Index(
+    "uix_materials_type_authors_title",
+    "material_type",
+    "authors",
+    "title",
+    unique=True,
+    postgresql_where=sqlalchemy.text("link IS NULL"),
+)
+
 Materials = Table(
     "materials",
     metadata,
@@ -92,15 +104,8 @@ Materials = Table(
     Column("started_at", DateTime, nullable=True),
     Column("completed_at", DateTime, nullable=True),
     SortKey(),
-    Index("uix_materials_link", "link", unique=True),
-    Index(
-        "uix_materials_type_authors_title",
-        "material_type",
-        "authors",
-        "title",
-        unique=True,
-        postgresql_where=sqlalchemy.text("link IS NULL"),
-    ),
+    UIX_MATERIALS_LINK,
+    UIX_MATERIALS_TYPE_AUTHORS_TITLE,
     Index(
         "ix_materials_completed_at_sort_key",
         "completed_at",

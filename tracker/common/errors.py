@@ -1,10 +1,15 @@
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel
 
 
 class ErrorResponse(BaseModel):
     detail: str
+
+
+class AlreadyExistsResponse(ErrorResponse):
+    existing_id: UUID
 
 
 _ERROR_STATUSES = frozendict(
@@ -38,4 +43,9 @@ JSON_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     status: {"model": ErrorResponse, "description": description}
     for status, description in _ERROR_STATUSES.items()
+}
+
+# For an operation that names the record its duplicate conflicts with.
+ALREADY_EXISTS_RESPONSES: dict[int | str, dict[str, Any]] = {
+    409: {"model": AlreadyExistsResponse, "description": _ERROR_STATUSES[409]},
 }

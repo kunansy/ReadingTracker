@@ -157,6 +157,12 @@ async def test_a_material_goes_from_the_queue_to_completed_with_notes_and_cards(
         )
 
         await tools("update_note", note_id=second_note_id, title="Iterators", clear_link=True)
+        assert f"Note already exists, id={second_note_id}" in await tools.error(
+            "add_note",
+            material_id=material_id,
+            content="a duplicate",
+            title="Iterators",
+        )
         note = (await tools("get_note", note_id=second_note_id))["note"]
         assert (note["title"], note["link_id"], note["content"], note["tags"]) == (
             "Iterators",

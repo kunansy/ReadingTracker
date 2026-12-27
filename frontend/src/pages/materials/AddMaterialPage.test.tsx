@@ -62,11 +62,11 @@ describe("AddMaterialPage tags", () => {
 });
 
 describe("AddMaterialPage", () => {
-  function stubAdded() {
+  function stubAdded(status = 201, reply: unknown = {}) {
     const fetchMock = vi.fn((request: Request) => {
       const path = new URL(request.url).pathname;
       if (request.method === "POST" && path === "/api/v1/materials/") {
-        return json(201, {});
+        return json(status, reply);
       }
       if (path === "/api/v1/materials/tags") {
         return json(200, { tags: [] });
@@ -103,6 +103,17 @@ describe("AddMaterialPage", () => {
     await waitFor(() => expect(toastLines()).toEqual(["Material added to the queue."]));
     const paths = fetchMock.mock.calls.map(([request]) => new URL(request.url).pathname);
     expect(paths.filter((path) => path === AWARD_PATH)).toHaveLength(1);
+  });
+
+  it("shows the id of the stored material and keeps the typed one", async () => {
+    const detail = "AlreadyExistsError: Material already exists, id=42";
+    stubAdded(409, { detail, existing_id: "42" });
+    renderPage(<AddMaterialPage />, "/materials/add");
+
+    await submitMaterial();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(detail);
+    expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe("Dune");
   });
 
   it("refuses a link that no parser understands without asking the server", async () => {

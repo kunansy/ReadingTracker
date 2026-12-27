@@ -121,6 +121,25 @@
         "title": "AddNoteResponse",
         "type": "object"
       },
+      "AlreadyExistsResponse": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "existing_id": {
+            "format": "uuid",
+            "title": "Existing Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "existing_id"
+        ],
+        "title": "AlreadyExistsResponse",
+        "type": "object"
+      },
       "AutocompletionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -4594,7 +4613,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/AlreadyExistsResponse"
                 }
               }
             },
@@ -8086,7 +8105,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/AlreadyExistsResponse"
                 }
               }
             },

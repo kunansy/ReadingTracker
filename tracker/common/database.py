@@ -4,10 +4,12 @@ from collections.abc import AsyncGenerator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from enum import StrEnum
 from typing import Any, Final, cast
+from uuid import UUID
 
 import orjson
 import sqlalchemy.sql as sa
 from sqlalchemy import inspect
+from sqlalchemy.dialects.postgresql.dml import OnConflictClause
 from sqlalchemy.engine import CursorResult, Result
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
@@ -37,7 +39,9 @@ class DatabaseException(Exception):
 
 
 class AlreadyExistsException(DatabaseException):
-    pass
+    def __init__(self, *args: object, existing_id: UUID | None = None) -> None:
+        super().__init__(*args)
+        self.existing_id = existing_id
 
 
 class NotFoundException(DatabaseException):
@@ -96,6 +100,14 @@ def check_inserted_one(result: Result[Any], *, entity: str) -> None:
         msg = f"{entity} insert affected {rowcount} rows, expected 1"
         logger.error(msg)
         raise DatabaseException(msg)
+
+
+def check_not_existing(stored_id: UUID, *, new_id: UUID, entity: str) -> None:
+    """Refuse a duplicate: `DO SELECT` has returned another row than the new one."""
+    if stored_id != new_id:
+        msg = f"{entity} already exists, id={stored_id}"
+        logger.info(msg)
+        raise AlreadyExistsException(msg, existing_id=stored_id)
 
 
 def affected_rows(result: Result[Any]) -> int:
@@ -217,6 +229,24 @@ async def readiness() -> bool:
 @compiles(DropTable, "postgresql")
 def _compile_drop_table(element, compiler, **kwargs) -> str:  # noqa: ANN001, ARG001
     return compiler.visit_drop_table(element) + " CASCADE"
+
+
+# Remove once SQLAlchemy has on_conflict_do_select: sqlalchemy/sqlalchemy#13812.
+class OnConflictDoSelect(OnConflictClause):
+    """`ON CONFLICT ... DO SELECT` of PostgreSQL 19; the insert must have a RETURNING."""
+
+    inherit_cache = True
+
+    def __init__(self, **target: Any) -> None:
+        super().__init__(**target)
+        if self.constraint_target is None and self.inferred_target_elements is None:
+            raise ValueError("DO SELECT needs a conflict target")
+
+
+@compiles(OnConflictDoSelect, "postgresql")
+def _compile_on_conflict_do_select(element, compiler, **kwargs) -> str:  # noqa: ANN001
+    do_nothing = compiler.visit_on_conflict_do_nothing(element, **kwargs)
+    return f"{do_nothing.removesuffix('DO NOTHING')}DO SELECT"
 
 
 async def _is_unversioned_db() -> bool:

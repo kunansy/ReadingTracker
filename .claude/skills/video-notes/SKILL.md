@@ -135,7 +135,7 @@ Keep the numbers stable between the rounds of the review. End with the question 
 | not completed, the user did not agree | the notes only: leave the status, the reading log and the outlined flag as they are |
 
 - The tracker keeps one reading record per material and date, and refuses a date before `material.started_at`. Before `log_reading` for an existing material look at `list_reading_log`: if the date of watching already has a record or is before the start, ask the user for another date or leave the status alone.
-- `create_material` answers 409 when the link is already stored: stop, find the material, switch to `existing` and check the draft against its notes.
+- `create_material` answers 409 when the link is already stored: stop, take the id of the material from the error, switch to `existing` and check the draft against its notes.
 - Right before the first note, remember `statistics.notes_count` from `get_material_analytics`. It is not available for a queued material.
 - Add the notes one by one, in the order of the chain: the `link_id` of a note is the id returned for the note it continues. Do not pass `chapter`, `title` and `page` unless a title was approved; a title must be unique among all the notes of the tracker. Keep the `note_id` of every reply.
 - Mark the material as outlined only if the whole video was covered. Otherwise leave the flag out of `complete_material`, or skip `outline_material` for a completed material, and say why.

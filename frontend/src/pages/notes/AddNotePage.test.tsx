@@ -225,6 +225,19 @@ describe("AddNotePage created note menu", () => {
   });
 });
 
+describe("AddNotePage duplicate title", () => {
+  it("shows the id of the stored note and keeps the typed one", async () => {
+    const detail = `AlreadyExistsError: Note already exists, id=${NOTE_ID}`;
+    stubAddNote({ status: 409, body: { detail, existing_id: NOTE_ID } });
+    renderPage(PAGE, `/notes/add?material_id=${MATERIAL_ID}`);
+
+    await submitNote("First");
+
+    expect(await screen.findByText(detail)).not.toBeNull();
+    expect(field("Content").value).toBe("First");
+  });
+});
+
 describe("AddNotePage tags", () => {
   it("sanitizes the typed tag and says so", async () => {
     renderPage(PAGE, "/notes/add");

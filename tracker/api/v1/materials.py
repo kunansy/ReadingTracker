@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from tracker.common import database
+from tracker.common.errors import ALREADY_EXISTS_RESPONSES
 from tracker.common.logger import logger
 from tracker.common.pagination import PageParams
 from tracker.materials import db, links, rereads, schemas
@@ -248,7 +249,12 @@ async def parse_youtube(payload: schemas.ParseLinkRequest):
     )
 
 
-@router.post("/", status_code=201, response_model=schemas.CreateMaterialResponse)
+@router.post(
+    "/",
+    status_code=201,
+    response_model=schemas.CreateMaterialResponse,
+    responses=ALREADY_EXISTS_RESPONSES,
+)
 async def create_material(material: schemas.CreateMaterialRequest):
     material_id = await db.insert_material(
         title=material.title,

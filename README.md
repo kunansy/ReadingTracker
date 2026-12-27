@@ -168,6 +168,9 @@ has the new data. There are two ways back:
   `FORCE=1` makes a backup and leaves the changes behind, in that backup and in the volume of the new server.
 - The same procedure in the other direction keeps every change: pin the old version and a volume name that is not in use.
 
+The tracker after version 311 needs PostgreSQL 19: on 18 it adds no material and no note (`500`). Before either way
+back to 18 deploy the older one: `make deploy-tracker VERSION=311`.
+
 The switch survives a lost ssh connection; its output is in `~/tracker/database-switch.log` on the VM.
 When it was killed, by a reboot for example, `tracker-db` is read-only and `make deploy-status` says so. Run
 `make database-abort`: it returns to the old server, or answers that the new one is already in place and that the
@@ -403,6 +406,10 @@ and a type you have never read, or whose mean rounds to zero, shows `n/a`.
 A material with a link is unique by the link, one without a link by its type, authors and title.
 A link to a YouTube video is stored as `https://youtube.com/watch?v=<id>`, and one to a Habr article
 as `https://habr.com/<language>/articles/<id>/`, whatever its original form.
+
+The title of a note is unique too, a deleted note included; notes without a title do not conflict.
+`POST /materials/` and `POST /notes/add` answer a duplicate with `409`, and `existing_id` in the body
+is the id of the stored record. An update into a duplicate is a `409` without the id.
 
 ![Queue](docs/queue.png)
 

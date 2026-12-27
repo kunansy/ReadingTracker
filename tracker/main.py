@@ -118,10 +118,10 @@ async def database_exception_handler(request: Request, exc: database.DatabaseExc
     for exc_type, (status_code, prefix) in _CLIENT_DATABASE_ERRORS.items():
         if isinstance(exc, exc_type):
             logger.info("%s, (%s), %s", prefix, request.url, str(exc))
-            return JSONResponse(
-                status_code=status_code,
-                content={"detail": f"{prefix}: {exc}"},
-            )
+            content = {"detail": f"{prefix}: {exc}"}
+            if isinstance(exc, database.AlreadyExistsException) and exc.existing_id:
+                content["existing_id"] = str(exc.existing_id)
+            return JSONResponse(status_code=status_code, content=content)
 
     logger.exception("Database exception occurred, (%s), %s", request.url, str(exc))
     return JSONResponse(
