@@ -181,7 +181,8 @@ async def parse_habr(payload: schemas.ParseLinkRequest) -> schemas.ParsedMateria
     if link.host not in links.HABR_HOSTS:
         raise HTTPException(detail="Invalid habr url", status_code=400)
 
-    html = await db.get_html(str(link))
+    page_url = links.habr_page_url(link)
+    html = await db.get_html(page_url)
     try:
         article_info = db.parse_habr(html)
     except ValueError as e:

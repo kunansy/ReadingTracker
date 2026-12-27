@@ -643,16 +643,19 @@ def habr(mocker):
 
 
 @pytest.mark.parametrize(
-    "link",
+    ("link", "requested"),
     [
-        "https://habr.com/ru/articles/1/",
-        "http://habr.ru/post/1",
-        "https://www.habr.com/ru/articles/1/",
-        "https://www.habr.ru/post/1",
+        ("https://habr.com/ru/articles/1/", "https://habr.com/ru/articles/1/"),
+        ("http://habr.ru/post/1", "https://habr.com/post/1"),
+        ("https://www.habr.com/ru/articles/1/", "https://habr.com/ru/articles/1/"),
+        ("https://www.habr.ru/post/1", "https://habr.com/post/1"),
+        ("https://user:pass@habr.com:22/post/1?a=b", "https://habr.com/post/1"),
+        ("https://habr.com//evil.com/post", "https://habr.com//evil.com/post"),
+        ("https://habr.com/@evil.com", "https://habr.com/@evil.com"),
     ],
-    ids=["com", "ru", "www-com", "www-ru"],
+    ids=["com", "ru", "www-com", "www-ru", "port-and-user", "double-slash", "at-sign"],
 )
-async def test_parse_habr(client, habr, link):
+async def test_parse_habr(client, habr, link, requested):
     response = await client.post(f"{BASE}/parse/habr", json={"link": link})
 
     assert response.status_code == 200
@@ -663,7 +666,7 @@ async def test_parse_habr(client, habr, link):
         "link": link,
         "duration": None,
     }
-    habr.get_html.assert_awaited_once_with(link)
+    habr.get_html.assert_awaited_once_with(requested)
     habr.parse.assert_called_once_with("<html>habr</html>")
 
 
