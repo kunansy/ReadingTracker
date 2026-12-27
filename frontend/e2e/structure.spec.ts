@@ -91,7 +91,17 @@ const STRUCTURE = {
             - list "Shared tags"
       - region "Links graph":
         - heading "Links graph" [level=3]
-        - iframe
+        - group "Note links network":
+          - button "Zoom in"
+          - button "Zoom out"
+          - button "Fit the graph"
+          - list "Notes of the graph":
+            - listitem:
+              - link /Replication keeps a copy/
+          - list "Materials of the graph":
+            - listitem:
+              - button /Designing Data-Intensive Applications/
+          - paragraph: "In a ring: this note"
   `,
   "system-settings": `
     - main:

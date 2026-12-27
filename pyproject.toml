@@ -150,7 +150,6 @@ dependencies = [
     "gunicorn[fast]~=27.0.1",
     "aiomysql~=0.3.2",
     "networkx>=3.7,<3.8",
-    "pyvis~=0.3.2",
     "grpcio~=1.86.0",
     "grpcio-tools~=1.86.0",
     "beautifulsoup4~=4.15.0",

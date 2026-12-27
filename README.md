@@ -548,9 +548,10 @@ The typography belongs to the display, the stored note keeps the typed character
 Code, links and formulas are shown without the typography. To keep a character elsewhere, put the text in backticks or a
 backslash before the character: `\"` is a straight quote. A backslash works before ASCII punctuation only: put `–` in backticks.
 
-The graph of the notes shows the text without the typography and without the marks of emphasis, quotes and code
+A label of the notes graph shows the text without the typography and without the marks of emphasis, quotes and code
 and without the `#` of headings; a link `[text](address)` is shown as its text. An entity such as `&amp;` is shown as
 its character. Formulas, list markers and tables stay as they are typed: `$10^{9}$` is shown with its dollars.
+The tooltip of the graph shows the note as its page does.
 
 #### Search by meaning
 A note is also found by what it is about, when its words are not remembered. Manticore embeds the content of
@@ -592,11 +593,19 @@ Guidelines:
 * Link notes together using the note ID format: `[[c2ed0ac7-fe4f-4a23-a00c-8f61d16398ea]]`
 
 ### Notes graph
-This section shows a graph of all notes.
+This section shows a graph of all notes. An arrow goes from a note to the note it links to; the more notes link
+to a note, the bigger it is.
 ![Notes graph](docs/all_notes_graph.png)
 
-There is also a graph for a selected material.
+There is also a graph for a selected material. The linked notes of other materials are hollow.
 ![Notes graph](docs/material_notes_graph.png)
+
+* Mouse: hover a note to read it, click to open it. Drag the graph to move it, turn the wheel to zoom.
+* Touch: tap a note to read it, tap it again to open it. One finger scrolls the page, two move and zoom the graph.
+* Keyboard: Tab goes to the notes, the arrows, Home and End go through them, Enter opens one, Escape hides its text.
+
+The legend names the material of every colour and shape; a click on a material lights its notes. There are 25 pairs
+of a colour and a shape, the materials with the most notes get them first, then they repeat.
 
 ### Note context menu
 Open the menu of a note with a right click, a long press or the "Actions" button.

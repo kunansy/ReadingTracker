@@ -1,8 +1,6 @@
-import html
 from uuid import UUID
 
 import networkx as nx
-import orjson
 import pytest
 
 from tests.unit.notes.conftest import (
@@ -12,40 +10,33 @@ from tests.unit.notes.conftest import (
     by_id,
     note_id,
 )
-from tracker.common.theme import Theme
 from tracker.notes import db
 
 
-def _edge(src: int, dst: int) -> tuple[str, str]:
-    return str(note_id(src)), str(note_id(dst))
-
-
-def _node(number: int) -> str:
-    return str(note_id(number))
+def _edge(src: int, dst: int) -> tuple[UUID, UUID]:
+    return note_id(src), note_id(dst)
 
 
 def _attrs(number: int, material_id: UUID = MATERIAL_ID, **extra) -> dict:
     return {
-        "title": f"note {number}",
-        "material_id": str(material_id),
-        "note_number": number,
+        "material_id": material_id,
         "label": f"note {number}...",
+        "content": f"note {number}",
+        "note_number": number,
+        "links_count": 0,
+        "is_focus": False,
+        "is_other_material": False,
         **extra,
     }
 
 
-class TestGetNoteLink:
-    def test_builds_json_safe_node(self):
-        note = build_note(1, content="# a\n**b** &lt; `c`")
+class TestGetNode:
+    def test_the_label_is_plain_and_the_content_is_as_stored(self):
+        note = build_note(1, content="# a\n**b** &lt; `c`", links_count=3)
 
-        assert db._get_note_link(note) == (
-            _node(1),
-            {
-                "title": "a\nb < c",
-                "material_id": str(MATERIAL_ID),
-                "note_number": 1,
-                "label": "a\nb < c...",
-            },
+        assert db._get_node(note) == (
+            note_id(1),
+            _attrs(1, label="a\nb < c...", content="# a\n**b** &lt; `c`", links_count=3),
         )
 
     @pytest.mark.parametrize(
@@ -59,19 +50,9 @@ class TestGetNoteLink:
         ids=["empty", "exactly-50", "51", "cut-after-the-markup"],
     )
     def test_label_keeps_the_first_50_characters(self, content, expected):
-        _, attrs = db._get_note_link(build_note(1, content=content))
+        _, attrs = db._get_node(build_note(1, content=content))
 
         assert attrs["label"] == expected
-
-    def test_extra_attributes_are_added(self):
-        _, attrs = db._get_note_link(build_note(1), color="red", shape="box")
-
-        assert attrs == _attrs(1, color="red", shape="box")
-
-    def test_note_fields_override_extra_attributes(self):
-        _, attrs = db._get_note_link(build_note(1), title="overridden")
-
-        assert attrs["title"] == "note 1"
 
 
 class TestLinkNotes:
@@ -88,50 +69,41 @@ class TestLinkNotes:
 
     @pytest.mark.parametrize("start", [1, 2, 3, 4, 5])
     def test_whole_component_is_linked_from_any_of_its_notes(self, start):
-        graph = db.link_notes(note_id=note_id(start), notes=self._notes(), color="black")
+        graph = db.link_notes(note_id=note_id(start), notes=self._notes())
 
-        assert set(graph.nodes) == {_node(number) for number in (1, 2, 3, 4, 5)}
+        assert set(graph.nodes) == {note_id(number) for number in (1, 2, 3, 4, 5)}
         assert set(graph.edges) == {_edge(1, 2), _edge(2, 3), _edge(4, 3), _edge(5, 4)}
 
-    def test_only_the_starting_note_is_colored(self):
-        graph = db.link_notes(note_id=note_id(2), notes=self._notes(), color="black")
+    def test_only_the_starting_note_is_the_focus(self):
+        graph = db.link_notes(note_id=note_id(2), notes=self._notes())
 
-        assert graph.nodes[_node(2)] == _attrs(2, color="black")
-        assert graph.nodes[_node(1)] == _attrs(1)
-        assert graph.nodes[_node(3)] == _attrs(3)
-
-    def test_custom_color(self):
-        graph = db.link_notes(note_id=note_id(6), notes=self._notes(), color="red")
-
-        assert graph.nodes[_node(6)]["color"] == "red"
-
-    def test_color_is_required(self):
-        with pytest.raises(TypeError, match="color"):
-            db.link_notes(note_id=note_id(6), notes=self._notes())
+        assert graph.nodes[note_id(2)] == _attrs(2, is_focus=True)
+        assert graph.nodes[note_id(1)] == _attrs(1)
+        assert graph.nodes[note_id(3)] == _attrs(3)
 
     def test_note_without_links_is_a_single_node(self):
-        graph = db.link_notes(note_id=note_id(6), notes=self._notes(), color="black")
+        graph = db.link_notes(note_id=note_id(6), notes=self._notes())
 
-        assert dict(graph.nodes(data=True)) == {_node(6): _attrs(6, color="black")}
+        assert dict(graph.nodes(data=True)) == {note_id(6): _attrs(6, is_focus=True)}
         assert len(graph.edges) == 0
 
     def test_single_note_dict(self):
-        graph = db.link_notes(note_id=note_id(1), notes=by_id(build_note(1)), color="black")
+        graph = db.link_notes(note_id=note_id(1), notes=by_id(build_note(1)))
 
-        assert list(graph.nodes) == [_node(1)]
+        assert list(graph.nodes) == [note_id(1)]
 
     def test_unknown_note_id_raises_key_error(self):
         with pytest.raises(KeyError):
-            db.link_notes(note_id=note_id(404), notes=self._notes(), color="black")
+            db.link_notes(note_id=note_id(404), notes=self._notes())
 
     def test_empty_notes_raise_key_error(self):
         with pytest.raises(KeyError):
-            db.link_notes(note_id=note_id(1), notes={}, color="black")
+            db.link_notes(note_id=note_id(1), notes={})
 
     def test_cycle_terminates(self):
         notes = by_id(build_note(1, link=2), build_note(2, link=1))
 
-        graph = db.link_notes(note_id=note_id(1), notes=notes, color="black")
+        graph = db.link_notes(note_id=note_id(1), notes=notes)
 
         assert set(graph.edges) == {_edge(1, 2), _edge(2, 1)}
 
@@ -139,19 +111,19 @@ class TestLinkNotes:
         length = 1100
         notes = by_id(*(build_note(number, link=number + 1) for number in range(1, length + 1)))
 
-        graph = db.link_notes(note_id=note_id(1), notes=notes, color="black")
+        graph = db.link_notes(note_id=note_id(1), notes=notes)
 
         assert (len(graph.nodes), len(graph.edges)) == (length, length - 1)
 
     def test_self_link_terminates(self):
-        graph = db.link_notes(note_id=note_id(1), notes=by_id(build_note(1, link=1)), color="black")
+        graph = db.link_notes(note_id=note_id(1), notes=by_id(build_note(1, link=1)))
 
         assert set(graph.edges) == {_edge(1, 1)}
 
     def test_link_to_missing_note_does_not_crash(self):
-        graph = db.link_notes(note_id=note_id(1), notes=by_id(build_note(1, link=9)), color="black")
+        graph = db.link_notes(note_id=note_id(1), notes=by_id(build_note(1, link=9)))
 
-        assert graph.nodes[_node(1)] == _attrs(1, color="black")
+        assert graph.nodes[note_id(1)] == _attrs(1, is_focus=True)
 
 
 class TestLinkAllNotes:
@@ -167,9 +139,9 @@ class TestLinkAllNotes:
         graph = db.link_all_notes(notes)
 
         assert dict(graph.nodes(data=True)) == {
-            _node(1): _attrs(1),
-            _node(2): _attrs(2),
-            _node(3): _attrs(3),
+            note_id(1): _attrs(1),
+            note_id(2): _attrs(2),
+            note_id(3): _attrs(3),
         }
         assert list(graph.edges) == [_edge(1, 2), _edge(3, 2)]
 
@@ -189,7 +161,7 @@ class TestLinkAllNotes:
     def test_link_to_missing_note_is_skipped(self):
         graph = db.link_all_notes([build_note(1, link=9)])
 
-        assert dict(graph.nodes(data=True)) == {_node(1): _attrs(1)}
+        assert dict(graph.nodes(data=True)) == {note_id(1): _attrs(1)}
         assert list(graph.edges) == []
 
 
@@ -204,7 +176,6 @@ class TestCreateMaterialGraph:
             material_id=MATERIAL_ID,
             material_notes=set(),
             notes=notes,
-            highlight_color="black",
         )
 
         assert (len(graph.nodes), len(graph.edges)) == (0, 0)
@@ -215,7 +186,6 @@ class TestCreateMaterialGraph:
                 material_id=MATERIAL_ID,
                 material_notes={note_id(1)},
                 notes={},
-                highlight_color="black",
             )
 
     def test_components_of_every_material_note_are_composed(self):
@@ -230,10 +200,9 @@ class TestCreateMaterialGraph:
             material_id=MATERIAL_ID,
             material_notes={note_id(1), note_id(2), note_id(3)},
             notes=notes,
-            highlight_color="black",
         )
 
-        assert set(graph.nodes) == {_node(1), _node(2), _node(3)}
+        assert set(graph.nodes) == {note_id(1), note_id(2), note_id(3)}
         assert list(graph.edges) == [_edge(1, 2)]
 
     def test_linked_notes_of_other_materials_are_included_and_highlighted(self):
@@ -247,283 +216,79 @@ class TestCreateMaterialGraph:
             material_id=MATERIAL_ID,
             material_notes={note_id(1)},
             notes=notes,
-            highlight_color="#e6e6e6",
         )
 
         assert dict(graph.nodes(data=True)) == {
-            _node(1): _attrs(1),
-            _node(2): _attrs(2, OTHER_MATERIAL_ID, color="#e6e6e6"),
-            _node(3): _attrs(3, OTHER_MATERIAL_ID, color="#e6e6e6"),
+            note_id(1): _attrs(1),
+            note_id(2): _attrs(2, OTHER_MATERIAL_ID, is_other_material=True),
+            note_id(3): _attrs(3, OTHER_MATERIAL_ID, is_other_material=True),
         }
         assert set(graph.edges) == {_edge(1, 2), _edge(3, 1)}
-
-    def test_highlight_color_is_required(self):
-        with pytest.raises(TypeError, match="highlight_color"):
-            db.create_material_graph(
-                material_id=MATERIAL_ID,
-                material_notes=set(),
-                notes={},
-            )
 
     def test_link_to_missing_note_does_not_crash(self):
         graph = db.create_material_graph(
             material_id=MATERIAL_ID,
             material_notes={note_id(1)},
             notes=by_id(build_note(1, link=9)),
-            highlight_color="black",
         )
 
-        assert _node(1) in graph.nodes
+        assert note_id(1) in graph.nodes
 
 
-class TestHighlightOtherMaterialNotes:
-    def _graph(self) -> tuple[nx.DiGraph, dict[UUID, db.Note]]:
-        notes = [build_note(1), build_note(2, material_id=OTHER_MATERIAL_ID)]
-        return db.link_all_notes(notes), by_id(*notes)
-
-    def test_only_notes_of_other_materials_get_the_color(self):
-        graph, notes = self._graph()
-
-        db._highlight_other_material_notes(
-            graph=graph,
-            material_id=MATERIAL_ID,
-            notes=notes,
-            color="red",
-        )
-
-        assert "color" not in graph.nodes[_node(1)]
-        assert graph.nodes[_node(2)]["color"] == "red"
-
-    def test_color_is_required(self):
-        graph, notes = self._graph()
-
-        with pytest.raises(TypeError, match="color"):
-            db._highlight_other_material_notes(
-                graph=graph,
-                material_id=MATERIAL_ID,
-                notes=notes,
-            )
-
-    def test_empty_graph_is_left_empty(self):
-        graph = nx.DiGraph()
-
-        db._highlight_other_material_notes(
-            graph=graph,
-            material_id=MATERIAL_ID,
-            notes={},
-            color="black",
-        )
-
-        assert len(graph.nodes) == 0
-
-    def test_node_missing_from_notes_raises_key_error_current_behaviour(self):
-        graph = db.link_all_notes([build_note(1)])
-        graph.add_edge(_node(1), _node(9))
-
-        with pytest.raises(KeyError):
-            db._highlight_other_material_notes(
-                graph=graph,
-                material_id=MATERIAL_ID,
-                notes=by_id(build_note(1, link=9)),
-                color="black",
-            )
-
-
-class TestCreateGraphic:
-    def test_html_contains_every_node_id(self):
-        graph = db.link_all_notes([build_note(1, link=2), build_note(2)])
-
-        html = db.create_graphic(graph, theme=Theme.light)
-
-        assert html.startswith("<html>")
-        assert f'"id": "{_node(1)}"' in html
-        assert f'"id": "{_node(2)}"' in html
-        assert f'"from": "{_node(1)}"' in html
-        assert f'"to": "{_node(2)}"' in html
-
-    def test_hover_interaction_is_enabled(self):
-        html = db.create_graphic(db.link_all_notes([build_note(1)]), theme=Theme.light)
-
-        assert '"interaction": {"hover": true}' in html
-
-    def test_empty_graph_renders_no_nodes(self):
-        html = db.create_graphic(nx.DiGraph(), theme=Theme.light)
-
-        assert html.startswith("<html>")
-        assert "nodes = new vis.DataSet([]);" in html
-        assert "edges = new vis.DataSet([]);" in html
-
-    def test_kwargs_are_passed_to_the_network(self):
-        html = db.create_graphic(
-            nx.DiGraph(),
-            theme=Theme.light,
-            height="123px",
-            width="45%",
-        )
-
-        assert "height: 123px;" in html
-        assert "width: 45%;" in html
-
-    def test_node_missing_from_notes_is_rendered(self):
-        graph = db.link_all_notes([build_note(1)])
-        graph.add_edge(_node(1), _node(9))
-
-        html = db.create_graphic(graph, theme=Theme.light)
-
-        assert f'"id": "{_node(9)}"' in html
-
-    @pytest.mark.parametrize(
-        ("theme", "background", "font_color"),
-        [
-            (Theme.light, "#ffffff", "#343434"),
-            (Theme.dark, "#121416", "#e6e6e6"),
-        ],
-    )
-    def test_canvas_and_labels_follow_the_theme(self, theme, background, font_color):
-        graph = db.link_all_notes([build_note(1)])
-
-        html = db.create_graphic(graph, theme=theme)
-
-        assert f"background-color: {background};" in html
-        assert f'"font": {{"color": "{font_color}"}}' in html
-
-    @pytest.mark.parametrize(
-        ("theme", "style"),
-        [
-            (
-                Theme.light,
-                "<style>html, body, .card { background-color: #ffffff; } "
-                ".card, #mynetwork { border-color: lightgray; } "
-                "div.popup { white-space: pre-wrap; }</style>",
-            ),
-            (
-                Theme.dark,
-                "<style>html, body, .card { background-color: #121416; } "
-                ".card, #mynetwork { border-color: #3a4047; } "
-                "div.popup { white-space: pre-wrap; }</style>",
-            ),
-        ],
-    )
-    def test_page_background_is_styled_once_inside_the_head(self, theme, style):
-        html = db.create_graphic(nx.DiGraph(), theme=theme)
-
-        assert html.count(style) == 1
-        assert html.index("<head>") < html.index(style) < html.index("</head>")
-        assert html.count("</head>") == 1
-
-    def test_dark_theme_leaves_no_light_background(self):
-        html = db.create_graphic(db.link_all_notes([build_note(1)]), theme=Theme.dark)
-
-        assert "background-color: #ffffff" not in html
-
-    def test_theme_is_required(self):
-        with pytest.raises(TypeError, match="theme"):
-            db.create_graphic(nx.DiGraph())
-
-
-def _nodes(page: str) -> dict[str, dict]:
-    raw = page.split("nodes = new vis.DataSet(", 1)[1]
-    end = raw.index(");\n")
-    return {node["id"]: node for node in orjson.loads(raw[:end])}
-
-
-class TestTooltips:
+class TestToNotesGraph:
     HOSTILE = '<img src=x onerror="alert(1)"> & </script>'
 
-    def _page(self, *contents: str) -> str:
-        notes = [build_note(number, content=c) for number, c in enumerate(contents, 1)]
-        return db.create_graphic(db.link_all_notes(notes), theme=Theme.light)
+    def test_nodes_and_edges_are_copied_with_the_titles_of_the_materials(self):
+        notes = [
+            build_note(1, link=2),
+            build_note(2, material_id=OTHER_MATERIAL_ID, links_count=1),
+        ]
 
-    def test_a_tooltip_is_text_when_pyvis_shows_it_as_text(self):
-        page = self._page(self.HOSTILE)
-
-        assert "innerHTML = nodeData" not in page
-        assert _nodes(page)[_node(1)]["title"] == self.HOSTILE
-
-    @pytest.mark.parametrize(
-        "content", ["the href attribute", "h**re**f", "[a](b) `href`"],
-        ids=["word", "joined-by-the-markup", "code"],
-    )
-    def test_tooltips_are_escaped_when_pyvis_shows_them_as_html(self, content):
-        page = self._page(self.HOSTILE, content)
-
-        assert "popup.innerHTML = nodeData[0].title;" in page
-        title = _nodes(page)[_node(1)]["title"]
-        assert title == (
-            "&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &lt;/script&gt;"
-        )
-        assert html.unescape(title) == self.HOSTILE
-
-    def test_labels_are_never_escaped(self):
-        page = self._page("a < b", "href")
-
-        assert _nodes(page)[_node(1)]["label"] == "a < b..."
-
-    @pytest.mark.parametrize("content", ["a", "href"])
-    def test_the_page_script_can_not_be_closed_by_a_note(self, content):
-        page = self._page(self.HOSTILE, content)
-
-        assert self.HOSTILE not in page
-        assert "<img" not in page
-
-    def test_the_given_graph_keeps_its_titles(self):
-        graph = db.link_all_notes([build_note(1, content="a < href")])
-
-        db.create_graphic(graph, theme=Theme.light)
-
-        assert graph.nodes[_node(1)]["title"] == "a < href"
-
-    def test_a_node_without_a_title_is_left_without_one(self):
-        graph = db.link_all_notes([build_note(1, content="href")])
-        graph.add_edge(_node(1), _node(9))
-
-        page = db.create_graphic(graph, theme=Theme.light)
-
-        assert "title" not in _nodes(page)[_node(9)]
-
-
-class TestPaintPage:
-    PALETTE = db.GraphPalette(
-        background="#abcdef",
-        text="#000001",
-        border="#000003",
-        highlight="#000002",
-    )
-
-    def test_only_the_first_closing_head_tag_gets_the_style(self):
-        html = "<html><head></head><body>a literal </head> in a note</body></html>"
-
-        painted = db._paint_page(html, self.PALETTE)
-
-        assert painted == (
-            "<html><head>"
-            "<style>html, body, .card { background-color: #abcdef; } "
-            ".card, #mynetwork { border-color: #000003; } "
-            "div.popup { white-space: pre-wrap; }</style>"
-            "</head><body>a literal </head> in a note</body></html>"
+        graph = db.to_notes_graph(
+            db.link_all_notes(notes),
+            titles={MATERIAL_ID: "SICP", OTHER_MATERIAL_ID: "Война и мир"},
         )
 
-    def test_page_without_a_head_is_left_as_is(self):
-        assert db._paint_page("<html></html>", self.PALETTE) == "<html></html>"
-
-
-class TestGraphPalettes:
-    def test_palettes_are_pinned(self):
-        assert dict(db.GRAPH_PALETTES) == {
-            Theme.light: ("#ffffff", "#343434", "lightgray", "black"),
-            Theme.dark: ("#121416", "#e6e6e6", "#3a4047", "#e6e6e6"),
+        assert graph.model_dump() == {
+            "nodes": [
+                {"note_id": note_id(1), "material_title": "SICP"} | _attrs(1),
+                {"note_id": note_id(2), "material_title": "Война и мир"}
+                | _attrs(2, OTHER_MATERIAL_ID, links_count=1),
+            ],
+            "edges": [{"source": note_id(1), "target": note_id(2)}],
         }
 
-    def test_fields_are_named(self):
-        palette = db.GRAPH_PALETTES[Theme.dark]
+    def test_the_marks_of_the_builders_are_kept(self):
+        notes = by_id(
+            build_note(1, link=2), build_note(2, material_id=OTHER_MATERIAL_ID)
+        )
+        links_graph = db.link_notes(note_id=note_id(1), notes=notes)
+        material_graph = db.create_material_graph(
+            material_id=MATERIAL_ID, material_notes={note_id(1)}, notes=notes
+        )
 
-        assert palette._asdict() == {
-            "background": "#121416",
-            "text": "#e6e6e6",
-            "border": "#3a4047",
-            "highlight": "#e6e6e6",
-        }
+        links_nodes = db.to_notes_graph(links_graph, titles={}).nodes
+        material_nodes = db.to_notes_graph(material_graph, titles={}).nodes
 
-    def test_palettes_can_not_be_replaced(self):
-        with pytest.raises(TypeError):
-            db.GRAPH_PALETTES[Theme.light] = db.GRAPH_PALETTES[Theme.dark]
+        assert [node.is_focus for node in links_nodes] == [True, False]
+        assert [node.is_other_material for node in links_nodes] == [False, False]
+        assert [node.is_focus for node in material_nodes] == [False, False]
+        assert [node.is_other_material for node in material_nodes] == [False, True]
+
+    def test_a_material_without_a_title_has_none(self):
+        graph = db.to_notes_graph(db.link_all_notes([build_note(1)]), titles={})
+
+        assert [node.material_title for node in graph.nodes] == [None]
+
+    def test_empty_graph(self):
+        graph = db.to_notes_graph(nx.DiGraph(), titles={MATERIAL_ID: "SICP"})
+
+        assert graph == db.NotesGraph(nodes=[], edges=[])
+
+    def test_the_text_of_a_note_is_not_escaped(self):
+        notes = [build_note(1, content=self.HOSTILE)]
+
+        graph = db.to_notes_graph(db.link_all_notes(notes), titles={})
+
+        assert graph.nodes[0].content == self.HOSTILE
+        assert graph.nodes[0].label == f"{self.HOSTILE}..."

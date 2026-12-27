@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
+import { GRAPH_MATERIAL_ID } from "./graphMocks";
 import { mockUuid } from "./mockApi";
 
 type AppRoute = {
@@ -10,6 +11,7 @@ type AppRoute = {
 
 const MATERIAL_ID = mockUuid("material", 0);
 const NOTE_ID = mockUuid("note", 0);
+const GRAPH = '.note-graph__canvas[data-drawn="true"]';
 
 const TODAY = ".motivation__goal";
 const CARD = ".material-card__title";
@@ -47,10 +49,14 @@ const ROUTES = {
     path: "/notes/add",
     ready: ["text=This note starts a new notes streak."],
   },
-  "notes-graph": { path: "/notes/graph", ready: ["iframe.network"] },
+  "notes-graph": { path: "/notes/graph", ready: [GRAPH] },
+  "notes-graph-material": {
+    path: `/notes/graph?material_id=${GRAPH_MATERIAL_ID}`,
+    ready: [GRAPH],
+  },
   "notes-one": {
     path: `/notes/${NOTE_ID}`,
-    ready: ["text=Material title", ".note-strip strong", "text=Notes sharing tags", "iframe"],
+    ready: ["text=Material title", ".note-strip strong", "text=Notes sharing tags", GRAPH],
   },
   "notes-update": {
     path: `/notes/${NOTE_ID}/update`,

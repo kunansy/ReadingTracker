@@ -5,7 +5,6 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, errorMessage, PAGE_SIZE, unwrap } from "../../api/client";
 import type { GetNoteLinksItem, GetNoteResponse } from "../../api/schema";
 import { ArrowLeftIcon, ArrowRightIcon } from "../../components/ArrowIcons";
-import { NetworkIframe } from "../../components/NetworkIframe";
 import { QueryStateFromResult } from "../../components/QueryState";
 import { isUuid } from "../../utils/isUuid";
 import { noteText } from "../../utils/noteText";
@@ -14,6 +13,7 @@ import { useMaterial } from "../../materials/queries";
 import { isLinksKeyOf, noteKeys, useNote } from "../../notes/queries";
 import { locationLabels } from "./locationLabels";
 import { NoteBlock } from "./NoteBlock";
+import { NoteLinksGraph } from "./NoteLinksGraph";
 import { SimilarNotes } from "./SimilarNotes";
 import { TagNotes } from "./TagNotes";
 
@@ -197,12 +197,7 @@ export function NotePage() {
                   <h3 className="note-strip__heading" id="links-graph-heading">
                     Links graph
                   </h3>
-                  <NetworkIframe
-                    key={noteId}
-                    noteId={noteId}
-                    className="note-network"
-                    title="Note links network"
-                  />
+                  <NoteLinksGraph key={noteId} noteId={noteId} />
                 </section>
               ) : null}
             </>

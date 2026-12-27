@@ -72,7 +72,6 @@ details > summary::-webkit-details-marker {
 }
 
 img,
-iframe,
 pre {
     max-width: 100%;
 }
@@ -288,23 +287,6 @@ div.not-found p.message {
 .note-link:focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
-}
-
-.network {
-    display: block;
-    width: min(100%, 85vw);
-    height: 100vh;
-    height: 100dvh;
-    border: none;
-    margin: auto;
-}
-
-@media (max-width: 47.9375rem) {
-    .network {
-        width: 100%;
-        height: calc(100dvh - 8rem);
-        min-height: 20rem;
-    }
 }
 
 .page-error {

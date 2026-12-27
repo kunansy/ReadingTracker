@@ -1432,8 +1432,7 @@ export interface components {
         };
         /** GetNotesGraphResponse */
         GetNotesGraphResponse: {
-            /** Iframe Srcdoc */
-            iframe_srcdoc: string;
+            graph: components["schemas"]["NotesGraph"];
             /** Material Id */
             material_id: string | null;
             /** Titles */
@@ -1536,6 +1535,64 @@ export interface components {
             /** Days */
             days: components["schemas"]["TrendDay"][];
             summary: components["schemas"]["SpanStatsResponse"];
+        };
+        /**
+         * GraphEdge
+         * @description The note `source` links to the note `target`.
+         */
+        GraphEdge: {
+            /**
+             * Source
+             * Format: uuid
+             */
+            source: string;
+            /**
+             * Target
+             * Format: uuid
+             */
+            target: string;
+        };
+        /** GraphNode */
+        GraphNode: {
+            /** Content */
+            content: string;
+            /**
+             * Is Focus
+             * @description The note the graph is built from
+             */
+            is_focus: boolean;
+            /**
+             * Is Other Material
+             * @description In the graph of one material, a note of another one
+             */
+            is_other_material: boolean;
+            /**
+             * Label
+             * @description The start of the content without its markup
+             */
+            label: string;
+            /**
+             * Links Count
+             * @description How many notes link to this one
+             */
+            links_count: number;
+            /**
+             * Material Id
+             * Format: uuid
+             */
+            material_id: string;
+            /**
+             * Material Title
+             * @description Null for a material added while the graph was being read
+             */
+            material_title: string | null;
+            /**
+             * Note Id
+             * Format: uuid
+             */
+            note_id: string;
+            /** Note Number */
+            note_number: number;
         };
         /** LadderItem */
         LadderItem: {
@@ -1831,6 +1888,13 @@ export interface components {
             tags: string[];
         };
         NoteTitle: string;
+        /** NotesGraph */
+        NotesGraph: {
+            /** Edges */
+            edges: components["schemas"]["GraphEdge"][];
+            /** Nodes */
+            nodes: components["schemas"]["GraphNode"][];
+        };
         /**
          * Order
          * @enum {string}
@@ -2189,12 +2253,6 @@ export interface components {
         Tag: string;
         Tags: components["schemas"]["Tag"][];
         /**
-         * Theme
-         * @description The colour theme a client asks server-rendered graphics in.
-         * @enum {string}
-         */
-        Theme: "light" | "dark";
-        /**
          * TitleMatch
          * @description How the titles answer a search: with every word of it, or only alike.
          * @enum {string}
@@ -2441,6 +2499,8 @@ export type GetReadingProgressResponse = components['schemas']['GetReadingProgre
 export type GetSystemSummaryResponse = components['schemas']['GetSystemSummaryResponse'];
 export type GetTotalReadResponse = components['schemas']['GetTotalReadResponse'];
 export type GetTrendResponse = components['schemas']['GetTrendResponse'];
+export type GraphEdge = components['schemas']['GraphEdge'];
+export type GraphNode = components['schemas']['GraphNode'];
 export type LadderItem = components['schemas']['LadderItem'];
 export type ListCardsResponse = components['schemas']['ListCardsResponse'];
 export type ListCompletedMaterialsResponse = components['schemas']['ListCompletedMaterialsResponse'];
@@ -2469,6 +2529,7 @@ export type NoteContent = components['schemas']['NoteContent'];
 export type NoteJson = components['schemas']['NoteJson'];
 export type NoteTagsResponse = components['schemas']['NoteTagsResponse'];
 export type NoteTitle = components['schemas']['NoteTitle'];
+export type NotesGraph = components['schemas']['NotesGraph'];
 export type Order = components['schemas']['Order'];
 export type OutlineCandidate = components['schemas']['OutlineCandidate'];
 export type OutlineShare = components['schemas']['OutlineShare'];
@@ -2495,7 +2556,6 @@ export type StartRereadResponse = components['schemas']['StartRereadResponse'];
 export type Streak = components['schemas']['Streak'];
 export type Tag = components['schemas']['Tag'];
 export type Tags = components['schemas']['Tags'];
-export type Theme = components['schemas']['Theme'];
 export type TitleMatch = components['schemas']['TitleMatch'];
 export type TrackerStatistics = components['schemas']['TrackerStatistics'];
 export type TrendDay = components['schemas']['TrendDay'];
@@ -6044,7 +6104,6 @@ export interface operations {
         parameters: {
             query?: {
                 material_id?: string | null;
-                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -6254,7 +6313,6 @@ export interface operations {
         parameters: {
             query: {
                 note_id: string;
-                theme?: components["schemas"]["Theme"];
             };
             header?: never;
             path?: never;
@@ -6268,7 +6326,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/html": string;
+                    "application/json": components["schemas"]["NotesGraph"];
                 };
             };
             /** @description The request is refused */
@@ -9150,6 +9208,5 @@ export const achievementKindValues: ReadonlyArray<FlattenedDeepRequired<componen
 export const materialTypesEnumValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MaterialTypesEnum"]> = ["book", "article", "course", "lecture", "audiobook"];
 export const orderValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Order"]> = ["asc", "desc"];
 export const searchModeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["SearchMode"]> = ["fulltext", "semantic", "hybrid"];
-export const themeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Theme"]> = ["light", "dark"];
 export const titleMatchValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TitleMatch"]> = ["words", "similar"];
 export const trendKindValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TrendKind"]> = ["reading", "notes", "completed_materials", "repeated_materials", "outlined_materials"];

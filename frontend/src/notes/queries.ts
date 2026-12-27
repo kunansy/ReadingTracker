@@ -3,7 +3,6 @@ import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "../api/client";
 import type { GetNotesMetaResponse } from "../api/schema";
 import { sortTitles } from "../materials/titles";
-import type { ResolvedTheme } from "../theme/themePreference";
 import { isUuid } from "../utils/isUuid";
 
 const META_STALE_TIME_MS = 10 * 60 * 1000;
@@ -19,10 +18,8 @@ export const noteKeys = {
   possibleLinks: (noteId: string) => ["notes", "possible-links", noteId] as const,
   similar: (noteId: string) => ["notes", "similar", noteId] as const,
   tags: (materialId: string) => ["notes", "tags", materialId] as const,
-  graph: (materialId: string, theme: ResolvedTheme) =>
-    ["notes", "graph", materialId, theme] as const,
-  linksNetwork: (noteId: string, theme: ResolvedTheme) =>
-    ["notes", "links-network", noteId, theme] as const,
+  graph: (materialId: string) => ["notes", "graph", materialId] as const,
+  linksNetwork: (noteId: string) => ["notes", "links-network", noteId] as const,
   autocomplete: (query: string) => ["notes", "autocomplete", query] as const,
 } as const;
 
