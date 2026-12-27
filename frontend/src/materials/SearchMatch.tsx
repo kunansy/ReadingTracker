@@ -8,7 +8,7 @@ export type MaterialSearchMatch = Pick<MaterialFilters, "title_query" | "author"
   title_match?: TitleMatch | null;
 };
 
-type MatchProps = { text: string; match?: MaterialSearchMatch };
+type MatchProps = { text: string; match?: MaterialSearchMatch | undefined };
 
 export function MatchedTitle({ text, match }: MatchProps) {
   const query = match?.title_query ?? "";

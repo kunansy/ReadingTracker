@@ -178,7 +178,7 @@ export function SearchNotesPage() {
   const searchQ = useQuery({
     ...notesSearchOptions(search, pagination.cursor, pagination.order),
     // A ranking is not shown under the name of another one.
-    placeholderData: isRanked ? undefined : keepPreviousData,
+    ...(isRanked ? {} : { placeholderData: keepPreviousData }),
   });
 
   const titles = metaQ.data?.titles;

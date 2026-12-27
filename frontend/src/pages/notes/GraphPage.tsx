@@ -16,7 +16,7 @@ export function GraphPage() {
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/notes/graph", {
-          params: { query: { material_id: materialId || undefined } },
+          params: { query: { material_id: materialId || null } },
         }),
       ),
   });

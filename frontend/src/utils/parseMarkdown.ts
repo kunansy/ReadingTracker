@@ -148,7 +148,7 @@ const ENTITY_OR_WORD = /&#?\w+;|[\p{L}\p{Nd}]+/gu;
 const markWords = (words: ReadonlySet<string>): MarkedExtension => ({
   renderer: {
     text(token) {
-      if ("tokens" in token && token.tokens) {
+      if ("tokens" in token) {
         // The default renderer comes back here with each of them.
         return false;
       }

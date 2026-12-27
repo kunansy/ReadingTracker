@@ -62,14 +62,14 @@ export function notesSearchOptions(
         api.GET("/api/v1/notes/search", {
           params: {
             query: {
-              material_id: materialId || undefined,
-              chapter: chapter ?? undefined,
-              query: query || undefined,
-              tags_query: tagsQuery || undefined,
-              mode: rankedMode,
-              next_token: nextToken,
+              material_id: materialId || null,
+              chapter,
+              query: query || null,
+              tags_query: tagsQuery || null,
+              ...(rankedMode ? { mode: rankedMode } : {}),
+              next_token: nextToken ?? null,
               page_size: pageSize,
-              order,
+              order: order ?? null,
             },
           },
         }),

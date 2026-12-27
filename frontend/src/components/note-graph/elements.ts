@@ -72,9 +72,10 @@ export function toElements(
   const byId = new Map(materials.map((material) => [material.materialId, material]));
   const nodes = graph.nodes.map((node): ElementDefinition => {
     const material = byId.get(node.material_id);
+    const position = positions.get(node.note_id);
     return {
       group: "nodes",
-      position: positions.get(node.note_id),
+      ...(position ? { position } : {}),
       data: {
         id: node.note_id,
         materialId: node.material_id,

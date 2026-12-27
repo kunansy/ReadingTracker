@@ -98,8 +98,8 @@ export function AddCardPage() {
         api.GET("/api/v1/notes/search", {
           params: {
             query: {
-              material_id: notesMaterialId || undefined,
-              next_token: notesNextToken,
+              material_id: notesMaterialId || null,
+              next_token: notesNextToken ?? null,
               page_size: NOTES_PAGE_SIZE,
               order: notesPagination.order,
             },

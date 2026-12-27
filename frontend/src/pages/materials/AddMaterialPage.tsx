@@ -67,13 +67,14 @@ export function AddMaterialPage() {
       if (materialType === null) {
         throw new Error("Choose the material type");
       }
+      const trimmedLink = link.trim();
       const body: CreateMaterialRequest = {
         title,
         authors: authors.join(", "),
         pages: Number(pages),
         material_type: materialType,
         tags,
-        link: link.trim() || undefined,
+        ...(trimmedLink ? { link: trimmedLink } : {}),
       };
       await unwrap(api.POST("/api/v1/materials/", { body }));
     },

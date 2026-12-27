@@ -68,7 +68,7 @@ export function ListCompletedMaterialsPage() {
   if (q.isLoading) return <p>Loading…</p>;
 
   const items = q.data?.items ?? [];
-  const match = { ...filters, title_match: q.data?.title_match };
+  const match = { ...filters, title_match: q.data?.title_match ?? null };
 
   return (
     <>

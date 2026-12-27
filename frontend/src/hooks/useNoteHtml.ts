@@ -25,7 +25,8 @@ export interface NoteHtmlOptions {
 
 /** The HTML of a note: the source of its code and formulas until their libraries are loaded. */
 export function useNoteHtml(content: string, { matchedWords }: NoteHtmlOptions): string {
-  const plain = useMemo(() => parseMarkdown(content, { matchedWords }), [content, matchedWords]);
+  const words = useMemo(() => (matchedWords ? { matchedWords } : {}), [matchedWords]);
+  const plain = useMemo(() => parseMarkdown(content, words), [content, words]);
   const needs = useMemo(() => findNeeds(plain), [plain]);
   const formulaQ = useQuery({ ...formulaModule, enabled: needs.formula });
   const highlightQ = useQuery({ ...highlightModule, enabled: needs.highlight });
@@ -38,6 +39,10 @@ export function useNoteHtml(content: string, { matchedWords }: NoteHtmlOptions):
     if (!formula && !highlight) {
       return plain;
     }
-    return parseMarkdown(content, { formula, highlight, matchedWords });
-  }, [content, plain, formula, highlight, matchedWords]);
+    return parseMarkdown(content, {
+      ...words,
+      ...(formula ? { formula } : {}),
+      ...(highlight ? { highlight } : {}),
+    });
+  }, [content, plain, formula, highlight, words]);
 }

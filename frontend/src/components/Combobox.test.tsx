@@ -19,9 +19,7 @@ afterEach(() => {
 
 function TagsField({
   initial = [],
-  maxSelected,
-  sanitizeInput,
-  toCreated,
+  ...rootProps
 }: {
   initial?: string[];
   maxSelected?: number;
@@ -37,9 +35,7 @@ function TagsField({
         options={[]}
         multiple
         allowCreate
-        maxSelected={maxSelected}
-        sanitizeInput={sanitizeInput}
-        toCreated={toCreated}
+        {...rootProps}
       >
         <ComboboxInput placeholder="tags" />
         <ComboboxList />

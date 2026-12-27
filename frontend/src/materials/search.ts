@@ -36,11 +36,13 @@ export function readMaterialSearch(params: URLSearchParams): MaterialSearch {
 }
 
 export function toMaterialFilters(search: MaterialSearch): MaterialFilters {
+  const titleQuery = search.title_query.trim();
+  const author = search.author.trim();
   return {
-    material_type: isMaterialType(search.material_type) ? search.material_type : undefined,
-    tags_query: search.tags_query.length ? search.tags_query.join(" ") : undefined,
-    title_query: search.title_query.trim() || undefined,
-    author: search.author.trim() || undefined,
+    ...(isMaterialType(search.material_type) ? { material_type: search.material_type } : {}),
+    ...(search.tags_query.length ? { tags_query: search.tags_query.join(" ") } : {}),
+    ...(titleQuery ? { title_query: titleQuery } : {}),
+    ...(author ? { author } : {}),
   };
 }
 
@@ -58,7 +60,7 @@ export function readCompletedSearch(params: URLSearchParams): CompletedSearch {
 export function toCompletedFilters(search: CompletedSearch): CompletedFilters {
   return {
     ...toMaterialFilters(search),
-    is_outlined: search.is_outlined ? search.is_outlined === "true" : undefined,
+    ...(search.is_outlined ? { is_outlined: search.is_outlined === "true" } : {}),
   };
 }
 

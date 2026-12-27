@@ -199,7 +199,9 @@ export function queueListOptions(
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/materials/queue", {
-          params: { query: { ...filters, next_token: nextToken, page_size: PAGE_SIZE, order } },
+          params: {
+            query: { ...filters, next_token: nextToken ?? null, page_size: PAGE_SIZE, order },
+          },
         }),
       ),
   });
@@ -211,7 +213,7 @@ export function readingListOptions(nextToken: string | undefined, order: Order) 
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/materials/reading", {
-          params: { query: { next_token: nextToken, page_size: PAGE_SIZE, order } },
+          params: { query: { next_token: nextToken ?? null, page_size: PAGE_SIZE, order } },
         }),
       ),
   });
@@ -227,7 +229,9 @@ export function completedListOptions(
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/materials/completed", {
-          params: { query: { ...filters, next_token: nextToken, page_size: PAGE_SIZE, order } },
+          params: {
+            query: { ...filters, next_token: nextToken ?? null, page_size: PAGE_SIZE, order },
+          },
         }),
       ),
   });
@@ -239,8 +243,8 @@ export function repeatListOptions(
   order: Order,
 ) {
   const query = {
-    only_outlined: isOnlyOutlined || undefined,
-    next_token: nextToken,
+    ...(isOnlyOutlined ? { only_outlined: true } : {}),
+    next_token: nextToken ?? null,
     page_size: PAGE_SIZE,
     order,
   };
@@ -257,7 +261,7 @@ export function rereadingListOptions(nextToken: string | undefined, order: Order
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/materials/rereading", {
-          params: { query: { next_token: nextToken, page_size: PAGE_SIZE, order } },
+          params: { query: { next_token: nextToken ?? null, page_size: PAGE_SIZE, order } },
         }),
       ),
   });

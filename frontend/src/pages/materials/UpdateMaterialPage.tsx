@@ -10,6 +10,7 @@ import {
   type UpdateMaterialRequest,
 } from "../../api/schema";
 import { useAltchHotkeys } from "../../hooks/useAltchHotkeys";
+import { useLoadedOnce } from "../../hooks/useLoadedOnce";
 import { isMaterialType } from "../../types";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
 import { materialKeys, useMaterial, useMaterialTags } from "../../materials/queries";
@@ -29,22 +30,42 @@ export function UpdateMaterialPage() {
   if (!materialId) {
     return <p className="error">Missing material_id</p>;
   }
-  return <UpdateMaterialForm key={materialId} materialId={materialId} />;
+  return <LoadedMaterialForm key={materialId} materialId={materialId} />;
 }
 
-function UpdateMaterialForm({ materialId }: { materialId: string }) {
+function LoadedMaterialForm({ materialId }: { materialId: string }) {
+  const q = useMaterial(materialId);
+  const isLoaded = useLoadedOnce(q);
+  const material = q.data?.material;
+
+  if (!material || !isLoaded) {
+    if (q.error) {
+      return <p className="error">{q.error.message}</p>;
+    }
+    return <p>Loading…</p>;
+  }
+  return <UpdateMaterialForm material={material} materialError={q.error} />;
+}
+
+interface UpdateMaterialFormProps {
+  /** The fields start from it; what it becomes after a refetch does not reach them. */
+  material: GetMaterialResponse["material"];
+  materialError: Error | null;
+}
+
+function UpdateMaterialForm({ material, materialError }: UpdateMaterialFormProps) {
+  const materialId = material.material_id;
   const titleRef = useRef<HTMLInputElement>(null);
 
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(material.title);
   useAltchHotkeys(titleRef, title, setTitle);
-  const [authors, setAuthors] = useState("");
-  const [pages, setPages] = useState("");
-  const [materialType, setMaterialType] = useState<MaterialTypesEnum>("book");
-  const [tags, setTags] = useState<string[]>([]);
-  const [link, setLink] = useState("");
+  const [authors, setAuthors] = useState(material.authors);
+  const [pages, setPages] = useState(String(material.pages));
+  const [materialType, setMaterialType] = useState<MaterialTypesEnum>(material.material_type);
+  const [tags, setTags] = useState(material.tags);
+  const [link, setLink] = useState(material.link ?? "");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isFilled, setIsFilled] = useState(false);
 
   const qc = useQueryClient();
   const location = useLocation();
@@ -52,20 +73,7 @@ function UpdateMaterialForm({ materialId }: { materialId: string }) {
 
   const from = statePath(location.state, "/materials/queue");
 
-  const q = useMaterial(materialId);
   const materialTagsQ = useMaterialTags();
-
-  // The form is filled once: a background refetch must not overwrite what is typed.
-  const material = q.data?.material;
-  if (material && !q.isFetching && !isFilled) {
-    setIsFilled(true);
-    setTitle(material.title);
-    setAuthors(material.authors);
-    setPages(String(material.pages));
-    setMaterialType(material.material_type);
-    setTags(material.tags);
-    setLink(material.link ?? "");
-  }
 
   const updateMut = useMutation({
     mutationFn: async () => {
@@ -115,11 +123,11 @@ function UpdateMaterialForm({ materialId }: { materialId: string }) {
     },
   });
 
-  const err = q.error || materialTagsQ.error;
+  const err = materialError || materialTagsQ.error;
   if (err) {
     return <p className="error">{err.message}</p>;
   }
-  if (!isFilled || materialTagsQ.isLoading) {
+  if (materialTagsQ.isLoading) {
     return <p>Loading…</p>;
   }
 

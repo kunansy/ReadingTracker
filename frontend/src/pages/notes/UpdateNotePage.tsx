@@ -3,8 +3,9 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
-import type { UpdateNoteRequest } from "../../api/schema";
+import type { GetNoteResponse, UpdateNoteRequest } from "../../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import { useLoadedOnce } from "../../hooks/useLoadedOnce";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { materialKeys, useMaterialTitles } from "../../materials/queries";
@@ -31,24 +32,43 @@ export function UpdateNotePage() {
   if (!noteId) {
     return <p className="error">Invalid note id</p>;
   }
-  return <UpdateNoteForm key={noteId} noteId={noteId} />;
+  return <LoadedNoteForm key={noteId} noteId={noteId} />;
 }
 
-function UpdateNoteForm({ noteId }: { noteId: string }) {
+function LoadedNoteForm({ noteId }: { noteId: string }) {
+  const q = useNote(noteId);
+  const isLoaded = useLoadedOnce(q);
+  const note = q.data?.note;
+
+  if (!note || !isLoaded) {
+    if (q.error) {
+      return <p className="error">{q.error.message}</p>;
+    }
+    return <p>Loading…</p>;
+  }
+  return <UpdateNoteForm note={note} noteError={q.error} />;
+}
+
+interface UpdateNoteFormProps {
+  /** The fields start from it; what it becomes after a refetch does not reach them. */
+  note: GetNoteResponse["note"];
+  noteError: Error | null;
+}
+
+function UpdateNoteForm({ note, noteError }: UpdateNoteFormProps) {
+  const noteId = note.note_id;
   const qc = useQueryClient();
   const navigate = useNavigate();
 
-  const [materialId, setMaterialId] = useState("");
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-  const [tags, setTags] = useState<string[]>([]);
-  const [linkId, setLinkId] = useState("");
-  const [chapter, setChapter] = useState("");
-  const [page, setPage] = useState("");
+  const [materialId, setMaterialId] = useState(note.material_id);
+  const [title, setTitle] = useState(note.title ?? "");
+  const [content, setContent] = useState(note.content);
+  const [tags, setTags] = useState(note.tags);
+  const [linkId, setLinkId] = useState(note.link_id ?? "");
+  const [chapter, setChapter] = useState(note.chapter);
+  const [page, setPage] = useState(String(note.page));
   const [error, setError] = useState<string | null>(null);
-  const [isFilled, setIsFilled] = useState(false);
 
-  const q = useNote(noteId);
   const materialTitlesQ = useMaterialTitles();
   const noteTagsQ = useNoteTags(materialId, { requireMaterial: true });
   const notePick = { selectedId: linkId.trim(), onPick: setLinkId };
@@ -87,28 +107,15 @@ function UpdateNoteForm({ noteId }: { noteId: string }) {
 
   const titles = materialTitlesQ.data;
 
-  // The form is filled once: a background refetch must not overwrite what is typed.
-  const note = q.data?.note;
-  if (note && !q.isFetching && !isFilled) {
-    setIsFilled(true);
-    setMaterialId(note.material_id);
-    setTitle(note.title ?? "");
-    setContent(note.content);
-    setTags(note.tags);
-    setLinkId(note.link_id ?? "");
-    setChapter(note.chapter);
-    setPage(String(note.page));
-  }
-
-  const loadError = q.error || materialTitlesQ.error || noteTagsQ.error;
+  const loadError = noteError || materialTitlesQ.error || noteTagsQ.error;
   if (loadError) {
     return <p className="error">{loadError.message}</p>;
   }
-  if (!isFilled || materialTitlesQ.isLoading || noteTagsQ.isLoading) {
+  if (materialTitlesQ.isLoading || noteTagsQ.isLoading) {
     return <p>Loading…</p>;
   }
 
-  const isDeleted = note?.is_deleted ?? false;
+  const isDeleted = note.is_deleted;
   const noteTags = noteTagsQ.data?.tags ?? [];
 
   return (
@@ -224,7 +231,7 @@ function UpdateNoteForm({ noteId }: { noteId: string }) {
         </form>
       </div>
 
-      {note && !isDeleted ? (
+      {!isDeleted ? (
         <>
           <SimilarNotes key={`similar-${noteId}`} noteId={noteId} pick={notePick} />
           <TagNotes key={`tags-${noteId}`} noteId={noteId} noteTags={note.tags} pick={notePick} />

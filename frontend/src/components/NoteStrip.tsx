@@ -34,7 +34,7 @@ export interface NotePick {
 interface NoteStripProps {
   heading: string;
   items: NoteStripItem[];
-  pick?: NotePick;
+  pick?: NotePick | undefined;
 }
 
 /** A row of note cards scrolled sideways; tabbing through the card links scrolls it. */

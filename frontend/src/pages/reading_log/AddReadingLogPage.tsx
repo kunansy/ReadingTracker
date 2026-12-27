@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
-import { useResettableState } from "../../hooks/useResettableState";
 import { isUuid } from "../../utils/isUuid";
 import { dateInputValue } from "../../utils/dateInputValue";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
@@ -53,10 +52,11 @@ export function AddReadingLogPage() {
   const [searchParams] = useSearchParams();
   const initialMaterial = searchParams.get("material_id");
 
-  const [chosenMaterial, setChosenMaterial] = useResettableState<string | null>(
-    null,
-    initialMaterial,
-  );
+  return <AddReadingLogForm key={initialMaterial ?? ""} initialMaterial={initialMaterial} />;
+}
+
+function AddReadingLogForm({ initialMaterial }: { initialMaterial: string | null }) {
+  const [chosenMaterial, setChosenMaterial] = useState<string | null>(null);
   const [date, setDate] = useState(() => dateInputValue());
   const [count, setCount] = useState("");
   const [error, setError] = useState<string | null>(null);

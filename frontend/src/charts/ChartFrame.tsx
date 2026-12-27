@@ -31,7 +31,8 @@ interface ChartFrameProps {
   ariaLabel: string;
   /** How a screen reader reads the mark at `index` out. */
   describe: (index: number) => string;
-  readout?: Readout;
+  /** Nothing while no mark is active. */
+  readout?: Readout | undefined;
   /** For a chart whose marks have no area of their own: `x` is counted from the left edge. */
   onPointerAt?: (x: number) => void;
   /** The content of the picture; a mark carrying `data-index` becomes active under the pointer. */
