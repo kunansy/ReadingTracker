@@ -2,27 +2,23 @@ import { useQuery } from "@tanstack/react-query";
 import type { SubmitEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { api, unwrap } from "../../api/client";
+import { api, errorMessage, unwrap } from "../../api/client";
+import { NoteGraph } from "../../components/note-graph/NoteGraph";
 import { noteKeys } from "../../notes/queries";
-import { keepAcrossThemeSwitch } from "../../theme/themedQuery";
-import { useResolvedTheme } from "../../theme/themePreference";
 import { formText } from "../../utils/formText";
 
 export function GraphPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const materialId = searchParams.get("material_id") ?? "";
-  const theme = useResolvedTheme();
 
-  const queryKey = noteKeys.graph(materialId, theme);
   const q = useQuery({
-    queryKey,
+    queryKey: noteKeys.graph(materialId),
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/notes/graph", {
-          params: { query: { material_id: materialId || undefined, theme } },
+          params: { query: { material_id: materialId || undefined } },
         }),
       ),
-    placeholderData: keepAcrossThemeSwitch(queryKey),
   });
 
   const onSubmit = (e: SubmitEvent<HTMLFormElement>) => {
@@ -36,15 +32,23 @@ export function GraphPage() {
     }
   };
 
-  if (q.isLoading) {
+  if (q.isPending) {
     return <p>Loading…</p>;
   }
-  if (q.error) {
-    return <p className="error">{q.error.message}</p>;
+  if (q.isError) {
+    return (
+      <>
+        <p className="error" role="alert">
+          {errorMessage(q.error)}
+        </p>
+        <button type="button" className="hint-button" onClick={() => void q.refetch()}>
+          Retry
+        </button>
+      </>
+    );
   }
 
-  const data = q.data;
-  const titles = data?.titles ?? {};
+  const { graph, titles } = q.data;
 
   return (
     <>
@@ -72,15 +76,7 @@ export function GraphPage() {
           </button>
         </form>
       </div>
-      {data?.iframe_srcdoc ? (
-        <iframe
-          title="Notes graph"
-          srcDoc={data.iframe_srcdoc}
-          // No allow-same-origin: the graph holds note text and must not reach the app.
-          sandbox="allow-scripts"
-          className="network"
-        />
-      ) : null}
+      <NoteGraph graph={graph} title="Notes graph" />
     </>
   );
 }

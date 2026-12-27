@@ -284,6 +284,10 @@ run_checks() {
     check "index lets frontend 312 load its fonts" "font-src 'self' https://fonts.gstatic.com " "$csp"
     check "links graph has its own CSP" "default-src 'none'" \
         "$(site_curl --dump-header - --output /dev/null 'https://kunansy.ru/api/v1/notes/links-network?note_id=1')"
+    check "index lets the notes graph of frontend 312 run its scripts" \
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com;" "$csp"
+    check "index lets the notes graph of frontend 312 load its styles" \
+        "https://fonts.googleapis.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; font-src" "$csp"
 }
 
 command -v docker >/dev/null || die "docker is required"

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { BrowserContext, Page, Route } from "@playwright/test";
 
 import { ACHIEVEMENTS, mockAnalytics } from "./analyticsMocks";
+import { mockGraph } from "./graphMocks";
 
 type Schema = {
   $ref?: string;
@@ -77,7 +78,6 @@ const CONTENT_PROPS = ["content", "note_content", "question", "answer"];
 
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400"><rect width="800" height="400" fill="#eef"/><polyline points="0,350 200,200 400,260 600,90 800,140" fill="none" stroke="#004E7C" stroke-width="6"/></svg>`;
 const SVG_BASE64 = Buffer.from(SVG).toString("base64");
-const GRAPH_HTML = `<!doctype html><html><body style="margin:0;font-family:sans-serif"><div style="height:100vh;display:grid;place-items:center;background:#f4f4f4">notes graph</div></body></html>`;
 
 const openapi = JSON.parse(
   readFileSync(fileURLToPath(new URL("../../openapi.json", import.meta.url)), "utf8"),
@@ -126,9 +126,6 @@ function mockString(schema: Schema, ctx: Context): string {
   }
   if (prop === "image") {
     return SVG_BASE64;
-  }
-  if (prop === "iframe_srcdoc") {
-    return GRAPH_HTML;
   }
   if (prop.includes("title")) {
     return pick(TITLES, index);
@@ -224,9 +221,9 @@ async function fulfill(route: Route, contents: readonly string[]): Promise<void>
   const request = route.request();
   const url = new URL(request.url());
   const pathname = url.pathname;
-  const analytics = request.method() === "GET" ? mockAnalytics(url) : undefined;
-  if (analytics !== undefined) {
-    await route.fulfill({ status: 200, json: analytics });
+  const mocked = request.method() === "GET" ? (mockAnalytics(url) ?? mockGraph(url)) : undefined;
+  if (mocked !== undefined) {
+    await route.fulfill({ status: 200, json: mocked });
     return;
   }
   if (pathname === AWARD_PATH) {
@@ -240,10 +237,6 @@ async function fulfill(route: Route, contents: readonly string[]): Promise<void>
   }
   const status = Object.keys(operation.responses).find((code) => code.startsWith("2")) ?? "200";
   const content = operation.responses[status]?.content ?? {};
-  if (content["text/html"]) {
-    await route.fulfill({ status: 200, contentType: "text/html", body: GRAPH_HTML });
-    return;
-  }
   const schema = content["application/json"]?.schema;
   if (!schema) {
     await route.fulfill({ status: Number(status), body: "" });

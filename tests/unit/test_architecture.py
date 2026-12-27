@@ -229,7 +229,6 @@ ROUTES_WITHOUT_SCHEMA = {
     },
     "tracker/api/v1/notes.py": {
         "delete_note": "None",
-        "get_note_links_network": "HTMLResponse",
         "restore_note": "None",
         "update_note": "None",
     },

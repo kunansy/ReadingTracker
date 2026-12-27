@@ -1031,9 +1031,8 @@
       "GetNotesGraphResponse": {
         "additionalProperties": false,
         "properties": {
-          "iframe_srcdoc": {
-            "title": "Iframe Srcdoc",
-            "type": "string"
+          "graph": {
+            "$ref": "#/components/schemas/NotesGraph"
           },
           "material_id": {
             "anyOf": [
@@ -1059,7 +1058,7 @@
           }
         },
         "required": [
-          "iframe_srcdoc",
+          "graph",
           "titles",
           "material_id"
         ],
@@ -1383,6 +1382,96 @@
           "summary"
         ],
         "title": "GetTrendResponse",
+        "type": "object"
+      },
+      "GraphEdge": {
+        "additionalProperties": false,
+        "description": "The note `source` links to the note `target`.",
+        "properties": {
+          "source": {
+            "format": "uuid",
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "format": "uuid",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "GraphEdge",
+        "type": "object"
+      },
+      "GraphNode": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "is_focus": {
+            "description": "The note the graph is built from",
+            "title": "Is Focus",
+            "type": "boolean"
+          },
+          "is_other_material": {
+            "description": "In the graph of one material, a note of another one",
+            "title": "Is Other Material",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "The start of the content without its markup",
+            "title": "Label",
+            "type": "string"
+          },
+          "links_count": {
+            "description": "How many notes link to this one",
+            "title": "Links Count",
+            "type": "integer"
+          },
+          "material_id": {
+            "format": "uuid",
+            "title": "Material Id",
+            "type": "string"
+          },
+          "material_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a material added while the graph was being read",
+            "title": "Material Title"
+          },
+          "note_id": {
+            "format": "uuid",
+            "title": "Note Id",
+            "type": "string"
+          },
+          "note_number": {
+            "title": "Note Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "note_id",
+          "material_id",
+          "material_title",
+          "label",
+          "content",
+          "note_number",
+          "links_count",
+          "is_focus",
+          "is_other_material"
+        ],
+        "title": "GraphNode",
         "type": "object"
       },
       "LadderItem": {
@@ -2288,6 +2377,31 @@
       "NoteTitle": {
         "maxLength": 4096,
         "type": "string"
+      },
+      "NotesGraph": {
+        "additionalProperties": false,
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "NotesGraph",
+        "type": "object"
       },
       "Order": {
         "enum": [
@@ -3269,15 +3383,6 @@
         },
         "maxItems": 32,
         "type": "array"
-      },
-      "Theme": {
-        "description": "The colour theme a client asks server-rendered graphics in.",
-        "enum": [
-          "light",
-          "dark"
-        ],
-        "title": "Theme",
-        "type": "string"
       },
       "TitleMatch": {
         "description": "How the titles answer a search: with every word of it, or only alike.",
@@ -8313,15 +8418,6 @@
               ],
               "title": "Material Id"
             }
-          },
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
           }
         ],
         "responses": {
@@ -8613,23 +8709,14 @@
               "title": "Note Id",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "theme",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/Theme",
-              "default": "light"
-            }
           }
         ],
         "responses": {
           "200": {
             "content": {
-              "text/html": {
+              "application/json": {
                 "schema": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/NotesGraph"
                 }
               }
             },

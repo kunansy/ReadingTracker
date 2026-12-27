@@ -136,8 +136,36 @@ class GetNotesMetaResponse(CustomBaseModel):
     material_notes: dict[UUID, int]
 
 
+class GraphNode(CustomBaseModel):
+    note_id: UUID
+    material_id: UUID
+    material_title: str | None = Field(
+        description="Null for a material added while the graph was being read",
+    )
+    label: str = Field(description="The start of the content without its markup")
+    content: str
+    note_number: int
+    links_count: int = Field(description="How many notes link to this one")
+    is_focus: bool = Field(description="The note the graph is built from")
+    is_other_material: bool = Field(
+        description="In the graph of one material, a note of another one",
+    )
+
+
+class GraphEdge(CustomBaseModel):
+    """The note `source` links to the note `target`."""
+
+    source: UUID
+    target: UUID
+
+
+class NotesGraph(CustomBaseModel):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+
+
 class GetNotesGraphResponse(CustomBaseModel):
-    iframe_srcdoc: str
+    graph: NotesGraph
     titles: dict[UUID, str]
     material_id: UUID | None
 

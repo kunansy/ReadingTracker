@@ -1,24 +1,20 @@
 import asyncio
 import datetime as dt
-import html
 from collections.abc import AsyncGenerator, Collection, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from typing import Any, Final, NamedTuple
+from typing import Any, Final
 from uuid import UUID
 
 import sqlalchemy.sql as sa
-from fastapi.encoders import jsonable_encoder
 from sqlalchemy import Text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 lazy import networkx as nx
-lazy from pyvis.network import Network
 
 from tracker.common import database, pagination, sort_keys
 from tracker.common.logger import logger
 from tracker.common.schemas import CustomBaseModel
-from tracker.common.theme import Theme
 from tracker.models import enums, models
 from tracker.notes import text
 
@@ -50,6 +46,28 @@ class Note(CustomBaseModel):
     @property
     def chapter_int(self) -> int:
         return sort_keys.chapter_int(self.chapter)
+
+
+class GraphNode(CustomBaseModel):
+    note_id: UUID
+    material_id: UUID
+    material_title: str | None
+    label: str
+    content: str
+    note_number: int
+    links_count: int
+    is_focus: bool
+    is_other_material: bool
+
+
+class GraphEdge(CustomBaseModel):
+    source: UUID
+    target: UUID
+
+
+class NotesGraph(CustomBaseModel):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
 
 
 # Any constant: it only has to differ from the other advisory locks of the database.
@@ -512,19 +530,19 @@ async def get_possible_links(
     return links
 
 
-def _get_note_link(note: Note, **attrs: str) -> tuple[str, dict[str, Any]]:
+def _get_node(note: Note) -> tuple[UUID, dict[str, Any]]:
     content = text.plain_text(note.content)
     return (
-        str(note.note_id),
-        jsonable_encoder(
-            {
-                **attrs,
-                "title": content,
-                "material_id": note.material_id,
-                "note_number": note.note_number,
-                "label": f"{content[:_NODE_LABEL_LENGTH]}...",
-            },
-        ),
+        note.note_id,
+        {
+            "material_id": note.material_id,
+            "label": f"{content[:_NODE_LABEL_LENGTH]}...",
+            "content": note.content,
+            "note_number": note.note_number,
+            "links_count": note.links_count,
+            "is_focus": False,
+            "is_other_material": False,
+        },
     )
 
 
@@ -545,16 +563,11 @@ def _find_linked(note_ids: Iterable[UUID], notes: Mapping[UUID, Note]) -> list[N
     return [note for note in notes.values() if note.note_id in linked]
 
 
-def link_notes(
-    *,
-    note_id: UUID,
-    notes: dict[UUID, Note],
-    color: str,
-) -> nx.DiGraph:
+def link_notes(*, note_id: UUID, notes: dict[UUID, Note]) -> nx.DiGraph:
     logger.debug("Linking %s notes from the %s", len(notes), note_id)
 
     graph = link_all_notes(_find_linked([note_id], notes))
-    graph.nodes[str(note_id)]["color"] = color
+    graph.nodes[note_id]["is_focus"] = True
 
     logger.debug("Notes linked, %s nodes, %s edges", len(graph.nodes), len(graph.edges))
 
@@ -571,9 +584,9 @@ def link_all_notes(notes: list[Note]) -> nx.DiGraph:
     nodes, edges = [], []
 
     for note in notes:
-        nodes.append(_get_note_link(note))
+        nodes.append(_get_node(note))
         if note.link_id and note.link_id in note_ids:
-            edges.append((str(note.note_id), str(note.link_id)))
+            edges.append((note.note_id, note.link_id))
 
     graph = nx.DiGraph()
     graph.add_nodes_from(nodes)
@@ -588,113 +601,23 @@ def create_material_graph(
     material_id: UUID,
     material_notes: set[UUID],
     notes: dict[UUID, Note],
-    highlight_color: str,
 ) -> nx.DiGraph:
     graph = link_all_notes(_find_linked(material_notes, notes))
-    _highlight_other_material_notes(
-        graph=graph,
-        notes=notes,
-        material_id=material_id,
-        color=highlight_color,
-    )
+    for attrs in graph.nodes.values():
+        attrs["is_other_material"] = attrs["material_id"] != material_id
 
     return graph
 
 
-def _highlight_other_material_notes(
-    *,
-    graph: nx.DiGraph,
-    material_id: UUID,
-    notes: dict[UUID, Note],
-    color: str,
-) -> None:
-    notes_from_other_material = {
-        note_id: {"color": color}
-        for note_id in graph.nodes
-        if notes[UUID(note_id)].material_id != material_id
-    }
+def to_notes_graph(graph: nx.DiGraph, *, titles: Mapping[UUID, str]) -> NotesGraph:
+    nodes = []
+    for note_id, attrs in graph.nodes.items():
+        material_title = titles.get(attrs["material_id"])
+        nodes.append(GraphNode(note_id=note_id, material_title=material_title, **attrs))
 
-    nx.set_node_attributes(graph, notes_from_other_material)
+    edges = [GraphEdge(source=source, target=target) for source, target in graph.edges]
 
-
-class GraphPalette(NamedTuple):
-    background: str
-    text: str
-    border: str
-    # The colour of the note a graph is built from, or of a note of another material.
-    highlight: str
-
-
-# The dark values mirror the tokens of frontend/src/styles/tokens.css.
-GRAPH_PALETTES: frozendict[Theme, GraphPalette] = frozendict(
-    {
-        Theme.light: GraphPalette(
-            background="#ffffff",
-            text="#343434",
-            border="lightgray",
-            highlight="black",
-        ),
-        Theme.dark: GraphPalette(
-            background="#121416",
-            text="#e6e6e6",
-            border="#3a4047",
-            highlight="#e6e6e6",
-        ),
-    },
-)
-
-
-def _escape_titles(graph: nx.DiGraph) -> nx.DiGraph:
-    """Escape the tooltips when pyvis is to show them through `innerHTML`.
-
-    It does so for the whole network once any title has "href" in it, otherwise the titles
-    are shown as text.
-    """
-    titles = {node: title for node, title in graph.nodes(data="title") if title}
-    if not any("href" in title for title in titles.values()):
-        return graph
-
-    escaped = graph.copy()
-    escaped_titles = {node: html.escape(title) for node, title in titles.items()}
-    nx.set_node_attributes(escaped, escaped_titles, "title")
-    return escaped
-
-
-def _paint_page(page: str, palette: GraphPalette) -> str:
-    """Colour the page around the canvas: pyvis themes the canvas only."""
-    style = (
-        "<style>"
-        f"html, body, .card {{ background-color: {palette.background}; }} "
-        f".card, #mynetwork {{ border-color: {palette.border}; }} "
-        "div.popup { white-space: pre-wrap; }"
-        "</style>"
-    )
-    return page.replace("</head>", f"{style}</head>", 1)
-
-
-def create_graphic(graph: nx.DiGraph, *, theme: Theme, **kwargs: Any) -> str:
-    logger.debug(
-        "Creating graphic for graph with %s nodes, %s edges",
-        len(graph.nodes),
-        len(graph.edges),
-    )
-
-    palette = GRAPH_PALETTES[theme]
-    net = Network(
-        cdn_resources="remote",
-        directed=True,
-        neighborhood_highlight=True,
-        bgcolor=palette.background,
-        font_color=palette.text,
-        **kwargs,
-    )
-    net.options = {"interaction": {"hover": True}}
-    net.from_nx(_escape_titles(graph))
-
-    resp = _paint_page(net.generate_html(), palette)
-
-    logger.debug("Graphic created")
-    return resp
+    return NotesGraph(nodes=nodes, edges=edges)
 
 
 async def get_sorted_tags(*, material_id: UUID | None) -> list[str]:

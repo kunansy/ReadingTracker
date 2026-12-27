@@ -96,7 +96,8 @@ test("a wide formula is scrolled from its start with the keyboard", async ({ pag
   await formula.focus();
   await expect
     .poll(async () => {
-      await page.keyboard.press("ArrowRight");
+      // WebKit ends the scroll with the press: one of 0 ms can end before its first frame.
+      await page.keyboard.press("ArrowRight", { delay: 50 });
       return formula.evaluate((element) => element.scrollLeft);
     })
     .toBeGreaterThan(0);

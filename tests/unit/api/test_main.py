@@ -595,7 +595,7 @@ def test_error_body_is_a_single_message():
 
 @pytest.mark.parametrize(
     "module",
-    ["matplotlib", "numpy", "networkx", "pyvis", "grpc", "bs4", "aiohttp", "alembic"],
+    ["matplotlib", "numpy", "networkx", "grpc", "bs4", "aiohttp", "alembic"],
 )
 def test_importing_the_app_does_not_load_a_library_only_some_routes_use(module):
     # tests.conftest pins the configuration and the secrets of the new interpreter

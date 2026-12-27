@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContextMenuProvider } from "../../contexts/ContextMenuContext";
 import { requestsTo, stubApi, type Reply as ApiReply } from "../../test/api";
+import { graphNode } from "../../test/noteGraph";
 import { NotePage } from "./NotePage";
+
+vi.mock("cytoscape", async (importOriginal) => {
+  const { withoutCanvas } = await import("../../test/noteGraph");
+  return withoutCanvas(importOriginal);
+});
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -29,6 +35,7 @@ function json(body: unknown, status = 200): Promise<Response> {
   );
 }
 
+const NETWORK = { nodes: [graphNode({ note_id: NOTE_ID, is_focus: true })], edges: [] };
 const NO_LINKS = { link_to: null, links_from: [], next_token: null, total_count: 0 };
 
 type Reply = { status: number; body: unknown };
@@ -73,7 +80,7 @@ function stubFetch(
         return json(possible.body, possible.status);
       }
       if (path === "/api/v1/notes/links-network") {
-        return Promise.resolve(new Response("<html></html>", { status: 200 }));
+        return json(NETWORK);
       }
       if (path === "/api/v1/notes/meta") {
         return json({
@@ -241,9 +248,9 @@ describe("NotePage links graph", () => {
     stubFetch({ tags: [], link_id: LINKED_NOTE_ID });
     renderPage();
 
-    const graph = await screen.findByTitle("Note links network");
+    const graph = await screen.findByRole("group", { name: "Note links network" });
 
-    expect(graph.classList.contains("note-network")).toBe(true);
+    expect(graph.parentElement?.classList.contains("note-network")).toBe(true);
     expect(screen.getByRole("heading", { name: "Links graph" })).toBeTruthy();
   });
 
@@ -251,7 +258,7 @@ describe("NotePage links graph", () => {
     stubFetch({ tags: [], link_id: null, links_count: 2 });
     renderPage();
 
-    expect(await screen.findByTitle("Note links network")).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "Note links network" })).toBeTruthy();
   });
 
   it("hides the graph of a note without links", async () => {
@@ -261,7 +268,7 @@ describe("NotePage links graph", () => {
     await screen.findByText("Note number: 1");
 
     expect(screen.queryByRole("heading", { name: "Links graph" })).toBeNull();
-    expect(screen.queryByTitle("Note links network")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Note links network" })).toBeNull();
   });
 });
 
@@ -443,7 +450,7 @@ describe("NotePage menu", () => {
       }),
       "/api/v1/notes/similar": liveOnly({ items: [] }),
       "/api/v1/notes/possible-links": liveOnly({ items: [] }),
-      "/api/v1/notes/links-network": liveOnly("<html></html>"),
+      "/api/v1/notes/links-network": liveOnly(NETWORK),
       "/api/v1/notes/meta": {
         body: { titles: {}, tags: [], material_types: {}, material_notes: {} },
       },

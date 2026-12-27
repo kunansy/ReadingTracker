@@ -3,12 +3,10 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import HTMLResponse
 
 from tracker.cards import db as cards_db
 from tracker.common import manticoresearch
-from tracker.common.errors import ALREADY_EXISTS_RESPONSES, JSON_ERROR_RESPONSES
-from tracker.common.theme import DEFAULT_THEME, Theme
+from tracker.common.errors import ALREADY_EXISTS_RESPONSES
 from tracker.materials import db as materials_db
 from tracker.notes import (
     db,
@@ -52,7 +50,6 @@ async def get_notes_meta(material_id: UUID | None = None) -> schemas.GetNotesMet
 @router.get("/graph")
 async def notes_graph_json(
     material_id: UUID | None = None,
-    theme: Theme = DEFAULT_THEME,
 ) -> schemas.GetNotesGraphResponse:
     get_material_notes_task = None
     async with asyncio.TaskGroup() as tg:
@@ -69,18 +66,18 @@ async def notes_graph_json(
     if material_id and get_material_notes_task:
         notes_dict = {note.note_id: note for note in notes}
         material_notes = {note.note_id for note in get_material_notes_task.result()}
-        graph = db.create_material_graph(
+        links = db.create_material_graph(
             material_id=material_id,
             material_notes=material_notes,
             notes=notes_dict,
-            highlight_color=db.GRAPH_PALETTES[theme].highlight,
         )
     else:
-        graph = db.link_all_notes(notes)
+        links = db.link_all_notes(notes)
 
-    iframe_srcdoc = db.create_graphic(graph, theme=theme, height="80vh")
+    notes_graph = db.to_notes_graph(links, titles=titles)
+    graph = schemas.NotesGraph.model_validate(notes_graph, from_attributes=True)
     return schemas.GetNotesGraphResponse(
-        iframe_srcdoc=iframe_srcdoc,
+        graph=graph,
         titles=titles,
         material_id=material_id,
     )
@@ -264,25 +261,19 @@ async def list_similar_notes(
     return schemas.ListSimilarNotesResponse(items=items)
 
 
-@router.get(
-    "/links-network",
-    response_class=HTMLResponse,
-    responses=JSON_ERROR_RESPONSES,
-)
-async def get_note_links_network(
-    note_id: UUID,
-    theme: Theme = DEFAULT_THEME,
-) -> HTMLResponse:
+@router.get("/links-network")
+async def get_note_links_network(note_id: UUID) -> schemas.NotesGraph:
     await db.get_note(note_id=note_id)
-    # TODO: try to refactor without full listing
-    notes = {note.note_id: note for note in await db.get_notes()}
-    graph = db.link_notes(
-        note_id=note_id,
-        notes=notes,
-        color=db.GRAPH_PALETTES[theme].highlight,
-    )
-    page = db.create_graphic(graph, theme=theme)
-    return HTMLResponse(page)
+    async with asyncio.TaskGroup() as tg:
+        # TODO: try to refactor without full listing
+        get_notes_task = tg.create_task(db.get_notes())
+        get_titles_task = tg.create_task(db.get_material_titles())
+
+    notes = {note.note_id: note for note in get_notes_task.result()}
+    links = db.link_notes(note_id=note_id, notes=notes)
+    notes_graph = db.to_notes_graph(links, titles=get_titles_task.result())
+
+    return schemas.NotesGraph.model_validate(notes_graph, from_attributes=True)
 
 
 @router.get("/links")
