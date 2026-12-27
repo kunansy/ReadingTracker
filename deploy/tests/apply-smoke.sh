@@ -29,7 +29,9 @@ readonly docker_config_source=$deploy_dir/system/etc/docker/daemon.json
 
 mkdir -p "$deploy_dir/openbao" "$(dirname "$docker_config_source")"
 cp "$repo_root/deploy/system/etc/docker/daemon.json" "$docker_config_source"
-cp "$repo_root/deploy/versions.env" "$deploy_dir/versions.env"
+# The scenarios upgrade 17.2 to this version, whatever the stand runs.
+sed -E 's/^POSTGRES_VERSION=.*/POSTGRES_VERSION=18.7/; s/^POSTGRES_VOLUME=.*/POSTGRES_VOLUME=tracker_database-volume/' \
+    "$repo_root/deploy/versions.env" >"$deploy_dir/versions.env"
 cp "$repo_root/deploy/openbao/config.hcl" "$deploy_dir/openbao/config.hcl"
 
 # run <scenario> [arguments...]: a function of this file, called with the functions of apply.sh
