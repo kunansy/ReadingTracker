@@ -14,15 +14,21 @@ _HABR_ARTICLE_PATH = re.compile(
     r"/(?P<article_id>[0-9]+)(?:/.*)?",
 )
 _HABR_DEFAULT_LANGUAGE = "ru"
+# Any other text is no id: put into a link unencoded, it would change on the next reading.
+_YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def youtube_video_id(link: HttpUrl) -> str | None:
     """Get the id of the video a YouTube link points to; None when it is no video link."""
     if link.host in YOUTUBE_WATCH_HOSTS and link.path == "/watch":
-        return dict(link.query_params()).get("v") or None
-    if link.host in YOUTUBE_SHORT_HOSTS:
-        return (link.path or "").strip("/").split("/")[0] or None
-    return None
+        video_id = dict(link.query_params()).get("v", "")
+    elif link.host in YOUTUBE_SHORT_HOSTS:
+        video_id = (link.path or "").strip("/").split("/")[0]
+    else:
+        return None
+    if _YOUTUBE_VIDEO_ID.fullmatch(video_id) is None:
+        return None
+    return video_id
 
 
 def youtube_link(video_id: str) -> HttpUrl:
