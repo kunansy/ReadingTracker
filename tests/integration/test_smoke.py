@@ -1,6 +1,6 @@
 import sqlalchemy.sql as sa
 
-from tests.integration import factories
+from tests.integration import factories, helpers
 from tracker.common import database, settings
 from tracker.models import models
 
@@ -13,6 +13,18 @@ async def test_database_is_the_throwaway_container_at_head():
     assert db_name == "tracker_test"
     assert settings.DB_URI.endswith("/tracker_test")
     assert version == "0020"
+
+
+def test_parse_versions_skips_comments_and_blank_lines():
+    text = "A=1\n# About B=2\n\nB=name-with=sign\n"
+
+    assert helpers.parse_versions(text) == {"A": "1", "B": "name-with=sign"}
+
+
+async def test_server_is_the_pinned_postgres():
+    version = await helpers.scalar("SHOW server_version")
+
+    assert version == helpers.pinned_versions()["POSTGRES_VERSION"]
 
 
 async def test_factories_write_rows_the_test_reads_back():

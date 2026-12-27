@@ -72,7 +72,7 @@ services:
         condition: service_healthy
 
   db:
-    image: postgres:18-alpine
+    image: postgres:${POSTGRES_VERSION:?POSTGRES_VERSION is not set, start the stand with make}-alpine
     environment:
       POSTGRES_USER: docker
       POSTGRES_PASSWORD: docker
@@ -164,6 +164,8 @@ services:
       - app
 
 volumes:
+  # A volume of its own per major version: a server does not open the data of another one.
   db-data:
+    name: tracker-dev_${POSTGRES_VOLUME:?POSTGRES_VOLUME is not set, start the stand with make}
   search-data:
   frontend-node-modules:

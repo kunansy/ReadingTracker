@@ -22,7 +22,7 @@ from tracker.models import models
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INTEGRATION_DIR = Path(__file__).resolve().parent
 
-POSTGRES_IMAGE = "postgres:18-alpine"
+POSTGRES_IMAGE = f"postgres:{helpers.pinned_versions()['POSTGRES_VERSION']}-alpine"
 POSTGRES_PORT = 5432
 POSTGRES_USER = "tracker"
 POSTGRES_PASSWORD = "tracker"

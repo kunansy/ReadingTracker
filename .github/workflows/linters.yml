@@ -231,6 +231,18 @@ jobs:
     - name: Check the steps of a deploy against stubs
       run: ./deploy/tests/apply-smoke.sh
 
+  database-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
+
+    - name: Upgrade a real PostgreSQL and go back
+      run: ./deploy/tests/database-upgrade-smoke.sh
+
   shellcheck:
     runs-on: ubuntu-latest
     permissions:
