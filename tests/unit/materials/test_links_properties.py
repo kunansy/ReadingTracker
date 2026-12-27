@@ -1,8 +1,7 @@
-import re
 from urllib.parse import quote, urlencode
 
 import pytest
-from hypothesis import assume, given, strategies as st
+from hypothesis import given, strategies as st
 from pydantic import HttpUrl
 
 from tracker.materials import links
@@ -66,18 +65,9 @@ def _assert_stays_as_it_is(link: HttpUrl) -> None:
 
 @given(urls())
 def test_the_canonical_link_stays_as_it_is(link):
-    video_id = links.youtube_video_id(link)
-    # the characters of the ids YouTube gives; the others are in the test below
-    assume(video_id is None or re.fullmatch(r"[A-Za-z0-9_-]+", video_id))
-
     _assert_stays_as_it_is(link)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="BUG: youtube_link does not encode the id, and youtu.be ids are not decoded",
-)
 @pytest.mark.parametrize(
     "link",
     ["https://youtu.be/%2C", "https://youtube.com/watch?v=a%26b"],
