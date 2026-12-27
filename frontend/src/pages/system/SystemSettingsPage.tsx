@@ -10,6 +10,8 @@ import {
   useThemePreference,
 } from "../../theme/themePreference";
 
+import "../../styles/system/system.css";
+
 const THEME_LABELS: Readonly<Record<ThemePreference, string>> = {
   system: "System",
   light: "Light",

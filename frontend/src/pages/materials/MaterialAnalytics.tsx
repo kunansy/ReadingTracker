@@ -8,6 +8,8 @@ import { outlineNudge } from "../../motivation/pageHints";
 import { MaterialCardFooter } from "./card/MaterialCardFooter";
 import { MaterialFacts, type MaterialFact } from "./card/MaterialFacts";
 
+import "../../styles/materials/analytics.css";
+
 function readingFacts(ms: MaterialStatistics): MaterialFact[] {
   const il = itemsLabel(ms.material.material_type);
   const ill = itemsLabelLower(ms.material.material_type);

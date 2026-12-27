@@ -3,6 +3,8 @@ import { memo, useRef } from "react";
 import { useFormulaTabStops } from "../hooks/useFormulaTabStops";
 import { type NoteHtmlOptions, useNoteHtml } from "../hooks/useNoteHtml";
 
+import "../styles/notes/note_content.css";
+
 interface NoteContentProps extends NoteHtmlOptions {
   content: string;
   className?: string;

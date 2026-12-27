@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
@@ -10,7 +9,6 @@ import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useReadMaterialTitles } from "../../materials/queries";
 import { readingLogKeys } from "../../reading_log/queries";
-import { NO_TITLES } from "../../materials/queries";
 import { staggerStyle } from "../../motion/stagger";
 
 export function ListReadingLogsPage() {
@@ -58,14 +56,8 @@ export function ListReadingLogsPage() {
       ),
   });
 
-  const materialsTitles = materialsTitlesQ.data?.items ?? NO_TITLES;
+  const materialsTitles = materialsTitlesQ.data;
   const data = logsQ.data?.items ?? [];
-
-  const materialOptions = useMemo(() => {
-    return Object.keys(materialsTitles).sort((a, b) =>
-      (materialsTitles[a] ?? "").localeCompare(materialsTitles[b] ?? ""),
-    );
-  }, [materialsTitles]);
 
   if (logsQ.isLoading || materialsTitlesQ.isLoading) {
     return <p>Loading...</p>;
@@ -88,8 +80,8 @@ export function ListReadingLogsPage() {
           }}
         >
           <ComboboxRoot
-            options={materialOptions}
-            getOptionLabel={(id) => materialsTitles[id] || id}
+            options={materialsTitles?.ids ?? []}
+            getOptionLabel={(id) => materialsTitles?.byId[id] || id}
             value={materialId}
             clearOnErase
             onChange={(next) => {
@@ -148,7 +140,7 @@ export function ListReadingLogsPage() {
           ) : null}
           <div>
             {data.map((item, index) => {
-              const title = materialsTitles[item.material_id] ?? "";
+              const title = materialsTitles?.byId[item.material_id] ?? "";
               return (
                 <div
                   key={item.log_id}

@@ -46,8 +46,6 @@ export default tseslint.config(
       "jsx-a11y/no-redundant-roles": ["error", { ul: ["list"], li: ["listitem"] }],
       // Focus is moved on purpose: to the first login field and to the safe choice of a confirmation.
       "jsx-a11y/no-autofocus": "off",
-      // Known debt, tracked as warnings until the pages are reworked.
-      "react-hooks/set-state-in-effect": "warn",
     },
   },
   {

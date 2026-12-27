@@ -10,8 +10,9 @@ interface ErrorBoundaryProps {
 }
 
 // React.lazy keeps a failed import, so rendering again cannot load the page: only a reload can.
+// The last alternative is what Vite throws for the stylesheet of a chunk.
 const CHUNK_LOAD_FAILURE =
-  /dynamically imported module|importing a module script failed|error loading dynamically/i;
+  /dynamically imported module|importing a module script failed|error loading dynamically|unable to preload css/i;
 
 function reloadWindow(): void {
   window.location.reload();
@@ -23,7 +24,7 @@ interface ErrorBoundaryState {
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { error: null, resetKey: this.props.resetKey };
+  override state: ErrorBoundaryState = { error: null, resetKey: this.props.resetKey };
 
   static getDerivedStateFromError(error: unknown): Partial<ErrorBoundaryState> {
     return { error: error instanceof Error ? error : new Error(String(error)) };
@@ -36,11 +37,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return props.resetKey === state.resetKey ? null : { error: null, resetKey: props.resetKey };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error("A part of the application failed to render", error, info.componentStack);
   }
 
-  render(): ReactNode {
+  override render(): ReactNode {
     const { error } = this.state;
     if (error === null) {
       return this.props.children;

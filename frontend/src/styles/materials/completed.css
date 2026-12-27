@@ -21,7 +21,3 @@ div.outlined-checkbox input {
     margin: 0;
     box-shadow: none;
 }
-
-hr {
-    color: var(--color-border-strong);
-}

@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -25,6 +24,16 @@ describe("useDebounce", () => {
   test("gives the initial value at once", () => {
     const { result } = renderDebounced("a");
 
+    expect(result.current).toBe("a");
+  });
+
+  test("gives the other initial value until the first one has settled", () => {
+    const { result } = renderHook(() => useDebounce("a", DELAY_MS, ""));
+    expect(result.current).toBe("");
+
+    act(() => {
+      vi.advanceTimersByTime(DELAY_MS);
+    });
     expect(result.current).toBe("a");
   });
 

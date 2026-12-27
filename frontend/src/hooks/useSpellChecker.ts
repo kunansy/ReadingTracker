@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, useCallback } from "react";
-import { SpellError } from "../types";
+import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
 
+import { useDebounce } from "../lib/debounce";
+import type { SpellError } from "../types";
+
+const SPELLER_URL = "https://speller.yandex.net/services/spellservice.json/checkText";
 const DEBOUNCE_MS = 750;
 const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 
@@ -31,74 +34,39 @@ function parseErrata(body: unknown): SpellError[] {
   });
 }
 
+async function checkSpelling(text: string, signal: AbortSignal): Promise<SpellError[]> {
+  const resp = await fetch(`${SPELLER_URL}?text=${encodeURIComponent(text)}`, { signal });
+  if (!resp.ok) {
+    throw new Error(`Spell checker failed: ${resp.status}`);
+  }
+  return parseErrata(await resp.json());
+}
+
 export function useSpellChecker(
   content: string,
   setContent: (content: string) => void,
   isEnabled: boolean,
 ) {
-  const [spellErrors, setSpellErrors] = useState<SpellError[]>([]);
-  const spellAbortRef = useRef<AbortController | null>(null);
-  const debounceRef = useRef<number | null>(null);
+  const text = isEnabled && content.trim() ? content : "";
+  // Starts from nothing, so that the text a page opens with waits for its turn too.
+  const settledText = useDebounce(text, DEBOUNCE_MS, "");
 
-  const replaceWord = useCallback(
-    (error: SpellError, suggestion: string) => {
-      const newContent = content.replace(wholeWord(error.word), () => suggestion);
-      setContent(newContent);
+  const checkQ = useQuery({
+    queryKey: ["spell-check", settledText],
+    queryFn: settledText ? ({ signal }) => checkSpelling(settledText, signal) : skipToken,
+    // The errors stay on the screen while the corrected text is being checked.
+    placeholderData: settledText ? keepPreviousData : undefined,
+    staleTime: Infinity,
+    retry: false,
+  });
 
-      setSpellErrors((prevErrors) => prevErrors.filter((e) => e.word !== error.word));
-    },
-    [content, setContent],
-  );
+  // A word that has been replaced is gone before the next check says so.
+  const found = text ? (checkQ.data ?? []) : [];
+  const spellErrors = found.filter((error) => wholeWord(error.word).test(content));
 
-  useEffect(() => {
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    spellAbortRef.current?.abort();
-    spellAbortRef.current = null;
-
-    const text = content.trim();
-    if (!isEnabled || !text) {
-      setSpellErrors([]);
-      return;
-    }
-
-    const check = async () => {
-      const controller = new AbortController();
-      spellAbortRef.current = controller;
-
-      try {
-        const resp = await fetch(
-          `https://speller.yandex.net/services/spellservice.json/checkText?text=${encodeURIComponent(content)}`,
-          { method: "GET", signal: controller.signal },
-        );
-
-        if (!resp.ok) throw new Error(`Spell checker failed: ${resp.status}`);
-
-        const errata = parseErrata(await resp.json());
-
-        if (!controller.signal.aborted) {
-          setSpellErrors(errata);
-        }
-      } catch (e: unknown) {
-        if (!(e instanceof DOMException && e.name === "AbortError")) setSpellErrors([]);
-      } finally {
-        if (spellAbortRef.current === controller) spellAbortRef.current = null;
-      }
-    };
-    debounceRef.current = window.setTimeout(() => {
-      void check();
-    }, DEBOUNCE_MS);
-
-    return () => {
-      if (debounceRef.current !== null) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-      spellAbortRef.current?.abort();
-    };
-  }, [content, isEnabled]);
+  const replaceWord = (error: SpellError, suggestion: string) => {
+    setContent(content.replace(wholeWord(error.word), () => suggestion));
+  };
 
   return { spellErrors, replaceWord };
 }

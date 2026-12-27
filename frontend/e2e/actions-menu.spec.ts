@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { mockApi, mockUuid } from "./support/mockApi";
+import { openRoute } from "./support/routes";
 
 const MATERIAL_ID = mockUuid("material", 0);
 const NOTE_ID = mockUuid("note", 0);
@@ -140,9 +141,7 @@ test.describe("item actions menu", () => {
 
   async function openNote(page: Page): Promise<Locator> {
     await mockApi(page);
-    await page.goto(`/notes/${NOTE_ID}`);
-    await page.waitForLoadState("networkidle");
-    await page.evaluate(() => document.fonts.ready);
+    await openRoute(page, "notes-one");
     const note = page.locator("div.note");
     await settleOn(page, note.getByRole("button", { name: "Actions" }));
     return note;

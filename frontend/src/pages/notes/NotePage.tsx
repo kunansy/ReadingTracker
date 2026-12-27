@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useEffect, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, PAGE_SIZE, unwrap } from "../../api/client";
@@ -12,9 +12,12 @@ import { noteText } from "../../utils/noteText";
 import { useCursorPagination, type CursorPagination } from "../../hooks/useCursorPagination";
 import { useMaterial } from "../../materials/queries";
 import { isLinksKeyOf, noteKeys, useNote } from "../../notes/queries";
+import { locationLabels } from "./locationLabels";
 import { NoteBlock } from "./NoteBlock";
 import { SimilarNotes } from "./SimilarNotes";
 import { TagNotes } from "./TagNotes";
+
+import "../../styles/notes/notes.css";
 
 interface LinksPagerProps {
   pagination: CursorPagination;
@@ -82,7 +85,6 @@ export function NotePage() {
   const { noteId: noteIdParam } = useParams();
   const [searchParams] = useSearchParams();
   const noteIdQuery = searchParams.get("note_id") ?? "";
-  const [pageName, setPageName] = useState("Page");
 
   const noteId = useMemo(() => {
     const fromParam = (noteIdParam ?? "").trim();
@@ -127,16 +129,7 @@ export function NotePage() {
       ),
   });
 
-  useEffect(() => {
-    const materialType = materialQ.data?.material.material_type || "book";
-    setPageName("Page");
-    if (materialType === "lecture" || materialType === "audiobook") {
-      setPageName("Minute");
-    }
-    if (materialType === "course") {
-      setPageName("Lecture");
-    }
-  }, [materialQ.data?.material.material_type]);
+  const { pageName } = locationLabels(materialQ.data?.material.material_type);
 
   if (!noteId) {
     return <p className="error">Invalid note id</p>;

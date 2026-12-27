@@ -120,7 +120,8 @@ Never render data as a run of `Label: value` paragraphs of equal weight. Never p
   `MaterialTags`, `MaterialLink`, `MaterialCardFooter`). When a second domain needs them, move
   them to `frontend/src/components/` and rename them, instead of copying.
 - Class names are BEM with the surface as the block (`material-card__title`). One stylesheet per
-  surface under `frontend/src/styles/`, imported in `frontend/src/main.tsx`.
+  surface under `frontend/src/styles/`, imported by the page or the component that uses it.
+  `frontend/src/main.tsx` imports only the sheets every page needs.
 - Scope the new look to a class added next to the old ones (`material material-card`). Do not edit
   a shared base rule in `style.css` to restyle one surface: it restyles the pages that have not
   been reworked.

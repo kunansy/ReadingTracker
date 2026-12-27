@@ -1,0 +1,40 @@
+.spell-textarea {
+    display: flex;
+    flex-direction: column;
+    max-width: 100%;
+}
+
+.spell-textarea__toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-height: var(--tap-min);
+    margin: 0;
+    font-size: var(--text-sm);
+}
+
+.suggestion-list {
+    margin-top: 0.25rem;
+    padding: var(--space-xs);
+}
+.suggestion-list__row {
+    margin-bottom: 0.5rem;
+}
+.suggestion-btn {
+    min-height: 2rem;
+    margin: 0 0.25rem 0.25rem 0;
+    padding: 0.125rem 0.5rem;
+    background: var(--color-warning-surface);
+    border: 1px solid var(--color-warning-border);
+    border-radius: 0.25rem;
+    color: var(--color-text);
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
+@media (pointer: coarse) {
+    .suggestion-btn {
+        min-height: var(--tap-min);
+        padding-inline: 0.75rem;
+    }
+}

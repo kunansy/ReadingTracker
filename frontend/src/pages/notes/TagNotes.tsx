@@ -25,7 +25,7 @@ export function TagNotes({ noteId, noteTags, pick }: TagNotesProps) {
   if (notes.length === 0) {
     return null;
   }
-  const titles = metaQ.data?.titles ?? {};
+  const titles = metaQ.data?.titles.byId ?? {};
   const ownTags = new Set(noteTags);
 
   return (

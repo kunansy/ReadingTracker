@@ -1,12 +1,12 @@
-// @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { GetOverviewResponse } from "../../api/schema";
 import { overview } from "../../motivation/testData";
 import { AWARD_PATH, toastLines, withToaster } from "../../test/toaster";
+import { dateInputValue } from "../../utils/dateInputValue";
 import { AddReadingLogPage } from "./AddReadingLogPage";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -92,6 +92,7 @@ function renderPage(url: string | { pathname: string; search: string; state: unk
       <QueryClientProvider client={qc}>
         {withToaster(<AddReadingLogPage />)}
         <CurrentPath />
+        <Link to={ADD_URL}>Add another</Link>
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -121,6 +122,28 @@ describe("AddReadingLogPage material selection", () => {
     await waitFor(() => {
       expect(completionInfoMaterialIds(fetchMock)).toEqual([READING_NOW_ID]);
     });
+  });
+
+  it("goes to the material being read when the address names no material any more", async () => {
+    stubFetch(READING_NOW_ID);
+    renderPage(`${ADD_URL}?material_id=${CHOSEN_ID}`);
+    const input = await screen.findByDisplayValue("Chosen");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "again" } });
+    fireEvent.click(screen.getByRole("option", { name: "Read again (reread)" }));
+    expect(await screen.findByDisplayValue("Read again (reread)")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("link", { name: "Add another" }));
+
+    expect(await screen.findByDisplayValue("Reading now")).toBeTruthy();
+  });
+
+  it("starts with the date of today", async () => {
+    stubFetch(READING_NOW_ID);
+    renderPage();
+
+    const date = await screen.findByLabelText<HTMLInputElement>("Date");
+    expect(date.value).toBe(dateInputValue());
   });
 
   it("leaves the material empty when none is being read", async () => {

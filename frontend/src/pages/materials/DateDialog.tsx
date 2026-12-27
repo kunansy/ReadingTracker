@@ -2,6 +2,8 @@ import type { ReactNode, Ref } from "react";
 
 import { errorMessage } from "../../api/client";
 
+import "../../styles/materials/date_dialog.css";
+
 interface DateDialogProps {
   ref: Ref<HTMLDialogElement>;
   /** Starts the ids of the dialog and of its controls, e.g. "start-material". */

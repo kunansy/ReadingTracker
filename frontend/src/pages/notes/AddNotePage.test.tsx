@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -222,6 +221,34 @@ describe("AddNotePage created note menu", () => {
     expect(await screen.findByText(/Refused/)).not.toBeNull();
     expect(document.querySelector(".alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
+  });
+});
+
+describe("AddNotePage location fields", () => {
+  it.each([
+    ["book", "Chapter", "Page"],
+    ["lecture", "Chapter", "Minute"],
+    ["audiobook", "Chapter", "Minute"],
+    ["course", "Block", "Lecture"],
+  ])("names them after the type of the material: %s", async (materialType, chapter, page) => {
+    let reply: (value: Reply) => void = () => {};
+    stubApi({
+      "/api/v1/notes/tags": { body: { tags: [] } },
+      "/api/v1/materials/titles": { body: { items: { [MATERIAL_ID]: "Title" } } },
+      [`/api/v1/materials/${MATERIAL_ID}`]: () =>
+        new Promise<Reply>((resolve) => {
+          reply = resolve;
+        }),
+    });
+    renderPage(PAGE, `/notes/add?material_id=${MATERIAL_ID}`);
+    await screen.findByLabelText("Content");
+    expect(field("Chapter").placeholder).toBe("Enter a chapter");
+    expect(field("Page").placeholder).toBe("Enter a page");
+
+    reply({ body: { material: { material_id: MATERIAL_ID, material_type: materialType } } });
+
+    expect(await screen.findByLabelText(chapter)).toBeTruthy();
+    expect(await screen.findByLabelText(page)).toBeTruthy();
   });
 });
 

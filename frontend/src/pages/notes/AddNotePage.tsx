@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
@@ -9,7 +9,8 @@ import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { loadWithTtl, saveWithTtl } from "../../lib/ttlStorage";
 import { CreatedNoteAlert } from "./CreatedNoteAlert";
-import { NoteDraft, parseNoteDraft, resolveNoteDraft } from "./noteDraft";
+import { locationLabels } from "./locationLabels";
+import { type NoteDraft, parseNoteDraft, resolveNoteDraft } from "./noteDraft";
 import { materialKeys, useMaterial, useMaterialTitles } from "../../materials/queries";
 import { useNoteTags } from "../../notes/queries";
 import { NOTE_DRAFT_KEY } from "../../notes/storage";
@@ -19,11 +20,12 @@ import {
   TAGS_MAX_ITEMS,
 } from "../../api/constraints";
 import { sanitizeTagInput, toTag } from "../../tags";
-import { NO_TITLES } from "../../materials/queries";
 import { CHAPTER_MAX_LENGTH, NOTE_PAGE_MIN } from "../../api/constraints";
 import { useCelebration } from "../../motivation/useCelebration";
 import { noteHint } from "../../motivation/pageHints";
 import { useOverview } from "../../system/queries";
+
+import "../../styles/notes/add_note.css";
 
 type AddNoteForm = NoteDraft & {
   title: string;
@@ -37,8 +39,6 @@ const NOTE_DRAFT_TTL_MS = 12 * 60 * 60 * 1000;
 export function AddNotePage() {
   const [searchParams] = useSearchParams();
   const initialMaterial = searchParams.get("material_id") ?? "";
-  const [pageName, setPageName] = useState("page number");
-  const [chapterName, setChapterName] = useState("chapter");
 
   const [formData, setFormData] = useState<AddNoteForm>(() => ({
     ...resolveNoteDraft(initialMaterial, parseNoteDraft(loadWithTtl(NOTE_DRAFT_KEY))),
@@ -56,18 +56,7 @@ export function AddNotePage() {
   const materialId = initialMaterial || formData.materialId;
   const materialQ = useMaterial(materialId);
 
-  useEffect(() => {
-    const materialType = materialQ.data?.material.material_type || "book";
-    setPageName("Page");
-    setChapterName("Chapter");
-    if (materialType === "lecture" || materialType === "audiobook") {
-      setPageName("Minute");
-    }
-    if (materialType === "course") {
-      setPageName("Lecture");
-      setChapterName("Block");
-    }
-  }, [materialQ.data?.material.material_type]);
+  const { pageName, chapterName } = locationLabels(materialQ.data?.material.material_type);
 
   const updateFormData = useCallback((updates: Partial<AddNoteForm>) => {
     setFormData((prev) => ({ ...prev, ...updates }));
@@ -118,13 +107,9 @@ export function AddNotePage() {
     },
   });
 
-  const titles = titlesQ.data?.items ?? NO_TITLES;
-  const hasTitles = Object.keys(titles).length > 0;
+  const titles = titlesQ.data;
+  const hasTitles = (titles?.ids.length ?? 0) > 0;
   const availableTags = tagListQ.data?.tags ?? [];
-
-  const materialOptions = useMemo(() => {
-    return Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? ""));
-  }, [titles]);
 
   const loadError = titlesQ.error || tagListQ.error;
   if (loadError) {
@@ -169,8 +154,8 @@ export function AddNotePage() {
             <legend className="legend">Add note</legend>
 
             <ComboboxRoot
-              options={materialOptions}
-              getOptionLabel={(id) => titles[id] || id}
+              options={titles?.ids ?? []}
+              getOptionLabel={(id) => titles?.byId[id] || id}
               value={formData.materialId}
               onChange={(id) => updateFormData({ materialId: id })}
             >

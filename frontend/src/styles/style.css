@@ -17,7 +17,6 @@ body {
     background-color: var(--color-surface);
 }
 
-/* Bootstrap's reboot paints these for a light page only. */
 a {
     color: var(--color-link);
 }
@@ -34,6 +33,7 @@ pre code {
     color: inherit;
 }
 hr {
+    color: var(--color-border-strong);
     border-top-color: var(--color-divider);
 }
 mark {
@@ -52,15 +52,23 @@ mark {
 caption {
     color: var(--color-muted-text);
 }
-.card {
-    background-color: var(--color-surface);
-}
 
 /* iOS Safari zooms the page when a focused control has a font size under 16px. */
 input,
 select,
 textarea {
     font-size: max(1rem, 1em);
+}
+
+.input::-webkit-calendar-picker-indicator {
+    display: none;
+}
+
+details > summary:first-of-type {
+    list-style-type: none;
+}
+details > summary::-webkit-details-marker {
+    display: none;
 }
 
 img,
@@ -78,10 +86,14 @@ header {
 }
 
 .navbar {
-    min-height: clamp(4rem, 7.8vw, 8.8rem);
+    position: relative;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    min-height: clamp(4rem, 7.8vw, 8.8rem);
     margin: auto;
-    padding-inline: var(--safe-left) var(--safe-right);
+    padding: 0.5rem var(--safe-right) 0.5rem var(--safe-left);
 }
 nav a {
     text-decoration: none;
@@ -278,6 +290,23 @@ div.not-found p.message {
     outline-offset: 2px;
 }
 
+.network {
+    display: block;
+    width: min(100%, 85vw);
+    height: 100vh;
+    height: 100dvh;
+    border: none;
+    margin: auto;
+}
+
+@media (max-width: 47.9375rem) {
+    .network {
+        width: 100%;
+        height: calc(100dvh - 8rem);
+        min-height: 20rem;
+    }
+}
+
 .page-error {
     margin: var(--space-md) auto;
     padding: var(--space-md);
@@ -288,6 +317,7 @@ div.not-found p.message {
 }
 
 .alert {
+    position: relative;
     display: flex;
     margin: auto;
     text-align: center;

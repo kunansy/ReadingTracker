@@ -1,5 +1,7 @@
 import { progressRatio } from "../motion/progressRatio";
 
+import "../styles/progress_bar.css";
+
 interface ProgressBarProps {
   value: number;
   max: number;

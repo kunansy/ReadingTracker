@@ -25,6 +25,8 @@ import { MaterialTags } from "./card/MaterialTags";
 import { useReadingMenuItems } from "./card/useReadingMenuItems";
 import { useDateDialog } from "./useDateDialog";
 
+import "../../styles/materials/card.css";
+
 interface CompleteRequest {
   materialId: string;
   completedAt: string;

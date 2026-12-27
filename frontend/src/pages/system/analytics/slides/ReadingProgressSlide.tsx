@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import type { GetReadingProgressResponse } from "../../../../api/schema";
@@ -6,11 +6,7 @@ import { BarChart } from "../../../../charts/BarChart";
 import { DataTable } from "../../../../charts/DataTable";
 import { formatDay, formatFullDay, formatNumber, wholePercent } from "../../../../charts/format";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../../../components/Combobox";
-import {
-  NO_TITLES,
-  useMaterialReadingNow,
-  useReadMaterialTitles,
-} from "../../../../materials/queries";
+import { useMaterialReadingNow, useReadMaterialTitles } from "../../../../materials/queries";
 import { useReadingProgress } from "../../../../system/queries";
 import type { SlideProps } from "../slides";
 import { SlideQuery, Stats, Takeaway } from "./SlideParts";
@@ -71,19 +67,14 @@ export function ReadingProgressSlide({ lastDays }: SlideProps) {
   const readingNow = useMaterialReadingNow();
   const titlesQuery = useReadMaterialTitles();
 
-  const titles = titlesQuery.data?.items ?? NO_TITLES;
+  const titles = titlesQuery.data;
 
   const chosen = (searchParams.get("material_id") ?? "").trim();
   // The address is anyone's to type: its material counts only once the tracker is seen to know it.
   const isChecking = chosen !== "" && titlesQuery.isPending;
-  const known = Object.hasOwn(titles, chosen) ? chosen : "";
+  const known = titles && Object.hasOwn(titles.byId, chosen) ? chosen : "";
   const materialId = isChecking ? "" : known || readingNow.data?.material_id || "";
   const query = useReadingProgress(materialId, lastDays);
-
-  const options = useMemo(
-    () => Object.keys(titles).sort((a, b) => (titles[a] ?? "").localeCompare(titles[b] ?? "")),
-    [titles],
-  );
 
   const handleChange = useCallback(
     (next: string) => {
@@ -109,10 +100,10 @@ export function ReadingProgressSlide({ lastDays }: SlideProps) {
       ) : null}
       <div className="slide__control">
         <ComboboxRoot
-          options={options}
+          options={titles?.ids ?? []}
           value={materialId}
           onChange={handleChange}
-          getOptionLabel={(id) => titles[id] ?? ""}
+          getOptionLabel={(id) => titles?.byId[id] ?? ""}
         >
           <ComboboxInput className="input" placeholder="Choose a material" aria-label="Material" />
           <ComboboxList />

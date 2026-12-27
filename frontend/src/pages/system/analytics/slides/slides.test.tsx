@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";

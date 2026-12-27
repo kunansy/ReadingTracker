@@ -22,6 +22,9 @@ import { MaterialFacts } from "./card/MaterialFacts";
 import { repeatHeadline } from "../../motivation/pageHints";
 import { useOverview } from "../../system/queries";
 
+import "../../styles/materials/card.css";
+import "../../styles/materials/completed.css";
+
 export function ListRepeatMaterialsPage() {
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();

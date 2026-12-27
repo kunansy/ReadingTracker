@@ -3,7 +3,6 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { api, PAGE_SIZE, unwrap } from "../../api/client";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
-import { useMemo } from "react";
 import { NoteContent } from "../../components/NoteContent";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
@@ -11,8 +10,9 @@ import { PageLoadError } from "../../components/PageLoadError";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { cardKeys } from "../../cards/queries";
 import { useMaterialsWithCardsTitles } from "../../materials/queries";
-import { NO_TITLES } from "../../materials/queries";
 import { staggerStyle } from "../../motion/stagger";
+
+import "../../styles/cards/cards_list.css";
 
 export function ListCardsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -42,14 +42,8 @@ export function ListCardsPage() {
       ),
   });
 
-  const materialsTitles = materialsTitlesQ.data?.items ?? NO_TITLES;
+  const materialsTitles = materialsTitlesQ.data;
   const data = cardsQ.data?.items ?? [];
-
-  const materialOptions = useMemo(() => {
-    return Object.keys(materialsTitles).sort((a, b) =>
-      (materialsTitles[a] ?? "").localeCompare(materialsTitles[b] ?? ""),
-    );
-  }, [materialsTitles]);
 
   if (cardsQ.isLoading) {
     return <p>Loading...</p>;
@@ -76,7 +70,7 @@ export function ListCardsPage() {
           }}
         >
           <ComboboxRoot
-            options={materialOptions}
+            options={materialsTitles?.ids ?? []}
             value={materialId}
             clearOnErase
             onChange={(next: string) => {
@@ -87,7 +81,7 @@ export function ListCardsPage() {
               p.delete("note_id");
               setSearchParams(p, { replace: true });
             }}
-            getOptionLabel={(id) => materialsTitles[id] ?? ""}
+            getOptionLabel={(id) => materialsTitles?.byId[id] ?? ""}
           >
             <ComboboxInput
               type="search"

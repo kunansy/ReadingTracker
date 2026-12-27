@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -70,11 +69,14 @@ describe("ErrorBoundary", () => {
     expect(screen.getByText("page content")).toBeTruthy();
   });
 
-  it("reloads the application on retry when the code of the page did not load", () => {
+  it.each([
+    ["code", "Failed to fetch dynamically imported module: /assets/NotePage-1.js"],
+    ["stylesheet", "Unable to preload CSS for /assets/notes-1.css"],
+  ])("reloads the application on retry when the %s of the page did not load", (_part, message) => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const reload = vi.fn();
     const Unloaded = () => {
-      throw new TypeError("Failed to fetch dynamically imported module: /assets/NotePage-1.js");
+      throw new Error(message);
     };
     render(
       <ErrorBoundary resetKey="/a" reload={reload}>

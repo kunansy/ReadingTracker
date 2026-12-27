@@ -23,6 +23,9 @@ import {
   type MaterialSearch,
 } from "../../materials/search";
 
+import "../../styles/materials/card.css";
+import "../../styles/materials/completed.css";
+
 type OutlinedParam = "true" | "false" | "";
 
 type CompletedSearch = MaterialSearch & { is_outlined: OutlinedParam };

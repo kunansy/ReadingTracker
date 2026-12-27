@@ -1,18 +1,15 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 
+import { useResettableState } from "../hooks/useResettableState";
 import { LogoutButton } from "../auth/LogoutButton";
 import { PRIMARY_LINKS } from "./primaryLinks";
 
 export function MobileNav() {
   const menuId = useId();
-  const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
-
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+  const [open, setOpen] = useResettableState(false, pathname);
 
   useEffect(() => {
     if (!open) {
@@ -26,7 +23,7 @@ export function MobileNav() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
+  }, [open, setOpen]);
 
   return (
     <nav className="mobileNav" aria-label="Main navigation">
