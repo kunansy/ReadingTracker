@@ -206,7 +206,7 @@ async def test_upgrade_downgrade_cycle_on_an_empty_database():
 
 @pytest.mark.parametrize(
     "revision",
-    ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0020", "0021", "0022", "0023"],
+    ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0020", "0021", "0022", "0023", "0024"],
 )
 async def test_every_revision_can_be_reached_and_left_on_an_empty_database(revision):
     schema_at_head = await migration_helpers.schema_snapshot()

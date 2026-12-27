@@ -357,11 +357,11 @@ HISTORY_DAYS = 2000
 
 
 async def _fill_with_history(conn: AsyncConnection) -> None:
-    """Add a completed material and a note for each day, so that a range selects few rows.
+    """Add a completed material, a note and a repeat for each day: a range selects few rows.
 
     On an almost empty table every index costs the same, and the planner takes any.
     """
-    materials, notes = [], []
+    materials, notes, repeats = [], [], []
     for days_ago in range(HISTORY_DAYS):
         row_id = uuid.uuid4()
         moment = helpers.at(helpers.day(-days_ago))
@@ -388,11 +388,16 @@ async def _fill_with_history(conn: AsyncConnection) -> None:
                 "sort_key": str(row_id),
             }
         )
+        repeats.append(
+            {"repeat_id": row_id, "material_id": row_id, "repeated_at": moment},
+        )
     await conn.execute(models.Materials.insert(), materials)
     await conn.execute(models.Notes.insert(), notes)
-    await conn.exec_driver_sql("ANALYZE materials, notes")
+    await conn.execute(models.Repeats.insert(), repeats)
+    await conn.exec_driver_sql("ANALYZE materials, notes, repeats")
 
 
+# `_running_count` is not here: it reads the whole history, which no index narrows.
 @pytest.mark.parametrize(
     ("read", "table", "index"),
     [
@@ -412,8 +417,13 @@ async def _fill_with_history(conn: AsyncConnection) -> None:
             "materials",
             "ix_materials_completed_at_sort_key",
         ),
+        (
+            lambda: system_db.get_repeated_materials_by_day(**LAST_WEEK),
+            "repeats",
+            "ix_repeats_repeated_at",
+        ),
     ],
-    ids=["notes", "outlined", "density", "completed"],
+    ids=["notes", "outlined", "density", "completed", "repeated"],
 )
 async def test_a_range_of_days_is_read_from_the_index(read, table, index):
     with helpers.captured_statements() as statements:
@@ -437,7 +447,7 @@ async def test_a_range_of_days_is_read_from_the_index(read, table, index):
         assert index in plan, plan
         # the bounds are an index condition, not a filter over the whole index
         [condition] = re.findall(r"Index Cond: .*_at .*", plan)
-        assert len(re.findall(r"(?:added|completed)_at [<>]", condition)) == 2, plan
+        assert len(re.findall(r"(?:added|completed|repeated)_at [<>]", condition)) == 2, plan
 
 
 @pytest.mark.parametrize(

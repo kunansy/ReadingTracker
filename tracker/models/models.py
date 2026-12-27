@@ -37,7 +37,7 @@ def Column(*args: Any, **kwargs: Any) -> sqlalchemy.Column[Any]:
     return sqlalchemy.Column(*args, **kwargs)
 
 
-def PrimaryKey(*args: Any, **kwargs: Any) -> sqlalchemy.Column[Any]:
+def PrimaryKey(*args: Any, **kwargs: Any) -> sqlalchemy.Column[uuid.UUID]:
     if len(args) == 1:
         args = *args, UUID
 
@@ -193,7 +193,7 @@ Repeats = Table(
     metadata,
     PrimaryKey("repeat_id"),
     Column("material_id", UUID, index=True),
-    Column("repeated_at", DateTime(timezone=True), default=_utc_now),
+    Column("repeated_at", DateTime(timezone=True), default=_utc_now, index=True),
 )
 
 Rereads = Table(

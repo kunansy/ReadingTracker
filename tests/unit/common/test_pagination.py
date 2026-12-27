@@ -1,7 +1,5 @@
 import base64
 import datetime
-from contextlib import asynccontextmanager
-from types import SimpleNamespace
 
 import orjson
 import pytest
@@ -9,7 +7,7 @@ import sqlalchemy.sql as sa
 from pydantic import SecretStr, ValidationError
 from sqlalchemy.dialects import postgresql
 
-from tests.unit.helpers import compile_sql
+from tests.unit.helpers import FakeSession, compile_sql
 from tracker.common import database, pagination
 from tracker.common.pagination import Order, Page, PageParams, PageRequest
 from tracker.models import models
@@ -66,37 +64,6 @@ def _request(
 class _Row:
     def __init__(self, cursor: str) -> None:
         self.cursor = cursor
-
-
-class _FakeSession:
-    def __init__(self, rows: list[_Row], total: int | None) -> None:
-        self._rows = rows
-        self._total = total
-        self.executed: list[sa.Select] = []
-        self.scalars: list[sa.Select] = []
-
-    async def execute(self, stmt: sa.Select) -> SimpleNamespace:
-        self.executed.append(stmt)
-        return SimpleNamespace(all=lambda: self._rows)
-
-    async def scalar(self, stmt: sa.Select) -> int | None:
-        self.scalars.append(stmt)
-        return self._total
-
-
-@pytest.fixture
-def fake_session(mocker):
-    def _install(rows: list[_Row], total: int | None) -> _FakeSession:
-        ses = _FakeSession(rows, total)
-
-        @asynccontextmanager
-        async def _session(**_kwargs):
-            yield ses
-
-        mocker.patch("tracker.common.database.session", _session)
-        return ses
-
-    return _install
 
 
 STMT = sa.select(models.Materials.c.material_id).where(models.Materials.c.pages > 3)
@@ -823,7 +790,7 @@ def test_paginate_does_not_change_the_given_statement():
 
 
 async def test_count_wraps_statement_without_ordering():
-    ses = _FakeSession([], 42)
+    ses = FakeSession([], total=42)
 
     result = await pagination.count(ses, STMT.order_by(models.Materials.c.title))
 
@@ -836,7 +803,7 @@ async def test_count_wraps_statement_without_ordering():
 
 @pytest.mark.parametrize("total", [None, 0], ids=["none", "zero"])
 async def test_count_is_zero_when_database_returns_nothing(total):
-    ses = _FakeSession([], total)
+    ses = FakeSession([], total=total)
 
     assert await pagination.count(ses, STMT) == 0
 

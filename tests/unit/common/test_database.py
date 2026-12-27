@@ -37,7 +37,7 @@ class _FakeSession:
 
 
 @pytest.fixture
-def fake_session(mocker) -> _FakeSession:
+def fake_async_session(mocker) -> _FakeSession:
     ses = _FakeSession(mocker)
     mocker.patch.object(database, "AsyncSession", return_value=ses)
     return ses
@@ -189,17 +189,17 @@ async def test_session_is_bound_to_engine_and_gets_kwargs(mocker, real_database_
     session_class.assert_called_once_with(expire_on_commit=False, bind=database.engine)
 
 
-async def test_session_commits_and_closes_on_success(fake_session, real_database_api):
+async def test_session_commits_and_closes_on_success(fake_async_session, real_database_api):
     async with real_database_api.session():
-        fake_session.commit.assert_not_awaited()
+        fake_async_session.commit.assert_not_awaited()
 
-    fake_session.commit.assert_awaited_once_with()
-    fake_session.rollback.assert_not_awaited()
-    fake_session.close.assert_awaited_once_with()
+    fake_async_session.commit.assert_awaited_once_with()
+    fake_async_session.rollback.assert_not_awaited()
+    fake_async_session.close.assert_awaited_once_with()
 
 
 async def test_session_turns_unique_violation_into_already_exists(
-    fake_session,
+    fake_async_session,
     real_database_api,
 ):
     error = _integrity_error("23505", "duplicate key value", "uix_materials_link")
@@ -210,19 +210,19 @@ async def test_session_turns_unique_violation_into_already_exists(
 
     assert exc_info.value.args == ("The record already exists",)
     assert exc_info.value.__cause__ is None
-    fake_session.commit.assert_not_awaited()
-    fake_session.close.assert_awaited_once_with()
+    fake_async_session.commit.assert_not_awaited()
+    fake_async_session.close.assert_awaited_once_with()
 
 
 async def test_session_does_not_roll_back_unique_violation_current_behaviour(
-    fake_session,
+    fake_async_session,
     real_database_api,
 ):
     with pytest.raises(database.AlreadyExistsException):
         async with real_database_api.session():
             raise _integrity_error("23505")
 
-    fake_session.rollback.assert_not_awaited()
+    fake_async_session.rollback.assert_not_awaited()
 
 
 async def test_session_turns_unique_violation_on_commit_into_already_exists(
@@ -243,7 +243,7 @@ async def test_session_turns_unique_violation_on_commit_into_already_exists(
     "pgcode", ["23503", "23502", None], ids=["fk", "not-null", "none"]
 )
 async def test_session_rolls_back_other_integrity_errors(
-    fake_session,
+    fake_async_session,
     real_database_api,
     pgcode,
 ):
@@ -256,13 +256,13 @@ async def test_session_rolls_back_other_integrity_errors(
     assert type(exc_info.value) is database.DatabaseException
     assert exc_info.value.args == (error,)
     assert exc_info.value.__cause__ is error
-    fake_session.commit.assert_not_awaited()
-    fake_session.rollback.assert_awaited_once_with()
-    fake_session.close.assert_awaited_once_with()
+    fake_async_session.commit.assert_not_awaited()
+    fake_async_session.rollback.assert_awaited_once_with()
+    fake_async_session.close.assert_awaited_once_with()
 
 
 async def test_session_rolls_back_and_wraps_any_other_error(
-    fake_session,
+    fake_async_session,
     real_database_api,
 ):
     error = RuntimeError("connection lost")
@@ -274,9 +274,9 @@ async def test_session_rolls_back_and_wraps_any_other_error(
     assert type(exc_info.value) is database.DatabaseException
     assert exc_info.value.args == (error,)
     assert exc_info.value.__cause__ is error
-    fake_session.commit.assert_not_awaited()
-    fake_session.rollback.assert_awaited_once_with()
-    fake_session.close.assert_awaited_once_with()
+    fake_async_session.commit.assert_not_awaited()
+    fake_async_session.rollback.assert_awaited_once_with()
+    fake_async_session.close.assert_awaited_once_with()
 
 
 async def test_session_rolls_back_when_commit_fails(mocker, real_database_api):
@@ -293,7 +293,7 @@ async def test_session_rolls_back_when_commit_fails(mocker, real_database_api):
     ses.close.assert_awaited_once_with()
 
 
-async def test_session_wraps_a_value_error(fake_session, real_database_api):
+async def test_session_wraps_a_value_error(fake_async_session, real_database_api):
     error = ValueError("page must be positive")
 
     with pytest.raises(database.DatabaseException) as exc_info:
@@ -302,7 +302,7 @@ async def test_session_wraps_a_value_error(fake_session, real_database_api):
 
     assert type(exc_info.value) is database.DatabaseException
     assert exc_info.value.__cause__ is error
-    fake_session.rollback.assert_awaited_once_with()
+    fake_async_session.rollback.assert_awaited_once_with()
 
 
 @pytest.mark.parametrize(
@@ -315,7 +315,7 @@ async def test_session_wraps_a_value_error(fake_session, real_database_api):
     ids=["not-found", "conflict", "database"],
 )
 async def test_session_rolls_back_and_keeps_a_database_error(
-    fake_session,
+    fake_async_session,
     real_database_api,
     error,
 ):
@@ -324,13 +324,13 @@ async def test_session_rolls_back_and_keeps_a_database_error(
             raise error
 
     assert exc_info.value is error
-    fake_session.commit.assert_not_awaited()
-    fake_session.rollback.assert_awaited_once_with()
-    fake_session.close.assert_awaited_once_with()
+    fake_async_session.commit.assert_not_awaited()
+    fake_async_session.rollback.assert_awaited_once_with()
+    fake_async_session.close.assert_awaited_once_with()
 
 
 async def test_session_turns_a_write_to_a_read_only_database_into_read_only(
-    fake_session, real_database_api, caplog
+    fake_async_session, real_database_api, caplog
 ):
     error = _read_only_error()
     caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
@@ -341,9 +341,9 @@ async def test_session_turns_a_write_to_a_read_only_database_into_read_only(
 
     assert str(exc_info.value) == READ_ONLY_DETAIL
     assert exc_info.value.__cause__ is error
-    fake_session.commit.assert_not_awaited()
-    fake_session.rollback.assert_awaited_once_with()
-    fake_session.close.assert_awaited_once_with()
+    fake_async_session.commit.assert_not_awaited()
+    fake_async_session.rollback.assert_awaited_once_with()
+    fake_async_session.close.assert_awaited_once_with()
     _assert_logged_once_without_a_traceback(caplog)
 
 
@@ -364,7 +364,7 @@ async def test_session_turns_a_commit_to_a_read_only_database_into_read_only(
 
 
 async def test_transaction_turns_a_write_to_a_read_only_database_into_read_only(
-    monkeypatch, fake_session, real_database_api
+    monkeypatch, fake_async_session, real_database_api
 ):
     monkeypatch.setattr(database, "session", real_database_api.session)
 
@@ -372,13 +372,13 @@ async def test_transaction_turns_a_write_to_a_read_only_database_into_read_only(
         async with real_database_api.transaction():
             raise _read_only_error()
 
-    assert fake_session.begin_events == ["enter", "exit"]
-    fake_session.rollback.assert_awaited_once_with()
+    assert fake_async_session.begin_events == ["enter", "exit"]
+    fake_async_session.rollback.assert_awaited_once_with()
 
 
 async def test_transaction_rolls_back_and_keeps_a_not_found_error(
     monkeypatch,
-    fake_session,
+    fake_async_session,
     real_database_api,
 ):
     monkeypatch.setattr(database, "session", real_database_api.session)
@@ -389,13 +389,13 @@ async def test_transaction_rolls_back_and_keeps_a_not_found_error(
             raise error
 
     assert exc_info.value is error
-    assert fake_session.begin_events == ["enter", "exit"]
-    fake_session.commit.assert_not_awaited()
-    fake_session.rollback.assert_awaited_once_with()
+    assert fake_async_session.begin_events == ["enter", "exit"]
+    fake_async_session.commit.assert_not_awaited()
+    fake_async_session.rollback.assert_awaited_once_with()
 
 
 async def test_session_closes_without_rollback_on_cancellation(
-    fake_session,
+    fake_async_session,
     real_database_api,
 ):
     class _Cancelled(BaseException):
@@ -405,26 +405,26 @@ async def test_session_closes_without_rollback_on_cancellation(
         async with real_database_api.session():
             raise _Cancelled
 
-    fake_session.commit.assert_not_awaited()
-    fake_session.rollback.assert_not_awaited()
-    fake_session.close.assert_awaited_once_with()
+    fake_async_session.commit.assert_not_awaited()
+    fake_async_session.rollback.assert_not_awaited()
+    fake_async_session.close.assert_awaited_once_with()
 
 
 async def test_transaction_begins_inside_session_and_commits(
     monkeypatch,
-    fake_session,
+    fake_async_session,
     real_database_api,
 ):
     monkeypatch.setattr(database, "session", real_database_api.session)
 
     async with real_database_api.transaction() as ses:
-        assert ses is fake_session
-        assert fake_session.begin_events == ["enter"]
-        fake_session.commit.assert_not_awaited()
+        assert ses is fake_async_session
+        assert fake_async_session.begin_events == ["enter"]
+        fake_async_session.commit.assert_not_awaited()
 
-    assert fake_session.begin_events == ["enter", "exit"]
-    fake_session.commit.assert_awaited_once_with()
-    fake_session.close.assert_awaited_once_with()
+    assert fake_async_session.begin_events == ["enter", "exit"]
+    fake_async_session.commit.assert_awaited_once_with()
+    fake_async_session.close.assert_awaited_once_with()
 
 
 async def test_session_at_an_isolation_level_binds_to_the_engine_at_that_level(
@@ -486,7 +486,7 @@ async def test_transaction_passes_kwargs_to_session(
 
 async def test_transaction_rolls_back_and_wraps_error(
     monkeypatch,
-    fake_session,
+    fake_async_session,
     real_database_api,
 ):
     monkeypatch.setattr(database, "session", real_database_api.session)
@@ -497,10 +497,10 @@ async def test_transaction_rolls_back_and_wraps_error(
             raise error
 
     assert exc_info.value.__cause__ is error
-    assert fake_session.begin_events == ["enter", "exit"]
-    fake_session.commit.assert_not_awaited()
-    fake_session.rollback.assert_awaited_once_with()
-    fake_session.close.assert_awaited_once_with()
+    assert fake_async_session.begin_events == ["enter", "exit"]
+    fake_async_session.commit.assert_not_awaited()
+    fake_async_session.rollback.assert_awaited_once_with()
+    fake_async_session.close.assert_awaited_once_with()
 
 
 class _FakeConnectionContext:

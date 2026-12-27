@@ -14,11 +14,6 @@ from tracker.notes import db as notes_db
 MISSING_ID = uuid.UUID("00000000-0000-4000-8000-000000000000")
 
 
-@pytest.fixture
-async def material_id() -> uuid.UUID:
-    return await factories.insert_material(title="Notes material")
-
-
 async def _note_row(note_id: uuid.UUID) -> dict:
     row = await factories.fetch_row(models.Notes, note_id)
     assert row is not None
