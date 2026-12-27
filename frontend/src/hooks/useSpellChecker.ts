@@ -55,7 +55,7 @@ export function useSpellChecker(
     queryKey: ["spell-check", settledText],
     queryFn: settledText ? ({ signal }) => checkSpelling(settledText, signal) : skipToken,
     // The errors stay on the screen while the corrected text is being checked.
-    placeholderData: settledText ? keepPreviousData : undefined,
+    ...(settledText ? { placeholderData: keepPreviousData } : {}),
     staleTime: Infinity,
     retry: false,
   });

@@ -41,8 +41,8 @@ export function SpellTextarea({
   const [isSpellCheckEnabled, setIsSpellCheckEnabled] = useSpellCheckEnabled();
 
   useAltchHotkeys(contentRef, value, onChange, {
-    disabled,
-    readOnly,
+    disabled: disabled ?? false,
+    readOnly: readOnly ?? false,
     isMarkdown: true,
     onError: setHotkeyError,
   });

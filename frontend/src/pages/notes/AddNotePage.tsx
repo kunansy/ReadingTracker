@@ -72,14 +72,15 @@ export function AddNotePage() {
         throw new Error("Choose a valid material (UUID)");
       }
       const linkId = request.linkId.trim();
+      const title = request.title.trim();
       const body: AddNoteRequest = {
         material_id: request.materialId,
         content: request.content,
         chapter: request.chapter || "",
         page: request.page,
         tags: request.tags,
-        title: request.title.trim() || undefined,
-        link_id: isUuid(linkId) ? linkId : undefined,
+        ...(title ? { title } : {}),
+        ...(isUuid(linkId) ? { link_id: linkId } : {}),
       };
       return unwrap(api.POST("/api/v1/notes/add", { body }));
     },

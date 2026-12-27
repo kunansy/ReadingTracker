@@ -7,9 +7,9 @@ interface MaterialCardHeaderProps {
   titleId?: string;
   authors?: ReactNode;
   /** 1-based position in the whole list, shown as "position / total". */
-  position?: { index: number; total: number };
+  position?: { index: number; total: number } | undefined;
   /** A state worth a word next to the type, e.g. "Outlined". */
-  badge?: string;
+  badge?: string | undefined;
 }
 
 export function MaterialCardHeader({

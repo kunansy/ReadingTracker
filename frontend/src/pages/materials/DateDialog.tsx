@@ -11,7 +11,7 @@ interface DateDialogProps {
   title: string;
   confirmLabel: string;
   /** The button that closes the dialog without the action; "Cancel" unless the action is itself a cancel. */
-  dismissLabel?: string;
+  dismissLabel?: string | undefined;
   date: string;
   onDateChange: (date: string) => void;
   error: unknown;

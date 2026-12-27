@@ -5,7 +5,7 @@ import { useContextMenu, type MenuItem } from "../contexts/ContextMenuContext";
 interface ActionsButtonProps {
   getItems: () => MenuItem[];
   label?: string;
-  ref?: Ref<HTMLButtonElement>;
+  ref?: Ref<HTMLButtonElement> | undefined;
 }
 
 export function ActionsButton({ getItems, label = "Actions", ref }: ActionsButtonProps) {

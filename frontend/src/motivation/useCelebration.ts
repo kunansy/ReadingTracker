@@ -45,7 +45,7 @@ export function useCelebration(
 
       showToast({
         message: effect.message,
-        detail: effect.detail ?? undefined,
+        ...(effect.detail === null ? {} : { detail: effect.detail }),
         tone: effect.isBig ? "milestone" : "success",
       });
       env.burst(env.viewportCenter(), effect.isBig ? "large" : "small");

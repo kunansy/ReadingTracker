@@ -34,8 +34,8 @@ interface BarChartProps {
   ariaLabel: string;
   /** What a bar counts, in the plural: "pages". */
   unit: string;
-  referenceLine?: ReferenceLine;
-  highlightLabel?: string;
+  referenceLine?: ReferenceLine | undefined;
+  highlightLabel?: string | undefined;
 }
 
 function barPath(x: number, y: number, width: number, height: number): string {

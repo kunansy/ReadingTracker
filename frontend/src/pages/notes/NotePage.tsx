@@ -120,7 +120,7 @@ export function NotePage() {
           params: {
             query: {
               note_id: noteId,
-              next_token: linksNextToken,
+              next_token: linksNextToken ?? null,
               page_size: PAGE_SIZE,
               order: linksPagination.order,
             },

@@ -158,7 +158,7 @@ export function ListMaterialsQueuePage() {
     if (!data?.items.length) {
       return <NotFoundMaterials kind="materials" />;
     }
-    const match = { ...filters, title_match: data.title_match };
+    const match = { ...filters, title_match: data.title_match ?? null };
     return (
       <>
         <SimilarTitlesNotice match={match} />

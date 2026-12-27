@@ -34,10 +34,10 @@ export function readingLogListOptions(
         api.GET("/api/v1/reading_logs/", {
           params: {
             query: {
-              material_id: materialId || undefined,
-              from_date: fromDate || undefined,
-              to_date: toDate || undefined,
-              next_token: nextToken,
+              material_id: materialId || null,
+              from_date: fromDate || null,
+              to_date: toDate || null,
+              next_token: nextToken ?? null,
               page_size: PAGE_SIZE,
               order,
             },

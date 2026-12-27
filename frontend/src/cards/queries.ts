@@ -33,9 +33,9 @@ export function cardListOptions(
         api.GET("/api/v1/cards/", {
           params: {
             query: {
-              material_id: materialId || undefined,
-              note_id: noteId || undefined,
-              next_token: nextToken,
+              material_id: materialId || null,
+              note_id: noteId || null,
+              next_token: nextToken ?? null,
               page_size: PAGE_SIZE,
               order,
             },

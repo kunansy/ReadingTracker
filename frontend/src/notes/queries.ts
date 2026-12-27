@@ -43,7 +43,7 @@ export function notesMetaOptions(materialId = "") {
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/notes/meta", {
-          params: { query: { material_id: materialId || undefined } },
+          params: { query: { material_id: materialId || null } },
         }),
       ),
     select: withSortedTitles,
@@ -78,7 +78,7 @@ export function useNoteTags(materialId: string, { requireMaterial = false } = {}
       : () =>
           unwrap(
             api.GET("/api/v1/notes/tags", {
-              params: { query: { material_id: materialId || undefined } },
+              params: { query: { material_id: materialId || null } },
             }),
           ),
   });

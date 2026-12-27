@@ -11,10 +11,10 @@ interface FieldProps {
   isMarkdown?: boolean;
 }
 
-function Field({ onError, isMarkdown }: FieldProps) {
+function Field(options: FieldProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [value, setValue] = useState("text");
-  useAltchHotkeys(ref, value, setValue, { onError, isMarkdown });
+  useAltchHotkeys(ref, value, setValue, options);
   return <textarea ref={ref} value={value} onChange={(e) => setValue(e.target.value)} />;
 }
 

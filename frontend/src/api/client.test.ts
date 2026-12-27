@@ -80,12 +80,10 @@ describe("unwrap", () => {
     expect(err.message).toBe("HTTP 500");
   });
 
-  test("omits undefined query params from the URL", async () => {
+  test("omits null query params from the URL", async () => {
     const { client, fetch } = clientReturning(json(200, { tags: [] }));
 
-    await unwrap(
-      client.GET("/api/v1/notes/tags", { params: { query: { material_id: undefined } } }),
-    );
+    await unwrap(client.GET("/api/v1/notes/tags", { params: { query: { material_id: null } } }));
 
     const url = new URL(fetch.mock.calls[0]![0].url);
     expect(url.pathname).toBe("/api/v1/notes/tags");

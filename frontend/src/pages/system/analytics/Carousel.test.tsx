@@ -32,7 +32,7 @@ function stubBrowser(isMotionReduced = false): Observed[] {
   return observed;
 }
 
-function Harness({ onChange, start = "a" }: { onChange: (id: string) => void; start?: string }) {
+function Harness({ onChange, start }: { onChange: (id: string) => void; start: string }) {
   const [activeId, setActiveId] = useState(start);
   return (
     <Carousel
@@ -49,7 +49,7 @@ function Harness({ onChange, start = "a" }: { onChange: (id: string) => void; st
   );
 }
 
-function renderCarousel(start?: string) {
+function renderCarousel(start = "a") {
   const onChange = vi.fn<(id: string) => void>();
   const { container } = render(<Harness onChange={onChange} start={start} />);
   const track = container.querySelector<HTMLDivElement>(".carousel__track");
