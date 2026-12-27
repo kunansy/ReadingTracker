@@ -2,9 +2,11 @@
 
 import datetime
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID
 
 import sqlalchemy.sql as sa
+from pytest_mock import MockerFixture
 from sqlalchemy.dialects import postgresql
 
 from tracker.auth import cookies, tokens
@@ -54,6 +56,13 @@ def compile_sql(stmt: sa.ClauseElement) -> str:
         compile_kwargs={"literal_binds": True},
     )
     return " ".join(str(compiled).split())
+
+
+def patch_spec(mocker: MockerFixture, target: object, name: str, **kwargs: Any) -> Mock:
+    """Replace a function with a mock that refuses the arguments the function refuses."""
+    patched = mocker.patch.object(target, name, autospec=True, **kwargs)
+    # The function around the mock keeps `await_count` and `await_args` of its creation.
+    return patched.mock
 
 
 def make_material(**overrides: Any) -> materials_db.Material:

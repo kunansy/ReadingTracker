@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from gunicorn.config import Config
 
+from tests.unit.helpers import patch_spec
 from tracker.common import database, settings
 
 
@@ -81,7 +82,7 @@ def test_request_line_limit_is_raised_to_the_gunicorn_maximum(config):
 
 
 def test_on_starting_migrates_the_database_once(config, mocker):
-    migrate = mocker.patch.object(database, "migrate_db")
+    migrate = patch_spec(mocker, database, "migrate_db")
     server = mocker.Mock()
 
     result = config["on_starting"](server)
@@ -92,7 +93,7 @@ def test_on_starting_migrates_the_database_once(config, mocker):
 
 
 def test_on_starting_propagates_migration_failure(config, mocker):
-    mocker.patch.object(database, "migrate_db", side_effect=RuntimeError("no database"))
+    patch_spec(mocker, database, "migrate_db", side_effect=RuntimeError("no database"))
 
     with pytest.raises(RuntimeError, match="no database"):
         config["on_starting"](mocker.Mock())

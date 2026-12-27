@@ -21,9 +21,7 @@ from tracker.system import db as system_db
 day = helpers.day
 
 
-@pytest.fixture(autouse=True)
-def clock(monkeypatch: pytest.MonkeyPatch) -> h.Clock:
-    return h.freeze_clock(monkeypatch)
+pytestmark = pytest.mark.usefixtures("clock")
 
 
 async def _completed(clock: h.Clock, *, pages: int = 100) -> UUID:

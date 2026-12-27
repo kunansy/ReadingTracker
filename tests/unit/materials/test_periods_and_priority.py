@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from tests.unit.helpers import NOW, midnight, uid
+from tests.unit.helpers import NOW, midnight, patch_spec, uid
 from tracker.common import database
 from tracker.materials import db
 from tracker.models import enums
@@ -97,7 +97,7 @@ def test_total_reading_duration_of_reading_material_counts_up_to_now(
 
 
 def test_total_reading_duration_ignores_completion_when_clock_is_not_needed(mocker):
-    utcnow = mocker.patch.object(database, "utcnow")
+    utcnow = patch_spec(mocker, database, "utcnow")
 
     db._get_total_reading_duration(started_at=midnight(-1), completed_at=midnight(0))
 

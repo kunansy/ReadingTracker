@@ -22,11 +22,6 @@ FORGETTING = "how to stop forgetting what I have learned"
 PRICES = "everything gets more expensive every year"
 
 
-@pytest.fixture
-async def material_id() -> uuid.UUID:
-    return await factories.insert_material()
-
-
 async def _insert(material_id: uuid.UUID, content: str, **fields) -> uuid.UUID:
     note_id = await factories.insert_note(
         material_id=material_id,

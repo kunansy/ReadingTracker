@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
+from tests.unit.helpers import patch_spec
 from tracker.common import database
 from tracker.materials import db as materials_db
 from tracker.models.enums import MaterialTypesEnum
@@ -420,21 +421,17 @@ def tracker(mocker):
             "count_outline_ready": outline_ready,
         }
         mocks = {
-            name: mocker.patch.object(db, name, mocker.AsyncMock(return_value=result))
+            name: patch_spec(mocker, db, name, return_value=result)
             for name, result in results.items()
         }
-        mocks["count_repeating_queue"] = mocker.patch.object(
-            materials_db,
-            "count_repeating_queue",
-            mocker.AsyncMock(return_value=repeat_due),
+        mocks["count_repeating_queue"] = patch_spec(
+            mocker, materials_db, "count_repeating_queue", return_value=repeat_due
         )
-        mocks["list_reading_remaining"] = mocker.patch.object(
-            materials_db,
-            "list_reading_remaining",
-            mocker.AsyncMock(return_value=list(remaining)),
+        mocks["list_reading_remaining"] = patch_spec(
+            mocker, materials_db, "list_reading_remaining", return_value=list(remaining)
         )
-        mocks["get_means"] = mocker.patch.object(
-            materials_db, "get_means", mocker.AsyncMock(return_value=means or {})
+        mocks["get_means"] = patch_spec(
+            mocker, materials_db, "get_means", return_value=means or {}
         )
         return mocks
 

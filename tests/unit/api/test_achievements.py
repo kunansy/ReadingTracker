@@ -3,6 +3,7 @@ import uuid
 
 import pytest
 
+from tests.unit.helpers import patch_spec
 from tracker.achievements import db, service
 from tracker.common import database
 from tracker.models.enums import AchievementKind as K
@@ -101,13 +102,11 @@ STATE_JSON = {
 @pytest.fixture
 def layer(mocker):
     return {
-        "get_achievements": mocker.patch.object(
-            service, "get_achievements", mocker.AsyncMock(return_value=STATE)
+        "get_achievements": patch_spec(
+            mocker, service, "get_achievements", return_value=STATE
         ),
-        "award": mocker.patch.object(
-            service, "award", mocker.AsyncMock(return_value=STATE)
-        ),
-        "mark_seen": mocker.patch.object(db, "mark_seen", mocker.AsyncMock()),
+        "award": patch_spec(mocker, service, "award", return_value=STATE),
+        "mark_seen": patch_spec(mocker, db, "mark_seen"),
     }
 
 

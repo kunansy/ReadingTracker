@@ -9,6 +9,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.sql.ddl import DropTable
 
+from tests.unit.helpers import patch_spec
 from tracker.common import database, settings
 from tracker.models import models
 
@@ -102,7 +103,8 @@ def test_utcnow_asks_the_clock_for_utc(mocker):
 
 
 def test_utc_today_is_the_date_of_utcnow(mocker):
-    mocker.patch.object(
+    patch_spec(
+        mocker,
         database,
         "utcnow",
         return_value=datetime.datetime(2024, 12, 31, 23, 59, 59, 999_999),
@@ -732,10 +734,8 @@ def migration_engine(mocker):
         connect_error: Exception | None = None,
     ) -> _FakeMigrationEngine:
         engine = _FakeMigrationEngine(mocker, tables=tables, connect_error=connect_error)
-        engine.factory = mocker.patch.object(
-            database,
-            "create_async_engine",
-            return_value=engine,
+        engine.factory = patch_spec(
+            mocker, database, "create_async_engine", return_value=engine
         )
         return engine
 
@@ -845,7 +845,8 @@ async def test_create_db_runs_migration_off_the_event_loop(mocker):
     import threading
 
     threads: list[int] = []
-    migrate = mocker.patch.object(
+    migrate = patch_spec(
+        mocker,
         database,
         "migrate_db",
         side_effect=lambda: threads.append(threading.get_ident()),

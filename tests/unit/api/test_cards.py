@@ -4,6 +4,7 @@ from uuid import UUID
 import pytest
 
 from tests.unit.api import factories
+from tests.unit.helpers import patch_spec
 from tracker.cards import db as cards_db, schemas
 from tracker.common import database, pagination
 from tracker.materials import db as materials_db
@@ -15,9 +16,7 @@ URL = "/api/v1/cards/"
 
 @pytest.fixture
 def get_cards_page(mocker):
-    return mocker.patch.object(
-        cards_db, "get_cards_page", mocker.AsyncMock(return_value=factories.page())
-    )
+    return patch_spec(mocker, cards_db, "get_cards_page", return_value=factories.page())
 
 
 async def test_list_cards_returns_an_empty_page(client, get_cards_page):
@@ -140,22 +139,16 @@ async def test_list_cards_maps_invalid_token_to_400(client, get_cards_page):
 def card_refs(mocker):
     """The material and the note of the card exist and belong together."""
     return SimpleNamespace(
-        get_material=mocker.patch.object(
-            materials_db,
-            "get_material",
-            mocker.AsyncMock(return_value=factories.material()),
+        get_material=patch_spec(
+            mocker, materials_db, "get_material", return_value=factories.material()
         ),
-        get_note=mocker.patch.object(
-            notes_db, "get_note", mocker.AsyncMock(return_value=factories.note())
-        ),
+        get_note=patch_spec(mocker, notes_db, "get_note", return_value=factories.note()),
     )
 
 
 @pytest.fixture
 def add_card(mocker, card_refs):
-    return mocker.patch.object(
-        cards_db, "add_card", mocker.AsyncMock(return_value=factories.CARD_ID)
-    )
+    return patch_spec(mocker, cards_db, "add_card", return_value=factories.CARD_ID)
 
 
 CARD_BODY = {
@@ -305,9 +298,7 @@ async def test_notes_with_cards_are_sorted(client, mocker, params, material_id):
         UUID("00000000-0000-4000-8000-000000000001"),
         UUID("88888888-8888-4888-8888-888888888888"),
     }
-    get_notes = mocker.patch.object(
-        cards_db, "get_notes_with_cards", mocker.AsyncMock(return_value=ids)
-    )
+    get_notes = patch_spec(mocker, cards_db, "get_notes_with_cards", return_value=ids)
 
     response = await client.get("/api/v1/cards/notes-with-cards", params=params)
 
@@ -323,9 +314,7 @@ async def test_notes_with_cards_are_sorted(client, mocker, params, material_id):
 
 
 async def test_notes_with_cards_of_nothing_is_an_empty_list(client, mocker):
-    mocker.patch.object(
-        cards_db, "get_notes_with_cards", mocker.AsyncMock(return_value=set())
-    )
+    patch_spec(mocker, cards_db, "get_notes_with_cards", return_value=set())
 
     response = await client.get("/api/v1/cards/notes-with-cards")
 

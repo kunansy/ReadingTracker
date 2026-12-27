@@ -12,6 +12,7 @@ from tests.unit.helpers import (
     SESSION,
     SESSION_COOKIE_NAME,
     USERNAME,
+    patch_spec,
     session_cookies,
 )
 from tracker.api.v1.auth import router as auth_router
@@ -61,7 +62,7 @@ def frozen_login_clock(dependency_overrides) -> None:
 
 @pytest.fixture
 def find_user(mocker):
-    return mocker.patch.object(auth_db, "find_user", mocker.AsyncMock(return_value=USER))
+    return patch_spec(mocker, auth_db, "find_user", return_value=USER)
 
 
 def _credentials(**overrides: object) -> dict[str, object]:
@@ -242,16 +243,14 @@ async def test_login_body_must_be_json(anonymous_client, find_user, hasher):
 
 @pytest.fixture
 def revoke_sessions(mocker):
-    return mocker.patch.object(auth_db, "revoke_sessions", mocker.AsyncMock())
+    return patch_spec(mocker, auth_db, "revoke_sessions")
 
 
 async def test_login_is_refused_when_too_many_are_in_progress(
     anonymous_client, find_user, hasher, mocker, tracker_log
 ):
-    mocker.patch.object(
-        passwords,
-        "verify",
-        mocker.AsyncMock(side_effect=passwords.TooManyVerificationsError),
+    patch_spec(
+        mocker, passwords, "verify", side_effect=passwords.TooManyVerificationsError
     )
 
     response = await anonymous_client.post(LOGIN_URL, json=_credentials())

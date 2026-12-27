@@ -15,9 +15,7 @@ from tracker.reading_log import db
 FIXED_ID = UUID("018e4a6c-0000-7000-8000-00000000abcd")
 
 
-@pytest.fixture(autouse=True)
-def clock(monkeypatch: pytest.MonkeyPatch) -> h.Clock:
-    return h.freeze_clock(monkeypatch)
+pytestmark = pytest.mark.usefixtures("clock")
 
 
 async def collect_data(**kwargs) -> list[tuple[datetime.date, UUID, int, UUID | None]]:

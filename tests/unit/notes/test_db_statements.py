@@ -6,6 +6,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy.dialects import postgresql
 
+from tests.unit.helpers import patch_spec
 from tests.unit.notes.conftest import FakeSession, build_note, note_id
 from tracker.common import database
 from tracker.notes import db
@@ -172,15 +173,9 @@ class TestGetSortedTags:
     @pytest.fixture
     def tag_sources(self, mocker):
         def install(*, tags: list[str], material_tags: list[str]):
-            all_tags = mocker.patch.object(
-                db,
-                "_get_tags",
-                mocker.AsyncMock(return_value=tags),
-            )
-            for_material = mocker.patch.object(
-                db,
-                "_get_material_tags",
-                mocker.AsyncMock(return_value=material_tags),
+            all_tags = patch_spec(mocker, db, "_get_tags", return_value=tags)
+            for_material = patch_spec(
+                mocker, db, "_get_material_tags", return_value=material_tags
             )
             return all_tags, for_material
 

@@ -3,20 +3,21 @@ import datetime
 import pytest
 
 from tests.unit.api import factories
+from tests.unit.helpers import patch_spec
 from tracker.common import database, pagination
 from tracker.materials import db as materials_db
 from tracker.reading_log import db as reading_log_db, schemas
 
+
+pytestmark = pytest.mark.usefixtures("today")
 
 URL = "/api/v1/reading_logs/"
 
 
 @pytest.fixture
 def list_page(mocker):
-    return mocker.patch.object(
-        reading_log_db,
-        "list_log_records_page",
-        mocker.AsyncMock(return_value=factories.page()),
+    return patch_spec(
+        mocker, reading_log_db, "list_log_records_page", return_value=factories.page()
     )
 
 
@@ -148,30 +149,18 @@ async def test_list_logs_maps_invalid_token_to_400(client, list_page):
     assert response.json() == {"detail": "Invalid nextToken"}
 
 
-@pytest.fixture(autouse=True)
-def today(dependency_overrides):
-    dependency_overrides[database.utc_today] = lambda: factories.TODAY
-    return factories.TODAY
-
-
 @pytest.fixture
 def log_db(mocker):
     return {
-        "open_reread": mocker.patch.object(
-            materials_db, "get_open_reread", mocker.AsyncMock(return_value=None)
+        "open_reread": patch_spec(
+            mocker, materials_db, "get_open_reread", return_value=None
         ),
-        "insert_reread": mocker.patch.object(
-            reading_log_db,
-            "insert_reread_record",
-            mocker.AsyncMock(return_value=factories.LOG_ID),
+        "insert_reread": patch_spec(
+            mocker, reading_log_db, "insert_reread_record", return_value=factories.LOG_ID
         ),
-        "check": mocker.patch.object(
-            reading_log_db, "check_record_correct", mocker.AsyncMock()
-        ),
-        "insert": mocker.patch.object(
-            reading_log_db,
-            "insert_log_record",
-            mocker.AsyncMock(return_value=factories.LOG_ID),
+        "check": patch_spec(mocker, reading_log_db, "check_record_correct"),
+        "insert": patch_spec(
+            mocker, reading_log_db, "insert_log_record", return_value=factories.LOG_ID
         ),
     }
 
@@ -243,20 +232,14 @@ def reread_db(mocker, log_db):
         factories.log_record(count=600, date=datetime.date(2026, 3, 2)),
     ]
     return log_db | {
-        "get_material": mocker.patch.object(
-            materials_db,
-            "get_material",
-            mocker.AsyncMock(return_value=factories.material()),
+        "get_material": patch_spec(
+            mocker, materials_db, "get_material", return_value=factories.material()
         ),
-        "records": mocker.patch.object(
-            reading_log_db,
-            "list_reread_records",
-            mocker.AsyncMock(return_value=records),
+        "records": patch_spec(
+            mocker, reading_log_db, "list_reread_records", return_value=records
         ),
-        "has_record": mocker.patch.object(
-            reading_log_db,
-            "has_record",
-            mocker.AsyncMock(return_value=False),
+        "has_record": patch_spec(
+            mocker, reading_log_db, "has_record", return_value=False
         ),
     }
 
@@ -413,10 +396,8 @@ async def test_create_log_record_requires_every_field(client, log_db):
     ids=["nothing-is-read", "reading"],
 )
 async def test_material_reading_now(client, mocker, material_id, expected):
-    mocker.patch.object(
-        reading_log_db,
-        "get_material_reading_now",
-        mocker.AsyncMock(return_value=material_id),
+    patch_spec(
+        mocker, reading_log_db, "get_material_reading_now", return_value=material_id
     )
 
     response = await client.get("/api/v1/reading_logs/material-reading-now")

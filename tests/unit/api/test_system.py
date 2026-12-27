@@ -5,6 +5,7 @@ import uuid
 import pytest
 
 from tests.unit.api import factories
+from tests.unit.helpers import patch_spec
 from tracker.api.v1 import system as system_api
 from tracker.backup import client as backup_client
 from tracker.common import database, workers
@@ -66,10 +67,11 @@ def _tracker_statistics() -> statistics.TrackerStatistics:
 @pytest.fixture
 def summary(mocker):
     return {
-        "get_tracker_statistics": mocker.patch.object(
+        "get_tracker_statistics": patch_spec(
+            mocker,
             statistics,
             "get_tracker_statistics",
-            mocker.AsyncMock(return_value=_tracker_statistics()),
+            return_value=_tracker_statistics(),
         ),
     }
 
@@ -137,7 +139,7 @@ def test_every_trend_kind_reads_its_own_amounts():
 def analytics_layer(mocker):
     """Every service and db function the analytics endpoints read from."""
     mocks = {
-        f"analytics.{name}": mocker.patch.object(analytics, name, mocker.AsyncMock())
+        f"analytics.{name}": patch_spec(mocker, analytics, name)
         for name in (
             "get_trend",
             "get_span_total_read_statistics",
@@ -145,7 +147,7 @@ def analytics_layer(mocker):
         )
     }
     mocks |= {
-        f"db.{name}": mocker.patch.object(system_db, name, mocker.AsyncMock())
+        f"db.{name}": patch_spec(mocker, system_db, name)
         for name in (
             "get_reading_progress",
             "get_outline_share",
@@ -729,13 +731,11 @@ async def test_analytics_require_a_session(anonymous_client, analytics_layer, pa
 def service(mocker):
     calls = mocker.Mock()
     mocks = {
-        "backup": mocker.patch.object(
-            backup_client, "backup", mocker.AsyncMock(return_value="dump.json")
-        ),
-        "restore": mocker.patch.object(backup_client, "restore", mocker.AsyncMock()),
-        "reload": mocker.patch.object(workers, "reload_workers", mocker.Mock()),
-        "analytics": mocker.patch.object(
-            system_db, "get_tables_analytics", mocker.AsyncMock(return_value=TABLES_STAT)
+        "backup": patch_spec(mocker, backup_client, "backup", return_value="dump.json"),
+        "restore": patch_spec(mocker, backup_client, "restore"),
+        "reload": patch_spec(mocker, workers, "reload_workers"),
+        "analytics": patch_spec(
+            mocker, system_db, "get_tables_analytics", return_value=TABLES_STAT
         ),
     }
     for name, mock in mocks.items():

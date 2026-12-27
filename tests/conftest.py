@@ -10,6 +10,7 @@ import os
 from collections.abc import Mapping
 
 from environs import Env
+from hypothesis import settings as hypothesis_settings
 
 from tracker import secret_store
 
@@ -61,6 +62,20 @@ class FakeSecretSource:
 def _fake_open_source(_env: Env) -> secret_store.SecretSource:
     return FakeSecretSource(TEST_SECRETS)
 
+
+# CI draws the same examples on every run, so a pull request never fails on a chance find.
+hypothesis_settings.register_profile("ci", derandomize=True, deadline=None)
+# no deadline: the time of one example depends on what else the machine does
+hypothesis_settings.register_profile("dev", deadline=None)
+
+
+def _hypothesis_profile() -> str:
+    if "CI" in os.environ:
+        return "ci"
+    return "dev"
+
+
+hypothesis_settings.load_profile(_hypothesis_profile())
 
 os.environ.update(TEST_ENVIRONMENT)
 secret_store.open_source = _fake_open_source

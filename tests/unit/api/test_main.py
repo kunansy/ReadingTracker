@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
 from tests.unit.api import factories
+from tests.unit.helpers import patch_spec
 from tracker import main
 from tracker.common import database, manticoresearch
 from tracker.notes import db as notes_db
@@ -89,8 +90,8 @@ def _body(response) -> dict:
 async def test_client_database_error_is_mapped_to_its_status(
     client, mocker, tracker_log, exc, status_code, detail
 ):
-    mocker.patch.object(notes_db, "count_links_to", mocker.AsyncMock(return_value=0))
-    mocker.patch.object(notes_db, "delete_note", mocker.AsyncMock(side_effect=exc))
+    patch_spec(mocker, notes_db, "count_links_to", return_value=0)
+    patch_spec(mocker, notes_db, "delete_note", side_effect=exc)
 
     response = await client.delete(NOTE_PATH)
 
@@ -104,8 +105,8 @@ async def test_already_exists_error_names_the_existing_record(client, mocker, is
     exc = database.AlreadyExistsException("Note already exists", existing_id=EXISTING_ID)
     if is_grouped:
         exc = ExceptionGroup("failed", [exc])
-    mocker.patch.object(notes_db, "count_links_to", mocker.AsyncMock(return_value=0))
-    mocker.patch.object(notes_db, "delete_note", mocker.AsyncMock(side_effect=exc))
+    patch_spec(mocker, notes_db, "count_links_to", return_value=0)
+    patch_spec(mocker, notes_db, "delete_note", side_effect=exc)
 
     response = await client.delete(NOTE_PATH)
 
@@ -127,8 +128,8 @@ async def test_already_exists_error_names_the_existing_record(client, mocker, is
 async def test_other_database_error_is_500_and_logged_as_error(
     client, mocker, tracker_log, exc
 ):
-    mocker.patch.object(notes_db, "count_links_to", mocker.AsyncMock(return_value=0))
-    mocker.patch.object(notes_db, "delete_note", mocker.AsyncMock(side_effect=exc))
+    patch_spec(mocker, notes_db, "count_links_to", return_value=0)
+    patch_spec(mocker, notes_db, "delete_note", side_effect=exc)
 
     response = await client.delete(NOTE_PATH)
 
@@ -174,8 +175,8 @@ async def test_exception_group_is_answered_by_the_handler_of_a_nested_leaf():
 async def test_write_to_a_read_only_database_is_503_and_not_an_error(
     client, mocker, tracker_log, exc
 ):
-    mocker.patch.object(notes_db, "count_links_to", mocker.AsyncMock(return_value=0))
-    mocker.patch.object(notes_db, "delete_note", mocker.AsyncMock(side_effect=exc))
+    patch_spec(mocker, notes_db, "count_links_to", return_value=0)
+    patch_spec(mocker, notes_db, "delete_note", side_effect=exc)
 
     response = await client.delete(NOTE_PATH)
 
@@ -229,9 +230,7 @@ async def test_exception_group_with_an_unexpected_error_is_a_json_500():
 
 
 async def test_unexpected_error_is_500(lenient_client, mocker):
-    mocker.patch.object(
-        notes_db, "delete_note", mocker.AsyncMock(side_effect=RuntimeError("boom"))
-    )
+    patch_spec(mocker, notes_db, "delete_note", side_effect=RuntimeError("boom"))
 
     response = await lenient_client.delete(NOTE_PATH)
 
@@ -240,10 +239,11 @@ async def test_unexpected_error_is_500(lenient_client, mocker):
 
 
 async def test_manticore_error_is_500_with_the_message(client, mocker, tracker_log):
-    mocker.patch.object(
+    patch_spec(
+        mocker,
         manticoresearch,
         "autocompletion",
-        mocker.AsyncMock(side_effect=manticoresearch.ManticoreException("no table")),
+        side_effect=manticoresearch.ManticoreException("no table"),
     )
 
     response = await client.get("/api/v1/notes/autocompletion", params={"query": "a"})
@@ -254,12 +254,11 @@ async def test_manticore_error_is_500_with_the_message(client, mocker, tracker_l
 
 
 async def test_invalid_search_query_is_400_and_not_an_error(client, mocker, tracker_log):
-    mocker.patch.object(
+    patch_spec(
+        mocker,
         manticoresearch,
         "autocompletion",
-        mocker.AsyncMock(
-            side_effect=manticoresearch.InvalidQueryException("P08: syntax error")
-        ),
+        side_effect=manticoresearch.InvalidQueryException("P08: syntax error"),
     )
 
     response = await client.get("/api/v1/notes/autocompletion", params={"query": "a"})
@@ -272,12 +271,11 @@ async def test_invalid_search_query_is_400_and_not_an_error(client, mocker, trac
 async def test_search_by_meaning_that_is_off_is_501_and_not_an_error(
     client, mocker, tracker_log
 ):
-    mocker.patch.object(
+    patch_spec(
+        mocker,
         manticoresearch,
         "autocompletion",
-        mocker.AsyncMock(
-            side_effect=manticoresearch.SemanticSearchDisabledException("no model")
-        ),
+        side_effect=manticoresearch.SemanticSearchDisabledException("no model"),
     )
 
     response = await client.get("/api/v1/notes/autocompletion", params={"query": "a"})
@@ -401,10 +399,8 @@ async def test_liveness(client):
 async def test_readiness_needs_both_probes(
     client, mocker, is_db_ready, is_manticore_ready, status_code
 ):
-    mocker.patch.object(database, "readiness", mocker.AsyncMock(return_value=is_db_ready))
-    mocker.patch.object(
-        manticoresearch, "readiness", mocker.AsyncMock(return_value=is_manticore_ready)
-    )
+    patch_spec(mocker, database, "readiness", return_value=is_db_ready)
+    patch_spec(mocker, manticoresearch, "readiness", return_value=is_manticore_ready)
 
     response = await client.get("/readiness")
 
@@ -418,10 +414,8 @@ async def test_readiness_needs_both_probes(
 async def test_readiness_probe_that_raises_is_500_current_behaviour(
     lenient_client, mocker
 ):
-    mocker.patch.object(
-        database, "readiness", mocker.AsyncMock(side_effect=OSError("down"))
-    )
-    mocker.patch.object(manticoresearch, "readiness", mocker.AsyncMock(return_value=True))
+    patch_spec(mocker, database, "readiness", side_effect=OSError("down"))
+    patch_spec(mocker, manticoresearch, "readiness", return_value=True)
 
     response = await lenient_client.get("/readiness")
 
@@ -431,11 +425,9 @@ async def test_readiness_probe_that_raises_is_500_current_behaviour(
 
 async def test_init_creates_the_database_before_the_search_index(mocker):
     calls = mocker.Mock()
+    calls.attach_mock(patch_spec(mocker, database, "create_db"), "create_db")
     calls.attach_mock(
-        mocker.patch.object(database, "create_db", mocker.AsyncMock()), "create_db"
-    )
-    calls.attach_mock(
-        mocker.patch.object(notes_search, "reconcile", mocker.AsyncMock()),
+        patch_spec(mocker, notes_search, "reconcile"),
         "reconcile",
     )
 
@@ -445,10 +437,8 @@ async def test_init_creates_the_database_before_the_search_index(mocker):
 
 
 async def test_init_stops_when_the_database_cannot_be_created(mocker):
-    mocker.patch.object(
-        database, "create_db", mocker.AsyncMock(side_effect=OSError("down"))
-    )
-    reconcile = mocker.patch.object(notes_search, "reconcile", mocker.AsyncMock())
+    patch_spec(mocker, database, "create_db", side_effect=OSError("down"))
+    reconcile = patch_spec(mocker, notes_search, "reconcile")
 
     with pytest.raises(OSError, match="down"):
         await main.init()
@@ -496,10 +486,8 @@ async def test_application_keeps_the_connections_to_the_search_while_it_runs(moc
 
 
 async def test_application_stops_cleanly_after_a_failed_reconciliation(mocker):
-    mocker.patch.object(
-        notes_search,
-        "reconcile_on_start",
-        mocker.AsyncMock(side_effect=RuntimeError("unexpected")),
+    patch_spec(
+        mocker, notes_search, "reconcile_on_start", side_effect=RuntimeError("unexpected")
     )
     log = mocker.patch.object(main.logger, "exception")
 
@@ -510,9 +498,7 @@ async def test_application_stops_cleanly_after_a_failed_reconciliation(mocker):
 
 
 async def test_application_stops_after_the_search_is_reconciled(mocker):
-    reconcile = mocker.patch.object(
-        notes_search, "reconcile_on_start", mocker.AsyncMock()
-    )
+    reconcile = patch_spec(mocker, notes_search, "reconcile_on_start")
 
     async with main.app.router.lifespan_context(main.app):
         await asyncio.sleep(0)
@@ -543,9 +529,7 @@ def test_service_routes_are_hidden_from_the_schema():
 async def test_unexpected_error_is_a_json_500_that_hides_the_cause(
     lenient_client, mocker, tracker_log
 ):
-    mocker.patch.object(
-        notes_db, "count_links_to", mocker.AsyncMock(side_effect=RuntimeError("secret"))
-    )
+    patch_spec(mocker, notes_db, "count_links_to", side_effect=RuntimeError("secret"))
 
     response = await lenient_client.delete(NOTE_PATH)
 

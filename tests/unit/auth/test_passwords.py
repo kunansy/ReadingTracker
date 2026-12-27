@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import threading
+from collections.abc import AsyncGenerator
 
 import argon2
 import pytest
@@ -107,93 +108,107 @@ async def test_verify_runs_off_the_event_loop_thread():
     assert hasher.threads != [threading.get_ident()]
 
 
-async def test_verifications_are_bounded():
-    running = 0
-    peak = 0
-    lock = threading.Lock()
-    release = threading.Event()
+class _BlockingHasher(_RecordingHasher):
+    """Keep every verification in its thread until the release."""
 
-    class _BlockingHasher(_RecordingHasher):
-        def verify(self, password_hash: str, password: str) -> bool:
-            nonlocal running, peak
-            with lock:
-                running += 1
-                peak = max(peak, running)
-            release.wait(timeout=5)
-            with lock:
-                running -= 1
-            return True
+    def __init__(self) -> None:
+        super().__init__(result=True)
+        self.release = threading.Event()
+        self.peak = 0
+        self._running = 0
+        self._lock = threading.Lock()
+        self._loop = asyncio.get_running_loop()
+        self._started = asyncio.Semaphore(0)
 
-    hasher = _BlockingHasher(result=True)
-    tasks = [
+    def verify(self, password_hash: str, password: str) -> bool:
+        with self._lock:
+            self._running += 1
+            self.peak = max(self.peak, self._running)
+        self._loop.call_soon_threadsafe(self._started.release)
+        self.release.wait(timeout=5)
+        with self._lock:
+            self._running -= 1
+        return super().verify(password_hash, password)
+
+    async def wait_started(self, count: int) -> None:
+        for _ in range(count):
+            await asyncio.wait_for(self._started.acquire(), timeout=5)
+
+
+@pytest.fixture
+async def blocking_hasher() -> AsyncGenerator[_BlockingHasher]:
+    hasher = _BlockingHasher()
+    yield hasher
+    hasher.release.set()
+
+
+@pytest.fixture
+def admitted(mocker) -> list[tuple]:
+    """The verifications the gate let through, known before their threads start."""
+    calls: list[tuple] = []
+    to_thread = asyncio.to_thread
+
+    def record(*args):
+        calls.append(args)
+        return to_thread(*args)
+
+    mocker.patch.object(passwords.asyncio, "to_thread", record)
+    return calls
+
+
+def _start_verifications(hasher: _BlockingHasher, count: int) -> list[asyncio.Task[bool]]:
+    return [
         asyncio.create_task(passwords.verify(hasher, password_hash="h", password="p"))
-        for _ in range(5)
+        for _ in range(count)
     ]
-    await asyncio.sleep(0.05)
-    release.set()
+
+
+async def test_verifications_are_bounded(blocking_hasher, admitted):
+    tasks = _start_verifications(blocking_hasher, 5)
+    await blocking_hasher.wait_started(2)
+    admitted_at_once = len(admitted)
+
+    blocking_hasher.release.set()
     await asyncio.gather(*tasks)
 
-    assert peak == 2
+    assert admitted_at_once == 2
+    assert blocking_hasher.peak == 2
+    assert len(blocking_hasher.calls) == 5
 
 
-async def test_verification_beyond_the_pending_limit_is_refused_without_hashing():
-    release = threading.Event()
-    calls = 0
-
-    class _BlockingHasher(_RecordingHasher):
-        def verify(self, password_hash: str, password: str) -> bool:
-            nonlocal calls
-            calls += 1
-            release.wait(timeout=5)
-            return True
-
-    hasher = _BlockingHasher(result=True)
-    pending = [
-        asyncio.create_task(passwords.verify(hasher, password_hash="h", password="p"))
-        for _ in range(passwords.MAX_PENDING_VERIFICATIONS)
-    ]
-    await asyncio.sleep(0.05)
+async def test_verification_beyond_the_pending_limit_is_refused_without_hashing(
+    blocking_hasher,
+):
+    pending = _start_verifications(blocking_hasher, passwords.MAX_PENDING_VERIFICATIONS)
+    await blocking_hasher.wait_started(2)
 
     with pytest.raises(passwords.TooManyVerificationsError):
-        await passwords.verify(hasher, password_hash="h", password="p")
+        await passwords.verify(blocking_hasher, password_hash="h", password="p")
 
-    release.set()
+    blocking_hasher.release.set()
     assert await asyncio.gather(*pending) == [True] * passwords.MAX_PENDING_VERIFICATIONS
-    assert calls == passwords.MAX_PENDING_VERIFICATIONS
-    assert await passwords.verify(hasher, password_hash="h", password="p") is True
+    assert len(blocking_hasher.calls) == passwords.MAX_PENDING_VERIFICATIONS
+    assert await passwords.verify(blocking_hasher, password_hash="h", password="p") is True
 
 
 def test_pending_limit_is_pinned():
     assert passwords.MAX_PENDING_VERIFICATIONS == 10
 
 
-async def test_cancelled_verification_keeps_its_slot_until_the_hashing_ends():
-    release = threading.Event()
-    started = 0
-
-    class _BlockingHasher(_RecordingHasher):
-        def verify(self, password_hash: str, password: str) -> bool:
-            nonlocal started
-            started += 1
-            release.wait(timeout=5)
-            return True
-
-    hasher = _BlockingHasher(result=True)
-    abandoned = [
-        asyncio.create_task(passwords.verify(hasher, password_hash="h", password="p"))
-        for _ in range(2)
-    ]
-    await asyncio.sleep(0.05)
+async def test_cancelled_verification_keeps_its_slot_until_the_hashing_ends(
+    blocking_hasher, admitted
+):
+    abandoned = _start_verifications(blocking_hasher, 2)
+    await blocking_hasher.wait_started(2)
     for task in abandoned:
         task.cancel()
     await asyncio.gather(*abandoned, return_exceptions=True)
 
-    waiting = asyncio.create_task(
-        passwords.verify(hasher, password_hash="h", password="p"),
-    )
-    await asyncio.sleep(0.05)
-    started_while_both_slots_hash = started
-    release.set()
+    [waiting] = _start_verifications(blocking_hasher, 1)
+    # one turn of the loop: the new task reaches the gate
+    await asyncio.sleep(0)
+    admitted_while_both_slots_hash = len(admitted)
+    blocking_hasher.release.set()
 
     assert await waiting is True
     # The other abandoned thread may finish after `waiting`: its slot frees only then.
@@ -202,29 +217,21 @@ async def test_cancelled_verification_keeps_its_slot_until_the_hashing_ends():
     for _ in range(passwords._MAX_PARALLEL_VERIFICATIONS):
         passwords._gate._running.release()
 
-    assert started_while_both_slots_hash == 2
-    assert started == 3
+    assert admitted_while_both_slots_hash == 2
+    assert len(blocking_hasher.calls) == 3
     assert passwords._gate._pending == 0
 
 
-async def test_verification_cancelled_in_the_queue_frees_its_place():
-    release = threading.Event()
-
-    class _BlockingHasher(_RecordingHasher):
-        def verify(self, password_hash: str, password: str) -> bool:
-            release.wait(timeout=5)
-            return True
-
-    hasher = _BlockingHasher(result=True)
-    tasks = [
-        asyncio.create_task(passwords.verify(hasher, password_hash="h", password="p"))
-        for _ in range(3)
-    ]
-    await asyncio.sleep(0.05)
+async def test_verification_cancelled_in_the_queue_frees_its_place(
+    blocking_hasher, admitted
+):
+    tasks = _start_verifications(blocking_hasher, 3)
+    await blocking_hasher.wait_started(2)
+    assert len(admitted) == 2
 
     tasks[2].cancel()
     await asyncio.gather(tasks[2], return_exceptions=True)
-    release.set()
+    blocking_hasher.release.set()
     await asyncio.gather(*tasks[:2])
 
     assert passwords._gate._pending == 0

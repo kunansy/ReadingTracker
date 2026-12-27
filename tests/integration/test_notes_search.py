@@ -20,11 +20,6 @@ pytestmark = pytest.mark.usefixtures("manticore")
 EVERYTHING = NotesFilter()
 
 
-@pytest.fixture
-async def material_id() -> uuid.UUID:
-    return await factories.insert_material()
-
-
 async def _documents() -> dict[uuid.UUID, manticoresearch.Note]:
     async with manticoresearch._cursor() as cur:
         await cur.execute(

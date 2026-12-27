@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 
-from tests.unit.helpers import day, midnight, uid
+from tests.unit.helpers import day, midnight, patch_spec, uid
 from tracker.models import enums
 from tracker.reading_log import db, statistics as st
 
@@ -187,22 +187,17 @@ async def test_zero_count_record_is_a_lost_day(mocker):
 async def test_filler_days_of_the_real_log_are_lost_days_of_the_last_material(
     mocker, frozen_now
 ):
-    mocker.patch.object(
+    patch_spec(
+        mocker,
         db,
         "list_first_reading_records",
-        mocker.AsyncMock(
-            return_value=[
-                _log(A, -6, 10, log_id=1),
-                _log(B, -4, 4, log_id=2),
-                _log(A, -1, 2, log_id=3),
-            ],
-        ),
+        return_value=[
+            _log(A, -6, 10, log_id=1),
+            _log(B, -4, 4, log_id=2),
+            _log(A, -1, 2, log_id=3),
+        ],
     )
-    mocker.patch.object(
-        db,
-        "get_completion_dates",
-        mocker.AsyncMock(return_value={B: midnight(-3)}),
-    )
+    patch_spec(mocker, db, "get_completion_dates", return_value={B: midnight(-3)})
 
     stat_a = await st.calculate_material_stat(material_id=A)
     stat_b = await st.calculate_material_stat(material_id=B)
@@ -238,7 +233,7 @@ def tracker_totals(mocker):
         "get_max_record": MAX_RECORD,
     }
     return {
-        name: mocker.patch.object(db, name, mocker.AsyncMock(return_value=result))
+        name: patch_spec(mocker, db, name, return_value=result)
         for name, result in results.items()
     }
 

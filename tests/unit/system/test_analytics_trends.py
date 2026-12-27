@@ -3,6 +3,7 @@ import datetime
 import pytest
 from pydantic import ValidationError
 
+from tests.unit.helpers import patch_spec
 from tests.unit.system.conftest import build_statistics
 from tracker.common import database
 from tracker.models import enums
@@ -51,10 +52,8 @@ class TestGetTrend:
             "first": datetime.datetime(2024, 1, 6, 23, 59),
             "second": datetime.datetime(2023, 12, 31, 10, 0),
         }
-        return mocker.patch.object(
-            logs_db,
-            "get_completion_dates",
-            mocker.AsyncMock(return_value=completed_at),
+        return patch_spec(
+            mocker, logs_db, "get_completion_dates", return_value=completed_at
         )
 
     async def test_days_a_material_was_completed_in_are_marked(self, mocker, completions):
@@ -113,11 +112,7 @@ async def test_get_span_total_read_statistics_passes_the_span(mocker):
         dates=[TODAY],
         series={enums.MaterialTypesEnum.book: [10]},
     )
-    calculate = mocker.patch.object(
-        system_db,
-        "get_total_read",
-        mocker.AsyncMock(return_value=total_read),
-    )
+    calculate = patch_spec(mocker, system_db, "get_total_read", return_value=total_read)
 
     result = await analytics.get_span_total_read_statistics(span_size=7, today=TODAY)
 
@@ -126,7 +121,7 @@ async def test_get_span_total_read_statistics_passes_the_span(mocker):
 
 
 async def test_get_span_total_read_statistics_rejects_a_zero_span_before_any_query(mocker):
-    calculate = mocker.patch.object(system_db, "get_total_read", mocker.AsyncMock())
+    calculate = patch_spec(mocker, system_db, "get_total_read")
 
     with pytest.raises(analytics.TrendException):
         await analytics.get_span_total_read_statistics(span_size=0, today=TODAY)

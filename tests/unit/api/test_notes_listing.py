@@ -6,6 +6,7 @@ import orjson
 import pytest
 
 from tests.unit.api import factories
+from tests.unit.helpers import patch_spec
 from tracker.common import database, manticoresearch, pagination
 from tracker.common.manticoresearch import NotesFilter
 from tracker.notes import listing, schemas
@@ -53,9 +54,7 @@ def index(mocker):
         "respelled": None,
     }
     return {
-        name: mocker.patch.object(
-            manticoresearch, name, mocker.AsyncMock(return_value=value)
-        )
+        name: patch_spec(mocker, manticoresearch, name, return_value=value)
         for name, value in values.items()
     }
 
@@ -228,12 +227,11 @@ async def test_search_notes_page_reads_the_index_once_per_page(index):
 
 async def test_build_notes_search_result_joins_the_page_and_the_chapters(mocker, index):
     note = factories.note()
-    search_notes_page = mocker.patch.object(
+    search_notes_page = patch_spec(
+        mocker,
         listing,
         "search_notes_page",
-        mocker.AsyncMock(
-            return_value=pagination.Page(items=[note], next_token="next", total_count=21)
-        ),
+        return_value=pagination.Page(items=[note], next_token="next", total_count=21),
     )
     index["distinct_chapters"].return_value = {factories.MATERIAL_ID: ["1", "2"]}
     search = schemas.SearchParams(
@@ -434,9 +432,7 @@ async def test_the_token_of_a_corrected_page_belongs_to_the_asked_query(index):
 def ranked(mocker):
     """The searches that rank the notes by relevance."""
     return {
-        name: mocker.patch.object(
-            manticoresearch, name, mocker.AsyncMock(return_value=[])
-        )
+        name: patch_spec(mocker, manticoresearch, name, return_value=[])
         for name in ("semantic_page", "hybrid_page")
     }
 

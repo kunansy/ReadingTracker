@@ -180,6 +180,7 @@ dev = [
     "httpx>=0.29.0,<0.30",
     "testcontainers~=4.15.0",
     "bump-my-version~=1.8.8",
+    "hypothesis~=6.179.0",
 ]
 mcp = [
     "mcp>=2.3,<2.4",

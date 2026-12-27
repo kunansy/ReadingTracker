@@ -2,6 +2,7 @@ import sys
 
 import pytest
 
+from tests.unit.helpers import patch_spec
 from tracker.backup import client, main
 
 
@@ -10,10 +11,7 @@ ACTIONS = ["backup", "restore", "download_latest"]
 
 @pytest.fixture
 def api(mocker):
-    return {
-        name: mocker.patch.object(client, name, mocker.AsyncMock())
-        for name in ACTIONS
-    }
+    return {name: patch_spec(mocker, client, name) for name in ACTIONS}
 
 
 @pytest.fixture

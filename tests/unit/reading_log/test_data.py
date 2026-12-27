@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 
-from tests.unit.helpers import day, midnight, uid
+from tests.unit.helpers import day, midnight, patch_spec, uid
 from tracker.reading_log import db
 
 
@@ -45,16 +45,10 @@ def db_lookups(mocker):
 
     `data()` treats an empty `completion_dates` as "not passed" and loads them itself.
     """
-    list_first_reading_records = mocker.patch.object(
-        db,
-        "list_first_reading_records",
-        mocker.AsyncMock(return_value=[]),
+    list_first_reading_records = patch_spec(
+        mocker, db, "list_first_reading_records", return_value=[]
     )
-    get_completion_dates = mocker.patch.object(
-        db,
-        "get_completion_dates",
-        mocker.AsyncMock(return_value={}),
-    )
+    get_completion_dates = patch_spec(mocker, db, "get_completion_dates", return_value={})
     return list_first_reading_records, get_completion_dates
 
 
