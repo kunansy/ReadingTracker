@@ -357,10 +357,14 @@ async def test_connection_opened_before_the_switch_refuses_a_write(
     async def write_after_the_switch():
         async with database.autocommit_connection() as conn:
             pid = await conn.scalar(sa.text("SELECT pg_backend_pid()"))
-            async with read_only_server():
-                await _wait_for_setting(conn.scalar, "on", sa.text(SHOW_SETTING))
-                assert await conn.scalar(sa.text("SELECT pg_backend_pid()")) == pid
-                await conn.execute(insert)
+            try:
+                async with read_only_server():
+                    await _wait_for_setting(conn.scalar, "on", sa.text(SHOW_SETTING))
+                    assert await conn.scalar(sa.text("SELECT pg_backend_pid()")) == pid
+                    await conn.execute(insert)
+            finally:
+                # The switch disposed the pool of this connection: nothing else closes it.
+                await conn.invalidate()
 
     with pytest.raises(database.ReadOnlyException):
         await write_after_the_switch()
