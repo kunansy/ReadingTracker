@@ -129,6 +129,32 @@ test.describe("login", () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/materials\/reading$/);
   });
+
+  test("a session lost before the code of a page arrives leads back to that page", async ({
+    page,
+  }) => {
+    await mockApi(page);
+    await page.goto("/materials/reading");
+    await expect(page.locator(".material.reading").first()).toBeVisible();
+    const release = await holdChunk(page, "ListMaterialsQueuePage");
+    let isLoggedIn = false;
+    await page.route("**/api/v1/materials/queue?*", (route) =>
+      isLoggedIn
+        ? route.fallback()
+        : route.fulfill({ status: 401, json: { detail: "Not authenticated" } }),
+    );
+    await page.route("**/api/v1/auth/login", (route) => {
+      isLoggedIn = true;
+      return route.fulfill({ json: { username: "reader" } });
+    });
+
+    await subnavLink(page, "Queue").click();
+    await expect(page).toHaveURL(/\/login$/);
+    release();
+    await logIn(page);
+
+    await expect(page).toHaveURL(/\/materials\/queue$/);
+  });
 });
 
 test.describe("addresses", () => {

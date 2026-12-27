@@ -1,6 +1,7 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, type RouterProviderProps } from "react-router-dom";
 
+import { RouterContext } from "./auth/RouterContext";
 import { ContextMenuProvider } from "./contexts/ContextMenuContext";
 import { MotionSync } from "./motion/MotionSync";
 import { Toaster, ToasterProvider } from "./motion/Toaster";
@@ -19,7 +20,9 @@ export function App({ queryClient, router }: AppProps) {
       <MotionSync />
       <ToasterProvider>
         <ContextMenuProvider>
-          <RouterProvider router={router} />
+          <RouterContext value={router}>
+            <RouterProvider router={router} />
+          </RouterContext>
           <Toaster />
         </ContextMenuProvider>
       </ToasterProvider>
