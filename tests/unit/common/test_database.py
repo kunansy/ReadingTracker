@@ -1,15 +1,19 @@
 import datetime
+import logging
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 from sqlalchemy.dialects import postgresql, sqlite
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.sql.ddl import DropTable
 
 from tracker.common import database, settings
 from tracker.models import models
+
+
+READ_ONLY_DETAIL = "The database is read-only for maintenance, try again in a minute"
 
 
 class _FakeSession:
@@ -43,6 +47,19 @@ def _integrity_error(pgcode: str | None, *args: str) -> IntegrityError:
     if pgcode is not None:
         orig.pgcode = pgcode
     return IntegrityError("INSERT", {}, orig)
+
+
+def _read_only_error() -> DBAPIError:
+    orig = Exception("cannot execute INSERT in a read-only transaction")
+    orig.pgcode = "25006"
+    return DBAPIError("INSERT", {"content": "private text"}, orig)
+
+
+def _assert_logged_once_without_a_traceback(caplog) -> None:
+    [record] = [r for r in caplog.records if r.name == settings.LOGGER_NAME]
+    assert record.levelno == logging.INFO
+    assert record.getMessage() == "Write refused, the database is read-only"
+    assert record.exc_info is None
 
 
 class _FixedDatetime(datetime.datetime):
@@ -100,6 +117,7 @@ def test_exception_hierarchy():
         database.NotFoundException,
         database.ConflictException,
         database.InvalidNextTokenException,
+        database.ReadOnlyException,
     ):
         assert issubclass(exception, database.DatabaseException)
 
@@ -309,6 +327,53 @@ async def test_session_rolls_back_and_keeps_a_database_error(
     fake_session.close.assert_awaited_once_with()
 
 
+async def test_session_turns_a_write_to_a_read_only_database_into_read_only(
+    fake_session, real_database_api, caplog
+):
+    error = _read_only_error()
+    caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
+
+    with pytest.raises(database.ReadOnlyException) as exc_info:
+        async with real_database_api.session():
+            raise error
+
+    assert str(exc_info.value) == READ_ONLY_DETAIL
+    assert exc_info.value.__cause__ is error
+    fake_session.commit.assert_not_awaited()
+    fake_session.rollback.assert_awaited_once_with()
+    fake_session.close.assert_awaited_once_with()
+    _assert_logged_once_without_a_traceback(caplog)
+
+
+async def test_session_turns_a_commit_to_a_read_only_database_into_read_only(
+    mocker, real_database_api, caplog
+):
+    ses = _FakeSession(mocker, commit_error=_read_only_error())
+    mocker.patch.object(database, "AsyncSession", return_value=ses)
+    caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
+
+    with pytest.raises(database.ReadOnlyException):
+        async with real_database_api.session():
+            pass
+
+    ses.rollback.assert_awaited_once_with()
+    ses.close.assert_awaited_once_with()
+    _assert_logged_once_without_a_traceback(caplog)
+
+
+async def test_transaction_turns_a_write_to_a_read_only_database_into_read_only(
+    monkeypatch, fake_session, real_database_api
+):
+    monkeypatch.setattr(database, "session", real_database_api.session)
+
+    with pytest.raises(database.ReadOnlyException):
+        async with real_database_api.transaction():
+            raise _read_only_error()
+
+    assert fake_session.begin_events == ["enter", "exit"]
+    fake_session.rollback.assert_awaited_once_with()
+
+
 async def test_transaction_rolls_back_and_keeps_a_not_found_error(
     monkeypatch,
     fake_session,
@@ -513,6 +578,25 @@ async def test_autocommit_connection_wraps_a_database_error(
             raise error
 
     assert exc_info.value.__cause__ is error
+
+
+@pytest.mark.parametrize("opener", ["connection", "autocommit_connection"])
+async def test_connection_turns_a_write_to_a_read_only_database_into_read_only(
+    autocommit_engine, real_database_api, caplog, opener
+):
+    autocommit_engine.connect.return_value = _FakeConnectionContext(
+        autocommit_engine.conn, autocommit_engine.events
+    )
+    error = _read_only_error()
+    caplog.set_level(logging.DEBUG, logger=settings.LOGGER_NAME)
+
+    with pytest.raises(database.ReadOnlyException) as exc_info:
+        async with getattr(real_database_api, opener)():
+            raise error
+
+    assert exc_info.value.__cause__ is error
+    assert autocommit_engine.events == ["connect", "close"]
+    _assert_logged_once_without_a_traceback(caplog)
 
 
 async def test_autocommit_connection_keeps_an_error_of_the_block(
