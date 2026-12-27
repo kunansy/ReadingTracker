@@ -12,6 +12,8 @@ import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
+import { chapterLabel, fromOptionValue, toOptionValue } from "./chapters";
+import { ChaptersNav } from "./ChaptersNav";
 import { NoteActionError } from "./NoteActionError";
 import { useNoteActions } from "./useNoteActions";
 import { useNoteMenuItems } from "./useNoteMenuItems";
@@ -20,6 +22,7 @@ import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useDebounce } from "../../lib/debounce";
 import { sanitizeTagsQuery } from "../../tags";
 import { formText } from "../../utils/formText";
+import { browserPrefersReducedMotion } from "../../motion/reducedMotion";
 import { staggerStyle } from "../../motion/stagger";
 
 const SEARCH_PAGE_SIZE = 10;
@@ -163,6 +166,7 @@ function FoundNote({
 export function SearchNotesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const notesRootRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   const materialId = searchParams.get("material_id") ?? "";
   const query = searchParams.get("query") ?? "";
@@ -171,10 +175,12 @@ export function SearchNotesPage() {
   // Without a query there is nothing to rank by: the notes are listed.
   const mode = query ? chosenMode : FULLTEXT_MODE;
   const isRanked = mode !== FULLTEXT_MODE;
+  // An empty chapter is one too: the notes without a chapter.
+  const chapter = materialId ? searchParams.get("chapter") : null;
   const navigate = useNavigate();
   const pagination = useCursorPagination(
     SEARCH_PAGE_SIZE,
-    JSON.stringify([materialId, query, tagsQuery, mode]),
+    JSON.stringify([materialId, chapter, query, tagsQuery, mode]),
     "asc",
   );
   const nextToken = isRanked ? undefined : pagination.cursor;
@@ -192,6 +198,7 @@ export function SearchNotesPage() {
   const searchQ = useQuery({
     queryKey: noteKeys.search({
       materialId,
+      chapter,
       query,
       tagsQuery,
       rankedMode,
@@ -207,6 +214,7 @@ export function SearchNotesPage() {
           params: {
             query: {
               material_id: materialId || undefined,
+              chapter: chapter ?? undefined,
               query: query || undefined,
               tags_query: tagsQuery || undefined,
               mode: rankedMode,
@@ -368,8 +376,27 @@ export function SearchNotesPage() {
     />
   );
 
-  const chaptersMenu = data.chapters;
+  // The API writes an id in lower case, whatever the URL has.
+  const materialKey = materialId.toLowerCase();
+  const chapters = data.chapters[materialKey] ?? [];
+  const hasChapterChoice = materialId !== "" && (chapters.length > 1 || chapter !== null);
+  const hasChaptersNav = hasChapterChoice && !isRanked;
+  // The query may leave the chosen chapter without notes, and so out of the list.
+  const isChapterListed = chapter === null || chapters.includes(chapter);
+  const chapterOptions = isChapterListed ? [null, ...chapters] : [null, chapter, ...chapters];
+  const showResultsStart = () => {
+    const results = resultsRef.current;
+    if (!results) {
+      return;
+    }
+    // The margin is what the sticky header covers.
+    const margin = Number.parseFloat(getComputedStyle(results).scrollMarginTop) || 0;
+    if (results.getBoundingClientRect().top < margin) {
+      results.scrollIntoView({ behavior: browserPrefersReducedMotion() ? "auto" : "smooth" });
+    }
+  };
   const materialTypes = metaQ.data?.material_types ?? {};
+  const materialChapterName = labelsForMaterialType(materialTypes[materialKey]).chapterName;
   const materialNotes = metaQ.data?.material_notes ?? {};
   const knownTags = metaQ.data?.tags ?? [];
 
@@ -400,6 +427,11 @@ export function SearchNotesPage() {
             if (mid) {
               next.set("material_id", mid);
             }
+            // The chapters offered are the ones of the material that is searched now.
+            const nextChapter = fromOptionValue(formText(fd, "chapter"));
+            if (mid === materialId && nextChapter !== null) {
+              next.set("chapter", nextChapter);
+            }
             if (q) {
               next.set("query", q);
             }
@@ -420,6 +452,22 @@ export function SearchNotesPage() {
             defaultValue={materialId}
             placeholder="Choose a material"
           />
+          {hasChapterChoice ? (
+            <select
+              // The menu changes the chapter too; the rest of the form keeps what is typed.
+              key={toOptionValue(chapter)}
+              aria-label="Chapter"
+              className="input"
+              name="chapter"
+              defaultValue={toOptionValue(chapter)}
+            >
+              {chapterOptions.map((option) => (
+                <option key={toOptionValue(option)} value={toOptionValue(option)}>
+                  {chapterLabel(option, materialChapterName)}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <input
             aria-label="Query"
             id="search-hints"
@@ -500,123 +548,99 @@ export function SearchNotesPage() {
         </p>
       ) : null}
 
-      {!isRanked && Object.keys(chaptersMenu).length > 0 ? (
-        <div className="menu">
-          <details className="menu">
-            <summary> Menu </summary>
-            <div className="menu-items">
-              {Object.entries(chaptersMenu)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([mid, chs]) => {
-                  const mt = materialTypes[mid];
-                  const chapterName = mt === "course" ? "Block" : "Chapter";
-                  return (
-                    <div key={mid} className="material-link">
-                      <details open className="chapters">
-                        <summary>
-                          {" "}
-                          <a className="title-link" href={`#material-${mid}`}>
-                            {" "}
-                            «{titles[mid] ?? "Without material"}»{" "}
-                          </a>{" "}
-                        </summary>
-                        <div className="chapters">
-                          {chs.map((ch) => (
-                            <a
-                              key={ch}
-                              className="chapter-link"
-                              href={`#material-${mid}-chapter-${ch}`}
-                            >
-                              {" "}
-                              {chapterName} {ch}{" "}
-                            </a>
-                          ))}
-                        </div>
-                      </details>
-                    </div>
-                  );
-                })}
+      <div
+        ref={resultsRef}
+        className={hasChaptersNav ? "notes-results notes-results--with-chapters" : "notes-results"}
+      >
+        {hasChaptersNav ? (
+          <ChaptersNav
+            key={materialId}
+            chapters={chapters}
+            selected={chapter}
+            chapterName={materialChapterName}
+            onSelect={showResultsStart}
+          />
+        ) : null}
+        <div className="notes-results__list">
+          {isRanked && data.notes.length > 0 ? (
+            <p className="ranking-chip" role="status">
+              Ranked by relevance · {data.notes.length}
+            </p>
+          ) : null}
+          {pageNav}
+          {data.notes.length === 0 ? (
+            <div className="not-found">
+              <p className="message"> No notes found </p>
             </div>
-          </details>
-        </div>
-      ) : null}
-
-      {isRanked && data.notes.length > 0 ? (
-        <p className="ranking-chip" role="status">
-          Ranked by relevance · {data.notes.length}
-        </p>
-      ) : null}
-      {pageNav}
-      {data.notes.length === 0 ? (
-        <div className="not-found">
-          <p className="message"> No notes found </p>
-        </div>
-      ) : isRanked ? (
-        <div ref={notesRootRef}>
-          {data.notes.map((note, index) => (
-            <FoundNote
-              key={note.note_id}
-              note={note}
-              position={<RankBadge rank={index + 1} total={data.notes.length} />}
-              staggerIndex={index}
-              pageName={labelsForMaterialType(materialTypes[note.material_id]).pageName}
-              materialTitle={titles[note.material_id] ?? "Without material"}
-              menuItems={() => noteMenuItems(note)}
-              onCopyId={() => {
-                void copyNoteId(note.note_id);
-              }}
-            />
-          ))}
-        </div>
-      ) : (
-        <div ref={notesRootRef}>
-          {grouped.map((group, gi) => {
-            const mt = materialTypes[group.materialId];
-            const { pageName, chapterName } = labelsForMaterialType(mt);
-            const notesCount =
-              materialNotes[group.materialId] ?? group.chapters.flatMap((c) => c.notes).length;
-            return (
-              <div key={group.materialId} className="group">
-                {gi > 0 ? <hr className="material_divider" /> : null}
-                <h3 className="material_title" id={`material-${group.materialId}`}>
-                  <Link
-                    className="plain-link"
-                    to={`/materials/completed/${group.materialId}`}
-                    title="Open the material"
-                  >
-                    «{titles[group.materialId] ?? "Without material"}» ({notesCount})
-                  </Link>
-                </h3>
-                {group.chapters.map((ch) => (
-                  <div key={`${group.materialId}-${ch.chapter}`}>
-                    <h4
-                      className="chapter_number"
-                      id={`material-${group.materialId}-chapter-${ch.chapter}`}
-                    >
-                      {" "}
-                      {chapterName}: {ch.chapter}{" "}
-                    </h4>
-                    {ch.notes.map((note) => (
-                      <FoundNote
-                        key={note.note_id}
-                        note={note}
-                        position={`${indexByNoteId.get(note.note_id) ?? 0} / ${notesCount}`}
-                        staggerIndex={(indexByNoteId.get(note.note_id) ?? 1) - 1}
-                        pageName={pageName}
-                        menuItems={() => noteMenuItems(note)}
-                        onCopyId={() => {
-                          void copyNoteId(note.note_id);
-                        }}
-                      />
+          ) : isRanked ? (
+            <div ref={notesRootRef}>
+              {data.notes.map((note, index) => (
+                <FoundNote
+                  key={note.note_id}
+                  note={note}
+                  position={<RankBadge rank={index + 1} total={data.notes.length} />}
+                  staggerIndex={index}
+                  pageName={labelsForMaterialType(materialTypes[note.material_id]).pageName}
+                  materialTitle={titles[note.material_id] ?? "Without material"}
+                  menuItems={() => noteMenuItems(note)}
+                  onCopyId={() => {
+                    void copyNoteId(note.note_id);
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <div ref={notesRootRef}>
+              {grouped.map((group, gi) => {
+                const mt = materialTypes[group.materialId];
+                const { pageName, chapterName } = labelsForMaterialType(mt);
+                const materialNotesCount =
+                  materialNotes[group.materialId] ?? group.chapters.flatMap((c) => c.notes).length;
+                const notesCount = chapter === null ? materialNotesCount : data.total_count;
+                return (
+                  <div key={group.materialId} className="group">
+                    {gi > 0 ? <hr className="material_divider" /> : null}
+                    <h3 className="material_title" id={`material-${group.materialId}`}>
+                      <Link
+                        className="plain-link"
+                        to={`/materials/completed/${group.materialId}`}
+                        title="Open the material"
+                      >
+                        «{titles[group.materialId] ?? "Without material"}» ({materialNotesCount})
+                      </Link>
+                    </h3>
+                    {group.chapters.map((ch) => (
+                      <div key={`${group.materialId}-${ch.chapter}`}>
+                        <h4
+                          className="chapter_number"
+                          id={`material-${group.materialId}-chapter-${ch.chapter}`}
+                        >
+                          {" "}
+                          {chapterName}: {ch.chapter}{" "}
+                        </h4>
+                        {ch.notes.map((note) => (
+                          <FoundNote
+                            key={note.note_id}
+                            note={note}
+                            position={`${indexByNoteId.get(note.note_id) ?? 0} / ${notesCount}`}
+                            staggerIndex={(indexByNoteId.get(note.note_id) ?? 1) - 1}
+                            pageName={pageName}
+                            menuItems={() => noteMenuItems(note)}
+                            onCopyId={() => {
+                              void copyNoteId(note.note_id);
+                            }}
+                          />
+                        ))}
+                      </div>
                     ))}
                   </div>
-                ))}
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
+          {pageNav}
         </div>
-      )}
-      {pageNav}
+      </div>
       <ScrollArrows />
     </>
   );

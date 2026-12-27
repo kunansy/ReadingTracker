@@ -14,6 +14,7 @@ import "./styles/materials/analytics.css";
 import "./styles/materials/completed.css";
 import "./styles/materials/add_material.css";
 import "./styles/notes/notes.css";
+import "./styles/notes/chapters_nav.css";
 import "./styles/notes/add_note.css";
 import "./styles/cards/cards_list.css";
 import "./styles/cards/add_card.css";

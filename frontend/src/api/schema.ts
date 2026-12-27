@@ -2123,7 +2123,10 @@ export interface components {
         };
         /** SearchNotesResponse */
         SearchNotesResponse: {
-            /** Chapters */
+            /**
+             * Chapters
+             * @description Every chapter of the found notes in the listing order, whatever chapter is asked for; empty without material_id. For a ranking, every chapter of the material with the tags, whatever the query is
+             */
             chapters: {
                 [key: string]: string[];
             };
@@ -6563,6 +6566,7 @@ export interface operations {
             query?: {
                 tags_query?: string | null;
                 material_id?: string | null;
+                chapter?: components["schemas"]["Chapter"] | null;
                 query?: string | null;
                 mode?: components["schemas"]["SearchMode"];
                 next_token?: string | null;

@@ -97,6 +97,12 @@ async def notes_search_json(
             detail=f"The {search.mode} search needs a query",
         )
 
+    if search.chapter is not None and search.material_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="The search by chapter needs a material",
+        )
+
     result = await build_notes_search_result(search=search, params=params)
     hits = result["notes"]
     cards_counts = await cards_db.get_notes_cards_count(

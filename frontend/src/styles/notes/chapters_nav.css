@@ -1,0 +1,162 @@
+.notes-results {
+    scroll-margin-top: var(--space-md);
+}
+.notes-results__list {
+    min-width: 0;
+}
+
+.chapters-nav {
+    width: var(--content-width);
+    max-width: 100%;
+    margin: var(--space-sm) auto;
+}
+.chapters-nav__title {
+    display: none;
+    margin: 0 0 var(--space-xs);
+    padding-inline: var(--space-sm);
+    color: var(--color-muted-text);
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+.chapters-nav__toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    width: 100%;
+    min-height: var(--tap-min);
+    padding: var(--space-2xs) var(--space-sm);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background-color: var(--color-field-surface);
+    color: var(--color-text);
+    font-size: var(--text-base);
+    text-align: start;
+    cursor: pointer;
+}
+.chapters-nav__toggle::after {
+    content: "";
+    flex: none;
+    width: 0.5em;
+    height: 0.5em;
+    margin-inline: auto 0.25em;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-25%) rotate(45deg);
+    transition: transform var(--duration-fast);
+}
+.chapters-nav[data-open="true"] .chapters-nav__toggle::after {
+    transform: translateY(25%) rotate(-135deg);
+}
+.chapters-nav__toggle-title {
+    color: var(--color-muted-text);
+}
+.chapters-nav__toggle-value {
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.chapters-nav__list {
+    /* The offsets of the links are counted from the list. */
+    position: relative;
+    max-height: 50dvh;
+    margin: var(--space-xs) 0 0;
+    padding: var(--space-2xs);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    list-style: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* The list stops at a whole link, not in the middle of its text. */
+    scroll-snap-type: y proximity;
+}
+.chapters-nav__list > li {
+    scroll-snap-align: start;
+}
+
+.chapters-nav .chapters-nav__link {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: var(--tap-min);
+    margin: 0;
+    padding: var(--space-2xs) var(--space-sm);
+    border-radius: var(--radius-sm);
+    color: var(--color-text);
+    font-size: var(--text-base);
+    line-height: 1.35;
+    text-align: start;
+    overflow-wrap: anywhere;
+    transition:
+        background-color var(--duration-fast),
+        color var(--duration-fast);
+}
+.chapters-nav .chapters-nav__link[aria-current] {
+    background-color: var(--color-muted-surface);
+    box-shadow: inset 3px 0 var(--color-accent);
+    color: var(--color-accent);
+    font-weight: 600;
+}
+.chapters-nav__toggle:focus-visible,
+.chapters-nav .chapters-nav__link:focus-visible {
+    outline: 2px solid var(--color-accent);
+    /* Inside: the list cuts what is around its links. */
+    outline-offset: -2px;
+}
+@media (hover: hover) {
+    .chapters-nav__toggle:hover,
+    .chapters-nav .chapters-nav__link:hover {
+        background-color: var(--color-muted-surface-active);
+        text-decoration: none;
+    }
+}
+
+@media (max-width: 63.9375rem) {
+    .chapters-nav[data-open="false"] .chapters-nav__list {
+        display: none;
+    }
+}
+
+@media (max-width: 47.9375rem) {
+    .notes-results {
+        /* The header is sticky here: the bar of the site and the links of the section. */
+        scroll-margin-top: calc(8rem + var(--safe-top));
+    }
+    .chapters-nav {
+        width: 100%;
+    }
+}
+
+@media (min-width: 64rem) {
+    /* Equal sides keep the notes in the middle of the page, where they are without the panel. */
+    .notes-results--with-chapters {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, var(--content-width)) minmax(0, 1fr);
+        column-gap: var(--space-lg);
+    }
+    .chapters-nav {
+        position: sticky;
+        top: var(--space-md);
+        display: flex;
+        flex-direction: column;
+        align-self: start;
+        justify-self: end;
+        width: min(100%, 18rem);
+        max-height: calc(100dvh - 2 * var(--space-md));
+    }
+    .chapters-nav__title {
+        display: block;
+    }
+    .chapters-nav__toggle {
+        display: none;
+    }
+    .chapters-nav__list {
+        min-height: 0;
+        max-height: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+    }
+}

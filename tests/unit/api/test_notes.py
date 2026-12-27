@@ -63,9 +63,7 @@ async def test_search_without_filters_returns_an_empty_page(client, search_db):
         filters=manticoresearch.NotesFilter(),
         params=pagination.PageParams(),
     )
-    search_db["distinct_chapters"].assert_awaited_once_with(
-        manticoresearch.NotesFilter()
-    )
+    search_db["distinct_chapters"].assert_not_awaited()
 
 
 async def test_search_serializes_notes_and_chapters(client, search_db, cards_counts):
@@ -183,9 +181,32 @@ async def test_search_with_query_returns_the_stored_content_and_the_matched_word
     assert (note["content"], note["matched_words"]) == ("Война и `мир`", ["мир"])
     filters = search_db["search_notes_page"].await_args.kwargs["filters"]
     assert filters.query == "мир"
-    search_db["distinct_chapters"].assert_awaited_once_with(
-        manticoresearch.NotesFilter(query="мир")
+    search_db["distinct_chapters"].assert_not_awaited()
+
+
+@pytest.mark.parametrize("chapter", ["1.2", ""], ids=["chapter", "no-chapter"])
+async def test_search_passes_the_chapter(client, search_db, chapter):
+    response = await client.get(
+        f"{BASE}/search",
+        params={"material_id": str(factories.MATERIAL_ID), "chapter": chapter},
     )
+
+    assert response.status_code == 200
+    search_db["search_notes_page"].assert_awaited_once_with(
+        filters=manticoresearch.NotesFilter(
+            material_id=factories.MATERIAL_ID, chapter=chapter
+        ),
+        params=pagination.PageParams(),
+    )
+
+
+@pytest.mark.parametrize("chapter", ["1", ""], ids=["chapter", "no-chapter"])
+async def test_search_by_chapter_needs_a_material(client, search_db, chapter):
+    response = await client.get(f"{BASE}/search", params={"chapter": chapter})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "The search by chapter needs a material"
+    search_db["search_notes_page"].assert_not_awaited()
 
 
 _TAGS_QUERY_OF_MAX_LENGTH = " ".join(

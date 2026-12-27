@@ -84,6 +84,8 @@ class SearchPage:
 class NotesFilter:
     query: str | None = None
     material_id: UUID | None = None
+    # The notes without a chapter have an empty one; None is any chapter.
+    chapter: str | None = None
     tags: frozenset[str] = frozenset()
 
 
@@ -347,13 +349,16 @@ def _conditions(filters: NotesFilter) -> tuple[list[str], list[Any]]:
 
 
 def _attribute_conditions(filters: NotesFilter) -> tuple[list[str], list[Any]]:
-    """Get the conditions on the material and the tags, without the query."""
+    """Get the conditions on the attributes of a note, without the query."""
     conditions: list[str] = []
     args: list[Any] = []
 
     if filters.material_id:
         conditions.append("material_id=%s")
         args.append(str(filters.material_id))
+    if filters.chapter is not None:
+        conditions.append("chapter=%s")
+        args.append(filters.chapter)
     for tag in sorted(filters.tags):
         conditions.append("tags IN (%s)")
         args.append(tag)
