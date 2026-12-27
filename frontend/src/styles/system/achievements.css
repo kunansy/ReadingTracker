@@ -55,7 +55,7 @@
 }
 .period .progress-bar,
 .milestone .progress-bar {
-    background-color: color-mix(in srgb, white 18%, transparent);
+    background-color: color-mix(in srgb, currentColor 22%, transparent);
 }
 .period__progress,
 .milestone__progress,
@@ -106,9 +106,6 @@
 .milestone:nth-child(-n + 2) .milestone__title {
     color: inherit;
     opacity: 0.75;
-}
-.milestone:nth-child(-n + 2) .progress-bar {
-    background-color: color-mix(in srgb, white 25%, transparent);
 }
 .milestone:nth-child(-n + 2) .progress-bar__fill {
     background-color: var(--color-on-inverse);

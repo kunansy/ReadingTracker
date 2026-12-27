@@ -70,11 +70,11 @@ function reply({ status, body }: Reply): Promise<Response> {
   );
 }
 
-function stubFetch(actions: ActionReplies = {}, search = SEARCH_RESPONSE) {
+function stubFetch(actions: ActionReplies = {}, search = SEARCH_RESPONSE, meta = META_RESPONSE) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname.replace(/^\/api\/v1\/notes/, "");
     if (path === "/meta") {
-      return reply({ status: 200, body: META_RESPONSE });
+      return reply({ status: 200, body: meta });
     }
     if (path === "/search") {
       return reply({ status: 200, body: search });
@@ -142,6 +142,19 @@ describe("SearchNotesPage dictionaries", () => {
     expect(await screen.findByRole("link", { name: "«Material» (7)" })).toBeTruthy();
     const tags = document.querySelectorAll("#tags option");
     expect(Array.from(tags, (option) => option.getAttribute("value"))).toEqual(["known_tag"]);
+  });
+});
+
+describe("SearchNotesPage places", () => {
+  it.each([
+    ["audiobook", "Chapter: 1", "Minute: 1"],
+    ["course", "Block: 1", "Lecture: 1"],
+  ])("names the place of a note in %s", async (type, chapter, place) => {
+    stubFetch({}, SEARCH_RESPONSE, { ...META_RESPONSE, material_types: { [MATERIAL_ID]: type } });
+    renderPage();
+
+    expect(await screen.findAllByText(place, { exact: false })).toHaveLength(2);
+    expect(screen.getByText(chapter, { exact: false })).toBeTruthy();
   });
 });
 
