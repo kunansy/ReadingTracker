@@ -33,10 +33,6 @@ ignore = [
 # access to the private members, commented code,
 "tracker/protos/*" = ["SLF001", "ERA001", "E402", "E501"]
 "tracker/models/models.py" = ["N802"]
-# return type for routes
-"tracker/api/v1/*.py" = ["ANN201"]
-"tracker/notes/listing.py" = ["ANN201"]
-"tracker/main.py" = ["ANN201"]
 # == True for sql
 "tracker/*/db.py" = ["E711", "E712"]
 "tracker/reading_log/statistics.py" = ["E711", "E712"]

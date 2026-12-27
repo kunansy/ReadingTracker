@@ -1,10 +1,10 @@
 import asyncio
-import datetime as dt
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
+from tracker.api.clock import Today
 from tracker.common import database
 from tracker.common.errors import ALREADY_EXISTS_RESPONSES
 from tracker.common.logger import logger
@@ -17,123 +17,113 @@ lazy from tracker.reading_log import db as logs_db
 router = APIRouter(prefix="/materials", tags=["materials-api"])
 
 
-@router.get("/queue", response_model=schemas.ListMaterialsQueueResponse)
+@router.get("/queue")
 async def list_materials_queue(
-    search: Annotated[schemas.MaterialSearchParams, Depends()],
-    params: Annotated[PageParams, Depends()],
-    today: Annotated[dt.date, Depends(database.utc_today)],
-):
+    search: Annotated[schemas.MaterialSearchParams, Query()],
+    today: Today,
+) -> schemas.ListMaterialsQueueResponse:
     page = await db.get_queue_page(
-        material_type=search.get_material_type(),
+        material_type=search.material_type,
         tags=search.requested_tags(),
-        title_query=search.get_title_query(),
-        author=search.get_author(),
+        title_query=search.title_query,
+        author=search.author,
         today=today,
-        params=params,
+        params=search,
     )
 
-    return {
-        "items": page.items,
-        "next_token": page.next_token,
-        "total_count": page.total_count,
-        "title_match": page.title_match,
-    }
+    return schemas.ListMaterialsQueueResponse.model_validate(page, from_attributes=True)
 
 
-@router.get("/reading", response_model=schemas.ListReadingMaterialsResponse)
-async def list_reading_materials(params: Annotated[PageParams, Depends()]):
+@router.get("/reading")
+async def list_reading_materials(
+    params: Annotated[PageParams, Query()],
+) -> schemas.ListReadingMaterialsResponse:
     page = await db.get_reading_page(params=params)
-    return {
-        "items": page.items,
-        "next_token": page.next_token,
-        "total_count": page.total_count,
-    }
+    return schemas.ListReadingMaterialsResponse.model_validate(page, from_attributes=True)
 
 
 @router.get(
     "/reading/progress",
-    response_model=schemas.ListReadingProgressResponse,
     description="Progress of every material being read now",
 )
-async def list_reading_progress():
-    items = await db.list_reading_progress()
-    return {
-        "items": items,
-    }
+async def list_reading_progress() -> schemas.ListReadingProgressResponse:
+    progress = await db.list_reading_progress()
+    items = [
+        schemas.ReadingProgressItem.model_validate(item, from_attributes=True)
+        for item in progress
+    ]
+    return schemas.ListReadingProgressResponse(items=items)
 
 
-@router.get("/completed", response_model=schemas.ListCompletedMaterialsResponse)
+@router.get("/completed")
 async def list_completed_materials(
-    search: Annotated[schemas.SearchParams, Depends()],
-    params: Annotated[PageParams, Depends()],
-):
+    search: Annotated[schemas.SearchParams, Query()],
+) -> schemas.ListCompletedMaterialsResponse:
     page = await db.get_completed_page(
-        material_type=search.get_material_type(),
+        material_type=search.material_type,
         is_outlined=search.is_outlined,
         tags=search.requested_tags(),
-        title_query=search.get_title_query(),
-        author=search.get_author(),
-        params=params,
+        title_query=search.title_query,
+        author=search.author,
+        params=search,
     )
 
-    return {
-        "items": page.items,
-        "next_token": page.next_token,
-        "total_count": page.total_count,
-        "title_match": page.title_match,
-    }
+    return schemas.ListCompletedMaterialsResponse.model_validate(
+        page,
+        from_attributes=True,
+    )
 
 
-@router.get("/repeat", response_model=schemas.ListRepeatingQueueResponse)
+@router.get("/repeat")
 async def list_repeating_queue(
-    params: Annotated[PageParams, Depends()],
-    *,
-    only_outlined: bool = False,
-):
-    page = await db.get_repeating_queue_page(is_outlined=only_outlined, params=params)
+    params: Annotated[schemas.RepeatingQueueParams, Query()],
+) -> schemas.ListRepeatingQueueResponse:
+    page = await db.get_repeating_queue_page(
+        is_outlined=params.only_outlined,
+        params=params,
+    )
+    repeating_queue = [
+        schemas.RepeatingQueueItem.model_validate(item, from_attributes=True)
+        for item in page.items
+    ]
 
-    return {
-        "repeating_queue": page.items,
-        "next_token": page.next_token,
-        "total_count": page.total_count,
-    }
+    return schemas.ListRepeatingQueueResponse(
+        repeating_queue=repeating_queue,
+        next_token=page.next_token,
+        total_count=page.total_count,
+    )
 
 
 @router.get(
     "/rereading",
-    response_model=schemas.ListRereadingMaterialsResponse,
     description="Completed materials being read once more",
 )
-async def list_rereading_materials(params: Annotated[PageParams, Depends()]):
+async def list_rereading_materials(
+    params: Annotated[PageParams, Query()],
+) -> schemas.ListRereadingMaterialsResponse:
     page = await db.get_rereading_page(params=params)
-    return {
-        "items": page.items,
-        "next_token": page.next_token,
-        "total_count": page.total_count,
-    }
+    return schemas.ListRereadingMaterialsResponse.model_validate(
+        page,
+        from_attributes=True,
+    )
 
 
-@router.get("/authors", response_model=schemas.GetAuthorsResponse)
-async def get_authors():
+@router.get("/authors")
+async def get_authors() -> schemas.GetAuthorsResponse:
     authors = await db.get_authors()
 
-    return {
-        "authors": authors,
-    }
+    return schemas.GetAuthorsResponse(authors=authors)
 
 
-@router.get("/tags", response_model=schemas.GetMaterialTagsResponse)
-async def get_tags():
+@router.get("/tags")
+async def get_tags() -> schemas.GetMaterialTagsResponse:
     tags = await db.get_material_tags()
 
-    return {
-        "tags": tags,
-    }
+    return schemas.GetMaterialTagsResponse(tags=tags)
 
 
 @router.get(
     "/titles",
-    response_model=schemas.ListMaterialTitlesResponse,
     description="List materials titles",
 )
 async def list_titles(
@@ -144,63 +134,49 @@ async def list_titles(
             description="Only these materials; every material when omitted",
         ),
     ] = None,
-):
-    titles = await db.get_titles(material_ids=material_ids)
-    return {
-        "items": titles,
-    }
+) -> schemas.ListMaterialTitlesResponse:
+    items = await db.get_titles(material_ids=material_ids)
+    return schemas.ListMaterialTitlesResponse(items=items)
 
 
 @router.get(
     "/read-titles",
-    response_model=schemas.ListMaterialTitlesResponse,
     description="List all started materials titles",
 )
-async def list_read_materials_titles():
+async def list_read_materials_titles() -> schemas.ListMaterialTitlesResponse:
     items = await db.get_read_material_titles()
-    return {
-        "items": items,
-    }
+    return schemas.ListMaterialTitlesResponse(items=items)
 
 
 @router.get(
     "/reading-titles",
-    response_model=schemas.ListMaterialTitlesResponse,
     description="List titles of materials reading now",
 )
-async def list_reading_materials_titles():
+async def list_reading_materials_titles() -> schemas.ListMaterialTitlesResponse:
     items = await db.get_reading_material_titles()
-    return {
-        "items": items,
-    }
+    return schemas.ListMaterialTitlesResponse(items=items)
 
 
 @router.get(
     "/rereading-titles",
-    response_model=schemas.ListMaterialTitlesResponse,
     description="List titles of completed materials being read once more",
 )
-async def list_rereading_materials_titles():
+async def list_rereading_materials_titles() -> schemas.ListMaterialTitlesResponse:
     items = await db.get_rereading_material_titles()
-    return {
-        "items": items,
-    }
+    return schemas.ListMaterialTitlesResponse(items=items)
 
 
 @router.get(
     "/with-cards-titles",
-    response_model=schemas.ListMaterialTitlesResponse,
     description="List titles of materials with cards",
 )
-async def list_materials_with_cards():
+async def list_materials_with_cards() -> schemas.ListMaterialTitlesResponse:
     items = await db.list_material_titles_with_cards()
-    return {
-        "items": items,
-    }
+    return schemas.ListMaterialTitlesResponse(items=items)
 
 
-@router.post("/parse/habr", response_model=schemas.ParsedMaterialResponse)
-async def parse_habr(payload: schemas.ParseLinkRequest):
+@router.post("/parse/habr")
+async def parse_habr(payload: schemas.ParseLinkRequest) -> schemas.ParsedMaterialResponse:
     link = payload.link
     if link.host not in links.HABR_HOSTS:
         raise HTTPException(detail="Invalid habr url", status_code=400)
@@ -221,8 +197,10 @@ async def parse_habr(payload: schemas.ParseLinkRequest):
     )
 
 
-@router.post("/parse/youtube", response_model=schemas.ParsedMaterialResponse)
-async def parse_youtube(payload: schemas.ParseLinkRequest):
+@router.post("/parse/youtube")
+async def parse_youtube(
+    payload: schemas.ParseLinkRequest,
+) -> schemas.ParsedMaterialResponse:
     link = payload.link
     host = link.host
     if host in links.YOUTUBE_WATCH_HOSTS:
@@ -252,10 +230,11 @@ async def parse_youtube(payload: schemas.ParseLinkRequest):
 @router.post(
     "/",
     status_code=201,
-    response_model=schemas.CreateMaterialResponse,
     responses=ALREADY_EXISTS_RESPONSES,
 )
-async def create_material(material: schemas.CreateMaterialRequest):
+async def create_material(
+    material: schemas.CreateMaterialRequest,
+) -> schemas.CreateMaterialResponse:
     material_id = await db.insert_material(
         title=material.title,
         authors=material.authors,
@@ -265,33 +244,32 @@ async def create_material(material: schemas.CreateMaterialRequest):
         link=links.canonical_link(material.link),
     )
 
-    return {"material_id": material_id}
+    return schemas.CreateMaterialResponse(material_id=material_id)
 
 
-@router.get("/{material_id}", response_model=schemas.GetMaterialResponse)
-async def get_material(material_id: UUID):
+@router.get("/{material_id}")
+async def get_material(material_id: UUID) -> schemas.GetMaterialResponse:
     material = await db.get_material(material_id=material_id)
+    item = schemas.GetMaterialItem.model_validate(material, from_attributes=True)
 
-    return {"material": material}
+    return schemas.GetMaterialResponse(material=item)
 
 
 @router.get(
     "/{material_id}/analytics",
-    response_model=schemas.GetMaterialAnalyticsResponse,
     description="Statistics of a material being read or completed",
 )
 async def get_material_analytics(
     material_id: UUID,
-    today: Annotated[dt.date, Depends(database.utc_today)],
-):
-    statistics = await db.get_material_statistics(material_id=material_id, today=today)
-    return {
-        "statistics": statistics,
-    }
+    today: Today,
+) -> schemas.GetMaterialAnalyticsResponse:
+    stat = await db.get_material_statistics(material_id=material_id, today=today)
+    statistics = schemas.MaterialStatistics.model_validate(stat, from_attributes=True)
+    return schemas.GetMaterialAnalyticsResponse(statistics=statistics)
 
 
 @router.patch("/{material_id}", status_code=204)
-async def update_material(material_id: UUID, body: schemas.UpdateMaterialRequest):
+async def update_material(material_id: UUID, body: schemas.UpdateMaterialRequest) -> None:
     if material_id != body.material_id:
         raise HTTPException(status_code=400, detail="material_id mismatch")
 
@@ -310,11 +288,12 @@ async def update_material(material_id: UUID, body: schemas.UpdateMaterialRequest
 async def start_material(
     material_id: UUID,
     body: Annotated[schemas.StartMaterialRequest, Body()],
-):
+    today: Today,
+) -> None:
     material = await db.get_material(material_id=material_id)
     if material.started_at is not None:
         raise HTTPException(status_code=400, detail="Material is already started")
-    if body.started_at and body.started_at > database.utc_today():
+    if body.started_at and body.started_at > today:
         raise HTTPException(
             status_code=400,
             detail="Start date must not be in the future",
@@ -327,7 +306,7 @@ async def start_material(
 async def complete_material(
     material_id: UUID,
     body: Annotated[schemas.CompleteMaterialRequest, Body()],
-):
+) -> None:
     try:
         await db.is_completion_request_valid(
             material_id=material_id,
@@ -344,12 +323,12 @@ async def complete_material(
 
 
 @router.post("/{material_id}/outline", status_code=204)
-async def outline_material(material_id: UUID):
+async def outline_material(material_id: UUID) -> None:
     await db.outline_material(material_id=material_id)
 
 
 @router.post("/{material_id}/repeat", status_code=204)
-async def repeat_material(material_id: UUID):
+async def repeat_material(material_id: UUID) -> None:
     await db.get_material(material_id=material_id)
     await db.repeat_material(material_id=material_id)
 
@@ -357,14 +336,13 @@ async def repeat_material(material_id: UUID):
 @router.post(
     "/{material_id}/rereads",
     status_code=201,
-    response_model=schemas.StartRereadResponse,
     description="Start reading a completed material once more",
 )
 async def start_reread(
     material_id: UUID,
     body: Annotated[schemas.StartRereadRequest, Body()],
-    today: Annotated[dt.date, Depends(database.utc_today)],
-):
+    today: Today,
+) -> schemas.StartRereadResponse:
     material, material_rereads = await asyncio.gather(
         db.get_material(material_id=material_id),
         db.list_rereads(material_id=material_id),
@@ -395,12 +373,11 @@ async def start_reread(
             status_code=409,
             detail="Material already has an open reread",
         ) from None
-    return {"reread_id": reread_id}
+    return schemas.StartRereadResponse(reread_id=reread_id)
 
 
 @router.post(
     "/{material_id}/rereads/complete",
-    response_model=schemas.CompleteRereadResponse,
     description=(
         "Complete the open reread read to the end; one without records is deleted, "
         "and one read partly or over the material pages is refused"
@@ -409,8 +386,8 @@ async def start_reread(
 async def complete_reread(
     material_id: UUID,
     body: Annotated[schemas.CompleteRereadRequest, Body()],
-    today: Annotated[dt.date, Depends(database.utc_today)],
-):
+    today: Today,
+) -> schemas.CompleteRereadResponse:
     reread = await db.get_open_reread(material_id=material_id)
     if reread is None:
         raise HTTPException(status_code=409, detail="Material has no open reread")
@@ -435,18 +412,19 @@ async def complete_reread(
 
     if not records:
         await db.delete_open_reread(reread_id=reread.reread_id)
-        return {"is_deleted": True, "completed_at": None}
+        return schemas.CompleteRereadResponse(is_deleted=True, completed_at=None)
 
     await db.complete_reread(reread_id=reread.reread_id, completed_at=completed_at)
-    return {"is_deleted": False, "completed_at": completed_at}
+    return schemas.CompleteRereadResponse(is_deleted=False, completed_at=completed_at)
 
 
 @router.get(
     "/{material_id}/completion-info",
-    response_model=schemas.GetMaterialCompletionInfoResponse,
     description="Pages read in the first reading, or in the reread while one is open",
 )
-async def get_material_completion_info(material_id: UUID):
+async def get_material_completion_info(
+    material_id: UUID,
+) -> schemas.GetMaterialCompletionInfoResponse:
     material, reread = await asyncio.gather(
         db.get_material(material_id=material_id),
         db.get_open_reread(material_id=material_id),
@@ -458,11 +436,12 @@ async def get_material_completion_info(material_id: UUID):
         reread_id = reread.reread_id
         reading_logs = await logs_db.list_reread_records(reread_id=reread_id)
     pages_read = sum(record.count for record in reading_logs)
+    read_days = len(reading_logs)
 
-    return {
-        "material_pages": material.pages,
-        "material_type": material.material_type,
-        "pages_read": pages_read,
-        "read_days": len(reading_logs),
-        "reread_id": reread_id,
-    }
+    return schemas.GetMaterialCompletionInfoResponse(
+        material_pages=material.pages,
+        material_type=material.material_type,
+        pages_read=pages_read,
+        read_days=read_days,
+        reread_id=reread_id,
+    )

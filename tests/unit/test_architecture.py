@@ -195,16 +195,6 @@ def _is_schema(node: ast.expr) -> bool:
     )
 
 
-def _response_models(tree: ast.AST) -> list[ast.expr]:
-    return [
-        keyword.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        for keyword in node.keywords
-        if keyword.arg == "response_model"
-    ]
-
-
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
@@ -224,41 +214,31 @@ def test_is_schema_accepts_only_the_schemas_module(source, expected):
     assert _is_schema(ast.parse(source, mode="eval").body) is expected
 
 
-def test_controllers_respond_only_with_schemas():
-    models = {name: _response_models(tree) for name, tree in _controllers().items()}
-
-    assert sum(map(len, models.values())) > 20
-    assert {
-        name: ast.unparse(model)
-        for name, found in models.items()
-        for model in found
-        if not _is_schema(model)
-    } == {}
-
-
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
-# Routes that answer with no JSON body: 204, a file, a probe.
-BODILESS_ROUTES = {
-    "tracker/main.py": ["liveness", "readiness"],
-    "tracker/api/v1/auth.py": ["logout"],
-    "tracker/api/v1/materials.py": [
-        "complete_material",
-        "outline_material",
-        "repeat_material",
-        "start_material",
-        "update_material",
-    ],
-    "tracker/api/v1/notes.py": [
-        "delete_note",
-        "get_note_links_network",
-        "restore_note",
-        "update_note",
-    ],
+NO_RESPONSE = ast.Constant(None)
+# Routes that answer with no schema: 204, a page, a probe.
+ROUTES_WITHOUT_SCHEMA = {
+    "tracker/main.py": {"liveness": "dict[str, str]", "readiness": "JSONResponse"},
+    "tracker/api/v1/auth.py": {"logout": "None"},
+    "tracker/api/v1/materials.py": {
+        "complete_material": "None",
+        "outline_material": "None",
+        "repeat_material": "None",
+        "start_material": "None",
+        "update_material": "None",
+    },
+    "tracker/api/v1/notes.py": {
+        "delete_note": "None",
+        "get_note_links_network": "HTMLResponse",
+        "restore_note": "None",
+        "update_note": "None",
+    },
 }
 
 
-def _routes_without_response_model(tree: ast.AST) -> list[str]:
-    routes = []
+def _route_responses(tree: ast.AST) -> dict[str, ast.expr]:
+    """What every route answers with: its `response_model`, or its return annotation."""
+    responses = {}
     for node in ast.walk(tree):
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
@@ -269,33 +249,123 @@ def _routes_without_response_model(tree: ast.AST) -> list[str]:
                 and decorator.func.attr in HTTP_METHODS
             ):
                 continue
-            if all(keyword.arg != "response_model" for keyword in decorator.keywords):
-                routes.append(node.name)
-    return sorted(routes)
+            declared = {keyword.arg: keyword.value for keyword in decorator.keywords}
+            responses[node.name] = declared.get(
+                "response_model", node.returns or NO_RESPONSE
+            )
+    return responses
+
+
+def _routes_without_schema(tree: ast.AST) -> dict[str, str]:
+    return {
+        route: ast.unparse(response)
+        for route, response in _route_responses(tree).items()
+        if not _is_schema(response)
+    }
 
 
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ('@router.get("/", response_model=schemas.X)\nasync def f(): ...', []),
-        ('@router.get("/")\nasync def f(): ...', ["f"]),
-        ('@app.post("/", status_code=204)\ndef f(): ...', ["f"]),
-        ('@router.delete("/")\nasync def b(): ...\n@router.put("/")\nasync def a(): ...', ["a", "b"]),
-        ('@pytest.fixture()\ndef f(): ...', []),
-        ("async def f(): ...", []),
+        ('@router.get("/")\nasync def f() -> schemas.X: ...', {}),
+        ('@router.get("/", response_model=schemas.X)\nasync def f(): ...', {}),
+        ('@router.get("/", response_model=schemas.X)\nasync def f() -> db.X: ...', {}),
+        (
+            '@router.get("/", response_model=db.X)\nasync def f() -> schemas.X: ...',
+            {"f": "db.X"},
+        ),
+        ('@router.get("/")\nasync def f() -> db.X: ...', {"f": "db.X"}),
+        ('@router.get("/")\nasync def f(): ...', {"f": "None"}),
+        ('@app.post("/", status_code=204)\ndef f() -> None: ...', {"f": "None"}),
+        (
+            '@router.delete("/")\nasync def b(): ...\n@router.put("/")\nasync def a(): ...',
+            {"a": "None", "b": "None"},
+        ),
+        ("@pytest.fixture()\ndef f() -> db.X: ...", {}),
+        ("async def f() -> db.X: ...", {}),
     ],
 )
-def test_routes_without_response_model_are_found(source, expected):
-    assert _routes_without_response_model(ast.parse(source)) == expected
+def test_routes_without_schema_are_found(source, expected):
+    assert _routes_without_schema(ast.parse(source)) == expected
 
 
-def test_every_route_with_a_body_declares_its_schema():
-    found = {
-        name: _routes_without_response_model(tree) for name, tree in _controllers().items()
-    }
+def test_controllers_respond_only_with_schemas():
+    controllers = _controllers()
+    found = {name: _routes_without_schema(tree) for name, tree in controllers.items()}
 
+    assert sum(len(_route_responses(tree)) for tree in controllers.values()) > 50
     # Both ways: a new route without a schema fails, and so does a fixed entry.
-    assert {name: routes for name, routes in found.items() if routes} == BODILESS_ROUTES
+    assert {name: routes for name, routes in found.items() if routes} == (
+        ROUTES_WITHOUT_SCHEMA
+    )
+
+
+CLOCKS = frozenset({"utcnow", "utc_today"})
+
+
+def _calls(tree: ast.AST) -> list[ast.Call]:
+    return [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+
+
+def _clock_reads(tree: ast.AST) -> list[str]:
+    """Calls of the clock; a reference to it, as `Depends(database.utcnow)`, is not one."""
+    return [
+        ast.unparse(call)
+        for call in _calls(tree)
+        if ast.unparse(call.func).split(".")[-1] in {*CLOCKS, "now", "today"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("database.utc_today()", ["database.utc_today()"]),
+        ("now = database.utcnow()", ["database.utcnow()"]),
+        ("utcnow()", ["utcnow()"]),
+        ("dt.datetime.now(dt.UTC)", ["dt.datetime.now(dt.UTC)"]),
+        ("dt.date.today()", ["dt.date.today()"]),
+        ("type Now = Annotated[dt.datetime, Depends(database.utcnow)]", []),
+        ("app.add_middleware(AuthMiddleware, clock=database.utcnow)", []),
+        ("async def f(today: Today): return today", []),
+    ],
+)
+def test_clock_reads_are_found(source, expected):
+    assert _clock_reads(ast.parse(source)) == expected
+
+
+def test_controllers_take_the_time_from_a_dependency():
+    assert {
+        name: reads
+        for name, tree in _controllers().items()
+        if (reads := _clock_reads(tree))
+    } == {}
+
+
+def _bare_depends(tree: ast.AST) -> int:
+    return sum(
+        ast.unparse(call.func).split(".")[-1] == "Depends"
+        and not call.args
+        and not call.keywords
+        for call in _calls(tree)
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("params: Annotated[PageParams, Depends()]", 1),
+        ("params: PageParams = fastapi.Depends()", 1),
+        ("params: Annotated[PageParams, Query()]", 0),
+        ("now: Annotated[dt.datetime, Depends(database.utcnow)]", 0),
+    ],
+)
+def test_bare_depends_are_counted(source, expected):
+    assert _bare_depends(ast.parse(source)) == expected
+
+
+def test_controllers_take_query_models_from_query():
+    """`Depends()` of a model ignores a misspelled parameter, `Query()` refuses it."""
+    assert [name for name, tree in _controllers().items() if _bare_depends(tree)] == []
 
 
 def _false_schema_aliases(tree: ast.AST) -> list[str]:

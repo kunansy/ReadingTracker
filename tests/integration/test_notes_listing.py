@@ -194,13 +194,12 @@ async def test_search_result_walks_the_pages_of_one_chapter(material_id, notes_c
     next_token = None
     for _ in range((notes_count + 1) // 2):
         result = await listing.build_notes_search_result(
-            search=search,
-            params=PageParams(page_size=2, next_token=next_token),
+            search.model_copy(update={"page_size": 2, "next_token": next_token})
         )
-        next_token = result["next_token"]
-        found.extend(hit.note.note_id for hit in result["notes"])
-        assert result["total_count"] == notes_count
-        assert result["chapters"] == {material_id: ["1", "2", "3"]}
+        next_token = result.next_token
+        found.extend(hit.note.note_id for hit in result.notes)
+        assert result.total_count == notes_count
+        assert result.chapters == {material_id: ["1", "2", "3"]}
 
     assert found == created
     assert next_token is None
@@ -217,33 +216,28 @@ async def test_build_notes_search_result_reads_everything_from_the_index(notes):
         for name in ("ab", "other_ab")
     ]
     first, second = sorted(rows, key=lambda row: row["sort_key"])
-    search = schemas.SearchParams(query="dog", tags_query="a")
+    search = schemas.SearchParams(query="dog", tags_query="a", page_size=1)
 
-    result = await listing.build_notes_search_result(
-        search=search,
-        params=PageParams(page_size=1),
-    )
+    result = await listing.build_notes_search_result(search)
     rest = await listing.build_notes_search_result(
-        search=search,
-        params=PageParams(page_size=1, next_token=result["next_token"]),
+        search.model_copy(update={"next_token": result.next_token})
     )
 
-    assert [hit.note.note_id for hit in result["notes"]] == [first["note_id"]]
-    [found] = result["notes"]
+    assert [hit.note.note_id for hit in result.notes] == [first["note_id"]]
+    [found] = result.notes
     assert {word.lower() for word in found.matched_words} <= {"dog", "dogs"}
     assert found.matched_words
-    assert [hit.note.content for hit in result["notes"]] == [first["content"]]
-    assert result["total_count"] == 2
-    assert result["chapters"] == {}
-    assert [hit.note.note_id for hit in rest["notes"]] == [second["note_id"]]
-    assert rest["next_token"] is None
+    assert [hit.note.content for hit in result.notes] == [first["content"]]
+    assert result.total_count == 2
+    assert result.chapters == {}
+    assert [hit.note.note_id for hit in rest.notes] == [second["note_id"]]
+    assert rest.next_token is None
 
 
-async def _result(query: str, **search: Any) -> dict[str, Any]:
+async def _result(query: str, **search: Any) -> listing.NotesSearchResult:
     await notes_search.reconcile()
     return await listing.build_notes_search_result(
-        search=schemas.SearchParams(query=query, **search),
-        params=PageParams(page_size=100),
+        schemas.SearchParams(query=query, page_size=100, **search)
     )
 
 
@@ -271,17 +265,17 @@ async def test_search_result_corrects_a_query_that_finds_nothing(
 ):
     result = await _result(query)
 
-    assert result["corrected_query"] == corrected
-    assert {hit.note.note_id for hit in result["notes"]} == {notes[name] for name in found}
-    assert result["total_count"] == len(found)
+    assert result.corrected_query == corrected
+    assert {hit.note.note_id for hit in result.notes} == {notes[name] for name in found}
+    assert result.total_count == len(found)
 
 
 async def test_search_result_corrects_within_the_other_filters(notes, material_id):
     result = await _result("dgs", material_id=material_id, tags_query="b")
 
-    assert result["corrected_query"] == "dogs"
-    assert [hit.note.note_id for hit in result["notes"]] == [notes["ab"]]
-    assert result["chapters"] == await _chapters(
+    assert result.corrected_query == "dogs"
+    assert [hit.note.note_id for hit in result.notes] == [notes["ab"]]
+    assert result.chapters == await _chapters(
         query="dogs", material_id=material_id, tags=frozenset({"b"})
     )
 
@@ -291,23 +285,21 @@ async def test_search_result_does_not_correct_to_a_query_the_filters_exclude(
 ):
     result = await _result("cts", material_id=material_id, tags_query="b")
 
-    assert (result["corrected_query"], result["notes"]) == (None, [])
+    assert (result.corrected_query, result.notes) == (None, [])
 
 
 async def test_corrected_search_is_walked_with_the_asked_query(notes):
     await notes_search.reconcile()
-    search = schemas.SearchParams(query="dgs")
+    search = schemas.SearchParams(query="dgs", page_size=1)
 
-    first = await listing.build_notes_search_result(
-        search=search, params=PageParams(page_size=1)
-    )
+    first = await listing.build_notes_search_result(search)
     second = await listing.build_notes_search_result(
-        search=search, params=PageParams(page_size=1, next_token=first["next_token"])
+        search.model_copy(update={"next_token": first.next_token})
     )
 
-    walked = [hit.note.note_id for page in (first, second) for hit in page["notes"]]
+    walked = [hit.note.note_id for page in (first, second) for hit in page.notes]
     assert set(walked) == {notes["ab"], notes["other_ab"]}
     assert len(walked) == 2
-    assert (first["total_count"], second["total_count"]) == (2, 2)
-    assert (first["corrected_query"], second["corrected_query"]) == ("dogs", "dogs")
-    assert second["next_token"] is None
+    assert (first.total_count, second.total_count) == (2, 2)
+    assert (first.corrected_query, second.corrected_query) == ("dogs", "dogs")
+    assert second.next_token is None

@@ -583,17 +583,19 @@ async def test_rereading_page_is_empty_without_open_rereads(clock):
 async def _start(material_id: UUID, started_at: datetime.date) -> UUID:
     body = materials_schemas.StartRereadRequest(started_at=started_at)
     reply = await materials_api.start_reread(material_id, body, today=day(0))
-    return reply["reread_id"]
+    return reply.reread_id
 
 
 async def _log(material_id: UUID, *, count: int, date: datetime.date) -> UUID:
     log = logs_schemas.CreateReadingLogsRequest(
         material_id=material_id, count=count, date=date
     )
-    return (await logs_api.create_log_record(log, today=day(0)))["log_id"]
+    return (await logs_api.create_log_record(log, today=day(0))).log_id
 
 
-async def _finish(material_id: UUID, completed_at: datetime.date | None = None) -> dict:
+async def _finish(
+    material_id: UUID, completed_at: datetime.date | None = None
+) -> materials_schemas.CompleteRereadResponse:
     body = materials_schemas.CompleteRereadRequest(completed_at=completed_at)
     return await materials_api.complete_reread(material_id, body, today=day(0))
 
@@ -612,12 +614,12 @@ async def _analytics(material_id: UUID) -> tuple[int, float, int]:
 
 async def _rereading() -> list[tuple[UUID, int, float]]:
     page = await materials_api.list_rereading_materials(PageParams())
-    return [(item.reread_id, item.pages_read, item.percent_read) for item in page["items"]]
+    return [(item.reread_id, item.pages_read, item.percent_read) for item in page.items]
 
 
 async def _progress(material_id: UUID) -> tuple[int, int, UUID | None]:
     info = await materials_api.get_material_completion_info(material_id)
-    return info["pages_read"], info["read_days"], info["reread_id"]
+    return info.pages_read, info.read_days, info.reread_id
 
 
 async def _reread_once(material_id: UUID, *, on: datetime.date, pages: int = 100) -> UUID:
@@ -777,7 +779,9 @@ async def test_empty_second_reread_is_deleted_and_the_next_one_opens(clock):
     first = await _reread_once(material_id, on=day(-15))
     second = await _start(material_id, day(-13))
 
-    assert await _finish(material_id) == {"is_deleted": True, "completed_at": None}
+    assert await _finish(material_id) == materials_schemas.CompleteRereadResponse(
+        is_deleted=True, completed_at=None
+    )
 
     assert (await _analytics(material_id))[0] == 1
     assert [
@@ -871,10 +875,9 @@ async def test_open_reread_that_matches_the_material_is_completed_by_hand(clock)
         400,
         "Completion date must not be before the last record",
     )
-    assert await _finish(material_id, day(-11)) == {
-        "is_deleted": False,
-        "completed_at": day(-11),
-    }
+    assert await _finish(material_id, day(-11)) == materials_schemas.CompleteRereadResponse(
+        is_deleted=False, completed_at=day(-11)
+    )
 
     assert (await factories.fetch_row(models.Rereads, reread_id))["completed_at"] == day(-11)
     assert (await _analytics(material_id))[0] == 1

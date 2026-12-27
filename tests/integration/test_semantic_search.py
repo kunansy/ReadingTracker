@@ -7,7 +7,6 @@ import pytest
 from tests.integration import factories
 from tracker.common import database, manticoresearch
 from tracker.common.manticoresearch import NotesFilter
-from tracker.common.pagination import PageParams
 from tracker.models import models
 from tracker.notes import db as notes_db, listing, schemas, search
 
@@ -48,16 +47,15 @@ async def notes(material_id) -> dict[str, uuid.UUID]:
     }
 
 
-async def _search(mode: schemas.SearchMode, query: str, **params) -> dict:
+async def _search(mode: schemas.SearchMode, query: str, **params) -> listing.NotesSearchResult:
     page_size = params.pop("page_size", 10)
     return await listing.build_notes_search_result(
-        search=schemas.SearchParams(query=query, mode=mode, **params),
-        params=PageParams(page_size=page_size),
+        schemas.SearchParams(query=query, mode=mode, page_size=page_size, **params)
     )
 
 
-def _ids(result: dict) -> list[uuid.UUID]:
-    return [hit.note.note_id for hit in result["notes"]]
+def _ids(result: listing.NotesSearchResult) -> list[uuid.UUID]:
+    return [hit.note.note_id for hit in result.notes]
 
 
 async def test_the_table_keeps_the_vectors_of_the_model():
@@ -74,7 +72,7 @@ async def test_a_query_with_no_word_of_the_note_finds_it_by_meaning(notes):
     by_words = await _search(schemas.SearchMode.FULLTEXT, FORGETTING)
     by_meaning = await _search(schemas.SearchMode.SEMANTIC, FORGETTING)
 
-    assert by_words["notes"] == []
+    assert by_words.notes == []
     assert _ids(by_meaning)[0] == notes["repetition"]
 
 
@@ -82,13 +80,13 @@ async def test_a_search_by_meaning_returns_the_closest_notes_of_one_page(notes):
     result = await _search(schemas.SearchMode.SEMANTIC, PRICES, page_size=2)
 
     assert _ids(result)[0] == notes["inflation"]
-    assert len(result["notes"]) == 2
-    assert result["total_count"] == 2
-    assert result["next_token"] is None
-    assert result["chapters"] == {}
-    assert result["corrected_query"] is None
+    assert len(result.notes) == 2
+    assert result.total_count == 2
+    assert result.next_token is None
+    assert result.chapters == {}
+    assert result.corrected_query is None
     # no word of the query is in the note
-    assert result["notes"][0].matched_words == ()
+    assert result.notes[0].matched_words == ()
 
 
 async def test_a_search_by_meaning_applies_the_material(material_id, notes):
@@ -145,7 +143,7 @@ async def test_a_hybrid_search_puts_first_the_note_of_the_words_and_the_meaning(
     result = await _search(schemas.SearchMode.HYBRID, "goroutine")
 
     assert _ids(result)[0] == notes["goroutine"]
-    assert result["notes"][0].matched_words == ("goroutine",)
+    assert result.notes[0].matched_words == ("goroutine",)
     # the note is found by both searches and is still listed once
     assert len(set(_ids(result))) == len(_ids(result))
 
@@ -237,6 +235,7 @@ async def test_reconcile_embeds_the_notes_of_a_table_that_kept_no_vectors(
 async def test_a_search_by_meaning_has_no_next_page(notes):
     with pytest.raises(database.InvalidNextTokenException):
         await listing.build_notes_search_result(
-            search=schemas.SearchParams(query=FORGETTING, mode=schemas.SearchMode.SEMANTIC),
-            params=PageParams(next_token="token"),
+            schemas.SearchParams(
+                query=FORGETTING, mode=schemas.SearchMode.SEMANTIC, next_token="token"
+            )
         )

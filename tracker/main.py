@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from http import HTTPStatus
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -99,7 +99,10 @@ _CLIENT_DATABASE_ERRORS: frozendict[
 
 
 @app.exception_handler(database.DatabaseException)
-async def database_exception_handler(request: Request, exc: database.DatabaseException):
+async def database_exception_handler(
+    request: Request,
+    exc: database.DatabaseException,
+) -> JSONResponse:
     if isinstance(exc, database.InvalidNextTokenException):
         logger.info("Invalid next token, (%s)", request.url)
         # One message for every cause: a reply that varies by cause is an oracle.
@@ -132,7 +135,10 @@ async def database_exception_handler(request: Request, exc: database.DatabaseExc
 
 
 @app.exception_handler(backup_client.BackupException)
-async def backup_exception_handler(request: Request, exc: backup_client.BackupException):
+async def backup_exception_handler(
+    request: Request,
+    exc: backup_client.BackupException,
+) -> JSONResponse:
     logger.error(
         "Backup service exception occurred, (%s), %s",
         request.url,
@@ -150,7 +156,7 @@ async def backup_exception_handler(request: Request, exc: backup_client.BackupEx
 async def manticore_exception_handler(
     request: Request,
     exc: manticoresearch.ManticoreException,
-):
+) -> JSONResponse:
     if isinstance(exc, manticoresearch.InvalidQueryException):
         logger.info("Invalid search query, (%s)", request.url)
         return JSONResponse(
@@ -178,7 +184,10 @@ async def manticore_exception_handler(
 
 
 @app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: RequestValidationError):
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
     # str(exc) would print the rejected input, which for a login is the password
     detail = _validation_detail(exc)
     logger.info("Validation error occurred, (%s), %s", request.url, detail)
@@ -190,7 +199,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 
 @app.exception_handler(HTTPException)
-async def http_exception_handler(request: Request, exc: HTTPException):
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     if exc.status_code < HTTPStatus.INTERNAL_SERVER_ERROR:
         logger.info("HTTP exception occurred, (%s), %s", request.url, str(exc))
     else:
@@ -203,7 +212,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
 
 
 @app.exception_handler(Exception)
-async def unexpected_exception_handler(request: Request, exc: Exception):
+async def unexpected_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.error("Unexpected exception occurred, (%s)", request.url, exc_info=exc)
 
     return JSONResponse(
@@ -221,7 +230,7 @@ def _first_leaf(group: BaseExceptionGroup) -> BaseException:
 
 # asyncio.TaskGroup wraps a task's error in ExceptionGroup, which no handler above matches
 @app.exception_handler(ExceptionGroup)
-async def exception_group_handler(request: Request, exc: ExceptionGroup):
+async def exception_group_handler(request: Request, exc: ExceptionGroup) -> Response:
     leaf = _first_leaf(exc)
     for exc_type in type(leaf).__mro__:
         handler = app.exception_handlers.get(exc_type)
@@ -233,12 +242,12 @@ async def exception_group_handler(request: Request, exc: ExceptionGroup):
 
 
 @app.get("/liveness", include_in_schema=False)
-async def liveness():
+async def liveness() -> dict[str, str]:
     return {"status": "ok"}
 
 
 @app.get("/readiness", include_in_schema=False)
-async def readiness():
+async def readiness() -> JSONResponse:
     status_code = 500
 
     async with asyncio.TaskGroup() as tg:

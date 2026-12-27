@@ -9,7 +9,7 @@ from tracker.common import database, manticoresearch, pagination
 from tracker.common.theme import Theme
 from tracker.materials import db as materials_db
 from tracker.models import enums
-from tracker.notes import db as notes_db, listing, search as notes_search
+from tracker.notes import db as notes_db, listing, schemas, search as notes_search
 from tracker.common.schemas import MAX_TAG_LENGTH
 from tracker.notes.schemas import MAX_SEARCH_QUERY_LENGTH
 
@@ -61,7 +61,7 @@ async def test_search_without_filters_returns_an_empty_page(client, search_db):
     }
     search_db["search_notes_page"].assert_awaited_once_with(
         filters=manticoresearch.NotesFilter(),
-        params=pagination.PageParams(),
+        params=schemas.SearchParams(),
     )
     search_db["distinct_chapters"].assert_not_awaited()
 
@@ -135,7 +135,9 @@ async def test_search_serializes_notes_and_chapters(client, search_db, cards_cou
     )
     search_db["search_notes_page"].assert_awaited_once_with(
         filters=filters,
-        params=pagination.PageParams(page_size=2),
+        params=schemas.SearchParams(
+            material_id=factories.MATERIAL_ID, tags_query="tag тег", page_size=2
+        ),
     )
     search_db["distinct_chapters"].assert_awaited_once_with(filters)
     cards_counts.assert_awaited_once_with(
@@ -164,7 +166,7 @@ async def test_search_tells_the_query_it_searched_instead(client, search_db, moc
     corrected_page.assert_awaited_once_with(
         asked=manticoresearch.NotesFilter(query="мыр"),
         corrected=manticoresearch.NotesFilter(query="мир"),
-        params=pagination.PageParams(),
+        params=schemas.SearchParams(query="мыр"),
     )
 
 
@@ -196,7 +198,7 @@ async def test_search_passes_the_chapter(client, search_db, chapter):
         filters=manticoresearch.NotesFilter(
             material_id=factories.MATERIAL_ID, chapter=chapter
         ),
-        params=pagination.PageParams(),
+        params=schemas.SearchParams(material_id=factories.MATERIAL_ID, chapter=chapter),
     )
 
 
@@ -221,13 +223,9 @@ async def test_search_by_relevance_passes_the_mode(client, mocker, search_db, mo
         notes_api,
         "build_notes_search_result",
         mocker.AsyncMock(
-            return_value={
-                "notes": [best],
-                "total_count": 1,
-                "next_token": None,
-                "chapters": {},
-                "corrected_query": None,
-            },
+            return_value=listing.NotesSearchResult(
+                notes=[best], total_count=1, next_token=None, chapters={}
+            ),
         ),
     )
 
@@ -240,10 +238,9 @@ async def test_search_by_relevance_passes_the_mode(client, mocker, search_db, mo
     assert [note["content"] for note in body["notes"]] == ["closest"]
     assert body["total_count"] == 1
     assert body["next_token"] is None
-    (_, kwargs) = build.await_args
-    assert kwargs["search"].mode == mode
-    assert kwargs["search"].query == "по смыслу"
-    assert kwargs["params"] == pagination.PageParams(page_size=5)
+    build.assert_awaited_once_with(
+        schemas.SearchParams(query="по смыслу", mode=mode, page_size=5)
+    )
 
 
 @pytest.mark.parametrize("mode", ["semantic", "hybrid"])
@@ -1239,7 +1236,8 @@ async def test_links_of_a_note_without_any(client, get_note, links_from_page):
     }
     get_note.assert_awaited_once_with(note_id=factories.NOTE_ID)
     links_from_page.assert_awaited_once_with(
-        note_id=factories.NOTE_ID, params=pagination.PageParams()
+        note_id=factories.NOTE_ID,
+        params=schemas.GetNoteLinksParams(note_id=factories.NOTE_ID),
     )
 
 
@@ -1281,7 +1279,9 @@ async def test_links_of_a_linked_note(client, mocker, get_note, links_from_page)
     ]
     links_from_page.assert_awaited_once_with(
         note_id=factories.NOTE_ID,
-        params=pagination.PageParams(page_size=1, order=pagination.Order.DESC),
+        params=schemas.GetNoteLinksParams(
+            note_id=factories.NOTE_ID, page_size=1, order=pagination.Order.DESC
+        ),
     )
 
 

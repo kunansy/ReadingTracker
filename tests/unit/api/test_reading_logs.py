@@ -5,7 +5,7 @@ import pytest
 from tests.unit.api import factories
 from tracker.common import database, pagination
 from tracker.materials import db as materials_db
-from tracker.reading_log import db as reading_log_db
+from tracker.reading_log import db as reading_log_db, schemas
 
 
 URL = "/api/v1/reading_logs/"
@@ -29,7 +29,7 @@ async def test_list_logs_returns_an_empty_page(client, list_page):
         material_id=None,
         from_date=None,
         to_date=None,
-        params=pagination.PageParams(),
+        params=schemas.ListReadingLogsParams(),
     )
 
 
@@ -83,8 +83,13 @@ async def test_list_logs_passes_filter_and_page_params(client, list_page):
         material_id=factories.MATERIAL_ID,
         from_date=datetime.date(2026, 1, 10),
         to_date=datetime.date(2026, 1, 15),
-        params=pagination.PageParams(
-            page_size=100, order=pagination.Order.DESC, next_token="t"
+        params=schemas.ListReadingLogsParams(
+            material_id=factories.MATERIAL_ID,
+            from_date=datetime.date(2026, 1, 10),
+            to_date=datetime.date(2026, 1, 15),
+            page_size=100,
+            order=pagination.Order.DESC,
+            next_token="t",
         ),
     )
 

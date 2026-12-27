@@ -6,7 +6,7 @@ import datetime as dt
 import statistics
 from collections.abc import Collection, Coroutine, Iterator, Mapping, Sequence
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Protocol, Self
 from uuid import UUID
 
 from pydantic import NonNegativeInt, PositiveInt, computed_field, model_validator
@@ -45,18 +45,17 @@ class DayStatistics(CustomBaseModel):
 
 class SpanStatistics(CustomBaseModel):
     data: list[DayStatistics]
-    span_size: NonNegativeInt
+    span_size: int
 
-    @model_validator(mode="before")
-    @classmethod
-    def validate_span_size(cls, data: dict[str, Any]) -> dict[str, Any]:
-        if not data["data"]:
+    @model_validator(mode="after")
+    def validate_span_size(self) -> Self:
+        if not self.data:
             raise TrendException("Span statistics is empty")
-        if len(data["data"]) != (span_size := data["span_size"]):
+        if len(self.data) != self.span_size:
             raise TrendException(
-                f"Wrong span size: expected={span_size}, found={len(data['data'])}",
+                f"Wrong span size: expected={self.span_size}, found={len(self.data)}",
             )
-        return data
+        return self
 
     @property
     def values(self) -> list[int]:
@@ -104,25 +103,19 @@ class SpanStatistics(CustomBaseModel):
 class TimeSpan(CustomBaseModel):
     start: dt.date
     stop: dt.date
-    span_size: NonNegativeInt
+    span_size: int
 
-    @model_validator(mode="before")
-    @classmethod
-    def validate_span_size_equality(cls, data: dict[str, Any]) -> dict[str, Any]:
-        start, stop = data["start"], data["stop"]
+    @model_validator(mode="after")
+    def validate_span(self) -> Self:
+        if self.start > self.stop:
+            raise TrendException(f"Start is better than stop: {self.start} > {self.stop}")
 
         # + 1 because the border is included to the range
-        if (stop - start).days + 1 != (span_size := data["span_size"]):
-            raise TrendException(f"Wrong span got: [{start}; {stop}; {span_size}]")
-
-        return data
-
-    @model_validator(mode="before")
-    @classmethod
-    def validate_start_stop_order(cls, data: dict[str, Any]) -> dict[str, Any]:
-        if (start := data["start"]) > (stop := data["stop"]):
-            raise TrendException(f"Start is better than stop: {start} > {stop}")
-        return data
+        if (self.stop - self.start).days + 1 != self.span_size:
+            raise TrendException(
+                f"Wrong span got: [{self.start}; {self.stop}; {self.span_size}]",
+            )
+        return self
 
     def iter(self) -> Iterator[dt.date]:
         for days in range(self.span_size):

@@ -33,7 +33,7 @@ from tracker.models import enums
     ids=lambda value: f"{value!r}",
 )
 def test_convert_duration_to_period_from_days(duration, expected):
-    assert db._convert_duration_to_period(duration) == expected
+    assert db.convert_duration_to_period(duration) == expected
 
 
 @pytest.mark.parametrize(
@@ -50,7 +50,7 @@ def test_convert_duration_to_period_from_days(duration, expected):
     ids=["zero", "less-than-a-day", "one-day", "partial-day-dropped", "month", "year", "all"],
 )
 def test_convert_duration_to_period_from_timedelta(duration, expected):
-    assert db._convert_duration_to_period(duration) == expected
+    assert db.convert_duration_to_period(duration) == expected
 
 
 @pytest.mark.parametrize(

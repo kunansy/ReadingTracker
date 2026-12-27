@@ -186,6 +186,7 @@ async def test_get_html_returns_page_text_decoded_as_utf8(http):
     assert factory.session.get_calls == [("https://habr.com/ru/articles/1/", None)]
     assert response.calls == ["raise_for_status", "text"]
     assert response.text_encodings == ["utf-8"]
+    assert response.is_released
     assert factory.session.is_closed
 
 
@@ -244,11 +245,13 @@ def _youtube_payload(duration: str = "PT1H2M3S", *, title: str = "Лекция",
     ],
 )
 async def test_parse_youtube_returns_the_first_video(http, video_id, duration, expected_minutes):
-    factory = http(FakeResponse(json_data=_youtube_payload(duration)))
+    response = FakeResponse(json_data=_youtube_payload(duration))
+    factory = http(response)
 
     result = await db.parse_youtube(video_id)
 
     assert result == db.YoutubeVideo(title="Лекция", authors="Канал", duration=expected_minutes)
+    assert response.is_released
     assert factory.session.is_closed
 
 
@@ -355,7 +358,7 @@ async def test_parse_youtube_error_status_raises_aiohttp_error_current_behaviour
     assert factory.session.is_closed
 
 
-async def test_parse_youtube_reads_the_body_before_checking_the_status_current_behaviour(http):
+async def test_parse_youtube_raises_on_error_status_without_reading_the_body(http):
     response = FakeResponse(
         json_data={"error": {"code": 403}},
         raise_for_status_exc=_response_error(403),
@@ -365,4 +368,4 @@ async def test_parse_youtube_reads_the_body_before_checking_the_status_current_b
     with pytest.raises(aiohttp.ClientResponseError):
         await db.parse_youtube("Y-wNpXtU_vg")
 
-    assert response.calls == ["json", "raise_for_status"]
+    assert response.calls == ["raise_for_status"]

@@ -1,10 +1,9 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from tracker.cards import db, schemas
-from tracker.common.pagination import PageParams
 from tracker.materials import db as materials_db
 from tracker.notes import db as notes_db
 
@@ -12,26 +11,20 @@ from tracker.notes import db as notes_db
 router = APIRouter(prefix="/cards", tags=["cards-api"])
 
 
-@router.get("/", response_model=schemas.ListCardsResponse)
+@router.get("/")
 async def list_cards(
-    params: Annotated[PageParams, Depends()],
-    material_id: UUID | None = None,
-    note_id: UUID | None = None,
-):
+    params: Annotated[schemas.ListCardsParams, Query()],
+) -> schemas.ListCardsResponse:
     page = await db.get_cards_page(
-        material_id=material_id,
-        note_id=note_id,
+        material_id=params.material_id,
+        note_id=params.note_id,
         params=params,
     )
-    return {
-        "items": page.items,
-        "next_token": page.next_token,
-        "total_count": page.total_count,
-    }
+    return schemas.ListCardsResponse.model_validate(page, from_attributes=True)
 
 
-@router.post("/", status_code=201, response_model=schemas.CreateCardResponse)
-async def create_card(card: schemas.CreateCardRequest):
+@router.post("/", status_code=201)
+async def create_card(card: schemas.CreateCardRequest) -> schemas.CreateCardResponse:
     await materials_db.get_material(material_id=card.material_id)
     note = await notes_db.get_note(note_id=card.note_id)
     if note.material_id != card.material_id:
@@ -44,15 +37,14 @@ async def create_card(card: schemas.CreateCardRequest):
         answer=card.answer,
     )
 
-    return {
-        "card_id": card_id,
-    }
+    return schemas.CreateCardResponse(card_id=card_id)
 
 
-@router.get("/notes-with-cards", response_model=schemas.ListNotesWithCardsResponse)
-async def list_notes_with_cards(material_id: UUID | None = None):
-    items = await db.get_notes_with_cards(material_id=material_id)
+@router.get("/notes-with-cards")
+async def list_notes_with_cards(
+    material_id: UUID | None = None,
+) -> schemas.ListNotesWithCardsResponse:
+    note_ids = await db.get_notes_with_cards(material_id=material_id)
+    items = sorted(note_ids)
 
-    return {
-        "items": sorted(items),
-    }
+    return schemas.ListNotesWithCardsResponse(items=items)
