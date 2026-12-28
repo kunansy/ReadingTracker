@@ -1752,7 +1752,7 @@ wheels = [
 
 [[package]]
 name = "tracker"
-version = "2.19.7"
+version = "0"
 source = { virtual = "." }
 default-groups = ["dev", "mcp"]
 dependencies = [
