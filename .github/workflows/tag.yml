@@ -1,0 +1,61 @@
+name: Tag
+
+on:
+  push:
+    branches: [master]
+    # What the image and the frontend bundle are built from. `make patch` changes none of it,
+    # so the pushed version commit does not start this workflow again.
+    paths:
+      - 'tracker/**'
+      - 'migrations/**'
+      - 'frontend/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'alembic.ini'
+      - 'gunicorn.conf.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        # The head of master, not the commit of the event: a queued run may be behind it.
+        ref: master
+        fetch-depth: 0
+
+    - name: Look for a tag on the head of master
+      id: head
+      run: echo "tag=$(git tag --points-at HEAD)" >> "$GITHUB_OUTPUT"
+
+    - uses: ./.github/actions/setup-uv
+      if: steps.head.outputs.tag == ''
+
+    - name: Bump the version
+      if: steps.head.outputs.tag == ''
+      run: |
+        git config user.name 'github-actions[bot]'
+        git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+        make patch
+
+    # A push with GITHUB_TOKEN starts no workflow and cannot bypass the rules of master.
+    - name: Push the version and its tag
+      if: steps.head.outputs.tag == ''
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      run: |
+        gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/known_hosts"
+        eval "$(ssh-agent -s)"
+        ssh-add - <<< "$DEPLOY_KEY"
+        export GIT_SSH_COMMAND="ssh -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+        git push --atomic "git@github.com:$GITHUB_REPOSITORY.git" HEAD:master "refs/tags/$(cat VERSION)"
