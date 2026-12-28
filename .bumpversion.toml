@@ -1,0 +1,21 @@
+[tool.bumpversion]
+current_version = "314"
+commit = true
+tag = true
+tag_name = "{new_version}"
+parse = "(?P<version>\\d+)"
+serialize = ["{version}"]
+message = "Bump version: {current_version} → {new_version}"
+
+[[tool.bumpversion.files]]
+filename = "VERSION"
+
+[[tool.bumpversion.files]]
+filename = "deploy/versions.env"
+search = "TRACKER_VERSION={current_version}"
+replace = "TRACKER_VERSION={new_version}"
+
+[[tool.bumpversion.files]]
+filename = "deploy/versions.env"
+search = "FRONTEND_VERSION={current_version}"
+replace = "FRONTEND_VERSION={new_version}"

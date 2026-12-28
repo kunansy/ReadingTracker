@@ -131,7 +131,8 @@ exclude_also = [
 
 [project]
 name = "tracker"
-version = "2.19.7"
+# uv requires a version; the real one is in the file VERSION.
+version = "0"
 authors = [
     { name = "kunansy ", email = "k@kunansy.ru" }
 ]
