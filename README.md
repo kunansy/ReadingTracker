@@ -83,6 +83,11 @@ The stand is described in this repo: `docker-compose.yml`, the pinned versions i
 and the nginx config in `deploy/nginx/`. nginx on the VM serves the frontend bundle and proxies `/api` to the tracker.
 A pushed tag builds the tracker image and attaches the frontend bundle to the GitHub release of that tag.
 
+A merge into master that changes what the image or the bundle is built from is tagged on its own: `.github/workflows/tag.yml`
+lists the paths, runs `make patch` and pushes the version commit with its tag. It pushes with a deploy key, the private half
+of which is the secret `RELEASE_DEPLOY_KEY`; deploy keys are on the bypass list of the rules of master.
+The deploy itself stays manual: `git pull`, wait for `make build-status` to report success, then `make deploy-*`.
+
 Each component is deployed on its own from the local machine, over ssh to the host `tracker` (`DEPLOY_HOST` overrides it):
 
 | Command | Deploys |
