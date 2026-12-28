@@ -154,10 +154,10 @@ jobs:
     # The image carries the browsers and their system packages: installing them with apt
     # once took 13 minutes. Its version has to match @playwright/test in package-lock.json.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.2-resolute
+      image: mcr.microsoft.com/playwright:v1.66.1-resolute
       options: --ipc=host
     env:
-      PLAYWRIGHT_IMAGE_VERSION: 1.65.2
+      PLAYWRIGHT_IMAGE_VERSION: 1.66.1
     strategy:
       fail-fast: false
       matrix:
