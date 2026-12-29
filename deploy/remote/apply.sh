@@ -722,10 +722,17 @@ check_container_network() {
 
 # The VM answers a container by its public address and by the gateway of each docker network.
 check_host_ssh_is_hidden() {
-    local gateways address answer
+    local networks gateways address answer
 
-    gateways=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' \
+    networks=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' \
         "$FIREWALL_PROBE_CONTAINER") || die "cannot read the networks of $FIREWALL_PROBE_CONTAINER"
+    # Of the networks: a container of an internal one is told no gateway, yet the VM has that address.
+    # shellcheck disable=SC2086
+    gateways=$(docker network inspect --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' $networks) ||
+        die "cannot read the gateways of $FIREWALL_PROBE_CONTAINER"
+    # Docker prints "invalid IP" for a missing gateway.
+    gateways=$(grep -oE '[0-9]+(\.[0-9]+){3}|[0-9a-f]*:[0-9a-f:]+' <<<"$gateways") ||
+        die "no gateway of the networks of $FIREWALL_PROBE_CONTAINER is known; the rules roll back on their own"
     for address in $gateways "$SITE_DOMAIN"; do
         # The answer is printed: a probe that did not run must not pass for a closed port.
         answer=$(docker exec "$FIREWALL_PROBE_CONTAINER" python3 -c \
