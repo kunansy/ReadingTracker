@@ -245,6 +245,18 @@ jobs:
     - name: Upgrade a real PostgreSQL and go back
       run: ./deploy/tests/database-upgrade-smoke.sh
 
+  compose-policy:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Check the isolation of the containers
+      run: ./deploy/tests/compose-policy.sh
+
   shellcheck:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -269,6 +281,7 @@ jobs:
     - secrets
     - apply
     - database-upgrade
+    - compose-policy
     - shellcheck
     if: always()
     runs-on: ubuntu-latest

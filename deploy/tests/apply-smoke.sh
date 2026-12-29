@@ -383,6 +383,78 @@ run verify_docker true "" debezium
 check "an inactive replication slot fails the verification" \
     grep -q "inactive replication slots hold the WAL of tracker-db: debezium" "$stderr"
 
+# verify_hardening <user id in tracker-db> <what docker inspect prints of its hardening>
+# shellcheck disable=SC2329
+verify_hardening() {
+    stub_uid=$1 stub_hardening=$2
+
+    container_exists() {
+        return 0
+    }
+    docker() {
+        case "$1 $*" in
+            "exec exec tracker-db id -u") echo "$stub_uid" ;;
+            exec*) echo 10001 ;;
+            inspect*tracker-db) echo "$stub_hardening" ;;
+            inspect*) echo "false [\"ALL\"] null [\"no-new-privileges:true\"] 1073741824 256" ;;
+        esac
+    }
+    all_hardening_problems
+}
+readonly HARDENED="false [\"ALL\"] null [\"no-new-privileges:true\"] 1073741824 256"
+
+run verify_hardening 70 "$HARDENED"
+check "hardened containers pass the verification" test ! -s "$stdout"
+check "the verification of hardened containers succeeds" succeeded
+for uid in 0 1000 ""; do
+    run verify_hardening "$uid" "$HARDENED"
+    check "a container with the user id '$uid' is reported" grep -q "^tracker-db runs as the user id" "$stdout"
+done
+run verify_hardening 70 "true [\"ALL\"] null [\"no-new-privileges:true\"] 1073741824 256"
+check "a privileged container is reported" grep -qx "tracker-db is privileged" "$stdout"
+run verify_hardening 70 "false [] [] [\"no-new-privileges:true\"] 1073741824 256"
+check "a container that keeps capabilities is reported" grep -qx "tracker-db does not drop every capability" "$stdout"
+run verify_hardening 70 "false [\"ALL\"] [\"SYS_ADMIN\"] [\"no-new-privileges:true\"] 1073741824 256"
+check "a container that adds a capability is reported" grep -qx "tracker-db does not drop every capability" "$stdout"
+run verify_hardening 70 "false [\"ALL\"] null [] 1073741824 256"
+check "a container without no-new-privileges is reported" grep -qx "tracker-db runs without no-new-privileges" "$stdout"
+run verify_hardening 70 "false [\"ALL\"] null [\"no-new-privileges:true\"] 0 256"
+check "a container without a memory limit is reported" grep -qx "tracker-db has no memory limit" "$stdout"
+for pids in 0 -1 null; do
+    run verify_hardening 70 "false [\"ALL\"] null [\"no-new-privileges:true\"] 1073741824 $pids"
+    check "a container with the process limit '$pids' is reported" grep -qx "tracker-db has no process limit" "$stdout"
+done
+run verify_hardening 70 ""
+check "a container docker does not describe is reported" grep -q "^tracker-db" "$stdout"
+
+# probe_host_ssh <what the probe prints> [exit status]
+# shellcheck disable=SC2329
+probe_host_ssh() {
+    stub_probe=$1 stub_status=${2:-0}
+
+    docker() {
+        case $1 in
+            inspect) echo "172.19.0.1 " ;;
+            exec)
+                [[ "$*" == *" 22" ]] || return 0
+                record probe "${@: -2}"
+                echo "$stub_probe"
+                return "$stub_status"
+                ;;
+        esac
+    }
+    check_container_network
+}
+
+run probe_host_ssh closed
+check "a firewall that hides ssh from the containers is accepted" succeeded
+check "ssh is probed by the gateway" called "probe 172.19.0.1 22"
+check "ssh is probed by the public address" called "probe kunansy.ru 22"
+run probe_host_ssh open
+check "a firewall that lets a container reach ssh is refused" failed_with "reaches the ssh of the VM"
+run probe_host_ssh "" 1
+check "a probe of ssh that did not run is refused" failed_with "cannot probe the ssh of the VM"
+
 # accessors_of <exit status of bao> <its stdout> [its stderr]
 # shellcheck disable=SC2329
 accessors_of() {

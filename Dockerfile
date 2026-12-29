@@ -24,7 +24,9 @@ ENV PYTHONUNBUFFERED=1
 ENV PYTHONOPTIMIZE=2
 ENV PATH=/opt/venv/bin:$PATH
 
-RUN useradd --create-home --shell /bin/bash tracker
+# Not the default 1000: that is the administrator of the VM, whom an escaped process would become.
+RUN groupadd --gid 10001 tracker \
+    && useradd --uid 10001 --gid tracker --create-home --shell /bin/bash tracker
 
 COPY --from=builder /opt/venv /opt/venv
 

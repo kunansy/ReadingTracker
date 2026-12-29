@@ -133,6 +133,12 @@ or newer.
 a new ssh connection and the site answer with them loaded. The rules live in their own nftables table
 next to the tables of Docker; the distribution `nftables.service` must stay disabled, it flushes them all.
 
+No container may open the ssh of the VM; a firewall deploy probes that from `tracker-app` and rolls back otherwise.
+Every container drops all capabilities, runs as neither root nor the user id 1000, which is `ubuntu` on the VM,
+and has limits of memory and processes. `make test-compose-policy` checks `docker-compose.yml`, and
+`make deploy-verify` the running containers, with the users their images choose. The ssh key of `ubuntu` still equals root: its `sudo` asks for
+no password. The rules for a change of the stand are in `.claude/rules/infrastructure-security.md`.
+
 A fresh Ubuntu VM is prepared with
 `make bootstrap DEPLOY_HOST=<host> ENV_FILE=<.env> BACKUP_ENV_FILE=<.env.backup> LETSENCRYPT_EMAIL=<email>`;
 the DNS record of the domain must already point to the VM. It starts an empty OpenBao, asks for the password
@@ -217,6 +223,7 @@ fastbackup does not use OpenBao: `tracker-backup` reads `DB_PASSWORD` and `DRIVE
 | `make secrets-deploy-token` | issues the token of the deploy and stores it in the Keychain; asks for an administrator token |
 | `make test-secrets` | checks in a throwaway container what each policy allows |
 | `make test-apply` | checks the steps of a deploy against stubs, without docker |
+| `make test-compose-policy` | checks the isolation of the containers in `docker-compose.yml` |
 
 #### Sealed OpenBao
 OpenBao starts sealed after every restart of its container: a reboot of the VM, or a `make deploy-secrets`
@@ -236,7 +243,7 @@ may still restart them: `make deploy-system` then fails at its end and tells to 
 
 Docker must be the docker-ce package, which `make bootstrap` installs. The unit of the docker snap stops
 every container with its daemon, so `live-restore` does nothing there, and its AppArmor profile refuses
-`no-new-privileges`, which every container but `tracker-backup` runs with.
+`no-new-privileges`, which every container runs with.
 
 #### Changing a secret
 On the VM, in a shell of the container, which keeps no history: `docker exec -it tracker-secrets sh`.

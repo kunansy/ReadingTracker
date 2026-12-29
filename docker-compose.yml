@@ -32,6 +32,7 @@ x-tracker-secrets-env: &tracker-secrets-env
 x-tracker-credentials-mount: &tracker-credentials-mount /run/tracker-secrets/tracker:/run/secrets/openbao:ro
 
 x-db: &db
+  <<: *hardening
   image: postgres:${POSTGRES_VERSION:?POSTGRES_VERSION is not set}-alpine
   environment:
     POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is not set}
@@ -40,9 +41,10 @@ x-db: &db
     POSTGRES_DB: ${DB_NAME:?DB_NAME is not set}
   restart: always
   stop_grace_period: 1m
-  # Its entrypoint starts as root and needs capabilities to hand the volume to postgres.
-  security_opt:
-    - no-new-privileges:true
+  # The user postgres of the image: without root the entrypoint skips its chown.
+  user: "70:70"
+  mem_limit: 768m
+  pids_limit: 256
   volumes:
     - database-volume:/var/lib/postgresql
   networks:
@@ -77,6 +79,8 @@ services:
     restart: always
     # The user manticore of the image: without root the entrypoint skips its chown.
     user: "999:999"
+    mem_limit: 2304m
+    pids_limit: 512
     ports:
       - "127.0.0.1:9306:9306"
       - "127.0.0.1:9308:9308"
@@ -105,9 +109,11 @@ services:
     logging: *logging
 
   tracker-backup:
-    <<: *backup-img
+    <<: [*backup-img, *hardening]
     restart: always
     container_name: tracker-backup
+    mem_limit: 256m
+    pids_limit: 128
     # .env.backup holds its secrets, so that no other container gets them.
     env_file:
       - .env
@@ -126,6 +132,8 @@ services:
     <<: [*secrets-img, *hardening]
     container_name: tracker-secrets
     restart: always
+    mem_limit: 256m
+    pids_limit: 128
     # Set by `make deploy-secrets`: a changed config.hcl recreates the container.
     labels:
       tracker.openbao-config: ${OPENBAO_CONFIG_HASH:-}
@@ -160,6 +168,8 @@ services:
       <<: *tracker-secrets-env
       WEB_CONCURRENCY: ${API_ASGI_WORKERS:?API_ASGI_WORKERS is not set}
     restart: always
+    mem_limit: 768m
+    pids_limit: 256
     read_only: true
     tmpfs:
       - /tmp
