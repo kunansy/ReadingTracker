@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 
 import { errorMessage } from "../../api/client";
 import type { MaterialStatistics } from "../../api/schema";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { itemsLabel, itemsLabelLower, rereadDoneLabel, timesLabel } from "../../materials/format";
 import { useMaterialAnalytics } from "../../materials/queries";
 import { outlineNudge } from "../../motivation/pageHints";
@@ -78,13 +79,17 @@ export function MaterialAnalytics({
   return (
     <>
       <div id={panelId} className="material-analytics" hidden={!isOpen}>
-        {query.isLoading ? <p role="status">Loading the analytics…</p> : null}
-        {query.error ? (
-          <p className="error" role="alert">
-            Could not load the analytics: {errorMessage(query.error)}
-          </p>
-        ) : null}
-        {query.data ? <Statistics statistics={query.data.statistics} /> : null}
+        <QueryStateFromResult
+          query={query}
+          loading={<p role="status">Loading the analytics…</p>}
+          errorRenderer={(err) => (
+            <p className="error" role="alert">
+              Could not load the analytics: {errorMessage(err)}
+            </p>
+          )}
+        >
+          {(data) => <Statistics statistics={data.statistics} />}
+        </QueryStateFromResult>
       </div>
       <MaterialCardFooter
         toggle={

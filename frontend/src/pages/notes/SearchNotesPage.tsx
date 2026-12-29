@@ -12,6 +12,7 @@ import { NoteLinkRef, NoteTags } from "../../components/NoteRefs";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { chapterLabel, fromOptionValue, toOptionValue } from "./chapters";
 import { ChaptersNav } from "./ChaptersNav";
 import { locationLabels } from "./locationLabels";
@@ -181,12 +182,7 @@ export function SearchNotesPage() {
     ...(isRanked ? {} : { placeholderData: keepPreviousData }),
   });
 
-  const titles = metaQ.data?.titles;
-  const hasTitles = (titles?.ids.length ?? 0) > 0;
-
-  const searchData = searchQ.data;
-
-  const foundNotes = searchData?.notes;
+  const foundNotes = searchQ.data?.notes;
   const grouped = useMemo(
     () => (foundNotes ? groupNotesByMaterialAndChapter(foundNotes) : []),
     [foundNotes],
@@ -283,318 +279,335 @@ export function SearchNotesPage() {
         c();
       }
     };
-  }, [searchData?.notes, queryClient]);
-
-  if (metaQ.isLoading) {
-    return <p>Loading…</p>;
-  }
-  if (metaQ.error) {
-    return <p className="error">{metaQ.error.message}</p>;
-  }
-  if (!hasTitles) {
-    return (
-      <div className="not-found">
-        <p className="message"> No materials found </p>
-      </div>
-    );
-  }
-
-  if (searchQ.isLoading) {
-    return <p>Loading…</p>;
-  }
-  if (searchQ.error) {
-    const byWords = new URLSearchParams(searchParams);
-    byWords.delete("mode");
-    return (
-      <>
-        <PageLoadError pagination={pagination} error={searchQ.error} />
-        {isRanked ? (
-          <p>
-            <Link to={{ search: byWords.toString() }}>Search by words</Link>
-          </p>
-        ) : null}
-      </>
-    );
-  }
-
-  const data = searchQ.data;
-  if (!data) {
-    return null;
-  }
-  // A ranking has no next page to go to.
-  const pageNav = isRanked ? null : (
-    <PageNav
-      pagination={pagination}
-      nextToken={data.next_token}
-      isBusy={searchQ.isPlaceholderData}
-    />
-  );
-
-  // The API writes an id in lower case, whatever the URL has.
-  const materialKey = materialId.toLowerCase();
-  const chapters = data.chapters[materialKey] ?? [];
-  const hasChapterChoice = materialId !== "" && (chapters.length > 1 || chapter !== null);
-  const hasChaptersNav = hasChapterChoice && !isRanked;
-  // The query may leave the chosen chapter without notes, and so out of the list.
-  const isChapterListed = chapter === null || chapters.includes(chapter);
-  const chapterOptions = isChapterListed ? [null, ...chapters] : [null, chapter, ...chapters];
-  const showResultsStart = () => {
-    const results = resultsRef.current;
-    if (!results) {
-      return;
-    }
-    // The margin is what the sticky header covers.
-    const margin = Number.parseFloat(getComputedStyle(results).scrollMarginTop) || 0;
-    if (results.getBoundingClientRect().top < margin) {
-      results.scrollIntoView({ behavior: browserPrefersReducedMotion() ? "auto" : "smooth" });
-    }
-  };
-  const materialTypes = metaQ.data?.material_types ?? {};
-  const materialChapterName = locationLabels(materialTypes[materialKey]).chapterName;
-  const materialNotes = metaQ.data?.material_notes ?? {};
-  const knownTags = metaQ.data?.tags ?? [];
+  }, [foundNotes, queryClient]);
 
   return (
-    <>
-      {copyError ? (
-        <p className="error" role="alert">
-          Cannot copy the note id: {copyError}
-        </p>
-      ) : null}
-      <NoteActionError error={actionError} dismissError={dismissError} />
-      <div className="form">
-        <form
-          key={`${materialId}|${query}|${tagsQuery}|${mode}`}
-          id="search-notes-form"
-          action="#"
-          method="get"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            const next = new URLSearchParams();
-            const mid = formText(fd, "material_id").trim();
-            const q = formText(fd, "query").trim();
-            const tags = sanitizeTagsQuery(formText(fd, "tags_query"));
-            const tq = tags.value;
-            const nextMode = parseSearchMode(formText(fd, "mode"));
-            setTagsNotice(tags.notice);
-            if (mid) {
-              next.set("material_id", mid);
-            }
-            // The chapters offered are the ones of the material that is searched now.
-            const nextChapter = fromOptionValue(formText(fd, "chapter"));
-            if (mid === materialId && nextChapter !== null) {
-              next.set("chapter", nextChapter);
-            }
-            if (q) {
-              next.set("query", q);
-            }
-            if (tq) {
-              next.set("tags_query", tq);
-            }
-            if (q && nextMode !== FULLTEXT_MODE) {
-              next.set("mode", nextMode);
-            }
-            setSearchParams(next);
-          }}
-        >
-          <input
-            aria-label="Material"
-            className="input"
-            list="books"
-            name="material_id"
-            defaultValue={materialId}
-            placeholder="Choose a material"
-          />
-          {hasChapterChoice ? (
-            <select
-              // The menu changes the chapter too; the rest of the form keeps what is typed.
-              key={toOptionValue(chapter)}
-              aria-label="Chapter"
-              className="input"
-              name="chapter"
-              defaultValue={toOptionValue(chapter)}
-            >
-              {chapterOptions.map((option) => (
-                <option key={toOptionValue(option)} value={toOptionValue(option)}>
-                  {chapterLabel(option, materialChapterName)}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          <input
-            aria-label="Query"
-            id="search-hints"
-            className="input"
-            list="search-note-hints"
-            name="query"
-            defaultValue={query}
-            placeholder="Enter a query"
-            onChange={(e) => {
-              setHintInput(e.currentTarget.value);
-            }}
-          />
-          <datalist id="search-note-hints">
-            {hintList.map((h) => (
-              <option key={h} value={h} />
-            ))}
-          </datalist>
-          {hintError ? (
-            <p className="error" role="alert">
-              Autocomplete unavailable: {hintError}
-            </p>
-          ) : null}
-          <fieldset className="segmented">
-            <legend className="visually-hidden">Search mode</legend>
-            {SEARCH_MODES.map((value) => (
-              <label key={value} className="segmented__option" title={SEARCH_MODE_HINTS[value]}>
-                <input
-                  type="radio"
-                  className="visually-hidden"
-                  name="mode"
-                  value={value}
-                  defaultChecked={value === mode}
-                />
-                {SEARCH_MODE_LABELS[value]}
-              </label>
-            ))}
-          </fieldset>
-          <input
-            aria-label="Tags"
-            className="input"
-            list="tags"
-            name="tags_query"
-            defaultValue={tagsQuery}
-            placeholder="Enter tags"
-            aria-describedby={tagsNotice ? "tags-query-notice" : undefined}
-          />
-          <small id="tags-query-notice" aria-live="polite">
-            {tagsNotice}
-          </small>
-          <datalist id="tags">
-            {knownTags.map((tag) => (
-              <option key={tag} value={tag}>
-                {" "}
-                #{tag}{" "}
-              </option>
-            ))}
-          </datalist>
-          <datalist id="books">
-            {titles?.ids.map((id) => (
-              <option key={id} value={id}>
-                {" "}
-                «{titles.byId[id]}»{" "}
-              </option>
-            ))}
-          </datalist>
-          <button type="submit" className="submit-button">
-            {" "}
-            Search{" "}
-          </button>
-        </form>
-      </div>
-
-      {data.corrected_query ? (
-        <p className="medium-text" role="status">
-          Nothing found for «{query}». Showing the notes for «{data.corrected_query}».
-        </p>
-      ) : null}
-
-      <div
-        ref={resultsRef}
-        className={hasChaptersNav ? "notes-results notes-results--with-chapters" : "notes-results"}
-      >
-        {hasChaptersNav ? (
-          <ChaptersNav
-            key={materialId}
-            chapters={chapters}
-            selected={chapter}
-            chapterName={materialChapterName}
-            onSelect={showResultsStart}
-          />
-        ) : null}
-        <div className="notes-results__list">
-          {isRanked && data.notes.length > 0 ? (
-            <p className="ranking-chip" role="status">
-              Ranked by relevance · {data.notes.length}
-            </p>
-          ) : null}
-          {pageNav}
-          {data.notes.length === 0 ? (
+    <QueryStateFromResult query={metaQ}>
+      {(metaData) => {
+        const titles = metaData.titles;
+        if (titles.ids.length === 0) {
+          return (
             <div className="not-found">
-              <p className="message"> No notes found </p>
+              <p className="message"> No materials found </p>
             </div>
-          ) : isRanked ? (
-            <div ref={notesRootRef}>
-              {data.notes.map((note, index) => (
-                <FoundNote
-                  key={note.note_id}
-                  note={note}
-                  position={<RankBadge rank={index + 1} total={data.notes.length} />}
-                  staggerIndex={index}
-                  pageName={locationLabels(materialTypes[note.material_id]).pageName}
-                  materialTitle={titles?.byId[note.material_id] ?? "Without material"}
-                  menuItems={() => noteMenuItems(note)}
-                  onCopyId={() => {
-                    void copyNoteId(note.note_id);
-                  }}
+          );
+        }
+
+        const materialTypes = metaData.material_types;
+        const materialNotes = metaData.material_notes;
+        const knownTags = metaData.tags;
+
+        return (
+          <QueryStateFromResult
+            query={searchQ}
+            errorRenderer={(err) => {
+              const byWords = new URLSearchParams(searchParams);
+              byWords.delete("mode");
+              return (
+                <>
+                  <PageLoadError pagination={pagination} error={err} />
+                  {isRanked ? (
+                    <p>
+                      <Link to={{ search: byWords.toString() }}>Search by words</Link>
+                    </p>
+                  ) : null}
+                </>
+              );
+            }}
+          >
+            {(data) => {
+              // A ranking has no next page to go to.
+              const pageNav = isRanked ? null : (
+                <PageNav
+                  pagination={pagination}
+                  nextToken={data.next_token}
+                  isBusy={searchQ.isPlaceholderData}
                 />
-              ))}
-            </div>
-          ) : (
-            <div ref={notesRootRef}>
-              {grouped.map((group, gi) => {
-                const mt = materialTypes[group.materialId];
-                const { pageName, chapterName } = locationLabels(mt);
-                const materialNotesCount =
-                  materialNotes[group.materialId] ?? group.chapters.flatMap((c) => c.notes).length;
-                const notesCount = chapter === null ? materialNotesCount : data.total_count;
-                return (
-                  <div key={group.materialId} className="group">
-                    {gi > 0 ? <hr className="material_divider" /> : null}
-                    <h3 className="material_title" id={`material-${group.materialId}`}>
-                      <Link
-                        className="plain-link"
-                        to={`/materials/completed/${group.materialId}`}
-                        title="Open the material"
-                      >
-                        «{titles?.byId[group.materialId] ?? "Without material"}» (
-                        {materialNotesCount})
-                      </Link>
-                    </h3>
-                    {group.chapters.map((ch) => (
-                      <div key={`${group.materialId}-${ch.chapter}`}>
-                        <h4
-                          className="chapter_number"
-                          id={`material-${group.materialId}-chapter-${ch.chapter}`}
+              );
+
+              // The API writes an id in lower case, whatever the URL has.
+              const materialKey = materialId.toLowerCase();
+              const chapters = data.chapters[materialKey] ?? [];
+              const hasChapterChoice =
+                materialId !== "" && (chapters.length > 1 || chapter !== null);
+              const hasChaptersNav = hasChapterChoice && !isRanked;
+              // The query may leave the chosen chapter without notes, and so out of the list.
+              const isChapterListed = chapter === null || chapters.includes(chapter);
+              const chapterOptions = isChapterListed
+                ? [null, ...chapters]
+                : [null, chapter, ...chapters];
+              const showResultsStart = () => {
+                const results = resultsRef.current;
+                if (!results) {
+                  return;
+                }
+                // The margin is what the sticky header covers.
+                const margin = Number.parseFloat(getComputedStyle(results).scrollMarginTop) || 0;
+                if (results.getBoundingClientRect().top < margin) {
+                  results.scrollIntoView({
+                    behavior: browserPrefersReducedMotion() ? "auto" : "smooth",
+                  });
+                }
+              };
+              const materialChapterName = locationLabels(materialTypes[materialKey]).chapterName;
+
+              return (
+                <>
+                  {copyError ? (
+                    <p className="error" role="alert">
+                      Cannot copy the note id: {copyError}
+                    </p>
+                  ) : null}
+                  <NoteActionError error={actionError} dismissError={dismissError} />
+                  <div className="form">
+                    <form
+                      key={`${materialId}|${query}|${tagsQuery}|${mode}`}
+                      id="search-notes-form"
+                      action="#"
+                      method="get"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const fd = new FormData(e.currentTarget);
+                        const next = new URLSearchParams();
+                        const mid = formText(fd, "material_id").trim();
+                        const q = formText(fd, "query").trim();
+                        const tags = sanitizeTagsQuery(formText(fd, "tags_query"));
+                        const tq = tags.value;
+                        const nextMode = parseSearchMode(formText(fd, "mode"));
+                        setTagsNotice(tags.notice);
+                        if (mid) {
+                          next.set("material_id", mid);
+                        }
+                        // The chapters offered are the ones of the material that is searched now.
+                        const nextChapter = fromOptionValue(formText(fd, "chapter"));
+                        if (mid === materialId && nextChapter !== null) {
+                          next.set("chapter", nextChapter);
+                        }
+                        if (q) {
+                          next.set("query", q);
+                        }
+                        if (tq) {
+                          next.set("tags_query", tq);
+                        }
+                        if (q && nextMode !== FULLTEXT_MODE) {
+                          next.set("mode", nextMode);
+                        }
+                        setSearchParams(next);
+                      }}
+                    >
+                      <input
+                        aria-label="Material"
+                        className="input"
+                        list="books"
+                        name="material_id"
+                        defaultValue={materialId}
+                        placeholder="Choose a material"
+                      />
+                      {hasChapterChoice ? (
+                        <select
+                          // The menu changes the chapter too; the rest of the form keeps what is typed.
+                          key={toOptionValue(chapter)}
+                          aria-label="Chapter"
+                          className="input"
+                          name="chapter"
+                          defaultValue={toOptionValue(chapter)}
                         >
-                          {" "}
-                          {chapterName}: {ch.chapter}{" "}
-                        </h4>
-                        {ch.notes.map((note) => (
-                          <FoundNote
-                            key={note.note_id}
-                            note={note}
-                            position={`${indexByNoteId.get(note.note_id) ?? 0} / ${notesCount}`}
-                            staggerIndex={(indexByNoteId.get(note.note_id) ?? 1) - 1}
-                            pageName={pageName}
-                            menuItems={() => noteMenuItems(note)}
-                            onCopyId={() => {
-                              void copyNoteId(note.note_id);
-                            }}
-                          />
+                          {chapterOptions.map((option) => (
+                            <option key={toOptionValue(option)} value={toOptionValue(option)}>
+                              {chapterLabel(option, materialChapterName)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
+                      <input
+                        aria-label="Query"
+                        id="search-hints"
+                        className="input"
+                        list="search-note-hints"
+                        name="query"
+                        defaultValue={query}
+                        placeholder="Enter a query"
+                        onChange={(e) => {
+                          setHintInput(e.currentTarget.value);
+                        }}
+                      />
+                      <datalist id="search-note-hints">
+                        {hintList.map((h) => (
+                          <option key={h} value={h} />
                         ))}
-                      </div>
-                    ))}
+                      </datalist>
+                      {hintError ? (
+                        <p className="error" role="alert">
+                          Autocomplete unavailable: {hintError}
+                        </p>
+                      ) : null}
+                      <fieldset className="segmented">
+                        <legend className="visually-hidden">Search mode</legend>
+                        {SEARCH_MODES.map((value) => (
+                          <label
+                            key={value}
+                            className="segmented__option"
+                            title={SEARCH_MODE_HINTS[value]}
+                          >
+                            <input
+                              type="radio"
+                              className="visually-hidden"
+                              name="mode"
+                              value={value}
+                              defaultChecked={value === mode}
+                            />
+                            {SEARCH_MODE_LABELS[value]}
+                          </label>
+                        ))}
+                      </fieldset>
+                      <input
+                        aria-label="Tags"
+                        className="input"
+                        list="tags"
+                        name="tags_query"
+                        defaultValue={tagsQuery}
+                        placeholder="Enter tags"
+                        aria-describedby={tagsNotice ? "tags-query-notice" : undefined}
+                      />
+                      <small id="tags-query-notice" aria-live="polite">
+                        {tagsNotice}
+                      </small>
+                      <datalist id="tags">
+                        {knownTags.map((tag) => (
+                          <option key={tag} value={tag}>
+                            {" "}
+                            #{tag}{" "}
+                          </option>
+                        ))}
+                      </datalist>
+                      <datalist id="books">
+                        {titles.ids.map((id) => (
+                          <option key={id} value={id}>
+                            {" "}
+                            «{titles.byId[id]}»{" "}
+                          </option>
+                        ))}
+                      </datalist>
+                      <button type="submit" className="submit-button">
+                        {" "}
+                        Search{" "}
+                      </button>
+                    </form>
                   </div>
-                );
-              })}
-            </div>
-          )}
-          {pageNav}
-        </div>
-      </div>
-      <ScrollArrows />
-    </>
+
+                  {data.corrected_query ? (
+                    <p className="medium-text" role="status">
+                      Nothing found for «{query}». Showing the notes for «{data.corrected_query}».
+                    </p>
+                  ) : null}
+
+                  <div
+                    ref={resultsRef}
+                    className={
+                      hasChaptersNav
+                        ? "notes-results notes-results--with-chapters"
+                        : "notes-results"
+                    }
+                  >
+                    {hasChaptersNav ? (
+                      <ChaptersNav
+                        key={materialId}
+                        chapters={chapters}
+                        selected={chapter}
+                        chapterName={materialChapterName}
+                        onSelect={showResultsStart}
+                      />
+                    ) : null}
+                    <div className="notes-results__list">
+                      {isRanked && data.notes.length > 0 ? (
+                        <p className="ranking-chip" role="status">
+                          Ranked by relevance · {data.notes.length}
+                        </p>
+                      ) : null}
+                      {pageNav}
+                      {data.notes.length === 0 ? (
+                        <div className="not-found">
+                          <p className="message"> No notes found </p>
+                        </div>
+                      ) : isRanked ? (
+                        <div ref={notesRootRef}>
+                          {data.notes.map((note, index) => (
+                            <FoundNote
+                              key={note.note_id}
+                              note={note}
+                              position={<RankBadge rank={index + 1} total={data.notes.length} />}
+                              staggerIndex={index}
+                              pageName={locationLabels(materialTypes[note.material_id]).pageName}
+                              materialTitle={titles.byId[note.material_id] ?? "Without material"}
+                              menuItems={() => noteMenuItems(note)}
+                              onCopyId={() => {
+                                void copyNoteId(note.note_id);
+                              }}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <div ref={notesRootRef}>
+                          {grouped.map((group, gi) => {
+                            const mt = materialTypes[group.materialId];
+                            const { pageName, chapterName } = locationLabels(mt);
+                            const materialNotesCount =
+                              materialNotes[group.materialId] ??
+                              group.chapters.flatMap((c) => c.notes).length;
+                            const notesCount =
+                              chapter === null ? materialNotesCount : data.total_count;
+                            return (
+                              <div key={group.materialId} className="group">
+                                {gi > 0 ? <hr className="material_divider" /> : null}
+                                <h3 className="material_title" id={`material-${group.materialId}`}>
+                                  <Link
+                                    className="plain-link"
+                                    to={`/materials/completed/${group.materialId}`}
+                                    title="Open the material"
+                                  >
+                                    «{titles.byId[group.materialId] ?? "Without material"}» (
+                                    {materialNotesCount})
+                                  </Link>
+                                </h3>
+                                {group.chapters.map((ch) => (
+                                  <div key={`${group.materialId}-${ch.chapter}`}>
+                                    <h4
+                                      className="chapter_number"
+                                      id={`material-${group.materialId}-chapter-${ch.chapter}`}
+                                    >
+                                      {" "}
+                                      {chapterName}: {ch.chapter}{" "}
+                                    </h4>
+                                    {ch.notes.map((note) => (
+                                      <FoundNote
+                                        key={note.note_id}
+                                        note={note}
+                                        position={`${indexByNoteId.get(note.note_id) ?? 0} / ${notesCount}`}
+                                        staggerIndex={(indexByNoteId.get(note.note_id) ?? 1) - 1}
+                                        pageName={pageName}
+                                        menuItems={() => noteMenuItems(note)}
+                                        onCopyId={() => {
+                                          void copyNoteId(note.note_id);
+                                        }}
+                                      />
+                                    ))}
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {pageNav}
+                    </div>
+                  </div>
+                  <ScrollArrows />
+                </>
+              );
+            }}
+          </QueryStateFromResult>
+        );
+      }}
+    </QueryStateFromResult>
   );
 }

@@ -13,6 +13,7 @@ import { useAltchHotkeys } from "../../hooks/useAltchHotkeys";
 import { useLoadedOnce } from "../../hooks/useLoadedOnce";
 import { isMaterialType } from "../../types";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { materialKeys, useMaterial, useMaterialTags } from "../../materials/queries";
 import {
   MATERIAL_AUTHORS_MAX_LENGTH,
@@ -36,24 +37,20 @@ export function UpdateMaterialPage() {
 function LoadedMaterialForm({ materialId }: { materialId: string }) {
   const q = useMaterial(materialId);
   const isLoaded = useLoadedOnce(q);
-  const material = q.data?.material;
 
-  if (!material || !isLoaded) {
-    if (q.error) {
-      return <p className="error">{q.error.message}</p>;
-    }
-    return <p>Loading…</p>;
-  }
-  return <UpdateMaterialForm material={material} materialError={q.error} />;
+  return (
+    <QueryStateFromResult query={q}>
+      {({ material }) => (isLoaded ? <UpdateMaterialForm material={material} /> : <p>Loading…</p>)}
+    </QueryStateFromResult>
+  );
 }
 
 interface UpdateMaterialFormProps {
   /** The fields start from it; what it becomes after a refetch does not reach them. */
   material: GetMaterialResponse["material"];
-  materialError: Error | null;
 }
 
-function UpdateMaterialForm({ material, materialError }: UpdateMaterialFormProps) {
+function UpdateMaterialForm({ material }: UpdateMaterialFormProps) {
   const materialId = material.material_id;
   const titleRef = useRef<HTMLInputElement>(null);
 
@@ -123,121 +120,115 @@ function UpdateMaterialForm({ material, materialError }: UpdateMaterialFormProps
     },
   });
 
-  const err = materialError || materialTagsQ.error;
-  if (err) {
-    return <p className="error">{err.message}</p>;
-  }
-  if (materialTagsQ.isLoading) {
-    return <p>Loading…</p>;
-  }
-
-  const materialTags = materialTagsQ.data?.tags ?? [];
-
   return (
-    <>
-      {message ? <div className="alert success">{message}</div> : null}
-      {error ? <div className="alert error">{error}</div> : null}
-      <div className="form">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            updateMut.mutate();
-          }}
-        >
-          <fieldset className="fieldset">
-            <legend className="legend"> Update a material </legend>
-            <input
-              aria-label="Title"
-              maxLength={MATERIAL_TITLE_MAX_LENGTH}
-              required
-              ref={titleRef}
-              className="input altch"
-              type="text"
-              placeholder="Enter a title"
-              name="title"
-              value={title}
-              title="Title of the material"
-              onChange={(e) => {
-                setTitle(e.target.value);
+    <QueryStateFromResult query={materialTagsQ}>
+      {({ tags: materialTags }) => (
+        <>
+          {message ? <div className="alert success">{message}</div> : null}
+          {error ? <div className="alert error">{error}</div> : null}
+          <div className="form">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                updateMut.mutate();
               }}
-            />
-            <input
-              aria-label="Authors"
-              maxLength={MATERIAL_AUTHORS_MAX_LENGTH}
-              required
-              className="input"
-              type="text"
-              placeholder="Enter authors"
-              name="authors"
-              value={authors}
-              title="Authors of the material"
-              onChange={(e) => {
-                setAuthors(e.target.value);
-              }}
-            />
-            <input
-              aria-label="Pages"
-              required
-              min={MATERIAL_PAGES_MIN}
-              step={1}
-              inputMode="numeric"
-              className="input"
-              type="number"
-              placeholder="Enter a count of pages"
-              name="pages"
-              value={pages}
-              title="Count of pages in the materials"
-              onChange={(e) => {
-                setPages(e.target.value);
-              }}
-            />
-
-            <ComboboxRoot
-              value={materialType}
-              onChange={(value) => {
-                if (isMaterialType(value)) {
-                  setMaterialType(value);
-                }
-              }}
-              options={materialTypesEnumValues}
             >
-              <ComboboxInput aria-label="Material type" placeholder="Enter a material type" />
-              <ComboboxList />
-            </ComboboxRoot>
+              <fieldset className="fieldset">
+                <legend className="legend"> Update a material </legend>
+                <input
+                  aria-label="Title"
+                  maxLength={MATERIAL_TITLE_MAX_LENGTH}
+                  required
+                  ref={titleRef}
+                  className="input altch"
+                  type="text"
+                  placeholder="Enter a title"
+                  name="title"
+                  value={title}
+                  title="Title of the material"
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                  }}
+                />
+                <input
+                  aria-label="Authors"
+                  maxLength={MATERIAL_AUTHORS_MAX_LENGTH}
+                  required
+                  className="input"
+                  type="text"
+                  placeholder="Enter authors"
+                  name="authors"
+                  value={authors}
+                  title="Authors of the material"
+                  onChange={(e) => {
+                    setAuthors(e.target.value);
+                  }}
+                />
+                <input
+                  aria-label="Pages"
+                  required
+                  min={MATERIAL_PAGES_MIN}
+                  step={1}
+                  inputMode="numeric"
+                  className="input"
+                  type="number"
+                  placeholder="Enter a count of pages"
+                  name="pages"
+                  value={pages}
+                  title="Count of pages in the materials"
+                  onChange={(e) => {
+                    setPages(e.target.value);
+                  }}
+                />
 
-            <ComboboxRoot
-              value={tags}
-              onChange={setTags}
-              options={materialTags}
-              multiple
-              allowCreate
-              sanitizeInput={sanitizeTagInput}
-              toCreated={toTag}
-              maxSelected={TAGS_MAX_ITEMS}
-            >
-              <ComboboxInput aria-label="Tags" placeholder="Enter tags" />
-              <ComboboxList />
-            </ComboboxRoot>
+                <ComboboxRoot
+                  value={materialType}
+                  onChange={(value) => {
+                    if (isMaterialType(value)) {
+                      setMaterialType(value);
+                    }
+                  }}
+                  options={materialTypesEnumValues}
+                >
+                  <ComboboxInput aria-label="Material type" placeholder="Enter a material type" />
+                  <ComboboxList />
+                </ComboboxRoot>
 
-            <input
-              aria-label="Link"
-              maxLength={LINK_MAX_LENGTH}
-              className="input"
-              type="text"
-              placeholder="Enter link"
-              name="link"
-              value={link}
-              title="Link to the material"
-              onChange={(e) => {
-                setLink(e.target.value);
-              }}
-            />
-            <button type="submit" className="submit-button" disabled={updateMut.isPending}>
-              {updateMut.isPending ? "Pending..." : "Update"}
-            </button>
-          </fieldset>
-        </form>
-      </div>
-    </>
+                <ComboboxRoot
+                  value={tags}
+                  onChange={setTags}
+                  options={materialTags}
+                  multiple
+                  allowCreate
+                  sanitizeInput={sanitizeTagInput}
+                  toCreated={toTag}
+                  maxSelected={TAGS_MAX_ITEMS}
+                >
+                  <ComboboxInput aria-label="Tags" placeholder="Enter tags" />
+                  <ComboboxList />
+                </ComboboxRoot>
+
+                <input
+                  aria-label="Link"
+                  maxLength={LINK_MAX_LENGTH}
+                  className="input"
+                  type="text"
+                  placeholder="Enter link"
+                  name="link"
+                  value={link}
+                  title="Link to the material"
+                  onChange={(e) => {
+                    setLink(e.target.value);
+                  }}
+                />
+                <button type="submit" className="submit-button" disabled={updateMut.isPending}>
+                  {updateMut.isPending ? "Pending..." : "Update"}
+                </button>
+              </fieldset>
+            </form>
+          </div>
+        </>
+      )}
+    </QueryStateFromResult>
   );
 }

@@ -2,6 +2,7 @@ import { use, useEffect } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 
 import { errorMessage } from "../api/client";
+import { QueryStateFromResult } from "../components/QueryState";
 import { useSession } from "./queries";
 import { RouterContext } from "./RouterContext";
 
@@ -25,18 +26,17 @@ function LeaveForLogin() {
 export function RequireAuth() {
   const session = useSession();
 
-  if (session.isPending) {
-    return <p>Loading…</p>;
-  }
-  if (session.isError) {
-    return (
-      <p className="error" role="alert">
-        {errorMessage(session.error)}
-      </p>
-    );
-  }
-  if (session.data === null) {
-    return <LeaveForLogin />;
-  }
-  return <Outlet />;
+  return (
+    <QueryStateFromResult
+      query={session}
+      empty={<p>Loading…</p>}
+      errorRenderer={(err) => (
+        <p className="error" role="alert">
+          {errorMessage(err)}
+        </p>
+      )}
+    >
+      {(user) => (user === null ? <LeaveForLogin /> : <Outlet />)}
+    </QueryStateFromResult>
+  );
 }

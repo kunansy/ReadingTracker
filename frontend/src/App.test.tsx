@@ -294,7 +294,7 @@ describe("authentication", () => {
         isLoggedIn = true;
         return { status: 200, body: SESSION };
       },
-      "GET /api/v1/cards/": () => (isLoggedIn ? { status: 200, body: [] } : UNAUTHORIZED),
+      "GET /api/v1/cards/": () => (isLoggedIn ? CARDS_SECTION["GET /api/v1/cards/"] : UNAUTHORIZED),
     });
     localStorage.setItem("link-ref-1", "note text");
     localStorage.setItem("unrelated", "kept");

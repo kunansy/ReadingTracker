@@ -9,6 +9,7 @@ import { ScrollArrows } from "../../components/ScrollArrows";
 import { dateInputValue } from "../../utils/dateInputValue";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { useUrlState } from "../../hooks/useUrlState";
 import { useDebounce } from "../../lib/debounce";
@@ -113,10 +114,6 @@ export function ListMaterialsQueuePage() {
     dialogRef.current?.showModal();
   };
 
-  if (q.isLoading) {
-    return <p>Loading…</p>;
-  }
-
   const searchForm = (
     <div className="form">
       <form
@@ -139,102 +136,118 @@ export function ListMaterialsQueuePage() {
     </div>
   );
 
-  const data = q.data;
-  const hasMaterials = Boolean(data?.items.length);
-  const isQueueEmpty = !q.error && !hasMaterials && !isSearched && !q.isPlaceholderData;
-  if (isQueueEmpty) {
-    return (
-      <NotFoundMaterials
-        kind="materials"
-        action={{ text: "Add a material", to: "/materials/add" }}
-      />
-    );
-  }
-
-  const renderQueue = () => {
-    if (q.error) {
-      return <PageLoadError pagination={pagination} error={q.error} />;
-    }
-    if (!data?.items.length) {
-      return <NotFoundMaterials kind="materials" />;
-    }
-    const match = { ...filters, title_match: data.title_match ?? null };
-    return (
-      <>
-        <SimilarTitlesNotice match={match} />
-        <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
-        {data.items.map((material, i) => (
-          <MaterialCard
-            key={material.material_id}
-            materialId={material.material_id}
-            className="queue-item"
-            staggerIndex={i}
-            getMenuItems={() => [editMenuItem(material.material_id)]}
-          >
-            <MaterialCardHeader
-              type={material.material_type}
-              title={<MatchedTitle text={material.title} match={match} />}
-              authors={<MatchedAuthors text={material.authors} match={match} />}
-              position={{ index: pagination.offset + i + 1, total: data.total_count }}
-            />
-            <MaterialFacts
-              facts={[
-                { label: itemsLabel(material.material_type), value: material.pages },
-                ...linkFacts(material.link),
-              ]}
-            />
-            <MaterialTags tags={material.tags} />
-            <MaterialFacts title="Forecast" facts={forecastFacts(material)} />
-            <MaterialCardFooter>
-              <button
-                type="button"
-                className="submit-button"
-                onClick={() => {
-                  openStart(material.material_id);
-                }}
-              >
-                Start
-              </button>
-            </MaterialCardFooter>
-          </MaterialCard>
-        ))}
-        <PageNav pagination={pagination} nextToken={data.next_token} isBusy={q.isPlaceholderData} />
-        <DateDialog
-          ref={dialogRef}
-          idPrefix="start-material"
-          title="Start date"
-          confirmLabel="Start"
-          date={dateStr}
-          onDateChange={setDateStr}
-          error={startMut.error}
-          isPending={startMut.isPending}
-          onClose={() => {
-            setStartId(null);
-          }}
-          onConfirm={() => {
-            if (!startId || !dateStr) {
-              return;
-            }
-            startMut.mutate(
-              { materialId: startId, startedAt: dateStr },
-              {
-                onSuccess: () => {
-                  dialogRef.current?.close();
-                  navigate("/materials/reading#header");
-                },
-              },
-            );
-          }}
-        />
-        <ScrollArrows />
-      </>
-    );
-  };
-
   return (
-    <>
-      {searchForm}
-      {renderQueue()}
-    </>
+    <QueryStateFromResult
+      query={q}
+      errorRenderer={(err) => (
+        <>
+          {searchForm}
+          <PageLoadError pagination={pagination} error={err} />
+        </>
+      )}
+    >
+      {(data) => {
+        const hasMaterials = Boolean(data.items.length);
+        const isQueueEmpty = !hasMaterials && !isSearched && !q.isPlaceholderData;
+        if (isQueueEmpty) {
+          return (
+            <NotFoundMaterials
+              kind="materials"
+              action={{ text: "Add a material", to: "/materials/add" }}
+            />
+          );
+        }
+
+        if (!hasMaterials) {
+          return (
+            <>
+              {searchForm}
+              <NotFoundMaterials kind="materials" />
+            </>
+          );
+        }
+
+        const match = { ...filters, title_match: data.title_match ?? null };
+        return (
+          <>
+            {searchForm}
+            <SimilarTitlesNotice match={match} />
+            <PageNav
+              pagination={pagination}
+              nextToken={data.next_token}
+              isBusy={q.isPlaceholderData}
+            />
+            {data.items.map((material, i) => (
+              <MaterialCard
+                key={material.material_id}
+                materialId={material.material_id}
+                className="queue-item"
+                staggerIndex={i}
+                getMenuItems={() => [editMenuItem(material.material_id)]}
+              >
+                <MaterialCardHeader
+                  type={material.material_type}
+                  title={<MatchedTitle text={material.title} match={match} />}
+                  authors={<MatchedAuthors text={material.authors} match={match} />}
+                  position={{ index: pagination.offset + i + 1, total: data.total_count }}
+                />
+                <MaterialFacts
+                  facts={[
+                    { label: itemsLabel(material.material_type), value: material.pages },
+                    ...linkFacts(material.link),
+                  ]}
+                />
+                <MaterialTags tags={material.tags} />
+                <MaterialFacts title="Forecast" facts={forecastFacts(material)} />
+                <MaterialCardFooter>
+                  <button
+                    type="button"
+                    className="submit-button"
+                    onClick={() => {
+                      openStart(material.material_id);
+                    }}
+                  >
+                    Start
+                  </button>
+                </MaterialCardFooter>
+              </MaterialCard>
+            ))}
+            <PageNav
+              pagination={pagination}
+              nextToken={data.next_token}
+              isBusy={q.isPlaceholderData}
+            />
+            <DateDialog
+              ref={dialogRef}
+              idPrefix="start-material"
+              title="Start date"
+              confirmLabel="Start"
+              date={dateStr}
+              onDateChange={setDateStr}
+              error={startMut.error}
+              isPending={startMut.isPending}
+              onClose={() => {
+                setStartId(null);
+              }}
+              onConfirm={() => {
+                if (!startId || !dateStr) {
+                  return;
+                }
+                startMut.mutate(
+                  { materialId: startId, startedAt: dateStr },
+                  {
+                    onSuccess: () => {
+                      dialogRef.current?.close();
+                      navigate("/materials/reading#header");
+                    },
+                  },
+                );
+              }}
+            />
+            <ScrollArrows />
+          </>
+        );
+      }}
+    </QueryStateFromResult>
   );
 }

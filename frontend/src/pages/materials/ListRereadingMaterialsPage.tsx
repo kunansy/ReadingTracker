@@ -2,6 +2,7 @@ import type { RereadingItem } from "../../api/schema";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { PageLoadError } from "../../components/PageLoadError";
 import { PageNav } from "../../components/PageNav";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { PAGE_SIZE } from "../../api/client";
@@ -87,119 +88,125 @@ export function ListRereadingMaterialsPage() {
     openDialog(material);
   };
 
-  if (q.isLoading) {
-    return <p>Loading…</p>;
-  }
-  if (q.error) {
-    return <PageLoadError pagination={pagination} error={q.error} />;
-  }
-  const items = q.data?.items;
-  if (!items?.length) {
-    return (
-      <>
-        {pagination.hasPrev ? <PageNav pagination={pagination} nextToken={null} /> : null}
-        <NotFoundMaterials
-          kind="rereading materials"
-          action={{ text: "Pick a completed one to go through again", to: "/materials/completed" }}
-        />
-      </>
-    );
-  }
-
   return (
-    <>
-      <PageNav
-        pagination={pagination}
-        nextToken={q.data?.next_token}
-        isBusy={q.isPlaceholderData}
-      />
-      {items.map((material, idx) => {
-        const unit = itemsLabel(material.material_type);
-        const texts = endingTexts(material);
-        return (
-          <MaterialCard
-            key={material.reread_id}
-            materialId={material.material_id}
-            className="rereading"
-            staggerIndex={idx}
-            getMenuItems={() => materialMenuItems(material.material_id)}
-          >
-            <MaterialCardHeader
-              type={material.material_type}
-              title={material.title}
-              titleId={materialTitleId(material.material_id)}
-              authors={material.authors}
-              position={{
-                index: pagination.offset + idx + 1,
-                total: q.data?.total_count ?? 0,
-              }}
-            />
-            <ReadingProgress
-              title={material.title}
-              unit={itemsLabelLower(material.material_type)}
-              progress={rereadProgress(material)}
-            />
-            <MaterialFacts
-              facts={[
-                { label: unit, value: material.pages },
-                { label: "Started", value: formatDate(material.started_at, "UTC") },
-                { label: `${unit} completed`, value: material.pages_read },
-              ]}
-            />
-            {texts ? (
-              <MaterialCardFooter>
-                <button
-                  type="button"
-                  className="submit-button"
-                  aria-describedby={materialTitleId(material.material_id)}
-                  onClick={() => {
-                    openEnding(material);
-                  }}
-                >
-                  {texts.action}
-                </button>
-              </MaterialCardFooter>
-            ) : null}
-          </MaterialCard>
-        );
-      })}
-      <PageNav
-        pagination={pagination}
-        nextToken={q.data?.next_token}
-        isBusy={q.isPlaceholderData}
-      />
-
-      <DateDialog
-        ref={dialogRef}
-        idPrefix="complete-reread"
-        title={dialogTexts.title}
-        confirmLabel={dialogTexts.action}
-        dismissLabel={dialogTexts.dismiss}
-        date={dateStr}
-        onDateChange={setDateStr}
-        error={completeMut.error}
-        isPending={completeMut.isPending}
-        onClose={clearTarget}
-        onConfirm={() => {
-          if (!ending || !dateStr) {
-            return;
-          }
-          completeMut.mutate(
-            { materialId: ending.material_id, completedAt: dateStr },
-            {
-              onSuccess: () => {
-                closeDialog();
-                // The card of the reread leaves the list with the button that was focused.
-                focusMain();
-              },
-            },
+    <QueryStateFromResult
+      query={q}
+      errorRenderer={(err) => <PageLoadError pagination={pagination} error={err} />}
+    >
+      {(data) => {
+        const items = data.items;
+        if (!items.length) {
+          return (
+            <>
+              {pagination.hasPrev ? <PageNav pagination={pagination} nextToken={null} /> : null}
+              <NotFoundMaterials
+                kind="rereading materials"
+                action={{
+                  text: "Pick a completed one to go through again",
+                  to: "/materials/completed",
+                }}
+              />
+            </>
           );
-        }}
-      >
-        {ending ? <p>{ending.title}</p> : null}
-        {dialogTexts.note ? <p>{dialogTexts.note}</p> : null}
-      </DateDialog>
-      <ScrollArrows />
-    </>
+        }
+
+        return (
+          <>
+            <PageNav
+              pagination={pagination}
+              nextToken={data.next_token}
+              isBusy={q.isPlaceholderData}
+            />
+            {items.map((material, idx) => {
+              const unit = itemsLabel(material.material_type);
+              const texts = endingTexts(material);
+              return (
+                <MaterialCard
+                  key={material.reread_id}
+                  materialId={material.material_id}
+                  className="rereading"
+                  staggerIndex={idx}
+                  getMenuItems={() => materialMenuItems(material.material_id)}
+                >
+                  <MaterialCardHeader
+                    type={material.material_type}
+                    title={material.title}
+                    titleId={materialTitleId(material.material_id)}
+                    authors={material.authors}
+                    position={{
+                      index: pagination.offset + idx + 1,
+                      total: data.total_count,
+                    }}
+                  />
+                  <ReadingProgress
+                    title={material.title}
+                    unit={itemsLabelLower(material.material_type)}
+                    progress={rereadProgress(material)}
+                  />
+                  <MaterialFacts
+                    facts={[
+                      { label: unit, value: material.pages },
+                      { label: "Started", value: formatDate(material.started_at, "UTC") },
+                      { label: `${unit} completed`, value: material.pages_read },
+                    ]}
+                  />
+                  {texts ? (
+                    <MaterialCardFooter>
+                      <button
+                        type="button"
+                        className="submit-button"
+                        aria-describedby={materialTitleId(material.material_id)}
+                        onClick={() => {
+                          openEnding(material);
+                        }}
+                      >
+                        {texts.action}
+                      </button>
+                    </MaterialCardFooter>
+                  ) : null}
+                </MaterialCard>
+              );
+            })}
+            <PageNav
+              pagination={pagination}
+              nextToken={data.next_token}
+              isBusy={q.isPlaceholderData}
+            />
+
+            <DateDialog
+              ref={dialogRef}
+              idPrefix="complete-reread"
+              title={dialogTexts.title}
+              confirmLabel={dialogTexts.action}
+              dismissLabel={dialogTexts.dismiss}
+              date={dateStr}
+              onDateChange={setDateStr}
+              error={completeMut.error}
+              isPending={completeMut.isPending}
+              onClose={clearTarget}
+              onConfirm={() => {
+                if (!ending || !dateStr) {
+                  return;
+                }
+                completeMut.mutate(
+                  { materialId: ending.material_id, completedAt: dateStr },
+                  {
+                    onSuccess: () => {
+                      closeDialog();
+                      // The card of the reread leaves the list with the button that was focused.
+                      focusMain();
+                    },
+                  },
+                );
+              }}
+            >
+              {ending ? <p>{ending.title}</p> : null}
+              {dialogTexts.note ? <p>{dialogTexts.note}</p> : null}
+            </DateDialog>
+            <ScrollArrows />
+          </>
+        );
+      }}
+    </QueryStateFromResult>
   );
 }

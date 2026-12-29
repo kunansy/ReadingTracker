@@ -6,6 +6,7 @@ import { api, errorMessage, unwrap } from "../../api/client";
 import { isUuid } from "../../utils/isUuid";
 import { dateInputValue } from "../../utils/dateInputValue";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import { QueryStateFromResults } from "../../components/QueryState";
 import {
   materialKeys,
   useMaterialReadingNow,
@@ -144,27 +145,17 @@ function AddReadingLogForm({ initialMaterial }: { initialMaterial: string | null
     fallbackPath = REREADING_PATH;
   }
 
-  if (
-    materialReadingNowQ.isLoading ||
-    completionQ.isLoading ||
-    readingMaterialsTitlesQ.isLoading ||
-    rereadingMaterialsTitlesQ.isLoading
-  ) {
-    return <p>Loading…</p>;
-  }
-  const hasError =
-    materialReadingNowQ.error ||
-    readingMaterialsTitlesQ.error ||
-    rereadingMaterialsTitlesQ.error ||
-    completionQ.error;
-  if (hasError) {
-    return <p className="error">{hasError.message || "Failed to load data"}</p>;
-  }
-
   const effect = overviewQ.data ? logHint(overviewQ.data) : null;
 
   return (
-    <>
+    <QueryStateFromResults
+      queries={[
+        materialReadingNowQ,
+        completionQ,
+        readingMaterialsTitlesQ,
+        rereadingMaterialsTitlesQ,
+      ]}
+    >
       {effect ? <p className="page-hint page-hint--lead">{effect}</p> : null}
       <div className="form">
         <form
@@ -265,6 +256,6 @@ function AddReadingLogForm({ initialMaterial }: { initialMaterial: string | null
         </form>
       </div>
       {error ? <p className="error">{error}</p> : null}
-    </>
+    </QueryStateFromResults>
   );
 }

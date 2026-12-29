@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, errorMessage, unwrap } from "../../api/client";
@@ -9,6 +9,7 @@ import type { SearchNotesItem } from "../../api/schema";
 import { NoteContent } from "../../components/NoteContent";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
+import { QueryStateFromResult, QueryStateFromResults } from "../../components/QueryState";
 import { useResettableState } from "../../hooks/useResettableState";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
@@ -203,48 +204,14 @@ export function AddCardPage() {
     [notes],
   );
 
-  if (metaQ.isLoading || notesQ.isLoading || notesWithCardsQ.isLoading) {
-    return <p>Loading…</p>;
-  }
-  const loadError = metaQ.error || notesWithCardsQ.error;
-  if (loadError) {
-    return <p className="error">{loadError.message || "Failed to load data"}</p>;
-  }
-
-  return (
+  const renderBody = (notesContent: ReactNode, totalCount: number) => (
     <>
       <div className="notes">
         <h3 id="srch-label" className="search-notes-label">
-          Search notes | {notesQ.data?.total_count ?? 0} items
+          Search notes | {totalCount} items
         </h3>
         {materialTitle ? <h3 className="material-title">«{materialTitle}»</h3> : null}
-        {notesQ.error ? (
-          <PageLoadError pagination={notesPagination} error={notesQ.error} />
-        ) : (
-          <>
-            <PageNav
-              pagination={notesPagination}
-              nextToken={notesQ.data?.next_token}
-              isBusy={notesQ.isPlaceholderData}
-            />
-            <ul className="note-picker" id="notes-list">
-              {notes.map((n) => (
-                <NoteOption
-                  key={n.note_id}
-                  note={n}
-                  hasCard={notesWithCards.has(n.note_id)}
-                  isChosen={noteId === n.note_id}
-                  onChoose={chooseNote}
-                />
-              ))}
-            </ul>
-            <PageNav
-              pagination={notesPagination}
-              nextToken={notesQ.data?.next_token}
-              isBusy={notesQ.isPlaceholderData}
-            />
-          </>
-        )}
+        {notesContent}
       </div>
 
       <div className="form">
@@ -344,5 +311,45 @@ export function AddCardPage() {
 
       {error ? <p className="error">{error}</p> : null}
     </>
+  );
+
+  return (
+    <QueryStateFromResults queries={[metaQ, notesWithCardsQ]}>
+      <QueryStateFromResult
+        query={notesQ}
+        errorRenderer={(err) =>
+          renderBody(<PageLoadError pagination={notesPagination} error={err} />, 0)
+        }
+      >
+        {(notesData) =>
+          renderBody(
+            <>
+              <PageNav
+                pagination={notesPagination}
+                nextToken={notesData.next_token}
+                isBusy={notesQ.isPlaceholderData}
+              />
+              <ul className="note-picker" id="notes-list">
+                {notesData.notes.map((n) => (
+                  <NoteOption
+                    key={n.note_id}
+                    note={n}
+                    hasCard={notesWithCards.has(n.note_id)}
+                    isChosen={noteId === n.note_id}
+                    onChoose={chooseNote}
+                  />
+                ))}
+              </ul>
+              <PageNav
+                pagination={notesPagination}
+                nextToken={notesData.next_token}
+                isBusy={notesQ.isPlaceholderData}
+              />
+            </>,
+            notesData.total_count,
+          )
+        }
+      </QueryStateFromResult>
+    </QueryStateFromResults>
   );
 }

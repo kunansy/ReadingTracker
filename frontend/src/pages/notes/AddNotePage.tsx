@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { api, errorMessage, unwrap } from "../../api/client";
 import type { AddNoteRequest } from "../../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
 import { loadWithTtl, saveWithTtl } from "../../lib/ttlStorage";
@@ -108,147 +109,152 @@ export function AddNotePage() {
     },
   });
 
-  const titles = titlesQ.data;
-  const hasTitles = (titles?.ids.length ?? 0) > 0;
   const availableTags = tagListQ.data?.tags ?? [];
-
-  const loadError = titlesQ.error || tagListQ.error;
-  if (loadError) {
-    return <p className="error">{loadError.message}</p>;
-  }
-
-  if (!titlesQ.isLoading && !hasTitles) {
-    return (
-      <div className="not-found">
-        <p className="message">No materials found</p>
-      </div>
-    );
-  }
-
   const effect = overviewQ.data ? noteHint(overviewQ.data) : null;
 
   return (
-    <>
-      {materialQ.error ? (
-        <p className="error" role="alert">
-          Failed to load material: {materialQ.error.message}
-        </p>
-      ) : null}
-      {addMut.isPending ? (
-        <div className="alert success add-note-alert">Pending...</div>
-      ) : createdNoteId ? (
-        <CreatedNoteAlert
-          noteId={createdNoteId}
-          onAddLink={(linkId) => updateFormData({ linkId })}
-        />
-      ) : null}
-      {effect ? <p className="page-hint page-hint--lead">{effect}</p> : null}
-      <div className="form">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setError(null);
-            addMut.mutate(formData);
-          }}
-        >
-          <fieldset className="fieldset">
-            <legend className="legend">Add note</legend>
+    <QueryStateFromResult query={titlesQ}>
+      {(titles) => {
+        if (titles.ids.length === 0) {
+          return (
+            <div className="not-found">
+              <p className="message">No materials found</p>
+            </div>
+          );
+        }
 
-            <ComboboxRoot
-              options={titles?.ids ?? []}
-              getOptionLabel={(id) => titles?.byId[id] || id}
-              value={formData.materialId}
-              onChange={(id) => updateFormData({ materialId: id })}
-            >
-              <ComboboxInput
-                aria-label="Material"
-                placeholder="Choose a material"
-                className="input"
-                title="ID of the material"
+        const form = (
+          <>
+            {materialQ.error ? (
+              <p className="error" role="alert">
+                Failed to load material: {materialQ.error.message}
+              </p>
+            ) : null}
+            {addMut.isPending ? (
+              <div className="alert success add-note-alert">Pending...</div>
+            ) : createdNoteId ? (
+              <CreatedNoteAlert
+                noteId={createdNoteId}
+                onAddLink={(linkId) => updateFormData({ linkId })}
               />
-              <ComboboxList />
-            </ComboboxRoot>
+            ) : null}
+            {effect ? <p className="page-hint page-hint--lead">{effect}</p> : null}
+            <div className="form">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setError(null);
+                  addMut.mutate(formData);
+                }}
+              >
+                <fieldset className="fieldset">
+                  <legend className="legend">Add note</legend>
 
-            <input
-              aria-label="Title"
-              maxLength={NOTE_TITLE_MAX_LENGTH}
-              className="input"
-              placeholder="Enter a title"
-              value={formData.title}
-              title="Title of the note"
-              onChange={(e) => updateFormData({ title: e.target.value })}
-            />
+                  <ComboboxRoot
+                    options={titles.ids}
+                    getOptionLabel={(id) => titles.byId[id] || id}
+                    value={formData.materialId}
+                    onChange={(id) => updateFormData({ materialId: id })}
+                  >
+                    <ComboboxInput
+                      aria-label="Material"
+                      placeholder="Choose a material"
+                      className="input"
+                      title="ID of the material"
+                    />
+                    <ComboboxList />
+                  </ComboboxRoot>
 
-            <SpellTextarea
-              aria-label="Content"
-              maxLength={NOTE_CONTENT_MAX_LENGTH}
-              required
-              className="input note-content-input"
-              placeholder="Enter a content"
-              value={formData.content}
-              onChange={(content) => updateFormData({ content })}
-            />
+                  <input
+                    aria-label="Title"
+                    maxLength={NOTE_TITLE_MAX_LENGTH}
+                    className="input"
+                    placeholder="Enter a title"
+                    value={formData.title}
+                    title="Title of the note"
+                    onChange={(e) => updateFormData({ title: e.target.value })}
+                  />
 
-            <ComboboxRoot
-              multiple
-              options={availableTags}
-              getOptionLabel={(tag) => `#${tag}`}
-              value={formData.tags}
-              onChange={(tags) => updateFormData({ tags })}
-              allowCreate
-              sanitizeInput={sanitizeTagInput}
-              toCreated={toTag}
-              maxSelected={TAGS_MAX_ITEMS}
-            >
-              <ComboboxInput
-                aria-label="Tags"
-                className="input"
-                placeholder="Enter tags"
-                title="Tags for the note"
-              />
-              <ComboboxList />
-            </ComboboxRoot>
+                  <SpellTextarea
+                    aria-label="Content"
+                    maxLength={NOTE_CONTENT_MAX_LENGTH}
+                    required
+                    className="input note-content-input"
+                    placeholder="Enter a content"
+                    value={formData.content}
+                    onChange={(content) => updateFormData({ content })}
+                  />
 
-            <input
-              aria-label="Linked note id"
-              className="input"
-              placeholder="Enter a link"
-              value={formData.linkId}
-              title="Link to the other note"
-              onChange={(e) => updateFormData({ linkId: e.target.value })}
-            />
+                  <ComboboxRoot
+                    multiple
+                    options={availableTags}
+                    getOptionLabel={(tag) => `#${tag}`}
+                    value={formData.tags}
+                    onChange={(tags) => updateFormData({ tags })}
+                    allowCreate
+                    sanitizeInput={sanitizeTagInput}
+                    toCreated={toTag}
+                    maxSelected={TAGS_MAX_ITEMS}
+                  >
+                    <ComboboxInput
+                      aria-label="Tags"
+                      className="input"
+                      placeholder="Enter tags"
+                      title="Tags for the note"
+                    />
+                    <ComboboxList />
+                  </ComboboxRoot>
 
-            <input
-              aria-label={chapterName}
-              maxLength={CHAPTER_MAX_LENGTH}
-              className="input"
-              placeholder={`Enter a ${chapterName.toLowerCase()}`}
-              value={formData.chapter}
-              title={`${chapterName} where the note might be found`}
-              onChange={(e) => updateFormData({ chapter: e.target.value })}
-            />
+                  <input
+                    aria-label="Linked note id"
+                    className="input"
+                    placeholder="Enter a link"
+                    value={formData.linkId}
+                    title="Link to the other note"
+                    onChange={(e) => updateFormData({ linkId: e.target.value })}
+                  />
 
-            <input
-              aria-label={pageName}
-              min={NOTE_PAGE_MIN}
-              step={1}
-              inputMode="numeric"
-              className="input"
-              type="number"
-              placeholder={`Enter a ${pageName.toLowerCase()}`}
-              value={formData.page || ""}
-              title={`${pageName} where the note might be found`}
-              onChange={(e) => updateFormData({ page: Number(e.target.value) || 0 })}
-            />
+                  <input
+                    aria-label={chapterName}
+                    maxLength={CHAPTER_MAX_LENGTH}
+                    className="input"
+                    placeholder={`Enter a ${chapterName.toLowerCase()}`}
+                    value={formData.chapter}
+                    title={`${chapterName} where the note might be found`}
+                    onChange={(e) => updateFormData({ chapter: e.target.value })}
+                  />
 
-            <button type="submit" className="submit-button" disabled={addMut.isPending}>
-              {addMut.isPending ? "Pending..." : "Add"}
-            </button>
-          </fieldset>
-        </form>
-      </div>
+                  <input
+                    aria-label={pageName}
+                    min={NOTE_PAGE_MIN}
+                    step={1}
+                    inputMode="numeric"
+                    className="input"
+                    type="number"
+                    placeholder={`Enter a ${pageName.toLowerCase()}`}
+                    value={formData.page || ""}
+                    title={`${pageName} where the note might be found`}
+                    onChange={(e) => updateFormData({ page: Number(e.target.value) || 0 })}
+                  />
 
-      {error && <p className="error">{error}</p>}
-    </>
+                  <button type="submit" className="submit-button" disabled={addMut.isPending}>
+                    {addMut.isPending ? "Pending..." : "Add"}
+                  </button>
+                </fieldset>
+              </form>
+            </div>
+
+            {error && <p className="error">{error}</p>}
+          </>
+        );
+
+        // Switching materials fetches tags for the new material; keep the form mounted while they load.
+        return (
+          <QueryStateFromResult query={tagListQ} loading={form} empty={form}>
+            {() => form}
+          </QueryStateFromResult>
+        );
+      }}
+    </QueryStateFromResult>
   );
 }
