@@ -427,14 +427,18 @@ done
 run verify_hardening 70 ""
 check "a container docker does not describe is reported" grep -q "^tracker-db" "$stdout"
 
-# probe_host_ssh <what the probe prints> [exit status]
+# probe_host_ssh <what the probe prints> [exit status] [the gateways docker prints]
 # shellcheck disable=SC2329
 probe_host_ssh() {
-    stub_probe=$1 stub_status=${2:-0}
+    stub_probe=$1 stub_status=${2:-0} stub_gateways=${3-172.19.0.1 172.30.8.1 }
 
     docker() {
         case $1 in
-            inspect) echo "172.19.0.1 " ;;
+            inspect) echo "tracker-net tracker-secrets-net " ;;
+            network)
+                [[ "$*" == *" tracker-net tracker-secrets-net" ]] || return 1
+                echo "$stub_gateways"
+                ;;
             exec)
                 [[ "$*" == *" 22" ]] || return 0
                 record probe "${@: -2}"
@@ -449,7 +453,13 @@ probe_host_ssh() {
 run probe_host_ssh closed
 check "a firewall that hides ssh from the containers is accepted" succeeded
 check "ssh is probed by the gateway" called "probe 172.19.0.1 22"
+check "ssh is probed by the gateway of the internal network" called "probe 172.30.8.1 22"
 check "ssh is probed by the public address" called "probe kunansy.ru 22"
+run probe_host_ssh closed 0 "172.19.0.1 invalid IP "
+check "a network without a gateway is not probed" called_times "probe invalid" 0
+check "a network without a gateway fails no firewall deploy" succeeded
+run probe_host_ssh closed 0 "invalid IP "
+check "a container without any gateway to probe is refused" failed_with "no gateway of the networks"
 run probe_host_ssh open
 check "a firewall that lets a container reach ssh is refused" failed_with "reaches the ssh of the VM"
 run probe_host_ssh "" 1
