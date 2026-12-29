@@ -11,7 +11,7 @@ paths:
 
 Guarantees every change must keep:
 
-1. From the internet only 22, 80 and 443 answer.
+1. From the internet only TCP 22, 80 and 443 and UDP 443 (HTTP/3) answer.
 2. A compromised container gains no rights on the host and cannot reach its ssh.
 3. A compromised container reads only its own secrets and cannot exhaust the VM.
 
@@ -35,7 +35,7 @@ so nothing may open a new path to that user.
 
 - Publish a port on `127.0.0.1` only. A public service goes through nginx.
 - A new public port needs approval, a firewall rule and an update of guarantee 1.
-- Containers may open 80 and 443 of the host and nothing else there.
+- Containers may open TCP 80 and 443 and UDP 443 of the host and nothing else there.
 - `tracker-secrets` publishes no port and stays in its internal network alone.
 - A service joins only the networks it needs. An unrelated project gets its own network.
 - Change the firewall only through `make deploy-firewall`, which rolls back on its own.
@@ -77,5 +77,5 @@ None at the moment.
 2. The smoke tests for the changed parts and `make lint-shell` pass.
 3. After the deploy `make deploy-verify` passes. A changed option works only after the container is
    recreated: check it with `docker inspect`, not in the compose file.
-4. After a change of ports, networks or the firewall, scan the VM from outside and probe port 22
-   of the host from a container.
+4. After a change of ports, networks or the firewall, scan the VM from outside, probe port 22
+   of the host from a container and request the site over HTTP/3: a TCP scan does not see UDP 443.
