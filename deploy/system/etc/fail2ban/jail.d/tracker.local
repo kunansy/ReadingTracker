@@ -2,6 +2,10 @@
 banaction = nftables[type=multiport]
 banaction_allports = nftables[type=allports]
 
+[sshd]
+# defaults-debian.conf names sshd alone, but since OpenSSH 9.8 sshd-session logs the refusals.
+journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd + _COMM=sshd-session
+
 [tracker-login]
 enabled = true
 filter = tracker-login

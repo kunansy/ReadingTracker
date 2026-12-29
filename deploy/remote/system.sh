@@ -112,6 +112,10 @@ configure_ssh() {
         sudo rm -f "$SSH_HARDENING_CONFIG"
         die "sshd refuses its config with $SSH_HARDENING_CONFIG, the file is removed"
     fi
+    if ! grep -qx "allowusers $(id -un)" <<<"$(ssh_hardening_settings)"; then
+        sudo rm -f "$SSH_HARDENING_CONFIG"
+        die "$SSH_HARDENING_CONFIG would lock out $(id -un), the file is removed"
+    fi
     # sshd keeps the first value it reads, so an earlier file silently wins.
     effective=$(sudo sshd -T) || die "cannot read the effective sshd config"
     while IFS= read -r setting; do

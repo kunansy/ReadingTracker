@@ -49,6 +49,9 @@ readonly NGINX_LEGACY_AUTH_FILE=/etc/nginx/.htpasswd
 # to a neighbour container, to the site by its public address and to the internet.
 readonly FIREWALL_PROBE_CONTAINER=tracker-app
 readonly FIREWALL_PROBE_TARGETS=(tracker-db:5432 kunansy.ru:443 github.com:443)
+readonly SSH_PORT=22
+# ubuntu, whose sudo asks for no password: an escaped process with this id is root.
+readonly ADMINISTRATOR_UID=1000
 readonly KEEP_RELEASES=5
 readonly HEALTH_TIMEOUT_SECONDS=120
 # How long a container without a healthcheck must keep running without a restart.
@@ -714,6 +717,30 @@ check_container_network() {
             "${target%:*}" "${target#*:}" ||
             die "$FIREWALL_PROBE_CONTAINER cannot reach $target with the new firewall rules; they roll back on their own"
     done
+    check_host_ssh_is_hidden
+}
+
+# The VM answers a container by its public address and by the gateway of each docker network.
+check_host_ssh_is_hidden() {
+    local gateways address answer
+
+    gateways=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' \
+        "$FIREWALL_PROBE_CONTAINER") || die "cannot read the networks of $FIREWALL_PROBE_CONTAINER"
+    for address in $gateways "$SITE_DOMAIN"; do
+        # The answer is printed: a probe that did not run must not pass for a closed port.
+        answer=$(docker exec "$FIREWALL_PROBE_CONTAINER" python3 -c \
+            'import socket, sys
+try:
+    socket.create_connection((sys.argv[1], int(sys.argv[2])), 3)
+    print("open")
+except (TimeoutError, ConnectionRefusedError):
+    print("closed")' "$address" "$SSH_PORT") || answer=
+        case $answer in
+            closed) ;;
+            open) die "$FIREWALL_PROBE_CONTAINER reaches the ssh of the VM at $address; the rules roll back on their own" ;;
+            *) die "cannot probe the ssh of the VM at $address from $FIREWALL_PROBE_CONTAINER; the rules roll back on their own" ;;
+        esac
+    done
 }
 
 confirm_firewall() {
@@ -878,9 +905,39 @@ site_status() {
         --resolve "$SITE_DOMAIN:443:127.0.0.1" "https://$SITE_DOMAIN$1" || true
 }
 
+# hardening_problems <container>: one line for each protection the running container lacks.
+# A changed compose file protects nothing until the container is recreated.
+hardening_problems() {
+    local container=$1 settings uid
+    local privileged='' dropped='' added='' options='' memory='' pids=''
+
+    settings=$(docker inspect --format '{{.HostConfig.Privileged}} {{json .HostConfig.CapDrop}} {{json .HostConfig.CapAdd}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.Memory}} {{json .HostConfig.PidsLimit}}' \
+        "$container" 2>/dev/null) || true
+    read -r privileged dropped added options memory pids <<<"$settings" || true
+    [[ $privileged == false ]] || echo "$container is privileged"
+    [[ $dropped == *ALL* && $added =~ ^(null|\[\])$ ]] || echo "$container does not drop every capability"
+    [[ $options == *no-new-privileges* && $options != *no-new-privileges:false* ]] ||
+        echo "$container runs without no-new-privileges"
+    [[ $memory =~ ^[1-9][0-9]*$ ]] || echo "$container has no memory limit"
+    [[ $pids =~ ^[1-9][0-9]*$ ]] || echo "$container has no process limit"
+    uid=$(docker exec "$container" id -u 2>/dev/null) || uid=
+    [[ $uid =~ ^[1-9][0-9]*$ && $uid != "$ADMINISTRATOR_UID" ]] ||
+        echo "$container runs as the user id '$uid', not as one without rights on the VM"
+}
+
+all_hardening_problems() {
+    local container
+
+    for container in "${ALL_SERVICES[@]}" "$SECRETS_CONTAINER"; do
+        if container_exists "$container" 2>/dev/null; then
+            hardening_problems "$container"
+        fi
+    done
+}
+
 # Exits non-zero unless every component runs its pinned version and is healthy.
 verify_stand() {
-    local service state slots=
+    local service state problem slots=
     local -a problems=()
 
     for service in "${ALL_SERVICES[@]}"; do
@@ -910,6 +967,9 @@ verify_stand() {
     # Prints only what is published; the port the image exposes is not.
     [[ -z $(docker port "$SECRETS_CONTAINER" 2>/dev/null) ]] ||
         problems+=("$SECRETS_CONTAINER publishes a port: OpenBao must be reachable from its docker network alone")
+    while IFS= read -r problem; do
+        problems+=("$problem")
+    done < <(all_hardening_problems)
     state=$(secrets_state)
     [[ $state == unsealed ]] ||
         problems+=("OpenBao is $state: the tracker cannot restart; run: make secrets-unseal")

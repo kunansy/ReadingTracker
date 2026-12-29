@@ -77,6 +77,10 @@ test-apply:
 test-database-upgrade:
 	./deploy/tests/database-upgrade-smoke.sh
 
+# needs docker compose and jq, no docker daemon
+test-compose-policy:
+	./deploy/tests/compose-policy.sh
+
 lint-shell:
 	shellcheck -x deploy/deploy.sh deploy/remote/*.sh deploy/tests/*.sh deploy/firewall/rollback.sh \
 		deploy/openbao/configure.sh deploy/dev/seed_secrets.sh \
@@ -124,4 +128,4 @@ dev-logs:
 dev-user:
 	$(DEV_COMPOSE) exec app python3 -m tracker.auth.cli create $(NAME)
 
-.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch build-status cov cov-show init run gen-api bootstrap test-nginx test-secrets test-apply test-database-upgrade lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user
+.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch build-status cov cov-show init run gen-api bootstrap test-nginx test-secrets test-apply test-database-upgrade test-compose-policy lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user
