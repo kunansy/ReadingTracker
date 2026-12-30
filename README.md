@@ -99,7 +99,7 @@ Each component is deployed on its own from the local machine, over ssh to the ho
 | `make deploy-database` | the latest minor version of PostgreSQL within the major one pinned as `POSTGRES_VERSION`; when there is a new image, the site is down for a few seconds |
 | `make deploy-secrets` | the latest patch version of OpenBao within the minor one pinned as `OPENBAO_VERSION`, and its config; a restarted OpenBao is sealed, see [Secrets](#secrets) |
 | `make deploy-nginx` | the whole nginx config, tested before the reload |
-| `make deploy-firewall` | the nftables rules of the VM: ssh, http, https and ping in, the rest dropped |
+| `make deploy-firewall` | the nftables rules of the VM: http, https and ping in, ssh after a [knock](#port-knocking), the rest dropped |
 | `make deploy-system` | package upgrades of the VM (apt, and snap for certbot), purge of leftovers; `REBOOT=1` reboots when required |
 | `make deploy-all` | tracker, frontend, database, backup, search and nginx; not `deploy-firewall`, `deploy-system` or `deploy-secrets` |
 | `make deploy-status` | pinned versions against what runs on the VM |
@@ -129,11 +129,13 @@ OpenSSL 3.5 on the VM; a client without it falls back to a classical group. sshd
 key exchanges `mlkem768x25519-sha256` and `sntrup761x25519-sha512`, so the ssh client must be OpenSSH 8.5
 or newer.
 
-`make deploy-firewall` cannot lock the VM out: the rules remove themselves after 90 seconds unless
-a new ssh connection and the site answer with them loaded. The rules live in their own nftables table
+`make deploy-firewall` returns to the previous rules after 90 seconds unless port 22 is silent without a
+[knock](#port-knocking), and a new ssh connection with it and the site answer. Before it uploads anything it checks the
+knock sequence and the `ProxyCommand` of the host. A lost sequence does lock you out; the way back is the console of the provider.
+`make test-firewall` checks the rules in containers. The rules live in their own nftables table
 next to the tables of Docker; the distribution `nftables.service` must stay disabled, it flushes them all.
 
-No container may open the ssh of the VM; a firewall deploy probes that from `tracker-app` and rolls back otherwise.
+No container may open the ssh of the VM, with a knock or without; a firewall deploy probes that from `tracker-app` and rolls back otherwise.
 Every container drops all capabilities, runs as neither root nor the user id 1000, which is `ubuntu` on the VM,
 and has limits of memory and processes. `make test-compose-policy` checks `docker-compose.yml`, and
 `make deploy-verify` the running containers, with the users their images choose. The ssh key of `ubuntu` still equals root: its `sudo` asks for
@@ -141,10 +143,69 @@ no password. The rules for a change of the stand are in `.claude/rules/infrastru
 
 A fresh Ubuntu VM is prepared with
 `make bootstrap DEPLOY_HOST=<host> ENV_FILE=<.env> BACKUP_ENV_FILE=<.env.backup> LETSENCRYPT_EMAIL=<email>`;
-the DNS record of the domain must already point to the VM. It starts an empty OpenBao, asks for the password
+the DNS record of the domain must already point to the VM. It loads the firewall too, so `<host>` needs steps 1-4 of the
+[first setup](#first-setup) of the knock. An existing `~/.config/tracker/knock` is reused: skip `make knock-init` then.
+Until the firewall is loaded ssh answers without a knock. The command starts an empty OpenBao, asks for the password
 of the new database and creates it. The tracker is deployed after the
 [first rollout of OpenBao](#first-rollout), with that password stored as `DB_PASSWORD`.
 The command can be rerun: a database that exists is left alone and keeps its password.
+
+### Port knocking
+Port 22 of the VM stays silent until an address sends one datagram to each of four secret UDP ports in the right order.
+Then that address may open new ssh connections for 30 seconds; an open session lives on. `deploy/knock.sh` does it as the
+`ProxyCommand` of ssh, so `ssh tracker` and every `make deploy-*` work as before, about a second slower to connect.
+Only IPv4 can knock: over IPv6 port 22 is always closed.
+
+It hides sshd from scanners and password guessing, and from an attack on sshd before the login. It does not replace the ssh key:
+- the ports travel in the clear, so whoever sees the traffic can repeat them;
+- everyone behind the same NAT reaches port 22 for the same 30 seconds.
+
+The ports are a secret: never put them in git, a command line or a log. They live in two places:
+- on the client in `~/.config/tracker/knock`, one line with mode 0600; `knock.next` beside it is a new sequence, not confirmed yet;
+- on the VM in `/etc/tracker/firewall.nft`, readable by root alone. `nft list ruleset` prints them too.
+
+#### First setup
+1. Log in as `ubuntu` in the console of the provider; `sudo passwd ubuntu` sets a password for it, ssh still accepts none.
+   Without a working console stop here: it is the only way back when the ports are lost.
+2. Let UDP 10000-65535 into the VM in the security group of the provider, next to TCP 22, 80 and 443 and UDP 443. The rules of
+   the VM drop everything there but the knock. With the firewall already loaded, a datagram to a random port of the range,
+   `echo | nc -u -w1 <address> <port>`, appears in `sudo journalctl -k` on the VM as `tracker-firewall drop`. The log takes six
+   lines a minute, so repeat it a few times, and from every network you work from.
+3. Add the knock to the host in `~/.ssh/config`; `HostName` must be an IPv4 address:
+   ```
+   Host tracker
+       HostName <IPv4 of the VM>
+       User ubuntu
+       ProxyCommand <path to the repository>/deploy/knock.sh %h %p
+   ```
+   `ssh tracker` must still work. It warns that there is no knock file and connects without a knock.
+4. `make knock-init` writes a random sequence to `~/.config/tracker/knock.next` and prints no ports. Save the line in a password manager.
+5. Keep a second ssh session open and run `make deploy-firewall`. When the new rules are confirmed, it renames `knock.next` to `knock`.
+   Until then `make deploy-verify` fails on a VM without a firewall or with an old one that lets everyone in to port 22.
+6. `make deploy-verify`. More than 30 seconds after the last knock `nc -vz -w 5 <address> 22` must fail and `ssh tracker` must connect.
+
+#### Another computer
+Copy `deploy/knock.sh` and `~/.config/tracker/knock` to it, the latter with mode 0600 and over a private channel, and add the same
+`Host` with the path of the script there. The script needs only bash and `nc`. It also needs an ssh key the VM accepts:
+the knock alone lets nobody in.
+
+#### Rotation
+Run `make knock-init` and `make deploy-firewall`, then replace `knock` on the other computers and in the password manager:
+the old sequence stops working at once. If the deploy fails before the rules are confirmed, `knock` is not changed and the VM
+returns to the confirmed rules after 90 seconds or a reboot. Wait two minutes before a rerun: until then the VM may still
+expect the new sequence, while ssh knocks the old one. A connection lost during the confirmation leaves it unclear which sequence the VM has;
+the deploy prints how to find out.
+There is one sequence for every host: with a second VM, a rotation on one leaves the other with the old ports.
+
+#### Lost sequence
+In the console of the provider `sudo head -n 4 /etc/tracker/firewall.nft` shows the ports, first to last. Write them
+to `~/.config/tracker/knock` as one line, separated by single spaces, and give the file mode 0600.
+
+When that does not help, start over:
+1. In the console: `sudo nft delete table inet tracker_firewall`. Port 22 is open to everyone now, still by key only, and the
+   VM has no firewall until step 3. A reboot loads the old rules again.
+2. Remove a broken `knock` and an unused `knock.next` from `~/.config/tracker`, then `make knock-init`.
+3. `make deploy-firewall`, and copy the new `knock` to the other computers.
 
 ### Upgrading PostgreSQL
 A server does not open the data of another major version, so `make deploy-database` and `make deploy-all` refuse

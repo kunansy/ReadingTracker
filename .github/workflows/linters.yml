@@ -233,6 +233,18 @@ jobs:
     - name: Check the steps of a deploy against stubs
       run: ./deploy/tests/apply-smoke.sh
 
+  firewall:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Knock on the firewall of the stand
+      run: ./deploy/tests/firewall-smoke.sh
+
   database-upgrade:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -280,6 +292,7 @@ jobs:
     - nginx
     - secrets
     - apply
+    - firewall
     - database-upgrade
     - compose-policy
     - shellcheck

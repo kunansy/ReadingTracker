@@ -11,12 +11,14 @@ paths:
 
 Guarantees every change must keep:
 
-1. From the internet only TCP 22, 80 and 443 and UDP 443 (HTTP/3) answer.
+1. From the internet only TCP 80 and 443 and UDP 443 (HTTP/3) answer. TCP 22 answers only an IPv4
+   address that has just sent the secret knock, for 30 seconds; over IPv6 it never answers.
 2. A compromised container gains no rights on the host and cannot reach its ssh.
 3. A compromised container reads only its own secrets and cannot exhaust the VM.
 
 The ssh key of `ubuntu` equals root (`NOPASSWD`, group `docker`). This risk is accepted,
-so nothing may open a new path to that user.
+so nothing may open a new path to that user. The knock can be replayed and opens port 22 to everyone
+behind the same NAT: it adds to the key and never replaces it.
 
 ## Containers
 
@@ -40,12 +42,18 @@ so nothing may open a new path to that user.
 - A service joins only the networks it needs. An unrelated project gets its own network.
 - Change the firewall only through `make deploy-firewall`, which rolls back on its own.
   Never run `nft flush ruleset`.
+- In the chain `input` port 22 is accepted only from `@ssh_allowed`, after the drops for `docker0` and `br-*`.
+  A new public UDP port is accepted before the jump to `knock`, or its packets reset a knock in progress.
 
 ## Secrets
 
 - Secrets of the tracker live in OpenBao, never in git, an image, a build argument or a log.
 - A service gets only the secrets it reads. `.env` is shared: put no secret in it.
 - An OpenBao policy names exact paths, without wildcards. Credential files have mode 0400.
+- The knock ports live only in `~/.config/tracker/knock` and `knock.next` on the client, mode 0600, in the
+  password manager and in `/etc/tracker/firewall.nft` on the VM, mode 0600; rules that are not confirmed
+  yet are in `/run` instead. Never put them in the repository,
+  a command line, the uploaded `deploy/` directory or an output: `nft list ruleset` and errors of nft quote them.
 - Remove a secret in the change that removes its last reader, and revoke it at its issuer.
 
 ## Host
@@ -77,5 +85,7 @@ None at the moment.
 2. The smoke tests for the changed parts and `make lint-shell` pass.
 3. After the deploy `make deploy-verify` passes. A changed option works only after the container is
    recreated: check it with `docker inspect`, not in the compose file.
-4. After a change of ports, networks or the firewall, scan the VM from outside, probe port 22
-   of the host from a container and request the site over HTTP/3: a TCP scan does not see UDP 443.
+4. After a change of ports, networks or the firewall, run `make test-firewall` before the deploy. After it
+   scan the VM from outside, more than 30 seconds after the last knock from that network: only TCP 80 and 443
+   may answer, and ssh with a knock must connect. Probe port 22 of the host from a container and request
+   the site over HTTP/3: a TCP scan does not see UDP 443.

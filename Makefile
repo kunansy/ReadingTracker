@@ -61,6 +61,10 @@ secrets-%:
 bootstrap:
 	@./deploy/deploy.sh bootstrap
 
+# a new knock sequence for this computer; `make deploy-firewall` puts it on the VM
+knock-init:
+	@./deploy/knock.sh init
+
 # needs docker
 test-nginx:
 	./deploy/tests/nginx-smoke.sh
@@ -72,6 +76,10 @@ test-secrets:
 test-apply:
 	./deploy/tests/apply-smoke.sh
 
+# needs docker: the real firewall rules in one container, a client that knocks in another
+test-firewall:
+	./deploy/tests/firewall-smoke.sh
+
 # needs docker and no container named as those of the stand; DUMP=<file .pgdump> takes the data
 # of a backup instead of the test schema
 test-database-upgrade:
@@ -82,7 +90,7 @@ test-compose-policy:
 	./deploy/tests/compose-policy.sh
 
 lint-shell:
-	shellcheck -x deploy/deploy.sh deploy/remote/*.sh deploy/tests/*.sh deploy/firewall/rollback.sh \
+	shellcheck -x deploy/deploy.sh deploy/knock.sh deploy/remote/*.sh deploy/tests/*.sh deploy/firewall/rollback.sh \
 		deploy/openbao/configure.sh deploy/dev/seed_secrets.sh \
 		deploy/system/etc/letsencrypt/renewal-hooks/deploy/reload-nginx
 
@@ -128,4 +136,4 @@ dev-logs:
 dev-user:
 	$(DEV_COMPOSE) exec app python3 -m tracker.auth.cli create $(NAME)
 
-.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch build-status cov cov-show init run gen-api bootstrap test-nginx test-secrets test-apply test-database-upgrade test-compose-policy lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user
+.PHONY: lint test test-unit test-integration test-network lint-format lint-mypy lint-ruff fmt patch build-status cov cov-show init run gen-api bootstrap knock-init test-nginx test-secrets test-apply test-firewall test-database-upgrade test-compose-policy lint-shell dev dev-secrets dev-down dev-reset dev-logs dev-user

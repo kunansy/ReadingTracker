@@ -15,7 +15,8 @@ readonly NGINX_SOURCE_DIR="$DEPLOY_DIR/nginx"
 readonly NGINX_LEGACY_FILES=(sites-enabled/kunansy.ru sites-available/kunansy.ru)
 readonly FIREWALL_SOURCE_DIR="$DEPLOY_DIR/firewall"
 readonly FIREWALL_RULES=/etc/tracker/firewall.nft
-readonly FIREWALL_PREVIOUS_RULES=/run/tracker-firewall.previous.nft
+# In /run: a reboot returns to the confirmed rules in FIREWALL_RULES.
+readonly FIREWALL_UNCONFIRMED_RULES=/run/tracker-firewall.unconfirmed.nft
 readonly FIREWALL_ROLLBACK_SCRIPT=/usr/local/sbin/tracker-firewall-rollback
 readonly FIREWALL_ROLLBACK_UNIT=tracker-firewall-rollback
 readonly FIREWALL_ROLLBACK_SECONDS=90
@@ -675,21 +676,49 @@ distribution_firewall_is_enabled() {
     systemctl is-enabled --quiet "$DISTRIBUTION_FIREWALL_UNIT" 2>/dev/null
 }
 
+# The knock arrives on stdin and is named in no message: whoever knows it reaches ssh.
+read_knock_ports() {
+    local line port seen=' '
+
+    line=$(cat)
+    [[ $line =~ ^[1-9][0-9]{4}(\ [1-9][0-9]{4}){3}$ ]] || return 1
+    for port in $line; do
+        ((port <= 65535)) && [[ $seen != *" $port "* ]] || return 1
+        seen+="$port "
+    done
+    read -ra knock_ports <<<"$line"
+}
+
+# firewall.nft with the ports it leaves out, never written anywhere but to the files nft loads.
+render_firewall() {
+    local step
+
+    for step in 1 2 3 4; do
+        printf 'define KNOCK_%s = %s\n' "$step" "${knock_ports[step - 1]}"
+    done
+    cat "$FIREWALL_SOURCE_DIR/firewall.nft"
+}
+
+# nft quotes the line it does not accept, ports included.
+nft_without_ports() {
+    sudo nft "$@" 2>&1 | sed -E 's/[0-9]{5}/<port>/g' >&2
+}
+
 # Loads the rules and arms a timer that takes them back; confirm_firewall disarms it.
 deploy_firewall() {
+    local rules
+    local -a knock_ports=()
+
+    read_knock_ports ||
+        die "the knock on stdin is not four different ports from 10000 to 65535 separated by single spaces"
+    rules=$(render_firewall) || die "cannot read the firewall rules, nothing is changed"
     command -v nft >/dev/null || apt_get install nftables
     # Without --now: stopping the unit flushes the ruleset too.
     ! distribution_firewall_is_enabled ||
         die "$DISTRIBUTION_FIREWALL_UNIT is enabled and would flush every table; run: sudo systemctl disable $DISTRIBUTION_FIREWALL_UNIT"
-    sudo nft --check --file "$FIREWALL_SOURCE_DIR/firewall.nft" ||
+    nft_without_ports --check --file - <<<"$rules" ||
         die "nft rejected the new firewall rules, nothing is changed"
 
-    if firewall_is_loaded && sudo test -f "$FIREWALL_RULES"; then
-        sudo cp "$FIREWALL_RULES" "$FIREWALL_PREVIOUS_RULES"
-    else
-        sudo rm -f "$FIREWALL_PREVIOUS_RULES"
-    fi
-    sudo install -D -m 644 "$FIREWALL_SOURCE_DIR/firewall.nft" "$FIREWALL_RULES"
     sudo install -D -m 755 "$FIREWALL_SOURCE_DIR/rollback.sh" "$FIREWALL_ROLLBACK_SCRIPT"
     sudo install -D -m 644 "$FIREWALL_SOURCE_DIR/$FIREWALL_UNIT" "/etc/systemd/system/$FIREWALL_UNIT"
     sudo systemctl daemon-reload
@@ -698,7 +727,11 @@ deploy_firewall() {
     sudo systemctl reset-failed "$FIREWALL_ROLLBACK_UNIT.service" 2>/dev/null || true
     sudo systemd-run --quiet --unit="$FIREWALL_ROLLBACK_UNIT" \
         --on-active="$FIREWALL_ROLLBACK_SECONDS" "$FIREWALL_ROLLBACK_SCRIPT"
-    sudo nft --file "$FIREWALL_RULES"
+    # The rollback returns to what is loaded now. An operator who lost the ports has deleted the
+    # table, and its rules would lock ssh again.
+    firewall_is_loaded || sudo rm -f "$FIREWALL_RULES"
+    sudo install -m 600 /dev/stdin "$FIREWALL_UNCONFIRMED_RULES" <<<"$rules"
+    nft_without_ports --file "$FIREWALL_UNCONFIRMED_RULES"
     echo "firewall rules are loaded; they roll back in ${FIREWALL_ROLLBACK_SECONDS}s unless confirmed"
 }
 
@@ -754,14 +787,18 @@ confirm_firewall() {
     firewall_is_loaded || die "the firewall rules are not loaded, the rollback has already run"
     check_container_network
     sudo systemctl stop "$FIREWALL_ROLLBACK_UNIT.timer"
-    sudo rm -f "$FIREWALL_PREVIOUS_RULES"
+    # The check above takes a while; a rollback in the meantime has removed the file.
+    sudo test -f "$FIREWALL_UNCONFIRMED_RULES" ||
+        die "there are no unconfirmed firewall rules, the rollback has already run"
+    sudo install -D -m 600 "$FIREWALL_UNCONFIRMED_RULES" "$FIREWALL_RULES"
+    sudo rm -f "$FIREWALL_UNCONFIRMED_RULES"
     # reenable: the target the unit is wanted by may differ from the one it was enabled for.
     sudo systemctl reenable --quiet "$FIREWALL_UNIT"
     sudo systemctl start "$FIREWALL_UNIT"
     if systemctl is-active --quiet fail2ban; then
         sudo systemctl reload fail2ban
     fi
-    sudo nft list table inet tracker_firewall
+    echo "firewall rules are confirmed"
 }
 
 # A restarted OpenBao is sealed, and the tracker does not start until an operator opens it.
@@ -906,6 +943,15 @@ firewall_state() {
     fi
 }
 
+# Only the chain input is read: the ports of the knock are in another one.
+ssh_needs_a_knock() {
+    local rules open_rules
+
+    rules=$(sudo nft list chain inet tracker_firewall input 2>/dev/null) || return 1
+    open_rules=$(grep -E 'tcp dport (22|\{[^}]*\b22\b[^}]*\}) .*accept' <<<"$rules" | grep -v '@ssh_allowed') || true
+    [[ -z $open_rules ]] && grep -qE 'tcp dport 22 ip saddr @ssh_allowed .*accept' <<<"$rules"
+}
+
 # The status nginx on this VM answers with, whatever the DNS record of the domain says.
 site_status() {
     curl --silent --max-time "$PROBE_TIMEOUT_SECONDS" --output /dev/null --write-out '%{http_code}' \
@@ -996,8 +1042,10 @@ verify_stand() {
     fi
     docker_keeps_containers ||
         problems+=("docker has no live-restore: a restart of its daemon would seal OpenBao; run: make deploy-system")
-    if systemctl is-enabled --quiet "$FIREWALL_UNIT" 2>/dev/null && ! firewall_is_loaded; then
-        problems+=("$FIREWALL_UNIT is enabled, but its rules are not loaded")
+    if ! firewall_is_loaded; then
+        problems+=("the VM has no firewall; run: make deploy-firewall")
+    elif ! ssh_needs_a_knock; then
+        problems+=("the ssh of the VM answers an address that did not knock; run: make deploy-firewall")
     fi
 
     if [[ ${#problems[@]} -gt 0 ]]; then
