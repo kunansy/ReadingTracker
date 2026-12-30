@@ -389,6 +389,28 @@ is never sent back over plain HTTP.
 The server logs in on its first call and keeps the session cookie in memory. After a refused login it does not
 send the credentials again until it is restarted, so a wrong password costs one attempt towards the fail2ban limit.
 
+### Optional: Obscura browser
+[Obscura](https://github.com/h4ckf0r0day/obscura) is a headless browser for AI agents. Install it on your computer
+if you work on this repository with an agent such as Claude Code: the agent can then read pages that JavaScript
+builds, search sites without an API and collect data from public pages. The tracker itself does not need it.
+
+On macOS with [Homebrew](https://brew.sh); for other systems take a binary from
+[Releases](https://github.com/h4ckf0r0day/obscura/releases):
+```shell
+brew install obscura
+# prints "Example Domain"
+obscura fetch https://example.com --eval "document.title"
+
+claude mcp add --scope user obscura -- obscura mcp --slim
+```
+
+Restart Claude Code and check with `/mcp` that `obscura` is connected. To remove the server, run
+`claude mcp remove --scope user obscura`.
+
+Obscura has no window, so it does not replace your own browser. Do not log in to personal accounts through it.
+It blocks `localhost` and private networks by default; keep it so. When an agent should use it, and when another tool
+fits better, is written in [`.claude/rules/web-browsing.md`](.claude/rules/web-browsing.md).
+
 ## Architecture rules
 The backend keeps every store behind one module. `tests/unit/test_architecture.py` checks the rules.
 
