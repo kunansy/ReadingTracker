@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { api, errorMessage, unwrapEmpty } from "../../api/client";
 import type { GetNoteResponse, UpdateNoteRequest } from "../../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import { QueryStateFromResult, QueryStateFromResults } from "../../components/QueryState";
 import { useLoadedOnce } from "../../hooks/useLoadedOnce";
 import { isUuid } from "../../utils/isUuid";
 import { SpellTextarea } from "../../components/SpellTextarea";
@@ -38,24 +39,20 @@ export function UpdateNotePage() {
 function LoadedNoteForm({ noteId }: { noteId: string }) {
   const q = useNote(noteId);
   const isLoaded = useLoadedOnce(q);
-  const note = q.data?.note;
 
-  if (!note || !isLoaded) {
-    if (q.error) {
-      return <p className="error">{q.error.message}</p>;
-    }
-    return <p>Loading…</p>;
-  }
-  return <UpdateNoteForm note={note} noteError={q.error} />;
+  return (
+    <QueryStateFromResult query={q}>
+      {({ note }) => (isLoaded ? <UpdateNoteForm note={note} /> : <p>Loading…</p>)}
+    </QueryStateFromResult>
+  );
 }
 
 interface UpdateNoteFormProps {
   /** The fields start from it; what it becomes after a refetch does not reach them. */
   note: GetNoteResponse["note"];
-  noteError: Error | null;
 }
 
-function UpdateNoteForm({ note, noteError }: UpdateNoteFormProps) {
+function UpdateNoteForm({ note }: UpdateNoteFormProps) {
   const noteId = note.note_id;
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -106,20 +103,11 @@ function UpdateNoteForm({ note, noteError }: UpdateNoteFormProps) {
   });
 
   const titles = materialTitlesQ.data;
-
-  const loadError = noteError || materialTitlesQ.error || noteTagsQ.error;
-  if (loadError) {
-    return <p className="error">{loadError.message}</p>;
-  }
-  if (materialTitlesQ.isLoading || noteTagsQ.isLoading) {
-    return <p>Loading…</p>;
-  }
-
   const isDeleted = note.is_deleted;
   const noteTags = noteTagsQ.data?.tags ?? [];
 
   return (
-    <>
+    <QueryStateFromResults queries={[materialTitlesQ, noteTagsQ]}>
       {isDeleted ? (
         <p className="error" role="alert">
           This note is deleted. <Link to={`/notes/${noteId}`}>Restore it</Link> to save changes.
@@ -239,6 +227,6 @@ function UpdateNoteForm({ note, noteError }: UpdateNoteFormProps) {
       ) : null}
 
       {error ? <p className="error">{error}</p> : null}
-    </>
+    </QueryStateFromResults>
   );
 }

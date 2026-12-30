@@ -4,6 +4,7 @@ import { ApiError, errorMessage } from "../../api/client";
 import type { CompletedItem, GetMaterialItem } from "../../api/schema";
 import { useMaterial, useMaterialAnalytics } from "../../materials/queries";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { isUuid } from "../../utils/isUuid";
 import { CompletedMaterialCard } from "./CompletedMaterialCard";
@@ -28,24 +29,34 @@ export function CompletedMaterialPage() {
   if (!isValidId) {
     return <p className="error">Invalid material id</p>;
   }
-  if (q.error) {
-    if (q.error instanceof ApiError && q.error.status === HTTP_NOT_FOUND) {
-      return <NotFoundMaterials kind="completed material" />;
-    }
-    return <p className="error">{q.error.message}</p>;
-  }
-  const material = q.data?.material;
-  // The notes link here for every material, not only for the completed ones.
-  if (!material || !isCompleted(material)) {
-    // The cache may still hold the material as it was before the completion.
-    return q.isFetching ? <p>Loading…</p> : <NotFoundMaterials kind="completed material" />;
-  }
-
   return (
-    <>
-      <CompletedMaterial key={material.material_id} material={material} />
-      <ScrollArrows />
-    </>
+    <QueryStateFromResult
+      query={q}
+      empty={<NotFoundMaterials kind="completed material" />}
+      errorRenderer={(err) =>
+        err instanceof ApiError && err.status === HTTP_NOT_FOUND ? (
+          <NotFoundMaterials kind="completed material" />
+        ) : (
+          <p className="error">{errorMessage(err)}</p>
+        )
+      }
+    >
+      {(data) => {
+        const material = data.material;
+        // The notes link here for every material, not only for the completed ones.
+        if (!isCompleted(material)) {
+          // The cache may still hold the material as it was before the completion.
+          return q.isFetching ? <p>Loading…</p> : <NotFoundMaterials kind="completed material" />;
+        }
+
+        return (
+          <>
+            <CompletedMaterial key={material.material_id} material={material} />
+            <ScrollArrows />
+          </>
+        );
+      }}
+    </QueryStateFromResult>
   );
 }
 

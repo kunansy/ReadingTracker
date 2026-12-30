@@ -78,6 +78,31 @@ describe("AddNotePage form", () => {
 
     expect(unlabelledFields()).toEqual([]);
   });
+
+  it("keeps the form mounted while tags reload for another chosen material", async () => {
+    const OTHER_ID = "33333333-3333-3333-3333-333333333333";
+    stubApi({
+      "/api/v1/materials/titles": {
+        body: { items: { [MATERIAL_ID]: "First", [OTHER_ID]: "Second" } },
+      },
+      "/api/v1/notes/tags": (request) =>
+        new URL(request.url).searchParams.get("material_id") === OTHER_ID
+          ? new Promise<Reply>(() => {})
+          : { body: { tags: [] } },
+    });
+    renderPage(PAGE, `/notes/add?material_id=${MATERIAL_ID}`);
+    const content = await screen.findByLabelText("Content");
+    fireEvent.change(content, { target: { value: "In progress" } });
+
+    const materialInput = screen.getByLabelText("Material");
+    fireEvent.focus(materialInput);
+    fireEvent.change(materialInput, { target: { value: "Second" } });
+    fireEvent.click(await screen.findByRole("option", { name: "Second" }));
+
+    expect(screen.getByLabelText("Content")).toBe(content);
+    expect(field("Content").value).toBe("In progress");
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
 });
 
 function stubAddNote(reply: Reply | ((request: Request) => Reply | Promise<Reply>)) {

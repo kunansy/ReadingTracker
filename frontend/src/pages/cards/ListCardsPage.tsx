@@ -7,6 +7,7 @@ import { NoteContent } from "../../components/NoteContent";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
 import { cardListOptions, readCardFilters } from "../../cards/queries";
 import { useMaterialsWithCardsTitles } from "../../materials/queries";
@@ -29,13 +30,8 @@ export function ListCardsPage() {
   });
 
   const materialsTitles = materialsTitlesQ.data;
-  const data = cardsQ.data?.items ?? [];
 
-  if (cardsQ.isLoading) {
-    return <p>Loading...</p>;
-  }
-
-  return (
+  const header = (
     <>
       {materialsTitlesQ.error ? (
         <p className="error" role="alert">
@@ -90,20 +86,33 @@ export function ListCardsPage() {
           <Link to="/cards">Show all cards</Link>
         </p>
       ) : null}
+    </>
+  );
 
-      {cardsQ.error ? (
-        <PageLoadError pagination={pagination} error={cardsQ.error} />
-      ) : (
+  return (
+    <QueryStateFromResult
+      query={cardsQ}
+      loading={<p>Loading...</p>}
+      errorRenderer={(err) => (
         <>
-          <p className="total-cards"> Total {cardsQ.data?.total_count ?? 0} cards found </p>
+          {header}
+          <PageLoadError pagination={pagination} error={err} />
+          <ScrollArrows />
+        </>
+      )}
+    >
+      {(cardsData) => (
+        <>
+          {header}
+          <p className="total-cards"> Total {cardsData.total_count} cards found </p>
 
           <PageNav
             pagination={pagination}
-            nextToken={cardsQ.data?.next_token}
+            nextToken={cardsData.next_token}
             isBusy={cardsQ.isPlaceholderData}
           />
           <div>
-            {data.map((item, index) => {
+            {cardsData.items.map((item, index) => {
               const { pageName, chapterName } = locationLabels(item.material_type);
               return (
                 <div
@@ -142,12 +151,12 @@ export function ListCardsPage() {
           </div>
           <PageNav
             pagination={pagination}
-            nextToken={cardsQ.data?.next_token}
+            nextToken={cardsData.next_token}
             isBusy={cardsQ.isPlaceholderData}
           />
+          <ScrollArrows />
         </>
       )}
-      <ScrollArrows />
-    </>
+    </QueryStateFromResult>
   );
 }

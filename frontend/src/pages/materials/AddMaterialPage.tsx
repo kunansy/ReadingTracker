@@ -8,6 +8,7 @@ import {
   materialTypesEnumValues,
 } from "../../api/schema";
 import { ComboboxInput, ComboboxList, ComboboxRoot } from "../../components/Combobox";
+import { QueryStateFromResults } from "../../components/QueryState";
 import { isMaterialType } from "../../types";
 import { materialKeys, useMaterialAuthors, useMaterialTags } from "../../materials/queries";
 import { MATERIAL_TITLE_MAX_LENGTH, TAGS_MAX_ITEMS } from "../../api/constraints";
@@ -96,19 +97,11 @@ export function AddMaterialPage() {
     },
   });
 
-  if (materialTagsQ.isLoading || materialAuthorsQ.isLoading) {
-    return <p>Loading…</p>;
-  }
-  const err = materialTagsQ.error || materialAuthorsQ.error;
-  if (err) {
-    return <p className="error">{err.message}</p>;
-  }
-
   const materialTags = materialTagsQ.data?.tags ?? [];
   const materialAuthors = materialAuthorsQ.data?.authors ?? [];
 
   return (
-    <>
+    <QueryStateFromResults queries={[materialTagsQ, materialAuthorsQ]}>
       <div className="parse-material-source">
         <fieldset className="fieldset">
           <legend className="legend"> Parse youtube or habr </legend>
@@ -247,6 +240,6 @@ export function AddMaterialPage() {
           {error}
         </p>
       ) : null}
-    </>
+    </QueryStateFromResults>
   );
 }

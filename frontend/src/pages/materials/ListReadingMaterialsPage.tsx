@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { api, errorMessage, PAGE_SIZE, unwrapEmpty } from "../../api/client";
 import type { ReadingProgressItem } from "../../api/schema";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { itemsLabel, itemsLabelLower } from "../../materials/format";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { formatDate } from "../../utils/formatDate";
@@ -96,131 +97,134 @@ export function ListReadingMaterialsPage() {
     openDialog(materialId);
   };
 
-  if (q.isLoading) {
-    return <p>Loading…</p>;
-  }
-  if (q.error) {
-    return <PageLoadError pagination={pagination} error={q.error} />;
-  }
-  const items = q.data?.items;
-  if (!items?.length) {
-    return (
-      <>
-        {pagination.hasPrev ? <PageNav pagination={pagination} nextToken={null} /> : null}
-        <NotFoundMaterials
-          kind="reading materials"
-          action={{ text: "Pick the next one from the queue", to: "/materials/queue" }}
-        />
-      </>
-    );
-  }
-
   return (
-    <>
-      <PageNav
-        pagination={pagination}
-        nextToken={q.data?.next_token}
-        isBusy={q.isPlaceholderData}
-      />
-      {progressQ.error ? (
-        <p className="error" role="alert">
-          Could not load the progress: {errorMessage(progressQ.error)}
-        </p>
-      ) : null}
-      {items.map((material, idx) => (
-        <MaterialCard
-          key={material.material_id}
-          materialId={material.material_id}
-          className="reading"
-          staggerIndex={idx}
-          getMenuItems={() => materialMenuItems(material.material_id)}
-        >
-          <MaterialCardHeader
-            type={material.material_type}
-            title={material.title}
-            titleId={materialTitleId(material.material_id)}
-            authors={material.authors}
-          />
-          <ReadingProgress
-            title={material.title}
-            unit={itemsLabelLower(material.material_type)}
-            progress={progressValue(progressQ.data?.get(material.material_id))}
-          />
-          <MaterialFacts
-            facts={[
-              { label: itemsLabel(material.material_type), value: material.pages },
-              { label: "Started", value: formatDate(material.started_at, "UTC") },
-              ...linkFacts(material.link),
-            ]}
-          />
-          <MaterialTags tags={material.tags} />
-          <MaterialAnalytics
-            materialId={material.material_id}
-            describedBy={materialTitleId(material.material_id)}
-          >
-            <button
-              type="button"
-              className="submit-button"
-              onClick={() => {
-                openComplete(material.material_id);
+    <QueryStateFromResult
+      query={q}
+      errorRenderer={(err) => <PageLoadError pagination={pagination} error={err} />}
+    >
+      {(data) => {
+        const items = data.items;
+        if (!items.length) {
+          return (
+            <>
+              {pagination.hasPrev ? <PageNav pagination={pagination} nextToken={null} /> : null}
+              <NotFoundMaterials
+                kind="reading materials"
+                action={{ text: "Pick the next one from the queue", to: "/materials/queue" }}
+              />
+            </>
+          );
+        }
+
+        return (
+          <>
+            <PageNav
+              pagination={pagination}
+              nextToken={data.next_token}
+              isBusy={q.isPlaceholderData}
+            />
+            {progressQ.error ? (
+              <p className="error" role="alert">
+                Could not load the progress: {errorMessage(progressQ.error)}
+              </p>
+            ) : null}
+            {items.map((material, idx) => (
+              <MaterialCard
+                key={material.material_id}
+                materialId={material.material_id}
+                className="reading"
+                staggerIndex={idx}
+                getMenuItems={() => materialMenuItems(material.material_id)}
+              >
+                <MaterialCardHeader
+                  type={material.material_type}
+                  title={material.title}
+                  titleId={materialTitleId(material.material_id)}
+                  authors={material.authors}
+                />
+                <ReadingProgress
+                  title={material.title}
+                  unit={itemsLabelLower(material.material_type)}
+                  progress={progressValue(progressQ.data?.get(material.material_id))}
+                />
+                <MaterialFacts
+                  facts={[
+                    { label: itemsLabel(material.material_type), value: material.pages },
+                    { label: "Started", value: formatDate(material.started_at, "UTC") },
+                    ...linkFacts(material.link),
+                  ]}
+                />
+                <MaterialTags tags={material.tags} />
+                <MaterialAnalytics
+                  materialId={material.material_id}
+                  describedBy={materialTitleId(material.material_id)}
+                >
+                  <button
+                    type="button"
+                    className="submit-button"
+                    onClick={() => {
+                      openComplete(material.material_id);
+                    }}
+                  >
+                    Complete
+                  </button>
+                </MaterialAnalytics>
+              </MaterialCard>
+            ))}
+            <PageNav
+              pagination={pagination}
+              nextToken={data.next_token}
+              isBusy={q.isPlaceholderData}
+            />
+
+            <DateDialog
+              ref={dialogRef}
+              idPrefix="complete-material"
+              title="Completion date"
+              confirmLabel="Complete"
+              date={dateStr}
+              onDateChange={setDateStr}
+              error={completeMut.error}
+              isPending={completeMut.isPending}
+              onClose={clearTarget}
+              onConfirm={() => {
+                if (!completeId || !dateStr) {
+                  return;
+                }
+                completeMut.mutate(
+                  {
+                    materialId: completeId,
+                    completedAt: dateStr,
+                    isOutlined: withOutline,
+                    notesCount: completingQ.data?.statistics.notes_count ?? 0,
+                  },
+                  {
+                    onSuccess: () => {
+                      closeDialog();
+                      navigate(`/materials/completed/${completeId}`);
+                    },
+                  },
+                );
               }}
             >
-              Complete
-            </button>
-          </MaterialAnalytics>
-        </MaterialCard>
-      ))}
-      <PageNav
-        pagination={pagination}
-        nextToken={q.data?.next_token}
-        isBusy={q.isPlaceholderData}
-      />
-
-      <DateDialog
-        ref={dialogRef}
-        idPrefix="complete-material"
-        title="Completion date"
-        confirmLabel="Complete"
-        date={dateStr}
-        onDateChange={setDateStr}
-        error={completeMut.error}
-        isPending={completeMut.isPending}
-        onClose={clearTarget}
-        onConfirm={() => {
-          if (!completeId || !dateStr) {
-            return;
-          }
-          completeMut.mutate(
-            {
-              materialId: completeId,
-              completedAt: dateStr,
-              isOutlined: withOutline,
-              notesCount: completingQ.data?.statistics.notes_count ?? 0,
-            },
-            {
-              onSuccess: () => {
-                closeDialog();
-                navigate(`/materials/completed/${completeId}`);
-              },
-            },
-          );
-        }}
-      >
-        <p>
-          <label className="complete-material-dialog__checkbox">
-            <input
-              type="checkbox"
-              id="complete-material-outlined"
-              checked={withOutline}
-              onChange={(e) => {
-                setWithOutline(e.target.checked);
-              }}
-            />
-            With outline
-          </label>
-        </p>
-      </DateDialog>
-      <ScrollArrows />
-    </>
+              <p>
+                <label className="complete-material-dialog__checkbox">
+                  <input
+                    type="checkbox"
+                    id="complete-material-outlined"
+                    checked={withOutline}
+                    onChange={(e) => {
+                      setWithOutline(e.target.checked);
+                    }}
+                  />
+                  With outline
+                </label>
+              </p>
+            </DateDialog>
+            <ScrollArrows />
+          </>
+        );
+      }}
+    </QueryStateFromResult>
   );
 }

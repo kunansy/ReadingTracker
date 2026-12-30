@@ -1,8 +1,10 @@
 import { memo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { errorMessage } from "../../../api/client";
 import type { GetOverviewResponse } from "../../../api/schema";
 import { formatFullDay, formatMonth, formatNumber, plural } from "../../../charts/format";
+import { QueryStateFromResult } from "../../../components/QueryState";
 import { itemsLabelLower } from "../../../materials/format";
 import { nearestMilestone, notesStep } from "../../../motivation/nextStep";
 import { useAchievements } from "../../../motivation/queries";
@@ -27,56 +29,65 @@ function notesMonth(overview: GetOverviewResponse): string | null {
 function AllTimeTotals() {
   const [isOpen, setIsOpen] = useState(false);
   const query = useSystemSummary({ enabled: isOpen });
-  const stat = query.data?.tracker_statistics;
 
   return (
     <details className="totals" onToggle={(event) => setIsOpen(event.currentTarget.open)}>
       <summary>All-time totals</summary>
-      {query.error ? (
-        <p className="error" role="alert">
-          Could not load the totals: {query.error.message}
-        </p>
-      ) : null}
-      {query.isLoading ? <p role="status">Loading the totals…</p> : null}
-      {query.data && !stat ? <p>The reading log is empty: the first session starts it.</p> : null}
-      {stat ? (
-        <dl className="totals__list">
-          <div>
-            <dt>Tracking since</dt>
-            <dd>
-              {formatFullDay(stat.started_at)} ({stat.duration_period})
-            </dd>
-          </div>
-          <div>
-            <dt>Active days</dt>
-            <dd>{formatNumber(stat.active_days)}</dd>
-          </div>
-          <div>
-            <dt>Materials completed</dt>
-            <dd>{formatNumber(stat.total_materials_completed)}</dd>
-          </div>
-          {MATERIAL_TYPES.filter((type) => stat.pages_read[type]).map((type) => (
-            <div key={type}>
-              <dt>{TYPE_PLURAL[type]}</dt>
-              <dd>
-                {formatNumber(stat.pages_read[type] ?? 0)} {itemsLabelLower(type)}
-                {stat.materials_completed[type]
-                  ? `, ${formatNumber(stat.materials_completed[type])} completed`
-                  : ""}
-              </dd>
-            </div>
-          ))}
-          {stat.max_log_record ? (
-            <div>
-              <dt>Best day</dt>
-              <dd>
-                {formatNumber(stat.max_log_record.count)} on{" "}
-                {formatFullDay(stat.max_log_record.date)}, «{stat.max_log_record.material_title}»
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-      ) : null}
+      <QueryStateFromResult
+        query={query}
+        loading={<p role="status">Loading the totals…</p>}
+        errorRenderer={(err) => (
+          <p className="error" role="alert">
+            Could not load the totals: {errorMessage(err)}
+          </p>
+        )}
+      >
+        {(data) => {
+          const stat = data.tracker_statistics;
+          if (!stat) {
+            return <p>The reading log is empty: the first session starts it.</p>;
+          }
+          return (
+            <dl className="totals__list">
+              <div>
+                <dt>Tracking since</dt>
+                <dd>
+                  {formatFullDay(stat.started_at)} ({stat.duration_period})
+                </dd>
+              </div>
+              <div>
+                <dt>Active days</dt>
+                <dd>{formatNumber(stat.active_days)}</dd>
+              </div>
+              <div>
+                <dt>Materials completed</dt>
+                <dd>{formatNumber(stat.total_materials_completed)}</dd>
+              </div>
+              {MATERIAL_TYPES.filter((type) => stat.pages_read[type]).map((type) => (
+                <div key={type}>
+                  <dt>{TYPE_PLURAL[type]}</dt>
+                  <dd>
+                    {formatNumber(stat.pages_read[type] ?? 0)} {itemsLabelLower(type)}
+                    {stat.materials_completed[type]
+                      ? `, ${formatNumber(stat.materials_completed[type])} completed`
+                      : ""}
+                  </dd>
+                </div>
+              ))}
+              {stat.max_log_record ? (
+                <div>
+                  <dt>Best day</dt>
+                  <dd>
+                    {formatNumber(stat.max_log_record.count)} on{" "}
+                    {formatFullDay(stat.max_log_record.date)}, «{stat.max_log_record.material_title}
+                    »
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+          );
+        }}
+      </QueryStateFromResult>
     </details>
   );
 }
@@ -184,13 +195,17 @@ export const Overview = memo(function Overview({ chartsId }: OverviewProps) {
       <h2 id="overview-header" className="overview__header">
         Your reading
       </h2>
-      {query.error ? (
-        <p className="error" role="alert">
-          Could not load the overview: {query.error.message}
-        </p>
-      ) : null}
-      {query.isLoading ? <p role="status">Loading the overview…</p> : null}
-      {query.data ? <OverviewBody overview={query.data} chartsId={chartsId} /> : null}
+      <QueryStateFromResult
+        query={query}
+        loading={<p role="status">Loading the overview…</p>}
+        errorRenderer={(err) => (
+          <p className="error" role="alert">
+            Could not load the overview: {errorMessage(err)}
+          </p>
+        )}
+      >
+        {(overview) => <OverviewBody overview={overview} chartsId={chartsId} />}
+      </QueryStateFromResult>
       <AllTimeTotals />
     </section>
   );

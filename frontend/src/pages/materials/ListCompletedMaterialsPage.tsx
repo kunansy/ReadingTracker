@@ -6,6 +6,7 @@ import { errorMessage, PAGE_SIZE } from "../../api/client";
 import { NotFoundMaterials } from "../../components/NotFoundMaterials";
 import { PageNav } from "../../components/PageNav";
 import { PageLoadError } from "../../components/PageLoadError";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { useDebounce } from "../../lib/debounce";
 import { ScrollArrows } from "../../components/ScrollArrows";
 import { useCursorPagination } from "../../hooks/useCursorPagination";
@@ -65,104 +66,120 @@ export function ListCompletedMaterialsPage() {
     setFormState((prev) => ({ ...prev, is_outlined: value }));
   };
 
-  if (q.isLoading) return <p>Loading…</p>;
+  const searchForm = (
+    <div className="form">
+      <form onSubmit={onSubmit}>
+        <MaterialSearchFields
+          value={formState}
+          onChange={(next) => setFormState((prev) => ({ ...prev, ...next }))}
+          tags={materialTagsQ.data?.tags ?? []}
+          authors={materialAuthorsQ.data?.authors ?? []}
+          suggestionsError={materialTagsQ.error ?? materialAuthorsQ.error}
+        />
 
-  const items = q.data?.items ?? [];
-  const match = { ...filters, title_match: q.data?.title_match ?? null };
+        <div className="outlined-checkbox" role="radiogroup" aria-label="Outline">
+          <label>
+            <input
+              type="radio"
+              name="is_outlined"
+              checked={formState.is_outlined === "true"}
+              onChange={() => handleOutlinedChange("true")}
+            />
+            Outlined only
+          </label>
 
-  return (
+          <br />
+
+          <label>
+            <input
+              type="radio"
+              name="is_outlined"
+              checked={formState.is_outlined === "false"}
+              onChange={() => handleOutlinedChange("false")}
+            />
+            Not outlined only
+          </label>
+
+          <br />
+
+          <label>
+            <input
+              type="radio"
+              name="is_outlined"
+              checked={formState.is_outlined === ""}
+              onChange={() => handleOutlinedChange("")}
+            />
+            All
+          </label>
+        </div>
+
+        <button type="submit" className="submit-button">
+          Search
+        </button>
+      </form>
+    </div>
+  );
+
+  const tail = (
     <>
-      <div className="form">
-        <form onSubmit={onSubmit}>
-          <MaterialSearchFields
-            value={formState}
-            onChange={(next) => setFormState((prev) => ({ ...prev, ...next }))}
-            tags={materialTagsQ.data?.tags ?? []}
-            authors={materialAuthorsQ.data?.authors ?? []}
-            suggestionsError={materialTagsQ.error ?? materialAuthorsQ.error}
-          />
-
-          <div className="outlined-checkbox" role="radiogroup" aria-label="Outline">
-            <label>
-              <input
-                type="radio"
-                name="is_outlined"
-                checked={formState.is_outlined === "true"}
-                onChange={() => handleOutlinedChange("true")}
-              />
-              Outlined only
-            </label>
-
-            <br />
-
-            <label>
-              <input
-                type="radio"
-                name="is_outlined"
-                checked={formState.is_outlined === "false"}
-                onChange={() => handleOutlinedChange("false")}
-              />
-              Not outlined only
-            </label>
-
-            <br />
-
-            <label>
-              <input
-                type="radio"
-                name="is_outlined"
-                checked={formState.is_outlined === ""}
-                onChange={() => handleOutlinedChange("")}
-              />
-              All
-            </label>
-          </div>
-
-          <button type="submit" className="submit-button">
-            Search
-          </button>
-        </form>
-      </div>
-
-      {q.error ? (
-        <PageLoadError pagination={pagination} error={q.error} />
-      ) : (
-        <>
-          {items.length > 0 ? <SimilarTitlesNotice match={match} /> : null}
-          <PageNav
-            pagination={pagination}
-            nextToken={q.data?.next_token}
-            isBusy={q.isPlaceholderData}
-          />
-          {items.length > 0 && rereadDialog.titlesError ? (
-            <p className="error" role="alert">
-              Could not load the rereads: {errorMessage(rereadDialog.titlesError)}
-            </p>
-          ) : null}
-          {!items.length ? (
-            <NotFoundMaterials kind="completed materials" />
-          ) : (
-            items.map((material, idx) => (
-              <CompletedMaterialCard
-                key={material.material_id}
-                material={material}
-                position={{ index: pagination.offset + idx + 1, total: q.data?.total_count ?? 0 }}
-                staggerIndex={idx}
-                match={match}
-                isRereading={rereadDialog.isRereading(material.material_id)}
-                onReread={rereadDialog.open}
-              />
-            ))
-          )}
-          <PageNav
-            pagination={pagination}
-            nextToken={q.data?.next_token}
-            isBusy={q.isPlaceholderData}
-          />
-        </>
-      )}
       {rereadDialog.dialog}
       <ScrollArrows />
     </>
+  );
+
+  return (
+    <QueryStateFromResult
+      query={q}
+      errorRenderer={(err) => (
+        <>
+          {searchForm}
+          <PageLoadError pagination={pagination} error={err} />
+          {tail}
+        </>
+      )}
+    >
+      {(data) => {
+        const items = data.items;
+        const match = { ...filters, title_match: data.title_match ?? null };
+
+        return (
+          <>
+            {searchForm}
+            {items.length > 0 ? <SimilarTitlesNotice match={match} /> : null}
+            <PageNav
+              pagination={pagination}
+              nextToken={data.next_token}
+              isBusy={q.isPlaceholderData}
+            />
+            {items.length > 0 && rereadDialog.titlesError ? (
+              <p className="error" role="alert">
+                Could not load the rereads: {errorMessage(rereadDialog.titlesError)}
+              </p>
+            ) : null}
+            {!items.length ? (
+              <NotFoundMaterials kind="completed materials" />
+            ) : (
+              items.map((material, idx) => (
+                <CompletedMaterialCard
+                  key={material.material_id}
+                  material={material}
+                  position={{ index: pagination.offset + idx + 1, total: data.total_count }}
+                  staggerIndex={idx}
+                  match={match}
+                  isRereading={rereadDialog.isRereading(material.material_id)}
+                  onReread={rereadDialog.open}
+                />
+              ))
+            )}
+            <PageNav
+              pagination={pagination}
+              nextToken={data.next_token}
+              isBusy={q.isPlaceholderData}
+            />
+            {tail}
+          </>
+        );
+      }}
+    </QueryStateFromResult>
   );
 }

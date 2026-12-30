@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 
-import { ApiError } from "../../api/client";
+import { ApiError, errorMessage } from "../../api/client";
 import type { LadderItem, PeriodItem } from "../../api/schema";
 import { formatDay, formatFullDay, formatMonth, formatNumber, plural } from "../../charts/format";
+import { QueryStateFromResult } from "../../components/QueryState";
 import { achievementLabel, KIND_TITLES, KIND_UNITS } from "../../motivation/achievementLabels";
 import { ProgressBar } from "../../motivation/ProgressBar";
 import { useAchievements, useAwardAchievements } from "../../motivation/queries";
@@ -128,54 +129,58 @@ export function AchievementsPage() {
     award();
   }, [award]);
 
-  if (query.isLoading) {
-    return <p role="status">Loading the achievements…</p>;
-  }
-  if (query.error && !query.data) {
-    return (
-      <p className="error" role="alert">
-        Could not load the achievements: {query.error.message}
-      </p>
-    );
-  }
-  if (!query.data) {
-    return null;
-  }
-
-  const { ladders, periods } = query.data;
-  const weekly = periods.filter((period) => period.kind.startsWith("week_"));
-  const monthly = periods.filter((period) => period.kind.startsWith("month_"));
-  const weekStart = weekly[0]?.period;
-  const monthStart = monthly[0]?.period;
-
   return (
-    <div className="achievements">
-      <h2 className="achievements__header">Achievements</h2>
-      {awardError && !isForbidden(awardError) ? (
+    <QueryStateFromResult
+      query={query}
+      keepDataOnError
+      loading={<p role="status">Loading the achievements…</p>}
+      errorRenderer={(err) => (
         <p className="error" role="alert">
-          The achievements could not be updated: {awardError.message}
+          Could not load the achievements: {errorMessage(err)}
         </p>
-      ) : null}
-      {weekStart ? (
-        <PeriodSection
-          id="achievements-week"
-          title={`This week, from ${formatDay(weekStart)}`}
-          periods={weekly}
-        />
-      ) : null}
-      {monthStart ? (
-        <PeriodSection id="achievements-month" title={formatMonth(monthStart)} periods={monthly} />
-      ) : null}
-      <section className="achievements__section" aria-labelledby="achievements-milestones">
-        <h3 id="achievements-milestones" className="achievements__subtitle">
-          Milestones
-        </h3>
-        <ul className="milestones">
-          {ladders.map((ladder) => (
-            <LadderCard key={ladder.kind} ladder={ladder} />
-          ))}
-        </ul>
-      </section>
-    </div>
+      )}
+    >
+      {({ ladders, periods }) => {
+        const weekly = periods.filter((period) => period.kind.startsWith("week_"));
+        const monthly = periods.filter((period) => period.kind.startsWith("month_"));
+        const weekStart = weekly[0]?.period;
+        const monthStart = monthly[0]?.period;
+
+        return (
+          <div className="achievements">
+            <h2 className="achievements__header">Achievements</h2>
+            {awardError && !isForbidden(awardError) ? (
+              <p className="error" role="alert">
+                The achievements could not be updated: {awardError.message}
+              </p>
+            ) : null}
+            {weekStart ? (
+              <PeriodSection
+                id="achievements-week"
+                title={`This week, from ${formatDay(weekStart)}`}
+                periods={weekly}
+              />
+            ) : null}
+            {monthStart ? (
+              <PeriodSection
+                id="achievements-month"
+                title={formatMonth(monthStart)}
+                periods={monthly}
+              />
+            ) : null}
+            <section className="achievements__section" aria-labelledby="achievements-milestones">
+              <h3 id="achievements-milestones" className="achievements__subtitle">
+                Milestones
+              </h3>
+              <ul className="milestones">
+                {ladders.map((ladder) => (
+                  <LadderCard key={ladder.kind} ladder={ladder} />
+                ))}
+              </ul>
+            </section>
+          </div>
+        );
+      }}
+    </QueryStateFromResult>
   );
 }
