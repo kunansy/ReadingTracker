@@ -350,8 +350,15 @@ check "a docker that had no config is left without one" test ! -e "$docker_confi
 # shellcheck disable=SC2329
 verify_docker() {
     stub_live_restore=$1 stub_published=${2:-} stub_slot=${3:-}
+    stub_firewall=${4:-loaded} stub_chain=${5:-}
 
-    stub systemctl curl readlink sudo
+    stub systemctl curl readlink
+    sudo() {
+        case "$*" in
+            "nft list table inet tracker_firewall") [[ $stub_firewall == loaded ]] ;;
+            "nft list chain inet tracker_firewall input") printf '%s\n' "$stub_chain" ;;
+        esac
+    }
     docker_keeps_containers() {
         [[ $stub_live_restore == true ]]
     }
@@ -382,6 +389,21 @@ check "a database without inactive slots passes that check" never_called_in_stde
 run verify_docker true "" debezium
 check "an inactive replication slot fails the verification" \
     grep -q "inactive replication slots hold the WAL of tracker-db: debezium" "$stderr"
+
+readonly SSH_IS_OPEN="answers an address that did not knock"
+readonly KNOCKED_SSH="        tcp dport 22 ip saddr @ssh_allowed accept"
+run verify_docker true "" "" loaded "$KNOCKED_SSH"
+check "a firewall that opens ssh after a knock passes the verification" never_called_in_stderr "$SSH_IS_OPEN"
+run verify_docker true "" "" loaded "        tcp dport { 80, 443 } accept"
+check "a firewall without the rule of the knock fails the verification" grep -q "$SSH_IS_OPEN" "$stderr"
+for rule in "tcp dport 22 accept" "tcp dport { 22, 80, 443 } accept" "tcp dport 22 counter packets 3 bytes 180 accept"; do
+    run verify_docker true "" "" loaded "$KNOCKED_SSH"$'\n'"        $rule"
+    check "a firewall with '$rule' fails the verification" grep -q "$SSH_IS_OPEN" "$stderr"
+done
+check "a stand with a firewall is not told to load one" never_called_in_stderr "the VM has no firewall"
+run verify_docker true "" "" absent
+check "a stand without the firewall fails the verification" grep -q "the VM has no firewall" "$stderr"
+check "a stand without the firewall has no rule of the knock to check" never_called_in_stderr "$SSH_IS_OPEN"
 
 # verify_hardening <user id in tracker-db> <what docker inspect prints of its hardening>
 # shellcheck disable=SC2329
@@ -464,6 +486,203 @@ run probe_host_ssh open
 check "a firewall that lets a container reach ssh is refused" failed_with "reaches the ssh of the VM"
 run probe_host_ssh "" 1
 check "a probe of ssh that did not run is refused" failed_with "cannot probe the ssh of the VM"
+
+readonly KNOCK_PORTS=(41234 23456 51987 34567)
+readonly KNOCK_LINE="${KNOCK_PORTS[*]}"
+readonly vm=$work/vm
+readonly vm_rules=$vm/etc/tracker/firewall.nft
+readonly vm_unconfirmed_rules=$vm/run/tracker-firewall.unconfirmed.nft
+readonly firewall_source=$deploy_dir/firewall
+cp -R "$repo_root/deploy/firewall" "$firewall_source"
+mkdir -p "$vm/run" "$work/tmp"
+
+# stub_vm <the table is loaded: yes|no> [option of nft or command that fails]: root of the VM is
+# the directory $vm.
+# shellcheck disable=SC2329
+stub_vm() {
+    stub_loaded=$1 stub_refused=${2:-}
+    export TMPDIR=$work/tmp
+
+    stub apt_get
+    # shellcheck disable=SC2032
+    systemd-run() {
+        record systemd-run "$@"
+        [[ $stub_refused != systemd-run ]]
+    }
+    # shellcheck disable=SC2032
+    systemctl() {
+        record systemctl "$@"
+        [[ $1 != is-enabled ]]
+    }
+    # Like the real one, quotes the line it does not accept.
+    # shellcheck disable=SC2032
+    nft() {
+        record nft "$@"
+        if [[ $1 == list ]]; then
+            [[ $stub_loaded == yes ]] || return 1
+            echo "udp dport ${KNOCK_PORTS[0]} drop"
+        elif [[ $1 == "$stub_refused" ]]; then
+            if [[ ${!#} == - ]]; then cat; else cat "${!#}"; fi | grep '^define' >&2
+            return 1
+        elif [[ ${!#} == - ]]; then
+            cat >/dev/null
+        fi
+    }
+    sudo() {
+        local argument
+        local -a mapped=()
+
+        for argument in "$@"; do
+            case $argument in
+                /etc/* | /run/* | /usr/local/*) argument=$vm$argument ;;
+            esac
+            mapped+=("$argument")
+        done
+        record sudo "$@"
+        # install -D is of GNU alone, and this test also runs on macOS.
+        if [[ "$1 $2" == "install -D" ]]; then
+            mkdir -p "$(dirname "${mapped[${#mapped[@]} - 1]}")"
+            mapped=(install "${mapped[@]:2}")
+        fi
+        "${mapped[@]}"
+    }
+}
+
+# shellcheck disable=SC2329
+firewall_deploy() {
+    stub_vm "$@"
+    deploy_firewall
+}
+
+# shellcheck disable=SC2329
+firewall_confirm() {
+    stub_vm yes
+    stub check_container_network
+    confirm_firewall
+}
+
+# The timer fires while the containers are checked, and the table of the earlier rules is loaded.
+# shellcheck disable=SC2329
+firewall_confirm_too_late() {
+    stub_vm yes
+    check_container_network() { rm "$vm_unconfirmed_rules"; }
+    confirm_firewall
+}
+
+rules_have_the_ports() {
+    local step
+
+    for step in 1 2 3 4; do
+        [[ $(sed -n "${step}p" "$1") == "define KNOCK_$step = ${KNOCK_PORTS[step - 1]}" ]] || return 1
+    done
+    tail -n +5 "$1" | cmp - "$firewall_source/firewall.nft"
+}
+
+# The files of the test directory hold the output, the arguments of every command and what is
+# left in TMPDIR.
+ports_are_only_in() {
+    [[ $(grep -rlE "$(tr ' ' '|' <<<"$KNOCK_LINE")" "$work" | sort) == "$(printf '%s\n' "$@")" ]]
+}
+
+mode_is() {
+    [[ $(mode_of "$2") == "$1" ]]
+}
+
+while IFS= read -r ports; do
+    run firewall_deploy no <<<"$ports"
+    check "the knock '$ports' is refused" failed_with "the knock on stdin is not four different ports"
+    check "the refusal of '$ports' changes nothing" steps_are
+    check "the refusal of '$ports' names no port" never_called_in_stderr 41234
+done <<'EOF'
+
+41234 23456 51987
+41234 23456 51987 34567 45678
+41234 23456 51987 41234
+41234 23456 51987 9999
+41234 23456 51987 65536
+41234 23456 51987 034567
+41234 23456 51987 ssh
+41234  23456 51987 34567
+41234,23456,51987,34567
+41234 23456 51987 34567;
+EOF
+run firewall_deploy no </dev/null
+check "a firewall without a knock is refused" failed_with "the knock on stdin is not four different ports"
+run firewall_deploy no <<<"$KNOCK_LINE"$'\n'"$KNOCK_LINE"
+check "a knock of two lines is refused" failed_with "the knock on stdin is not four different ports"
+
+run firewall_deploy no --check <<<"$KNOCK_LINE"
+check "rules nft does not accept are refused" failed_with "nft rejected the new firewall rules"
+check "rules nft does not accept are not installed" test ! -e "$vm/etc"
+check "rules nft does not accept leave no port behind" ports_are_only_in ""
+check "the reason nft gives is shown without the port" grep -qxF "define KNOCK_1 = <port>" "$stderr"
+
+run firewall_deploy no <<<"$KNOCK_LINE"
+check "a firewall is deployed" succeeded
+check "the rules get the ports of the knock" rules_have_the_ports "$vm_unconfirmed_rules"
+check "the unconfirmed rules are readable by root alone" mode_is 600 "$vm_unconfirmed_rules"
+check "the ports are in the unconfirmed rules alone" ports_are_only_in "$vm_unconfirmed_rules"
+check "the rules are checked before they are loaded" called "nft --check --file -"
+
+run firewall_deploy no --file <<<"$KNOCK_LINE"
+check "rules nft does not load fail the deploy" test "$status" -ne 0
+check "rules nft does not load leave the ports in the unconfirmed rules alone" \
+    ports_are_only_in "$vm_unconfirmed_rules"
+
+# roll_back: the script itself, with the VM in $vm and an nft that prints what it loads.
+roll_back() {
+    mkdir -p "$work/bin"
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\n[ "$1" != -f ] || cat "$2"\n' >"$work/bin/nft"
+    chmod +x "$work/bin/nft"
+    sed -e "s,=/etc/,=$vm/etc/," -e "s,=/run/,=$vm/run/," "$firewall_source/rollback.sh" >"$work/rollback.sh"
+    PATH=$work/bin:$PATH sh "$work/rollback.sh"
+}
+
+rolls_back_to() {
+    [[ $(roll_back) == "$1" && ! -e $vm_unconfirmed_rules ]]
+}
+check "the first firewall rolls back to no rules" rolls_back_to ""
+check "a rollback without rules leaves none for the next boot" test ! -e "$vm_rules"
+
+readonly CONFIRMED_RULES="# rules without a knock"
+mkdir -p "$(dirname "$vm_rules")"
+confirmed_rules_stay() {
+    [[ $(cat "$vm_rules") == "$CONFIRMED_RULES" ]]
+}
+echo "$CONFIRMED_RULES" >"$vm_rules"
+chmod 644 "$vm_rules"
+
+run firewall_deploy yes systemd-run <<<"$KNOCK_LINE"
+check "a deploy that cannot arm the rollback fails" test "$status" -ne 0
+check "a deploy that cannot arm the rollback loads nothing" never_called "nft --file"
+check "a deploy that cannot arm the rollback leaves the rules of the next boot" confirmed_rules_stay
+
+run firewall_deploy yes <<<"$KNOCK_LINE"
+check "a firewall is deployed over another one" succeeded
+check "unconfirmed rules are not the ones of the next boot" confirmed_rules_stay
+run firewall_deploy yes <<<"$KNOCK_LINE"
+check "a firewall is deployed over an unconfirmed one" succeeded
+check "a rollback after two unconfirmed deploys loads the confirmed rules" rolls_back_to "$CONFIRMED_RULES"
+check "a rollback keeps the confirmed rules" confirmed_rules_stay
+
+run firewall_confirm
+check "a confirmation after the rollback is refused" failed_with "the rollback has already run"
+run firewall_deploy yes <<<"$KNOCK_LINE"
+run firewall_confirm_too_late
+check "a confirmation the rollback overtakes is refused" failed_with "the rollback has already run"
+check "a confirmation the rollback overtakes keeps the confirmed rules" confirmed_rules_stay
+
+run firewall_deploy yes <<<"$KNOCK_LINE"
+run firewall_confirm
+check "a firewall is confirmed" succeeded
+check "the confirmed rules have the ports of the knock" rules_have_the_ports "$vm_rules"
+check "the confirmed rules are readable by root alone" mode_is 600 "$vm_rules"
+check "a confirmation prints no port and leaves them in the rules alone" ports_are_only_in "$vm_rules"
+
+# An operator who lost the ports has deleted the table: its rules must not come back.
+run firewall_deploy no <<<"$KNOCK_LINE"
+check "rules that were not loaded are not rolled back to" rolls_back_to ""
 
 # accessors_of <exit status of bao> <its stdout> [its stderr]
 # shellcheck disable=SC2329

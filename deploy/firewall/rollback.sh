@@ -1,15 +1,14 @@
 #!/bin/sh
 # Run by a transient timer when a firewall deploy was not confirmed over a new connection:
-# back to the rules that were loaded before it, or to none.
+# back to the confirmed rules, or to none.
 set -eu
 
 rules=/etc/tracker/firewall.nft
-previous=/run/tracker-firewall.previous.nft
+unconfirmed=/run/tracker-firewall.unconfirmed.nft
 
+# First: confirm_firewall takes a missing file for a rollback.
+rm -f "$unconfirmed"
 nft delete table inet tracker_firewall 2>/dev/null || true
-if [ -f "$previous" ]; then
-    cp "$previous" "$rules"
+if [ -f "$rules" ]; then
     nft -f "$rules"
-else
-    rm -f "$rules"
 fi

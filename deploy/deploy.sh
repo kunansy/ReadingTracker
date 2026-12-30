@@ -13,6 +13,9 @@ readonly DEPLOY_TOKEN_SERVICE=tracker-openbao-deploy
 readonly KEYCHAIN_ITEM_NOT_FOUND=44
 # STAND_SEALED_STATUS of deploy/remote/apply.sh: the system deploy is done, OpenBao is sealed.
 readonly STAND_SEALED_STATUS=3
+# The paths deploy/knock.sh uses: the sequence the VM knows and the one it gets next.
+readonly KNOCK_FILE="$HOME/.config/tracker/knock"
+readonly KNOCK_NEXT_FILE="$KNOCK_FILE.next"
 
 usage() {
     cat >&2 <<'EOF'
@@ -42,7 +45,8 @@ components:
                                          in the Keychain; asks for an administrator token
   nginx                                  install the whole nginx config and reload nginx
   firewall                               load the nftables rules; they roll back on their own
-                                         unless a new ssh connection and the site still work
+                                         unless a new ssh connection and the site still work;
+                                         needs a knock sequence, see deploy/knock.sh
   system                                 upgrade the packages of the VM and purge leftovers;
                                          REBOOT=1 reboots when the upgrade requires it
   all                                    tracker, frontend, database, backup, search and nginx, pinned;
@@ -52,7 +56,8 @@ components:
   verify                                 status, failing unless everything runs its pinned version
   bootstrap                              prepare a fresh Ubuntu VM, start an empty OpenBao and
                                          create the database; safe to rerun;
-                                         needs ENV_FILE, BACKUP_ENV_FILE and LETSENCRYPT_EMAIL
+                                         needs ENV_FILE, BACKUP_ENV_FILE, LETSENCRYPT_EMAIL
+                                         and a knock sequence
 
 environment:
   DEPLOY_HOST        ssh host of the VM, "tracker" by default
@@ -74,11 +79,86 @@ site_answers() {
     [[ $status == 200 ]]
 }
 
+# Runs before anything reaches the VM. Sets deployed_knock_file.
+check_knock_setup() {
+    local ssh_config file
+
+    # The ssh of the operator would knock another sequence than the one deployed here.
+    [[ ${TRACKER_KNOCK_FILE:-$KNOCK_FILE} == "$KNOCK_FILE" ]] ||
+        die "TRACKER_KNOCK_FILE points to another file than $KNOCK_FILE; unset it and rerun"
+    deployed_knock_file=$KNOCK_FILE
+    for file in "$KNOCK_FILE" "$KNOCK_NEXT_FILE"; do
+        [[ -e $file || -L $file ]] || continue
+        TRACKER_KNOCK_FILE=$file "$repo_root/deploy/knock.sh" check ||
+            die "the knock sequence is broken, nothing is changed"
+        deployed_knock_file=$file
+    done
+    [[ -e $deployed_knock_file ]] || die "no knock sequence in $KNOCK_FILE; run: make knock-init"
+
+    ssh_config=$(ssh -G "$host") || die "cannot read the ssh config of $host"
+    grep -qE '^proxycommand .*knock\.sh' <<<"$ssh_config" ||
+        die "ssh to $host does not knock; add to its Host in ~/.ssh/config: ProxyCommand $repo_root/deploy/knock.sh %h %p"
+}
+
+# A failed login is no proof: sshd refuses a key on an open port too. Hence the log of the client.
+check_ssh_needs_knock() {
+    local log
+
+    log=$(ssh -n -v -o ProxyCommand=none -o ControlPath=none -o ConnectTimeout=5 \
+        -o ConnectionAttempts=1 -o BatchMode=yes "$host" true 2>&1) || true
+    case $log in
+        *"Connection established."*)
+            die "the ssh of $host answers without a knock; the rules roll back on their own. If another ssh from this network has just knocked, rerun"
+            ;;
+        *"connect to address "*" timed out"*) ;;
+        *) die "cannot probe the ssh of $host without a knock; the rules roll back on their own" ;;
+    esac
+}
+
+# The connection may break after the VM has confirmed the rules, so the outcome is not known here.
+explain_unconfirmed_knock() {
+    local next current
+
+    next=$(printf %q "$KNOCK_NEXT_FILE")
+    current=$(printf %q "$KNOCK_FILE")
+    cat >&2 <<EOF
+The new knock sequence stays in $KNOCK_NEXT_FILE, $KNOCK_FILE is not changed.
+Unconfirmed rules roll back in 90 seconds. Wait two minutes and run:
+  ssh -o ControlPath=none $host true
+If it connects, the previous rules are back: fix the error above and rerun.
+If it does not, the VM may have kept the new rules; run:
+  TRACKER_KNOCK_FILE=$next ssh -o ControlPath=none $host true
+and if this one connects, keep the new sequence:
+  mv $next $current
+EOF
+}
+
+on_exit() {
+    rm -rf "$stage"
+    if $knock_unconfirmed; then
+        explain_unconfirmed_knock
+    fi
+}
+
+promote_knock() {
+    knock_unconfirmed=false
+    mv -f "$KNOCK_NEXT_FILE" "$KNOCK_FILE" ||
+        die "the new firewall rules are confirmed and stay, but ssh to $host fails until you run: mv $(printf %q "$KNOCK_NEXT_FILE") $(printf %q "$KNOCK_FILE"); after that rerun an interrupted bootstrap"
+}
+
 # The rules take themselves back unless this proves the VM is still reachable from here.
 deploy_firewall() {
-    local check_site=$1 confirm_env=
+    local check_site=$1 confirm_env='' sequence
 
-    ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh firewall"
+    sequence=$(cat "$deployed_knock_file") || die "cannot read $deployed_knock_file"
+    if [[ $deployed_knock_file == "$KNOCK_NEXT_FILE" ]]; then
+        knock_unconfirmed=true
+    fi
+    # Through stdin: the ports are in no command line on either machine.
+    printf '%s\n' "$sequence" | ssh "$host" "bash $REMOTE_DEPLOY_DIR/apply.sh firewall"
+    # Before the first knock, which opens the port to this address for a while.
+    check_ssh_needs_knock
+    export TRACKER_KNOCK_FILE=$deployed_knock_file
     # ControlPath=none: a multiplexed connection would reuse the one opened before the rules.
     ssh -o ControlPath=none -o ConnectTimeout=10 "$host" true ||
         die "no new ssh connection with the new firewall rules; they roll back on their own"
@@ -89,6 +169,10 @@ deploy_firewall() {
         confirm_env="FIREWALL_SKIP_CONTAINER_CHECK=1 "
     fi
     ssh -o ControlPath=none "$host" "${confirm_env}bash $REMOTE_DEPLOY_DIR/apply.sh firewall-confirm"
+    if [[ $deployed_knock_file == "$KNOCK_NEXT_FILE" ]]; then
+        promote_knock
+    fi
+    export TRACKER_KNOCK_FILE=$KNOCK_FILE
 }
 
 reboot_required() {
@@ -210,8 +294,12 @@ case $component in
 esac
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
+case $component in
+    firewall | bootstrap) check_knock_setup ;;
+esac
+knock_unconfirmed=false
 stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
+trap on_exit EXIT
 
 cp "$repo_root/docker-compose.yml" \
     "$repo_root/deploy/versions.env" \
