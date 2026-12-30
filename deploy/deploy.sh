@@ -97,7 +97,7 @@ check_knock_setup() {
 
     ssh_config=$(ssh -G "$host") || die "cannot read the ssh config of $host"
     grep -qE '^proxycommand .*knock\.sh' <<<"$ssh_config" ||
-        die "ssh to $host does not knock; add to its Host in ~/.ssh/config: ProxyCommand $repo_root/deploy/knock.sh %h %p"
+        die "ssh to $host does not knock; add to its Host in ~/.ssh/config: ProxyCommand ~/.config/tracker/knock.sh %h %p (a copy of deploy/knock.sh, see README.md)"
 }
 
 # A failed login is no proof: sshd refuses a key on an open port too. Hence the log of the client.

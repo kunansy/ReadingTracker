@@ -171,12 +171,14 @@ The ports are a secret: never put them in git, a command line or a log. They liv
    the VM drop everything there but the knock. With the firewall already loaded, a datagram to a random port of the range,
    `echo | nc -u -w1 <address> <port>`, appears in `sudo journalctl -k` on the VM as `tracker-firewall drop`. The log takes six
    lines a minute, so repeat it a few times, and from every network you work from.
-3. Add the knock to the host in `~/.ssh/config`; `HostName` must be an IPv4 address:
+3. Copy the script out of the repository, or ssh stops working on a branch or a tag without it:
+   `mkdir -p -m 700 ~/.config/tracker && install -m 755 deploy/knock.sh ~/.config/tracker/knock.sh`. Repeat the copy when the script changes.
+   Then add the knock to the host in `~/.ssh/config`; `HostName` must be an IPv4 address:
    ```
    Host tracker
        HostName <IPv4 of the VM>
        User ubuntu
-       ProxyCommand <path to the repository>/deploy/knock.sh %h %p
+       ProxyCommand ~/.config/tracker/knock.sh %h %p
    ```
    `ssh tracker` must still work. It warns that there is no knock file and connects without a knock.
 4. `make knock-init` writes a random sequence to `~/.config/tracker/knock.next` and prints no ports. Save the line in a password manager.
@@ -185,8 +187,8 @@ The ports are a secret: never put them in git, a command line or a log. They liv
 6. `make deploy-verify`. More than 30 seconds after the last knock `nc -vz -w 5 <address> 22` must fail and `ssh tracker` must connect.
 
 #### Another computer
-Copy `deploy/knock.sh` and `~/.config/tracker/knock` to it, the latter with mode 0600 and over a private channel, and add the same
-`Host` with the path of the script there. The script needs only bash and `nc`. It also needs an ssh key the VM accepts:
+Copy `knock.sh` and `knock` from `~/.config/tracker` to the same directory there, the latter with mode 0600 and over a private channel,
+and add the same `Host`. The script needs only bash and `nc`. It also needs an ssh key the VM accepts:
 the knock alone lets nobody in.
 
 #### Rotation
