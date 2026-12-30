@@ -730,6 +730,8 @@ deploy_firewall() {
     # The rollback returns to what is loaded now. An operator who lost the ports has deleted the
     # table, and its rules would lock ssh again.
     firewall_is_loaded || sudo rm -f "$FIREWALL_RULES"
+    # install of uutils, in Ubuntu 26.04, does not write /dev/stdin over a file that exists.
+    sudo rm -f "$FIREWALL_UNCONFIRMED_RULES"
     sudo install -m 600 /dev/stdin "$FIREWALL_UNCONFIRMED_RULES" <<<"$rules"
     nft_without_ports --file "$FIREWALL_UNCONFIRMED_RULES"
     echo "firewall rules are loaded; they roll back in ${FIREWALL_ROLLBACK_SECONDS}s unless confirmed"

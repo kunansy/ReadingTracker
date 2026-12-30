@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Loads the real firewall rules into a container and knocks on them from another one:
 # only the right order may open port 22, and only for the address that knocked, for a while.
+# apply.sh is sourced in a subshell on purpose; its variables of the same names are not these.
+# shellcheck disable=SC2031
 set -euo pipefail
 
 # Not in ascending order, and close together: a scan of a few ports meets all of them.
