@@ -1,5 +1,6 @@
 import datetime
 import uuid
+from typing import Any
 
 import orjson
 import pytest
@@ -8,7 +9,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
 from tests.integration.migrations import revisions
-from tests.integration.migrations.helpers import moment_columns, naive_utc
+from tests.integration.migrations.helpers import moment_columns, naive_utc, next_note_number
 from tests.integration.migrations.revisions import (
     REVISION_0002,
     REVISION_0003,
@@ -32,6 +33,7 @@ from tests.integration.migrations.revisions import (
     REVISION_0023,
     REVISION_0024,
     REVISION_0025,
+    REVISION_0026,
     in_rolled_back_migration,
 )
 from tests.link_cases import CANONICAL_LINK_CASES
@@ -103,8 +105,11 @@ def _insert_note(
     *,
     material_id: uuid.UUID,
     chapter: str = "1",
+    **columns: Any,
 ) -> uuid.UUID:
     note_id = uuid.uuid4()
+    if "note_number" not in columns:
+        columns["note_number"] = next_note_number(conn)
     conn.execute(
         models.Notes.insert().values(
             note_id=note_id,
@@ -119,6 +124,7 @@ def _insert_note(
                 page=1,
                 note_id=note_id,
             ),
+            **columns,
         ),
     )
     return note_id
@@ -1341,20 +1347,25 @@ IDENTITY = [("YES", None)]
 SERIAL = [("NO", "nextval('notes_note_number_seq'::regclass)")]
 
 
+# the number the database gives to a note that comes without one
+DATABASE_NUMBER = sa.text("DEFAULT")
+
+
 @pytest.mark.parametrize("extra_calls", [0, 3], ids=["last-number", "ahead-of-the-rows"])
 async def test_0021_keeps_the_numbers_and_goes_on_with_them(extra_calls):
     def check(conn: Connection) -> tuple[list[tuple], ...]:
         material_id = uuid.uuid4()
+        revisions.downgrade_to(REVISION_0021)
         for _ in range(2):
-            _insert_note(conn, material_id=material_id)
+            _insert_note(conn, material_id=material_id, note_number=DATABASE_NUMBER)
         for _ in range(extra_calls):
             conn.execute(sa.text("SELECT nextval('notes_note_number_seq')"))
-        revisions.downgrade_to(revisions.REVISION_0020)
+        REVISION_0021.downgrade()
         serial = _rows(conn, NOTE_NUMBER_COLUMN)
-        _insert_note(conn, material_id=material_id)
+        _insert_note(conn, material_id=material_id, note_number=DATABASE_NUMBER)
         REVISION_0021.upgrade()
         identity = _rows(conn, NOTE_NUMBER_COLUMN)
-        _insert_note(conn, material_id=material_id)
+        _insert_note(conn, material_id=material_id, note_number=DATABASE_NUMBER)
         return serial, identity, _rows(conn, NOTE_NUMBERS)
 
     serial, identity, numbers = await in_rolled_back_migration(check)
@@ -1372,13 +1383,10 @@ async def test_0021_keeps_the_numbers_and_goes_on_with_them(extra_calls):
 
 async def test_0021_numbers_after_a_note_with_a_higher_number_than_the_sequence():
     def check(conn: Connection) -> list[tuple]:
-        note_id = _insert_note(conn, material_id=uuid.uuid4())
-        conn.execute(
-            sa.text("UPDATE notes SET note_number = 1000 WHERE note_id = :note_id"),
-            {"note_id": note_id},
-        )
+        revisions.downgrade_to(REVISION_0021)
+        _insert_note(conn, material_id=uuid.uuid4(), note_number=1000)
         REVISION_0021.upgrade()
-        _insert_note(conn, material_id=uuid.uuid4())
+        _insert_note(conn, material_id=uuid.uuid4(), note_number=DATABASE_NUMBER)
         return _rows(conn, NOTE_NUMBERS)
 
     assert await in_rolled_back_migration(check) == [(1000,), (1001,)]
@@ -1386,17 +1394,29 @@ async def test_0021_numbers_after_a_note_with_a_higher_number_than_the_sequence(
 
 async def test_0021_starts_an_empty_table_at_one():
     def check(conn: Connection) -> list[tuple]:
+        revisions.downgrade_to(REVISION_0021)
         conn.execute(sa.text("ALTER SEQUENCE notes_note_number_seq RESTART"))
         REVISION_0021.downgrade()
         REVISION_0021.upgrade()
-        _insert_note(conn, material_id=uuid.uuid4())
+        _insert_note(conn, material_id=uuid.uuid4(), note_number=DATABASE_NUMBER)
         return _rows(conn, NOTE_NUMBERS)
 
     assert await in_rolled_back_migration(check) == [(1,)]
 
 
+async def test_0021_numbers_the_notes_of_a_column_without_a_sequence():
+    def check(conn: Connection) -> list[tuple]:
+        _insert_note(conn, material_id=uuid.uuid4(), note_number=7)
+        REVISION_0021.upgrade()
+        _insert_note(conn, material_id=uuid.uuid4(), note_number=DATABASE_NUMBER)
+        return _rows(conn, NOTE_NUMBERS)
+
+    assert await in_rolled_back_migration(check) == [(7,), (8,)]
+
+
 async def test_0021_is_repeatable_in_both_directions():
     def check(conn: Connection) -> tuple[list[tuple], list[tuple]]:
+        revisions.downgrade_to(REVISION_0021)
         REVISION_0021.downgrade()
         REVISION_0021.downgrade()
         serial = _rows(conn, NOTE_NUMBER_COLUMN)
@@ -1405,6 +1425,66 @@ async def test_0021_is_repeatable_in_both_directions():
         return serial, _rows(conn, NOTE_NUMBER_COLUMN)
 
     assert await in_rolled_back_migration(check) == (SERIAL, IDENTITY)
+
+
+PLAIN_NUMBER = [("NO", None)]
+NOTE_NUMBER_SEQUENCE = sa.text("SELECT to_regclass('notes_note_number_seq')::text")
+
+
+async def test_0026_closes_the_gaps_and_keeps_the_order_of_the_notes():
+    def check(conn: Connection) -> tuple[list[uuid.UUID], list[tuple]]:
+        revisions.downgrade_to(REVISION_0025)
+        material_id = uuid.uuid4()
+        ids = {
+            number: _insert_note(
+                conn,
+                material_id=material_id,
+                note_number=number,
+                is_deleted=number == 40,
+            )
+            # neither the order of the insertion nor of the ids is the one to keep
+            for number in (95, 3, 40, 4, 41)
+        }
+        REVISION_0026.upgrade()
+        rows = _rows(conn, sa.text("SELECT note_id, note_number FROM notes ORDER BY 2"))
+        return [ids[number] for number in sorted(ids)], rows
+
+    ordered_ids, rows = await in_rolled_back_migration(check)
+
+    assert rows == [(note_id, number) for number, note_id in enumerate(ordered_ids, 1)]
+
+
+async def test_0026_is_repeatable_in_both_directions():
+    def state(conn: Connection) -> tuple[list[tuple], str | None]:
+        return _rows(conn, NOTE_NUMBER_COLUMN), conn.scalar(NOTE_NUMBER_SEQUENCE)
+
+    def check(conn: Connection) -> tuple:
+        REVISION_0026.downgrade()
+        REVISION_0026.downgrade()
+        downgraded = state(conn)
+        REVISION_0026.upgrade()
+        REVISION_0026.upgrade()
+        return downgraded, state(conn)
+
+    downgraded, upgraded = await in_rolled_back_migration(check)
+
+    assert downgraded == (IDENTITY, "notes_note_number_seq")
+    assert upgraded == (PLAIN_NUMBER, None)
+
+
+@pytest.mark.parametrize("count", [0, 2], ids=["empty-table", "after-the-last-number"])
+async def test_0026_downgrade_lets_the_database_number_the_notes_again(count):
+    def check(conn: Connection) -> list[tuple]:
+        material_id = uuid.uuid4()
+        for _ in range(count):
+            _insert_note(conn, material_id=material_id)
+        REVISION_0026.downgrade()
+        _insert_note(conn, material_id=material_id, note_number=DATABASE_NUMBER)
+        return _rows(conn, NOTE_NUMBERS)
+
+    numbers = await in_rolled_back_migration(check)
+
+    assert numbers == [(number,) for number in range(1, count + 2)]
 
 
 async def test_0022_downgrade_drops_and_upgrade_creates_the_index():

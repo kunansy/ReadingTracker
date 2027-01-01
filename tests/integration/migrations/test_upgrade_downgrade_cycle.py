@@ -381,7 +381,10 @@ async def test_new_notes_are_numbered_on_across_a_downgrade_and_an_upgrade():
         [first] = await numbers()
 
         await migration_helpers.alembic_downgrade("0020")
-        await factories.insert_note(material_id=material_id)
+        # the sequence of 0020 gives the number
+        await factories.insert_raw_note(
+            material_id=material_id, note_number=sa.text("DEFAULT")
+        )
         await migration_helpers.alembic_upgrade("head")
         await factories.insert_note(material_id=material_id)
 
@@ -391,8 +394,9 @@ async def test_new_notes_are_numbered_on_across_a_downgrade_and_an_upgrade():
         await migration_helpers.reset_schema_to_head()
 
 
-async def test_a_backup_older_than_0021_is_restored_after_a_downgrade_to_0020(
-    postgres_container,
+@pytest.mark.parametrize("revision", ["0020", "0025"], ids=["serial", "identity"])
+async def test_a_backup_with_a_sequence_is_restored_over_the_schema_without_it(
+    postgres_container, revision
 ):
     async def numbers() -> list[int]:
         rows = await helpers.fetch_all("SELECT note_number FROM notes ORDER BY note_number")
@@ -402,25 +406,22 @@ async def test_a_backup_older_than_0021_is_restored_after_a_downgrade_to_0020(
     schema_at_head = await migration_helpers.schema_snapshot()
 
     try:
-        await migration_helpers.alembic_downgrade("0020")
-        await factories.insert_note(material_id=material_id)
-        [first] = await numbers()
+        await migration_helpers.alembic_downgrade(revision)
+        await factories.insert_raw_note(material_id=material_id, note_number=5)
+        await factories.insert_raw_note(material_id=material_id, note_number=9)
         assert await _exec(postgres_container, DUMP_COMMAND) == (0, "")
         await migration_helpers.alembic_upgrade("head")
         await factories.insert_note(material_id=material_id)
+        assert await numbers() == [1, 2, 3]
 
-        exit_code, output = await _exec(postgres_container, RESTORE_COMMAND)
-        assert exit_code == 1
-        assert 'column "note_number" of relation "notes" is an identity column' in output
-        assert await numbers() == [first, first + 1]
-
-        await migration_helpers.alembic_downgrade("0020")
         assert await _exec(postgres_container, RESTORE_COMMAND) == (0, "")
+        await database.engine.dispose()
+        assert await migration_helpers.current_revision() == revision
+        assert await numbers() == [5, 9]
         await migration_helpers.alembic_upgrade("head")
-        assert await numbers() == [first]
-
         await factories.insert_note(material_id=material_id)
-        assert await numbers() == [first, first + 1]
+
+        assert await numbers() == [1, 2, 3]
         assert await migration_helpers.schema_snapshot() == schema_at_head
     finally:
         await migration_helpers.reset_schema_to_head()

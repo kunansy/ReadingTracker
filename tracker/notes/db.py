@@ -72,6 +72,7 @@ class NotesGraph(CustomBaseModel):
 
 # Any constant: it only has to differ from the other advisory locks of the database.
 _SEARCH_RECONCILE_LOCK_ID: Final[int] = 7_306_001
+_NOTE_NUMBER_LOCK_ID: Final[int] = 7_306_002
 # The two-key form: a key space apart from the single-key reconcile lock.
 _SEARCH_SYNC_LOCK_CLASS: Final[int] = 7_306
 _NODE_LABEL_LENGTH: Final[int] = 50
@@ -231,14 +232,15 @@ async def insert_note(
         "link_id": link_id,
     }
 
-    stmt = (
-        models.Notes.insert()
-        .values(values)
-        .ext(database.OnConflictDoSelect(index_elements=[models.Notes.c.title]))
-        .returning(models.Notes.c.note_id)
-    )
-
     async with _links_count_transaction() as ses:
+        # Before the rows are locked: every insert takes its locks in this order.
+        note_number = await _take_note_number(ses)
+        stmt = (
+            models.Notes.insert()
+            .values(**values, note_number=note_number)
+            .ext(database.OnConflictDoSelect(index_elements=[models.Notes.c.title]))
+            .returning(models.Notes.c.note_id)
+        )
         # The target is locked before the title is taken, as in `update_note`:
         # the other order deadlocks with an update that gives the target this title.
         if link_id:
@@ -250,6 +252,17 @@ async def insert_note(
 
     logger.debug("Note_id='%s' inserted", note_id)
     return note_id
+
+
+async def _take_note_number(ses: AsyncSession) -> int:
+    """Get the number after the last one; deleted notes keep theirs.
+
+    The lock is held until the transaction ends, so the next insert sees this note.
+    It needs READ COMMITTED: the snapshot of a stricter level may precede the lock.
+    """
+    await ses.execute(sa.select(sa.func.pg_advisory_xact_lock(_NOTE_NUMBER_LOCK_ID)))
+    last_number = await ses.scalar(sa.select(sa.func.max(models.Notes.c.note_number)))
+    return (last_number or 0) + 1
 
 
 async def update_note(

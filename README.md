@@ -407,16 +407,12 @@ A restore from the System page (`POST /api/v1/system/restore`) restarts the trac
 connections to the replaced tables. Run `docker compose restart tracker-app` after `--restore` from the command line, and
 after any restore of a backup made by an older version: the migrations run only when the container starts.
 
-A backup made before the migration 0021 does not restore over a newer schema: `pg_restore` stops with
-`column "note_number" of relation "notes" is an identity column` and changes nothing. That includes a new VM,
-whose empty database is already migrated. Take the schema back first, restore, then migrate again:
+The migration 0026 renumbers the notes without gaps and drops the sequence of `note_number`: the tracker numbers
+a new note itself. An older version of the tracker cannot add a note to this schema, so take the schema back
+before you return to one. The old numbers do not come back:
 ```shell
-docker exec -it tracker-app alembic downgrade 0020
-docker exec -it tracker-app python3 -m tracker.backup.main --restore
-docker compose restart tracker-app
+docker exec -it tracker-app alembic downgrade 0025
 ```
-Do not restart the tracker between the first two commands: a start migrates the database to the latest revision.
-A restore takes the latest backup, so make a new one right after the deploy that brings the migration 0021.
 
 ### Optional: MCP server
 `tracker_mcp` lets an MCP client such as Claude Code read and write the tracker: the queue, the reading log,

@@ -34,11 +34,14 @@ SET_NEXT_NUMBER = sa.text(f"SELECT setval('{SEQUENCE_NAME}', :next_number, false
 def _next_number() -> int:
     """Get the number of the next note: the sequence may be ahead of the rows."""
     bind = op.get_bind()
-    sequence = bind.execute(OWNED_SEQUENCE).scalar_one()
+    max_number = bind.scalar(MAX_NUMBER) or 0
+    sequence = bind.scalar(OWNED_SEQUENCE)
+    if sequence is None:
+        # The column of 0026 has no sequence.
+        return max_number + 1
     state = bind.execute(
         sa.text(f"SELECT last_value, is_called FROM {sequence}"),  # noqa: S608
     ).one()
-    max_number = bind.scalar(MAX_NUMBER) or 0
     return max(state.last_value + int(state.is_called), max_number + 1)
 
 

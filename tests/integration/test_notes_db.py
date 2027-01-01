@@ -117,7 +117,12 @@ async def test_insert_note_refuses_a_chapter_wider_than_the_key(material_id):
     assert await factories.count_rows(models.Notes) == 0
 
 
-async def test_insert_note_numbers_follow_the_sequence(material_id):
+async def _numbers() -> list[int]:
+    rows = await helpers.fetch_all("SELECT note_number FROM notes ORDER BY note_number")
+    return [row[0] for row in rows]
+
+
+async def test_insert_note_numbers_the_notes_of_all_materials_in_a_row(material_id):
     other_material_id = await factories.insert_material()
 
     ids = [
@@ -130,15 +135,51 @@ async def test_insert_note_numbers_follow_the_sequence(material_id):
     assert numbers == [1, 2, 3]
 
 
-async def test_insert_note_number_is_not_reused_after_a_failed_insert(material_id):
+async def test_insert_note_a_refused_note_takes_no_number(material_id):
     await factories.insert_note(material_id=material_id, title="Same")
     with pytest.raises(database.AlreadyExistsException):
         await factories.insert_note(material_id=material_id, title="Same")
+    with pytest.raises(database.NotFoundException):
+        await factories.insert_note(material_id=material_id, link_id=MISSING_ID)
 
     note_id = await factories.insert_note(material_id=material_id)
 
-    # the failed insert consumed number 2: sequences are not transactional
-    assert (await _note_row(note_id))["note_number"] == 3
+    assert (await _note_row(note_id))["note_number"] == 2
+
+
+async def test_a_deleted_note_keeps_its_number(material_id):
+    await factories.insert_note(material_id=material_id)
+    deleted = await factories.insert_note(material_id=material_id)
+    await notes_db.delete_note(note_id=deleted)
+
+    added = await factories.insert_note(material_id=material_id)
+    await notes_db.restore_note(note_id=deleted)
+
+    assert (await _note_row(deleted))["note_number"] == 2
+    assert (await _note_row(added))["note_number"] == 3
+
+
+async def test_concurrent_notes_are_numbered_without_gaps_and_repeats(material_id):
+    target = await factories.insert_note(material_id=material_id, title="Taken")
+
+    results = await asyncio.gather(
+        *(factories.insert_note(material_id=material_id) for _ in range(10)),
+        *(factories.insert_note(material_id=material_id, link_id=target) for _ in range(10)),
+        *(factories.insert_note(material_id=material_id, title="Taken") for _ in range(5)),
+        *(_update(target, material_id, title="Taken") for _ in range(5)),
+        return_exceptions=True,
+    )
+
+    errors = [result for result in results if isinstance(result, BaseException)]
+    assert [type(error) for error in errors] == [database.AlreadyExistsException] * 5
+    assert await _numbers() == list(range(1, 22))
+
+
+async def test_the_database_refuses_a_repeated_note_number(material_id):
+    await factories.insert_raw_note(material_id=material_id, note_number=1)
+
+    with pytest.raises(database.AlreadyExistsException):
+        await factories.insert_raw_note(material_id=material_id, note_number=1)
 
 
 @pytest.mark.parametrize(
@@ -524,6 +565,7 @@ async def test_note_tags_default_to_an_empty_list(material_id):
     await helpers.execute(
         models.Notes.insert().values(
             note_id=note_id,
+            note_number=1,
             material_id=material_id,
             content="No tags.",
             chapter="1",

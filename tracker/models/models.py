@@ -8,7 +8,6 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
-    Identity,
     Index,
     Integer,
     MetaData,
@@ -149,7 +148,7 @@ Notes = Table(
     "notes",
     metadata,
     PrimaryKey("note_id"),
-    Column("note_number", Integer, Identity()),
+    Column("note_number", Integer),
     Column("material_id", UUID, index=True),
     Column(
         "link_id",

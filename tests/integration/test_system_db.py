@@ -380,6 +380,7 @@ async def _fill_with_history(conn: AsyncConnection) -> None:
         notes.append(
             {
                 "note_id": row_id,
+                "note_number": days_ago + 1,
                 "material_id": row_id,
                 "content": "Note.",
                 "chapter": "",
