@@ -161,8 +161,6 @@ async def _stored_rows() -> dict[str, list[str]]:
             f"SELECT t::text FROM {table.name} t ORDER BY 1",
         )
         rows[table.name] = [row[0] for row in found]
-    sequence = await helpers.fetch_all("SELECT last_value FROM notes_note_number_seq")
-    rows["notes_note_number_seq"] = [str(row[0]) for row in sequence]
     return rows
 
 

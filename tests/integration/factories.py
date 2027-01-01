@@ -110,6 +110,10 @@ async def insert_note(
     )
 
 
+async def next_note_number() -> int:
+    return (await helpers.scalar("SELECT max(note_number) FROM notes") or 0) + 1
+
+
 async def insert_raw_note(
     *,
     material_id: uuid.UUID,
@@ -122,6 +126,7 @@ async def insert_raw_note(
     note_id = note_id or uuid.uuid4()
     values = {
         "note_id": note_id,
+        "note_number": await next_note_number(),
         "material_id": material_id,
         "content": "Raw note.",
         "chapter": chapter,

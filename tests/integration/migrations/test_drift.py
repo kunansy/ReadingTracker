@@ -35,16 +35,14 @@ async def test_alembic_check_reports_a_changed_server_default():
         await migration_helpers.reset_schema_to_head()
 
 
-async def test_note_number_is_an_identity_that_owns_its_sequence():
+async def test_the_database_has_no_sequence_and_does_not_number_the_notes():
     [column] = await helpers.fetch_all(
-        "SELECT is_identity, identity_generation, column_default "
-        "FROM information_schema.columns "
+        "SELECT is_identity, column_default, is_nullable FROM information_schema.columns "
         "WHERE table_name = 'notes' AND column_name = 'note_number'",
     )
-    owned = await helpers.scalar("SELECT pg_get_serial_sequence('notes', 'note_number')")
 
-    assert tuple(column) == ("YES", "BY DEFAULT", None)
-    assert owned == "public.notes_note_number_seq"
+    assert tuple(column) == ("NO", None, "NO")
+    assert await helpers.fetch_all("SELECT sequencename FROM pg_sequences") == []
 
 
 async def test_every_constraint_and_index_is_named_by_the_models():

@@ -22,6 +22,9 @@ class _ZeroRowcountSession:
     async def execute(self, _stmt):
         return SimpleNamespace(rowcount=0, one_or_none=lambda: None)
 
+    async def scalar(self, _stmt):
+        return None
+
     def in_transaction(self) -> bool:
         return True
 

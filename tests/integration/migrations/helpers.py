@@ -19,7 +19,7 @@ from tracker.models import models
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_INI = str(REPO_ROOT / "alembic.ini")
-HEAD_REVISION = "0025"
+HEAD_REVISION = "0026"
 ADDED_AT = datetime.datetime(2024, 1, 1, 10, 20, 30, tzinfo=datetime.UTC)
 
 
@@ -105,6 +105,10 @@ async def schema_snapshot() -> dict[str, Any]:
         return await conn.run_sync(snapshot)
 
 
+def next_note_number(conn: Connection) -> int:
+    return (conn.scalar(sa.text("SELECT max(note_number) FROM notes")) or 0) + 1
+
+
 def insert_note(
     conn: Connection,
     content: str,
@@ -116,6 +120,7 @@ def insert_note(
     conn.execute(
         models.Notes.insert().values(
             note_id=note_id,
+            note_number=next_note_number(conn),
             material_id=uuid.uuid4(),
             content=content,
             chapter="1",
