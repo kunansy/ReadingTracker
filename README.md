@@ -5,9 +5,9 @@
 | Name            |    Stmts |     Miss |   Branch |   BrPart |      Cover |   Missing |
 |---------------- | -------: | -------: | -------: | -------: | ---------: | --------: |
 | tracker/main.py |      133 |        1 |       28 |        1 |     98.76% |       241 |
-| **TOTAL**       | **6028** |    **1** | **1060** |    **1** | **99.97%** |           |
+| **TOTAL**       | **6067** |    **1** | **1062** |    **1** | **99.97%** |           |
 
-108 files skipped due to complete coverage.
+109 files skipped due to complete coverage.
 
 
 ## Setup coverage badge
